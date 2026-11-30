@@ -112,7 +112,12 @@ interface ChatWorkspaceProps {
    * spec handoff-resume-flow Behaviour 3/7): delivered only to the addressed
    * chat's terminal, dropped when the selection moved elsewhere.
    */
-  promptInjection?: { chatId: string; text: string; nonce: number } | null
+  promptInjection?: {
+    chatId: string
+    text: string
+    nonce: number
+    afterStartup?: boolean
+  } | null
   /** Reports consumption (with the injection nonce) to the host. */
   onPromptInjected?: (nonce: number) => void
   /**
@@ -521,7 +526,11 @@ export function ChatWorkspace({
             record.status !== 'error'
           const injectionNonce = addressed ? promptInjection.nonce : null
           const injection: PromptInjection | null = addressed
-            ? { text: promptInjection.text, nonce: promptInjection.nonce }
+            ? {
+                text: promptInjection.text,
+                nonce: promptInjection.nonce,
+                ...(promptInjection.afterStartup ? { afterStartup: true } : {}),
+              }
             : null
           return (
             <div

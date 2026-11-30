@@ -8,6 +8,8 @@ export interface PromptInjection {
   chatId: string
   text: string
   nonce: number
+  /** Wait for the newly spawned process to signal input readiness before pasting. */
+  afterStartup?: boolean
 }
 
 /** Chat terminal plumbing: launch directories, prompt fills, liveness and ready commands. */
@@ -48,11 +50,17 @@ export function useChatTerminals(runtime: WorkspaceRuntime): {
     [autoSendHandoff, liveChatIds, selectionRef, submitLine],
   )
 
-  // Start without sending (NEKODE-99): the prompt main returned for a delivered
-  // draft launch is pasted into the new chat's console without submitting.
+  // Start/Resume without sending (NEKODE-99): the prompt main returned for a
+  // delivered draft launch is pasted into the new chat's console without
+  // submitting, once the spawned CLI has initialized its input handler.
   const fillDraftPrompt = useCallback((chatId: string, text: string): void => {
     promptInjectionNonceRef.current += 1
-    setPromptInjection({ chatId, text, nonce: promptInjectionNonceRef.current })
+    setPromptInjection({
+      chatId,
+      text,
+      nonce: promptInjectionNonceRef.current,
+      afterStartup: true,
+    })
   }, [])
 
   const handlePromptInjected = useCallback((nonce: number): void => {

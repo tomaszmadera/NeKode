@@ -72,8 +72,11 @@ export class MockTerminal {
   openedElement: HTMLElement | null = null
   /** Real xterm keeps the `.xterm` root element here once opened. */
   element: HTMLElement | null = null
-  /** Real xterm exposes DEC mode state; tests set `mouseTrackingMode`. */
-  modes = { mouseTrackingMode: 'none' as 'none' | 'x10' | 'vt200' | 'drag' | 'any' }
+  /** Real xterm exposes DEC mode state; tests set `mouseTrackingMode` / `bracketedPasteMode`. */
+  modes = {
+    mouseTrackingMode: 'none' as 'none' | 'x10' | 'vt200' | 'drag' | 'any',
+    bracketedPasteMode: false,
+  }
   written: unknown[] = []
   loadedAddons: unknown[] = []
   disposed = false
@@ -131,6 +134,10 @@ export class MockTerminal {
   write = vi.fn((data: unknown): void => {
     this.written.push(data)
     if (typeof data === 'string') {
+      const enableBp = data.lastIndexOf('\x1b[?2004h')
+      const disableBp = data.lastIndexOf('\x1b[?2004l')
+      if (enableBp > disableBp) this.modes.bracketedPasteMode = true
+      else if (disableBp > enableBp) this.modes.bracketedPasteMode = false
       this.feedParser(data)
     }
     // Real xterm fires this once the written data has been parsed into the

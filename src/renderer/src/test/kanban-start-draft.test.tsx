@@ -1,6 +1,6 @@
 import type { AppApi, KanbanBoard as KanbanBoardData, ProjectInfo } from '@shared/ipc-contract'
 import { projectKanbanAdapterKey } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, TEST_ID, testIdFor } from '../App'
 import { createAppApiStub } from './app-api-stub'
@@ -57,6 +57,20 @@ describe('kanban Start without sending', () => {
   })
 
   it('pastes the returned prompt into the new console without submitting', async () => {
+    const dataListeners = new Map<string, Set<(data: string) => void>>()
+    vi.mocked(app.terminals.onData).mockImplementation((chatId, listener) => {
+      let set = dataListeners.get(chatId)
+      if (!set) {
+        set = new Set()
+        dataListeners.set(chatId, set)
+      }
+      set.add(listener)
+      return () => set?.delete(listener)
+    })
+    const emitData = (chatId: string, data: string): void => {
+      for (const listener of dataListeners.get(chatId) ?? []) listener(data)
+    }
+
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.kanban.listBoard).mockResolvedValue(board)
@@ -92,6 +106,16 @@ describe('kanban Start without sending', () => {
     })
     expect(vi.mocked(app.kanban.launchTask).mock.calls[0]?.[0].mode).toBe('draft')
     await waitFor(() => {
+      expect(dataListeners.get('c99')?.size).toBe(1)
+    })
+    // ConPTY startup control boilerplate alone must not trigger the draft paste.
+    act(() => emitData('c99', '\x1b[?9001h\x1b[?1004h'))
+    expect(
+      mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
+    ).not.toHaveBeenCalled()
+    // Once the CLI enables bracketed paste mode, the draft is pasted cleanly.
+    act(() => emitData('c99', '\x1b[?2004h'))
+    await waitFor(() => {
       expect(
         mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
       ).toHaveBeenCalledWith(DRAFT)
@@ -103,6 +127,20 @@ describe('kanban Start without sending', () => {
   })
 
   it('pastes into the console only after a held draft launch is retried', async () => {
+    const dataListeners = new Map<string, Set<(data: string) => void>>()
+    vi.mocked(app.terminals.onData).mockImplementation((chatId, listener) => {
+      let set = dataListeners.get(chatId)
+      if (!set) {
+        set = new Set()
+        dataListeners.set(chatId, set)
+      }
+      set.add(listener)
+      return () => set?.delete(listener)
+    })
+    const emitData = (chatId: string, data: string): void => {
+      for (const listener of dataListeners.get(chatId) ?? []) listener(data)
+    }
+
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.kanban.listBoard).mockResolvedValue(board)
@@ -135,6 +173,10 @@ describe('kanban Start without sending', () => {
     const calls = vi.mocked(app.kanban.launchTask).mock.calls
     expect(calls[1]?.[0]).toEqual(calls[0]?.[0])
     expect(calls[1]?.[0].mode).toBe('draft')
+    await waitFor(() => {
+      expect(dataListeners.get('c99')?.size).toBe(1)
+    })
+    act(() => emitData('c99', '\x1b[?2004h'))
     await waitFor(() => {
       expect(
         mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,

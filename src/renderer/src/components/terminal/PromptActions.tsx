@@ -13,6 +13,8 @@ import { OrphanedTranscriptBanner } from './OrphanedTranscriptBanner'
 export interface PromptInjection {
   text: string
   nonce: number
+  /** Wait for the newly spawned process to signal input readiness before pasting. */
+  afterStartup?: boolean
 }
 
 export interface UnifiedDictationControl {

@@ -4391,6 +4391,20 @@ describe('kanban Resume without sending', () => {
   const PROMPT = 'Resume task .agents/tasks/nekode-28/task.md'
 
   it('pastes the prepared Resume instruction into the new console without submitting', async () => {
+    const dataListeners = new Map<string, Set<(data: string) => void>>()
+    vi.mocked(app.terminals.onData).mockImplementation((chatId, listener) => {
+      let set = dataListeners.get(chatId)
+      if (!set) {
+        set = new Set()
+        dataListeners.set(chatId, set)
+      }
+      set.add(listener)
+      return () => set?.delete(listener)
+    })
+    const emitData = (chatId: string, data: string): void => {
+      for (const listener of dataListeners.get(chatId) ?? []) listener(data)
+    }
+
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.kanban.listBoard).mockResolvedValue(board)
@@ -4451,6 +4465,15 @@ describe('kanban Resume without sending', () => {
       prompt: PROMPT,
       ref: 'NEKODE-28',
     })
+    await waitFor(() => {
+      expect(dataListeners.get('c28')?.size).toBe(1)
+    })
+    // ConPTY startup boilerplate arrives before the CLI initializes its TUI.
+    act(() => emitData('c28', '\x1b[?9001h\x1b[?1004h'))
+    expect(
+      mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
+    ).not.toHaveBeenCalled()
+    act(() => emitData('c28', '\x1b[?2004h'))
     await waitFor(() => {
       expect(
         mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
