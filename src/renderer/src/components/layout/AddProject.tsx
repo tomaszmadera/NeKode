@@ -552,8 +552,9 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
               </p>
             ) : null}
             <p id="ssh-help" className="mt-2 text-xs text-ink-secondary">
-              Use an absolute POSIX path on that host. The host must be trusted once outside NeKode
-              (run ssh in a terminal for it) before it can be added.
+              Use an absolute POSIX path on that host, or ~ for the remote home directory. The host
+              must be trusted once outside NeKode (run ssh in a terminal for it) before it can be
+              added.
             </p>
           </>
         ) : (

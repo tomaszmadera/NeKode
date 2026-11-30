@@ -19,7 +19,14 @@ import {
   projectEnvironment,
   projectWslLocation,
 } from '@shared/project-environment'
-import { type SshTarget, sshTargetFromInput, validateSshLocation } from '@shared/ssh-target'
+import {
+  canonicalRemotePath,
+  isSshHomePath,
+  type SshTarget,
+  sshDestination,
+  sshTargetFromInput,
+  validateSshLocation,
+} from '@shared/ssh-target'
 import { openDatabase } from '../db/connection'
 import { runMigrations } from '../db/migrations'
 import type { AppServices } from '../ipc/service-registry'
@@ -541,14 +548,32 @@ export function createServices(
       },
       // SSH registration (spec ssh-projects Data/API): validate, prove the
       // host answers and the remote directory exists, then insert. The check
-      // is asynchronous and runs before any row is written.
+      // is asynchronous and runs before any row is written. When the user
+      // enters `~`, store the resolved remote home path and name the project
+      // `user@host` (or `host` when no user was provided).
       addSsh: async (input) => {
         const invalid = validateSshLocation(input)
         if (invalid !== null) {
           throw new AppError('validation', invalid.message, IPC_CHANNEL.projectsAddSsh)
         }
+        const home = isSshHomePath(input.path)
         const target = sshTargetFromInput(input)
         const remotePath = await sshClient.requireDirectory(target)
+        if (home) {
+          const resolvedPath = canonicalRemotePath(remotePath)
+          if (resolvedPath === null) {
+            throw new AppError(
+              'validation',
+              'Cannot add a filesystem root as a project.',
+              IPC_CHANNEL.projectsAddSsh,
+            )
+          }
+          return projects.addSsh(
+            { ...target, path: resolvedPath },
+            remotePath,
+            sshDestination(target),
+          )
+        }
         return projects.addSsh(target, remotePath)
       },
       remove: (projectId) => projects.remove(projectId),

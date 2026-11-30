@@ -567,6 +567,22 @@ describe('SSH location', () => {
     })
   })
 
+  it('accepts ~ as the remote home directory', async () => {
+    const { addSsh, onClose } = setup()
+    selectSsh()
+    fill('Host', 'minipc')
+    fill('User', 'tomek')
+    fill('Remote directory', '~')
+    fireEvent.click(screen.getByRole('button', { name: 'Add Project' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(addSsh).toHaveBeenCalledExactlyOnceWith({
+      host: 'minipc',
+      user: 'tomek',
+      port: null,
+      path: '~',
+    })
+  })
+
   it.each([
     ['empty host', { Host: '' }, 'ssh-host-error', 'Enter a host name.'],
     [

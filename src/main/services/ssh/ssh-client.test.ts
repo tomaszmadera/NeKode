@@ -479,6 +479,16 @@ describe('requireDirectory', () => {
     )
   })
 
+  it('resolves the remote home directory with bare cd when path is ~', async () => {
+    const { client: ssh, run } = client({ platform: 'linux' })
+    run.mockResolvedValue({ stdout: 'nekode-test\u0000/home/tomek\n', stderr: '', exitCode: 0 })
+    const homeTarget: SshTarget = { user: 'tomek', host: 'host', port: 22, path: '~', ipv6: false }
+    await expect(ssh.requireDirectory(homeTarget)).resolves.toBe('/home/tomek')
+    const argv = run.mock.calls[0][1]
+    expect(argv).toEqual(expect.arrayContaining([expect.stringContaining('cd || exit 1; pwd -P')]))
+    expect(argv.at(-1)).toBe('nekode')
+  })
+
   it('rejects a missing or inaccessible directory as not_found', async () => {
     const { client: ssh, run } = client({ platform: 'linux' })
     run.mockResolvedValue({

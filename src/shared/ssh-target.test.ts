@@ -176,6 +176,8 @@ describe('validateSshLocation', () => {
     expect(
       validateSshLocation({ host: '[2001:db8::1]', user: 'tomek', port: 2222, path: '/p' }),
     ).toBeNull()
+    expect(validateSshLocation({ ...valid, path: '~' })).toBeNull()
+    expect(validateSshLocation({ ...valid, path: '~/' })).toBeNull()
   })
 
   it.each([
@@ -196,6 +198,8 @@ describe('validateSshLocation', () => {
       'path',
       'The remote directory must be an absolute POSIX path.',
     ],
+    [{ ...valid, path: '~/app' }, 'path', 'The remote directory must be an absolute POSIX path.'],
+    [{ ...valid, path: '~tomek' }, 'path', 'The remote directory must be an absolute POSIX path.'],
     [
       { ...valid, path: '/home/../tomek' },
       'path',
@@ -211,6 +215,13 @@ describe('validateSshLocation', () => {
     expect(
       sshTargetFromInput({ host: 'My-Host', user: 'Tomek', port: null, path: '/srv/App/' }),
     ).toEqual({ user: 'Tomek', host: 'my-host', port: 22, path: '/srv/App', ipv6: false })
+    expect(sshTargetFromInput({ host: 'My-Host', user: 'Tomek', port: null, path: '~/' })).toEqual({
+      user: 'Tomek',
+      host: 'my-host',
+      port: 22,
+      path: '~',
+      ipv6: false,
+    })
     expect(() => sshTargetFromInput({ ...valid, path: '/' })).toThrow(
       'Cannot add a filesystem root as a project.',
     )

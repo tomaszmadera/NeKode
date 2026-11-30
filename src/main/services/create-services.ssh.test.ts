@@ -217,6 +217,66 @@ describe('SSH project registration', () => {
     services.terminals.terminateAll()
     services.closeDatabase?.()
   })
+
+  it('resolves ~ to the remote home path and names the project user@host or host', async () => {
+    const services = setup()
+    runner.mockResolvedValueOnce(remoteDirectory('/home/tomek'))
+    const withUser = await services.projects.addSsh({
+      host: 'Minipc',
+      user: 'Tomek',
+      port: 2222,
+      path: '~',
+    })
+    expect(withUser).toMatchObject({
+      name: 'Tomek@minipc',
+      path: 'ssh://Tomek@minipc:2222/home/tomek',
+      runtimeLabel: null,
+    })
+
+    // The resolved home directory shares path_identity with its explicit spelling.
+    runner.mockResolvedValueOnce(remoteDirectory('/home/tomek'))
+    const conflict = await rejection(
+      services.projects.addSsh({
+        host: 'minipc',
+        user: 'Tomek',
+        port: 2222,
+        path: '/home/tomek',
+      }),
+    )
+    expect(conflict.code).toBe('conflict')
+
+    // Without a user, the ~ exception falls back to the host name.
+    runner.mockResolvedValueOnce(remoteDirectory('/home/default'))
+    const withoutUser = await services.projects.addSsh({
+      host: 'Minipc',
+      user: null,
+      port: null,
+      path: '~/',
+    })
+    expect(withoutUser).toMatchObject({
+      name: 'minipc',
+      path: 'ssh://minipc/home/default',
+      runtimeLabel: null,
+    })
+
+    services.terminals.terminateAll()
+    services.closeDatabase?.()
+  })
+
+  it('rejects ~ when the remote home directory resolves to the filesystem root', async () => {
+    const services = setup()
+    runner.mockResolvedValueOnce(remoteDirectory('/'))
+    const error = await rejection(
+      services.projects.addSsh({ host: 'minipc', user: 'root', port: null, path: '~' }),
+    )
+    expect(error).toMatchObject({
+      code: 'validation',
+      message: 'Cannot add a filesystem root as a project.',
+    })
+    expect(services.projects.list()).toEqual([])
+    services.terminals.terminateAll()
+    services.closeDatabase?.()
+  })
 })
 
 describe('SSH launch routing', () => {

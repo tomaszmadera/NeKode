@@ -96,11 +96,15 @@ export class ProjectService {
    * remote directory check already ran in the composition root; `remotePath`
    * is its `pwd -P` result, so two spellings of one directory share the path
    * identity and conflict. The stored path stays the canonical URL of the
-   * entered spelling.
+   * entered spelling. `nameOverride` supports the `~` home-directory exception
+   * (`user@host` or `host`).
    */
-  addSsh(target: SshTarget, remotePath: string): ProjectInfo {
+  addSsh(target: SshTarget, remotePath: string, nameOverride?: string): ProjectInfo {
     const channel = 'projects:addSsh'
-    const name = sshTargetName(target)
+    if (canonicalRemotePath(target.path) === null) {
+      throw new AppError('validation', 'Cannot add a filesystem root as a project.', channel)
+    }
+    const name = nameOverride ?? sshTargetName(target)
     if (name.length === 0) {
       throw new AppError('validation', 'Cannot add a filesystem root as a project.', channel)
     }

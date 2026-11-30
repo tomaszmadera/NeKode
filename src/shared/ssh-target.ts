@@ -69,6 +69,11 @@ function parsePort(value: string): number | null {
   return port
 }
 
+/** True when the dialog directory is the remote home shortcut (`~` or `~/`). */
+export function isSshHomePath(value: string): boolean {
+  return value === '~' || value === '~/'
+}
+
 /**
  * Canonical remote path: absolute, no trailing slash, no empty or `.`
  * segments, no `..` segments, no NUL, and never the filesystem root (it has
@@ -204,6 +209,9 @@ export function validateSshLocation(input: SshLocationInput): SshLocationError |
   if (input.path.includes('\u0000')) {
     return { field: 'path', message: 'The remote directory is invalid.' }
   }
+  if (isSshHomePath(input.path)) {
+    return null
+  }
   if (!input.path.startsWith('/')) {
     return { field: 'path', message: 'The remote directory must be an absolute POSIX path.' }
   }
@@ -219,12 +227,14 @@ export function validateSshLocation(input: SshLocationInput): SshLocationError |
 /**
  * Builds the canonical target from validated dialog input. Throws on invalid
  * input; callers run `validateSshLocation` first to report the field.
+ * For the home-directory shortcut (`~` / `~/`), `path` is normalized to `'~'`
+ * until registration resolves it via `pwd -P`.
  */
 export function sshTargetFromInput(input: SshLocationInput): SshTarget {
   const error = validateSshLocation(input)
   if (error !== null) throw new Error(error.message)
   const host = bareHost(input.host)
-  const path = canonicalRemotePath(input.path)
+  const path = isSshHomePath(input.path) ? '~' : canonicalRemotePath(input.path)
   if (path === null) throw new Error('Invalid SSH location.')
   return {
     user: input.user,

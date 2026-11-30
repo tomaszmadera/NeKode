@@ -400,11 +400,16 @@ export class SshClient {
 
   /**
    * Registration check (spec Behaviour 4): the directory must exist and be a
-   * directory, and its canonical identity is the `pwd -P` result.
+   * directory, and its canonical identity is the `pwd -P` result. When
+   * `target.path` is `'~'`, bare `cd` resolves the remote user's home directory
+   * without relying on unquoted tilde expansion.
    */
   async requireDirectory(target: SshTarget): Promise<string> {
     const channel = 'projects:addSsh'
-    const result = await this.runScript(target, 'cd "$1" || exit 1; pwd -P', [target.path])
+    const result =
+      target.path === '~'
+        ? await this.runScript(target, 'cd || exit 1; pwd -P')
+        : await this.runScript(target, 'cd "$1" || exit 1; pwd -P', [target.path])
     const canonical = (result.fields[0] ?? '').replace(/[\r\n]+$/u, '')
     if (result.exitCode !== 0 || !canonical.startsWith('/')) {
       throw new AppError(
