@@ -170,7 +170,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
     - an enable switch and `Restart`,
     - an expandable panel with description, settings generated from `configSchema`, `Display in`, the last error, and the stderr tail.
 
-    Bundled plugins are enabled by default. User plugins are disabled until the user enables them.
+    Bundled and user plugins are globally disabled by default. NeKode uses the user's saved enablement choice when present.
 23. A `projectScoped` plugin gets a `Plugins` page in Project settings. For each plugin it offers enablement `Inherit`, `On` or `Off`, and overrides of `projectOverridable` fields. A cleared override inherits the global value. The active project is the project selected in the left navigation; the renderer reports it to main after its startup restore settles (success or failure), and main applies every report, `null` included. Until then main uses the stored selection. The effective configuration is the global configuration merged with the active project's overrides. A change of the active project sends `config/changed` when the effective configuration changes. Enablement `Off` for the active project hides the plugin's views while that project is active. The process keeps running. Enablement `On` runs a globally disabled plugin while that project is active, and stops it again when another project without `On` becomes active.
 24. Settings are saved only after validation against `configSchema`. An invalid value is rejected with a message on the field, and the previous value stays. Fields that the manifest no longer declares are dropped on the next save. Secrets are encrypted with `safeStorage`, are never sent back to the renderer (only `set` or `not set` is shown), and are sent decrypted only to the plugin process.
 25. `Install plugin…` opens a folder picker in main:
@@ -257,7 +257,7 @@ The renderer reaches plugin features only through typed IPC with the existing tr
 - The plugin directory is deleted while the plugin runs: the process keeps running until stop, and `Reload plugins` removes the plugin.
 - A WSL distribution starts cold: `host/exec` deadlines include WSL start time. The Docker plugin shows `Last refresh failed: timeout` and tries again on the next interval.
 - Docker reports a container without ports or names: the item has no badges, and the title falls back to the short container id.
-- Both a user and a bundled `docker` exist: the user plugin runs, and the bundled one is hidden.
+- Both a user and a bundled `docker` exist: NeKode lists the user plugin and hides the bundled one.
 
 ## Errors
 
@@ -265,7 +265,7 @@ Every failure appears in plugin status or next to the affected control, with a r
 
 ## Acceptance criteria
 
-1. With Docker running locally on Linux, the title bar shows `Docker <running>/<total>`. The popover lists containers grouped by compose project, with state and port links. A port link opens the browser.
+1. The bundled Docker plugin starts disabled. After enabling it with Docker running locally on Linux, the title bar shows `Docker <running>/<total>`. The popover lists containers grouped by compose project, with state and port links. A port link opens the browser.
 2. `Stop`, `Start` and `Restart` on a container, and `Stop all` on a compose group, change the container state without a confirmation, and the list updates within one refresh interval.
 3. With the Docker daemon stopped, the title bar shows `Docker unavailable` with the reason, and NeKode stays responsive. Starting the daemon restores the list without restarting NeKode.
 4. On Windows, `source` lists `Windows` and each installed WSL distribution. Choosing a distribution with Docker shows its containers.

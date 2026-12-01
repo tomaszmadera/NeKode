@@ -559,7 +559,11 @@ describe('reload', () => {
     writeManifest(join(userDir, 'gone'), manifest({ id: 'gone' }))
     state.set(
       PLUGINS_STATE_KEY,
-      JSON.stringify({ 'user:gone': { enabled: true }, 'user:fresh': { enabled: true } }),
+      JSON.stringify({
+        sample: { enabled: true },
+        'user:gone': { enabled: true },
+        'user:fresh': { enabled: true },
+      }),
     )
     create().startAll()
     await initializeAll()
@@ -579,6 +583,7 @@ describe('reload', () => {
   })
 
   it('restarts a plugin whose manifest changed', async () => {
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
     create().startAll()
     await initializeAll()
     const old = processesIn(join(root, 'bundled', 'sample'))[0]
@@ -600,6 +605,7 @@ describe('project overrides', () => {
 
   it('merges overridable fields into the effective config and sends config/changed on switch', async () => {
     scopedBundled()
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
     state.set(projectPluginsKey('p1'), JSON.stringify({ sample: { config: { greeting: 'P1' } } }))
     create({ activeProjectId: 'p1' }).startAll()
     await settle()
@@ -622,6 +628,7 @@ describe('project overrides', () => {
 
   it('Off hides views for the active project while the process keeps running', async () => {
     scopedBundled()
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
     create({ activeProjectId: 'p1' }).startAll()
     await initializeAll()
     const child = processesIn(join(root, 'bundled', 'sample'))[0]
@@ -734,6 +741,7 @@ describe('project overrides', () => {
 
   it('rereads stored project overrides only after a write, not on every stderr chunk', async () => {
     scopedBundled()
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
     state.set(projectPluginsKey('p1'), JSON.stringify({ sample: { enabled: 'on' } }))
     const listPrefix = vi.spyOn(state, 'listPrefix')
     create().startAll()

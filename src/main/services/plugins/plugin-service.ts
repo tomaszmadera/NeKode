@@ -820,7 +820,7 @@ export class PluginService {
    * project (spec rule 23). `Off` only hides views; the process keeps running.
    */
   private isEnabled(runtime: Runtime): boolean {
-    if (storedEnabled(this.readState()[settingsKey(runtime.plugin)], runtime.plugin)) return true
+    if (storedEnabled(this.readState()[settingsKey(runtime.plugin)])) return true
     try {
       return overrideEnablement(this.activeOverride(runtime)) === 'on'
     } catch {
@@ -852,7 +852,7 @@ export class PluginService {
   ): PluginInfo {
     const { plugin } = runtime
     const stored = state[settingsKey(plugin)]
-    const enabled = plugin.status === 'ok' && storedEnabled(stored, plugin)
+    const enabled = plugin.status === 'ok' && storedEnabled(stored)
     const schema = plugin.manifest?.configSchema ?? []
     const { config, secretsSet } = rendererConfig(schema, stored?.config ?? {})
     let projectEnablement = overrideEnablement(undefined)

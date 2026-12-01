@@ -98,6 +98,7 @@ beforeEach(() => {
   writeManifest(join(root, 'bundled', 'sample'), manifest({ configSchema: SCHEMA }))
   spawner = fakeSpawner()
   state = new MemoryState()
+  state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
   openExternal = vi.fn(async (_url: string) => undefined)
 })
 
@@ -107,6 +108,26 @@ afterEach(() => {
 })
 
 describe('lifecycle', () => {
+  it.each([
+    { settings: 'no saved settings', saved: null },
+    { settings: 'saved display settings', saved: { sample: { slots: ['tab'] } } },
+  ])('keeps bundled and user plugins disabled with $settings', async ({ saved }) => {
+    if (saved === null) state.delete(PLUGINS_STATE_KEY)
+    else state.set(PLUGINS_STATE_KEY, JSON.stringify(saved))
+    writeManifest(join(root, 'user', 'other'), manifest({ id: 'other', name: 'Other' }))
+
+    create().startAll()
+    await settle()
+
+    expect(info()).toMatchObject({ source: 'bundled', status: 'disabled', enabled: false })
+    expect(service.list().find((p) => p.id === 'other')).toMatchObject({
+      source: 'user',
+      status: 'disabled',
+      enabled: false,
+    })
+    expect(spawner.children).toHaveLength(0)
+  })
+
   it('starts an enabled bundled plugin with the initialize handshake', async () => {
     const child = await startRunning()
     expect(child.command).toBe(process.execPath)
@@ -468,7 +489,10 @@ describe('settings', () => {
   })
 
   it('drops fields the manifest no longer declares on the next save', async () => {
-    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { config: { removed: 'x', every: 9 } } }))
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, config: { removed: 'x', every: 9 } } }),
+    )
     await startRunning()
     service.saveConfig('sample', { every: 9 })
     expect(JSON.parse(state.get(PLUGINS_STATE_KEY) as string).sample.config).toEqual({ every: 9 })
@@ -510,7 +534,10 @@ describe('settings', () => {
       join(root, 'bundled', 'sample'),
       manifest({ configSchema: SCHEMA, slots: ['titleBar', 'rightPanel'] }),
     )
-    state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { slots: ['tab', 'rightPanel'] } }))
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, slots: ['tab', 'rightPanel'] } }),
+    )
     await startRunning()
     expect(info().displaySlots).toEqual(['rightPanel'])
     expect(info().status).toBe('running')
@@ -533,19 +560,6 @@ describe('settings', () => {
       { value: 'local', label: 'Windows' },
       { value: 'wsl:Ubuntu', label: 'WSL: Ubuntu' },
     ])
-  })
-
-  it('keeps a user plugin disabled until enabled', async () => {
-    writeManifest(join(root, 'user', 'other'), manifest({ id: 'other', name: 'Other' }))
-    create().startAll()
-    await settle()
-    expect(service.list().find((p) => p.id === 'other')).toMatchObject({
-      status: 'disabled',
-      enabled: false,
-    })
-    expect(
-      spawner.children.filter((c) => c.options.cwd === join(root, 'user', 'other')),
-    ).toHaveLength(0)
   })
 })
 

@@ -111,12 +111,9 @@ export function storedSlots(
   return [...new Set(slots)]
 }
 
-/** Spec rule 22: bundled plugins are enabled by default, user plugins are not. */
-export function storedEnabled(
-  stored: StoredPluginSettings | undefined,
-  plugin: DiscoveredPlugin,
-): boolean {
-  return typeof stored?.enabled === 'boolean' ? stored.enabled : plugin.source === 'bundled'
+/** Global enablement is opt-in for every plugin (spec rule 22). */
+export function storedEnabled(stored: StoredPluginSettings | undefined): boolean {
+  return stored?.enabled === true
 }
 
 /**
