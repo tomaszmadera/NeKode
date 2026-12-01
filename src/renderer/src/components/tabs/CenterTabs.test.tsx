@@ -5,13 +5,16 @@ import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
+import { pluginInfo } from '../plugins/plugin-test-fixtures'
 import { CenterTabs, type CenterTabsProps, type HomeTabState, homeTabStateFor } from './CenterTabs'
 import {
   activateTab,
   closeFileTab,
+  closePluginTab,
   emptyTabsSession,
   KANBAN_TAB,
   openFileTab,
+  openPluginTab,
   type ProjectTabsSession,
   TERMINAL_TAB,
 } from './tabs-session'
@@ -77,6 +80,14 @@ function Harness({
         props.onCloseFile(relativePath)
         setSession((current) => closeFileTab(current, relativePath))
       }}
+      onOpenPlugin={(pluginId) => {
+        props.onOpenPlugin(pluginId)
+        setSession((current) => openPluginTab(current, pluginId))
+      }}
+      onClosePlugin={(pluginId) => {
+        props.onClosePlugin(pluginId)
+        setSession((current) => closePluginTab(current, pluginId))
+      }}
     />
   )
 }
@@ -104,6 +115,9 @@ function renderCenterTabs(options: HarnessOptions = {}): Rendered {
     onUseLocalTaskList: vi.fn(() => Promise.resolve()),
     onConnectTracker: vi.fn(),
     onOpenExternalError: vi.fn(),
+    plugins: [],
+    onOpenPlugin: vi.fn(),
+    onClosePlugin: vi.fn(),
     ...overrides,
   }
   render(<Harness initial={session} props={props} />)
@@ -481,4 +495,49 @@ describe('homeTabStateFor', () => {
       expect(homeTabStateFor(input)).toBe(expected)
     },
   )
+})
+
+// Plugin `tab` slot (plugin-system spec rule 21): an `Open <plugin name>`
+// entry opens one tab per plugin with its sections.
+describe('plugin tabs (plugin-system spec rule 21)', () => {
+  const docker = pluginInfo({ displaySlots: ['tab'] })
+
+  it('opens one tab per plugin from the Open entry and shows its sections', () => {
+    const { props } = renderCenterTabs({
+      plugins: [docker, pluginInfo({ id: 'title', name: 'Title', displaySlots: ['titleBar'] })],
+    })
+    expect(screen.queryByRole('button', { name: 'Open Title' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Docker' }))
+    expect(props.onOpenPlugin).toHaveBeenCalledWith('docker')
+    expect(screen.queryByRole('button', { name: 'Open Docker' })).toBeNull()
+    const tab = document.querySelector('.nk-tab-plugin[data-plugin-id="docker"]')
+    expect(tab?.getAttribute('data-selected')).toBe('true')
+    const view = screen.getByRole('region', { name: 'Docker' })
+    expect(within(view).getByRole('region', { name: 'app' })).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.chatSurfaceHost).style.display).toBe('none')
+  })
+
+  it('selecting another tab hides the plugin view; closing falls back', () => {
+    const { props } = renderCenterTabs({
+      plugins: [docker],
+      session: openPluginTab(emptyTabsSession(), 'docker'),
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.tabTerminal))
+    expect(screen.queryByRole('region', { name: 'Docker' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Docker' }))
+    expect(screen.getByRole('region', { name: 'Docker' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close Docker' }))
+    expect(props.onClosePlugin).toHaveBeenCalledWith('docker')
+    expect(screen.queryByRole('region', { name: 'Docker' })).toBeNull()
+    expect(screen.getByTestId(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Open Docker' })).toBeTruthy()
+  })
+
+  it('shows no plugin entry without a project or for a disabled plugin', () => {
+    renderCenterTabs({ project: null, plugins: [docker] })
+    expect(screen.queryByRole('button', { name: 'Open Docker' })).toBeNull()
+    cleanup()
+    renderCenterTabs({ plugins: [{ ...docker, enabled: false, shown: false }] })
+    expect(screen.queryByRole('button', { name: 'Open Docker' })).toBeNull()
+  })
 })

@@ -40,6 +40,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
   const app: AppApi = {
     resumeSources: createAppApiStub().resumeSources,
     usage: createAppApiStub().usage,
+    plugins: createAppApiStub().plugins,
     appUpdate: createAppApiStub().appUpdate,
     dictation: createDictationApiStub(),
     actions: {

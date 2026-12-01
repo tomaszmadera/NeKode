@@ -1,3 +1,4 @@
+import { formatErrorMessage } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -22,12 +23,23 @@ import { NoticeBanner } from './components/layout/NoticeBanner'
 import { PanelFooter } from './components/layout/PanelFooter'
 import { RightPanel } from './components/layout/RightPanel'
 import { StatusBar } from './components/layout/StatusBar'
+import {
+  PluginLeftNavigation,
+  PluginRightPanel,
+  pluginTabState,
+} from './components/plugins/PluginSlots'
+import { PluginTitleBar } from './components/plugins/PluginTitleBar'
+import { usePlugins } from './components/plugins/usePlugins'
 import { AppSettings } from './components/settings/AppSettings'
 import { CenterTabs, homeTabStateFor } from './components/tabs/CenterTabs'
 import {
   activateTab,
   closeFileTab,
+  closePluginTab,
   emptyTabsSession,
+  leavePluginTab,
+  openPluginTab,
+  retainPluginTabs,
   type TabId,
 } from './components/tabs/tabs-session'
 import { BottomPanel } from './components/terminal/BottomPanel'
@@ -89,6 +101,7 @@ function AppContent({
 }): React.JSX.Element {
   const desktopDictation = useDesktopDictation(app)
   const usage = useUsageQuota(app)
+  const plugins = usePlugins(app.plugins)
   const appSettings = useAppSettingsDialog()
   const settingsStore = useSettingsStoreApi()
   const settings = useSettingsStore(
@@ -182,11 +195,23 @@ function AppContent({
   })
   const layout = useLayoutRegions(app, setNotice)
   const bottom = useBottomTerminals(runtime)
-  useWorkspaceHydration(runtime, {
+  const hydrated = useWorkspaceHydration(runtime, {
     restoreRegionSizes: layout.restoreRegionSizes,
     restoreBottomOpen: bottom.restoreBottomOpen,
     restoreWorkspaceLayout: layout.restoreWorkspaceLayout,
   })
+  // Project overrides of plugins follow the selected project (plugin-system
+  // rule 23). Main starts with the stored project; the first report waits
+  // for hydration, so a restored project is never preceded by null.
+  const pluginsApi = app.plugins
+  useEffect(() => {
+    if (!hydrated) {
+      return
+    }
+    pluginsApi.setActiveProject(selectedProjectId).catch((reason: unknown) => {
+      setNotice(formatErrorMessage(reason, 'Cannot apply the project plugin settings.'))
+    })
+  }, [hydrated, pluginsApi, selectedProjectId, setNotice])
   const files = useProjectFiles(runtime)
   // Three-panel tree follows the selected session's project, else the selected
   // project. Two-panel keeps the chevron's project until the user leaves it.
@@ -255,6 +280,46 @@ function AppContent({
     },
     [tabProjectId, updateTabsSession],
   )
+  const handleOpenPluginTab = useCallback(
+    (pluginId: string): void => {
+      if (tabProjectId !== null) {
+        updateTabsSession(tabProjectId, (session) => openPluginTab(session, pluginId))
+      }
+    },
+    [tabProjectId, updateTabsSession],
+  )
+  const handleClosePluginTab = useCallback(
+    (pluginId: string): void => {
+      if (tabProjectId !== null) {
+        updateTabsSession(tabProjectId, (session) => closePluginTab(session, pluginId))
+      }
+    },
+    [tabProjectId, updateTabsSession],
+  )
+  // Plugin tabs close per project (plugin-system spec rule 21): only where
+  // the plugin cannot run, when it is removed, or when it leaves the `tab`
+  // slot. A project `Off` keeps the tabs but hides them (rule 23), so an
+  // active hidden plugin tab falls back instead of leaving the center blank.
+  // Decided from each plugin's per-project overrides, not from `shown`, which
+  // follows main's active project and lags a project switch.
+  const pluginList = plugins.plugins
+  useEffect(() => {
+    for (const [projectId, session] of Object.entries(tabsByProject)) {
+      const kept = pluginList
+        .filter((plugin) => pluginTabState(plugin, projectId) !== 'closed')
+        .map((plugin) => plugin.id)
+      if (retainPluginTabs(session, kept) !== session) {
+        updateTabsSession(projectId, (current) => retainPluginTabs(current, kept))
+      }
+    }
+    const active = tabProjectId === null ? null : tabsByProject[tabProjectId]?.active
+    if (tabProjectId !== null && active?.kind === 'plugin') {
+      const plugin = pluginList.find((item) => item.id === active.pluginId)
+      if (plugin !== undefined && pluginTabState(plugin, tabProjectId) === 'hidden') {
+        updateTabsSession(tabProjectId, (current) => leavePluginTab(current, active.pluginId))
+      }
+    }
+  }, [pluginList, tabProjectId, tabsByProject, updateTabsSession])
   const { openProjectSettings } = projectSettings
   // Board not-configured state: Configure opens Project Settings on its Kanban
   // tab (mirrors the Resume picker's Configure affordance, spec Behaviour 14).
@@ -320,12 +385,15 @@ function AppContent({
   const treeInLeft = layout.mode === 'two' && files.filesProject !== null
   const treeInRight = layout.mode === 'three' && layout.rightOpen && files.filesProject !== null
   const panelFooter = (
-    <PanelFooter
-      onOpenAppSettings={appSettings.openAppSettings}
-      mascotVisible={settings.mascotVisible}
-      mascotError={settings.mascotError}
-      onToggleMascot={settings.toggleMascot}
-    />
+    <>
+      <PluginLeftNavigation plugins={plugins.plugins} api={app.plugins} />
+      <PanelFooter
+        onOpenAppSettings={appSettings.openAppSettings}
+        mascotVisible={settings.mascotVisible}
+        mascotError={settings.mascotError}
+        onToggleMascot={settings.toggleMascot}
+      />
+    </>
   )
   const projectFilesPanel = (showBack: boolean): React.JSX.Element | null => {
     const project = files.filesProject
@@ -381,6 +449,7 @@ function AppContent({
             onConfigure={appSettings.openUsageSettings}
           />
         ) : null}
+        <PluginTitleBar plugins={plugins.plugins} api={app.plugins} />
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
       {/* The hairline under the title bar is owned by the content row
@@ -453,6 +522,9 @@ function AppContent({
           onConnectTracker={handleOpenKanbanSettings}
           onOpenExternalError={setNotice}
           onNotice={setNotice}
+          plugins={plugins.plugins}
+          onOpenPlugin={handleOpenPluginTab}
+          onClosePlugin={handleClosePluginTab}
           actionRow={
             <ActionBar
               app={app}
@@ -559,13 +631,21 @@ function AppContent({
             onResizeStart={layout.rightRegion.startResize}
             onResizeNudge={layout.rightRegion.nudge}
           >
-            {files.filesProject !== null ? (
-              projectFilesPanel(false)
-            ) : (
-              <p className="px-3 py-3 text-sm text-ink-muted" data-testid={TEST_ID.rightFilesEmpty}>
-                Select a project to browse its files.
-              </p>
-            )}
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">
+                {files.filesProject !== null ? (
+                  projectFilesPanel(false)
+                ) : (
+                  <p
+                    className="px-3 py-3 text-sm text-ink-muted"
+                    data-testid={TEST_ID.rightFilesEmpty}
+                  >
+                    Select a project to browse its files.
+                  </p>
+                )}
+              </div>
+              <PluginRightPanel plugins={plugins.plugins} api={app.plugins} />
+            </div>
           </RightPanel>
         ) : null}
       </div>
@@ -639,6 +719,7 @@ function AppContent({
           onRefresh={refreshActions}
           initialTab={projectSettings.tab}
           onClose={projectSettings.closeProjectSettings}
+          plugins={plugins.plugins}
           onKanbanInvalidate={kanban.invalidateKanban}
           onProjectColorChange={handleProjectColorChange}
         />

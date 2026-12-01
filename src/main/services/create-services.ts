@@ -57,6 +57,7 @@ import { ResumeSourcesService } from './handoffs/resume-sources-service'
 import { ResumeTemplateService } from './handoffs/resume-template-service'
 import { KanbanService, type SafeStorageLike } from './kanban/kanban-service'
 import { TaskLaunchService } from './kanban/task-launch-service'
+import { PluginService } from './plugins/plugin-service'
 import { ProjectService } from './project-service'
 import { SshClient } from './ssh/ssh-client'
 import { TASK_PROGRESS_ADAPTERS_DIR_NAME } from './task-progress/adapter-manifest'
@@ -118,6 +119,10 @@ export interface CreateServicesOptions {
   bundledUsageAdapterDirectories?: readonly string[]
   /** Shipped task progress adapter directories resolved by main/index.ts. */
   bundledTaskProgressAdapterDirectories?: readonly string[]
+  /** Shipped plugin directories (`bundledPluginDirectories`, main/index.ts). */
+  bundledPluginDirectories?: readonly string[]
+  /** Opens a validated http(s) URL in the default browser (plugin badge links). */
+  openUrl?: (url: string) => Promise<void>
   /**
    * SSH client of the service graph (spec ssh-projects Business rules).
    * Injectable so tests substitute a fake runner; production uses the real
@@ -161,6 +166,25 @@ export function createServices(
   const projects = new ProjectService({ db, fs: { stat: (path) => safeStat(path) } })
   const sshClient = options.ssh ?? new SshClient()
   const state = new AppStateService({ db })
+  // Plugin host (docs/features/plugin-system/spec.md); index.ts starts it
+  // after the IPC handlers subscribe to plugins:changed.
+  const plugins = new PluginService({
+    state,
+    userPluginsDir: join(options.userDataPath, 'plugins'),
+    bundledDirectories: options.bundledPluginDirectories ?? [],
+    safeStorage: options.safeStorage,
+    host: { name: 'NeKode', version: options.appVersion ?? '0.0.0' },
+    openExternal: async (url) => {
+      if (!options.openUrl)
+        throw new AppError('unsupported', 'Opening links is not available.', 'plugins:openLink')
+      await options.openUrl(url)
+    },
+    listWslDistributions: () => listWslDistributionsAsync(),
+    // `Install plugin…` uses the same native directory picker (spec rule 25).
+    pickFolder: () => options.pickDirectory(null),
+    projectExists: (projectId) => projects.get(projectId) !== null,
+    activeProjectId: state.get(APP_STATE_KEY.selectedProjectId),
+  })
   const usage = new UsageService({
     state,
     userDataPath: options.userDataPath,
@@ -456,6 +480,7 @@ export function createServices(
     return project.path
   }
   return {
+    plugins,
     usage: {
       listAdapters: () => usage.listAdapters(),
       getSettings: () => usage.getSettings(),

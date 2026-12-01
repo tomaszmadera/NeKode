@@ -20,6 +20,8 @@
     "vitest.config.*",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "plugins/*/src/**/*",
+    "plugins/*/vite.config.ts"
   ]
 }

@@ -1,5 +1,5 @@
 // afterPack hook and CLI. Only ASAR metadata is read, never file payloads.
-const { statSync } = require('node:fs')
+const { readdirSync, statSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { getRawHeader } = require('@electron/asar')
 
@@ -134,14 +134,60 @@ function checkPackage(archivePath, { platform = process.platform, arch = process
   return result
 }
 
+// Bundled plugins (plugin-system spec Data/API): each ships exactly its
+// manifest and its built file. Keep in sync with BUNDLED_PLUGINS in
+// src/main/services/plugins/manifest.ts and electron-builder.yml.
+const bundledPlugins = { docker: ['dist/index.cjs', 'plugin.json'] }
+
+function listFiles(directory, prefix = '') {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? listFiles(join(directory, entry.name), `${prefix}${entry.name}/`)
+      : [`${prefix}${entry.name}`],
+  )
+}
+
+function checkBundledPlugins(resourcesDir) {
+  // Only bundled plugins ship; the author example (plugins/example) never does.
+  let shipped = []
+  try {
+    shipped = readdirSync(join(resourcesDir, 'plugins')).sort()
+  } catch {
+    // The per-plugin check below names the missing directory.
+  }
+  const unexpected = shipped.filter((name) => !(name in bundledPlugins))
+  if (unexpected.length > 0)
+    throw new Error(
+      `Unexpected packaged plugin directory: plugins/${unexpected.join(', plugins/')}`,
+    )
+  for (const [name, expected] of Object.entries(bundledPlugins)) {
+    const directory = join(resourcesDir, 'plugins', name)
+    let files
+    try {
+      files = listFiles(directory).sort()
+    } catch {
+      throw new Error(`Missing bundled plugin directory: plugins/${name}`)
+    }
+    if (JSON.stringify(files) !== JSON.stringify(expected))
+      throw new Error(
+        `Bundled plugin plugins/${name} must contain exactly ${expected.join(', ')}; found ${files.join(', ') || 'nothing'}`,
+      )
+    for (const file of files)
+      if (statSync(join(directory, file)).size === 0)
+        throw new Error(`Empty bundled plugin file: plugins/${name}/${file}`)
+  }
+}
+
 module.exports = (context) => {
   if (context.arch !== 1) throw new Error('Only x64 Windows/Linux packages are supported')
+  checkBundledPlugins(join(context.appOutDir, 'resources'))
   return checkPackage(join(context.appOutDir, 'resources', 'app.asar'), {
     platform: context.electronPlatformName,
     arch: 'x64',
   })
 }
 module.exports.checkPackage = checkPackage
+module.exports.checkBundledPlugins = checkBundledPlugins
 
 if (require.main === module) {
   try {

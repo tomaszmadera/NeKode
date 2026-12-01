@@ -7,6 +7,8 @@ export interface ShutdownHooks {
   shutdownUsage?: () => void
   shutdownTaskProgress?: () => void
   shutdownResumeSources?: () => Promise<void>
+  /** Stops every plugin in parallel within its bounded stop sequence; never rejects. */
+  shutdownPlugins?: () => Promise<void>
   stopActions?: () => void
   closeDatabase?: () => void
   /**
@@ -70,7 +72,8 @@ export function registerShutdown(
     let sourceShutdown: Promise<void>
     let sourceFailed = false
     try {
-      sourceSettled = hooks?.shutdownResumeSources === undefined
+      sourceSettled =
+        hooks?.shutdownResumeSources === undefined && hooks?.shutdownPlugins === undefined
       sourceShutdown = hooks?.shutdownResumeSources?.() ?? Promise.resolve()
     } catch (error) {
       sourceSettled = true
@@ -78,7 +81,17 @@ export function registerShutdown(
       reportCleanupFailure(error)
       sourceShutdown = Promise.resolve()
     }
-    sourceShutdown = sourceShutdown
+    // Plugin stop sequences are bounded (plugin-system spec rule 8) and run
+    // beside the resume-source cancellation; both settle before the final quit.
+    let pluginShutdown: Promise<void>
+    try {
+      pluginShutdown = hooks?.shutdownPlugins?.() ?? Promise.resolve()
+    } catch (error) {
+      reportCleanupFailure(error)
+      pluginShutdown = Promise.resolve()
+    }
+    sourceShutdown = Promise.all([sourceShutdown, pluginShutdown.catch(reportCleanupFailure)])
+      .then(() => undefined)
       .catch((error: unknown) => {
         sourceFailed = true
         reportCleanupFailure(error)

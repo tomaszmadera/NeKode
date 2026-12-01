@@ -1,0 +1,67 @@
+{
+  "id": "example",
+  "name": "Example",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Example plugin for authors: every config field type, every slot, project overrides, actions and host/exec. Not shipped with NeKode.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "slots": ["titleBar", "rightPanel", "leftNavigation", "tab"],
+  "defaultSlots": ["titleBar", "tab"],
+  "projectScoped": true,
+  "configSchema": [
+    {
+      "key": "greeting",
+      "label": "Greeting",
+      "type": "text",
+      "description": "Shown in the notice and the summary tooltip.",
+      "maxLength": 80,
+      "default": "Hello from the example plugin",
+      "projectOverridable": true
+    },
+    {
+      "key": "token",
+      "label": "Token",
+      "type": "secret",
+      "description": "Stored encrypted. The view only says whether it is set."
+    },
+    {
+      "key": "compact",
+      "label": "Compact",
+      "type": "boolean",
+      "description": "Hide item subtitles.",
+      "default": false,
+      "projectOverridable": true
+    },
+    {
+      "key": "refreshSeconds",
+      "label": "Refresh interval (seconds)",
+      "type": "number",
+      "min": 5,
+      "max": 300,
+      "step": 5,
+      "default": 30
+    },
+    {
+      "key": "tone",
+      "label": "Summary tone",
+      "type": "choice",
+      "choices": ["ok", "neutral", "warning", "error"],
+      "default": "ok",
+      "projectOverridable": true
+    },
+    {
+      "key": "source",
+      "label": "Command environment",
+      "type": "environment",
+      "description": "Where the Host section runs its command.",
+      "default": "local"
+    },
+    {
+      "key": "reportError",
+      "label": "Report an error",
+      "type": "boolean",
+      "description": "Sends status/error so the plugin status shows Error.",
+      "default": false
+    }
+  ]
+}

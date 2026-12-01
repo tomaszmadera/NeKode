@@ -1,0 +1,164 @@
+# Writing a NeKode plugin
+
+This guide is for plugin authors. The behavioral contract is [spec.md](spec.md); when this guide and the spec differ, the spec wins. A complete working plugin is in [`plugins/example`](../../../plugins/example) (plain Node.js, no build step). It is not shipped with NeKode.
+
+## What a plugin is
+
+A plugin is a folder with a `plugin.json` manifest and a program. NeKode starts the program as its own long-lived process and talks to it with JSON-RPC 2.0 over stdin and stdout. The plugin publishes data (a view); NeKode renders it with its own components. A plugin cannot add React components, HTML, CSS or scripts to the NeKode window.
+
+User plugins are trusted code. They run with your user permissions, without a sandbox.
+
+## Try the example
+
+1. Open App settings > `Plugins`.
+2. Choose `Install plugin…` and select the `plugins/example` folder of a NeKode checkout.
+3. Confirm the trust dialog. NeKode copies the folder to `<userData>/plugins/example` and lists `Example` as `Disabled`.
+4. Turn on `Enable Example`. The title bar shows `Example 0`, and the center tab area offers `Open Example`.
+5. Change `Display in`, the settings, or the project settings (Project settings > `Plugins`) and watch the views follow.
+
+`<userData>` is the NeKode user data folder (`~/.config/nekode` on Linux, `%APPDATA%\nekode` on Windows).
+
+The example runs with `node` from `PATH`. Only bundled plugins run on the NeKode executable itself.
+
+## Development loop
+
+- Edit the files in `<userData>/plugins/<id>` directly, then choose `Restart` on the plugin (a running process keeps the old code until it restarts).
+- After you add, delete or rename a folder in `<userData>/plugins` by hand, or edit `plugin.json`, choose `Reload plugins`. It rescans the bundled and user plugin folders, stops plugins that disappeared or changed, and starts newly found enabled ones.
+- `Install plugin…` again with the same id asks to replace the installed copy. The replaced plugin is stopped first, and the new copy starts disabled. Its global settings (`Display in` and configuration) are kept; its project overrides are deleted in every project.
+- Everything the plugin writes to stderr appears under `Plugin output` in the plugin's settings panel (last 8 KiB). Errors appear under `Last error`.
+- `Remove` (user plugins only) stops the plugin and deletes its folder, its settings and its project overrides.
+
+## Manifest
+
+```json
+{
+  "id": "example",
+  "name": "Example",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Optional, at most 500 characters.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "slots": ["titleBar", "rightPanel", "leftNavigation", "tab"],
+  "defaultSlots": ["titleBar"],
+  "projectScoped": true,
+  "configSchema": []
+}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | `[a-z][a-z0-9-]{0,63}`. A user plugin with a bundled plugin's id replaces it (`Overrides bundled`). Two user plugins with one id are both `Duplicate` and never start. |
+| `name` | 1-80 characters. |
+| `version` | Semantic version, for example `1.2.0`. |
+| `apiVersion` | Integer. NeKode supports `1`. Another value lists the plugin as `Incompatible`. |
+| `invocation` | `command` is `node` or a path. `args` are strings; a relative path that exists in the plugin folder resolves against it. No shell is used. |
+| `slots` | Non-empty subset of `titleBar`, `rightPanel`, `leftNavigation`, `tab`. |
+| `defaultSlots` | Subset of `slots`; the initial `Display in` choice. |
+| `configSchema` | Up to 50 fields (below). |
+| `projectScoped` | Optional, default `false`. Enables per-project overrides. |
+
+Unknown fields are rejected, and the plugin is listed as `Invalid` with a message that names the field.
+
+### Config fields
+
+Every field has `key` (`[a-zA-Z][a-zA-Z0-9_]{0,63}`), `label`, `type`, and optional `description`, `default`, `required` and `projectOverridable` (only in a `projectScoped` manifest).
+
+| `type` | Extra properties | Value sent to the plugin |
+|---|---|---|
+| `text` | `maxLength` (optional) | string |
+| `secret` | none, no `default` | string, decrypted; stored encrypted and never shown in NeKode |
+| `boolean` | none | `true` or `false` |
+| `number` | `min`, `max`, optional `step` | number |
+| `choice` | `choices`: 1-100 unique strings | one of `choices` |
+| `environment` | none | `local` or `wsl:<distribution>`; use it as `host/exec` `environment` |
+
+The plugin receives the effective configuration: saved values over manifest defaults, merged with the active project's overrides. A field without a saved value or default is absent.
+
+### Project overrides
+
+In a `projectScoped` plugin, Project settings > `Plugins` offers per project:
+
+- `Enabled in this project`: `Inherit`, `On` or `Off`. `Off` hides the plugin's views while that project is selected; the process keeps running. `On` runs a globally disabled plugin while that project is selected.
+- An override for every field with `projectOverridable: true`. A cleared override inherits the App settings value.
+
+When the selected project changes and the effective configuration changes, the plugin gets `config/changed`.
+
+## Protocol
+
+One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON or a message that is not JSON-RPC is a protocol error: NeKode kills the plugin and restarts it with backoff (1, 2, 4, 8 s). The 5th crash within 5 minutes stops it as `Crashed` until you choose `Restart`. stdout is protocol only; write logs to stderr.
+
+### Start and stop
+
+1. NeKode sends request `initialize` with `{apiVersion, host: {name, version, platform}, config, visible}`.
+2. The plugin answers `{apiVersion: 1}` within 10 s.
+3. NeKode sends notification `initialized`. Only now may the plugin send messages; anything earlier is a protocol error.
+4. To stop, NeKode sends request `shutdown` (2 s deadline), then notification `exit`, and kills the process tree 2 s later if it is still running.
+
+### Messages from NeKode
+
+| Method | Kind | Params | Plugin answer |
+|---|---|---|---|
+| `initialize` | request | see above | `{apiVersion}` |
+| `initialized` | notification | none | |
+| `config/changed` | notification | `{config}` | |
+| `visibility/changed` | notification | `{visible}`; pause polling while hidden | |
+| `action/invoke` | request | `{actionId, targetId}`; 60 s deadline | `{}` or a JSON-RPC error whose `message` (at most 200 characters) NeKode shows next to the item |
+| `shutdown` | request | none | `{}` |
+| `exit` | notification | none; exit the process | |
+
+### Messages to NeKode
+
+| Method | Kind | Params | Result |
+|---|---|---|---|
+| `view/update` | notification | `{view}`; replaces the whole view | |
+| `status/error` | notification | `{message}` to show an error in plugin status, `{message: null}` to clear | |
+| `host/exec` | request | `{environment, command, args, timeoutMs}` | `{exitCode, stdout, stderr}` or error `exec_failed` / `timeout` |
+
+`host/exec` runs `command` without a shell. `environment` is `local` or `wsl:<distribution>` (Windows only; runs `wsl.exe --distribution <d> --exec <command> <args...>`). `timeoutMs` is 1000-60000. stdout is capped at 1 MiB and stderr at 64 KiB; an overflow fails the call. At most 4 calls run at once per plugin; more wait in order.
+
+## View
+
+```json
+{
+  "summary": { "text": "Example 3", "tone": "ok", "tooltip": "optional" },
+  "notice": { "text": "Shown above the sections", "tone": "neutral" },
+  "sections": [
+    {
+      "id": "counter",
+      "title": "Counter",
+      "actions": [{ "id": "reset", "label": "Reset", "icon": "restart" }],
+      "items": [
+        {
+          "id": "value",
+          "title": "Count: 3",
+          "subtitle": "optional",
+          "status": { "label": "odd", "tone": "ok" },
+          "badges": [{ "label": "example.com", "href": "https://example.com" }],
+          "actions": [{ "id": "increment", "label": "Add one", "icon": "play" }],
+          "busy": false
+        }
+      ]
+    }
+  ],
+  "emptyText": "Shown when there are no items"
+}
+```
+
+Limits: `summary.text` 40 characters, `notice.text` 200, section `title` 80, item `title` 120, `subtitle` 200; at most 50 sections and 500 items per view, 10 badges and 6 actions per item. Tones: `neutral`, `ok`, `warning`, `error`. Action icons: `play`, `stop`, `restart`, `open`. Ids match `[A-Za-z0-9._:-]{1,128}` and are unique within their parent. A badge `href` must be `http:` or `https:`.
+
+NeKode validates every `view/update`. An invalid view is rejected whole: the last valid view stays, and the plugin status shows `Invalid view: <reason>`. All text renders as plain text.
+
+An action on an item is invoked with that item's id as `targetId`; a section action with the section's id. NeKode invokes only actions present in the current view, shows the control as busy while the call runs, and ignores repeated activation of the same action and target.
+
+### Slots
+
+| Slot | Rendering |
+|---|---|
+| `titleBar` | A button with `summary` (or the plugin name) next to the usage toolbar; it opens a popover with `notice` and `sections`. |
+| `rightPanel` | A collapsible section in the right panel, expanded at first. |
+| `leftNavigation` | A collapsible section above the left panel footer; collapsed it shows the name and `summary`. |
+| `tab` | An `Open <name>` entry in the selected project's tab strip; one tab per plugin. |
+
+## Packaging your plugin
+
+NeKode has no plugin marketplace or updater. Share the plugin folder (for example as a Git repository or an archive); users install it with `Install plugin…`. Ship built JavaScript, not sources that need a build step. A plugin written in another language sets `invocation.command` to its executable.

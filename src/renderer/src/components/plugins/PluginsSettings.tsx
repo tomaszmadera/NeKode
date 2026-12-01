@@ -1,0 +1,638 @@
+import {
+  PLUGIN_SLOT_LABEL,
+  PLUGIN_SLOTS,
+  PLUGIN_SOURCE_LABEL,
+  PLUGIN_STATUS_LABEL,
+  type PluginConfigField,
+  type PluginConfigInput,
+  type PluginEnvironmentOption,
+  type PluginInfo,
+  type PluginInstallPreview,
+  type PluginSlot,
+  type PluginStatus,
+  type PluginsApi,
+} from '@shared/contracts/plugins-contract'
+import { formatErrorMessage, parseAppErrorPayload } from '@shared/ipc-error'
+import { useEffect, useRef, useState } from 'react'
+import { cn } from '../../lib/cn'
+import { Icon } from '../../lib/icons'
+import { ConfirmDialog } from '../layout/ConfirmDialog'
+import {
+  FieldRow,
+  GroupBox,
+  MaskedKeyControl,
+  monoClass,
+  PageIntro,
+  primaryClass,
+  SectionLabel,
+  SettingsGroup,
+  SettingsSelect,
+  SwitchControl,
+  secondaryClass,
+  textClass,
+} from '../settings/settings-ui'
+import { usePlugins } from './usePlugins'
+
+const RUNNABLE: PluginStatus[] = ['disabled', 'starting', 'running', 'error', 'crashed']
+
+function statusClass(status: PluginStatus): string {
+  if (status === 'running') return 'text-success'
+  if (status === 'starting' || status === 'disabled') return 'text-ink-muted'
+  return 'text-error'
+}
+
+/** App settings `Plugins` page (spec rule 22). */
+export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element {
+  const { plugins, error } = usePlugins(api)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [installing, setInstalling] = useState<Extract<
+    PluginInstallPreview,
+    { status: 'confirm' }
+  > | null>(null)
+  const [removing, setRemoving] = useState<PluginInfo | null>(null)
+
+  /** Install plugin, Reload plugins and Remove (spec rules 25-26); one at a time. */
+  async function manage(call: () => Promise<string | null>, failure: string): Promise<void> {
+    if (busy) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const done = await call()
+      if (done) setNotice({ tone: 'ok', text: done })
+    } catch (reason) {
+      setNotice({ tone: 'error', text: formatErrorMessage(reason, failure) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function startInstall(): void {
+    void manage(async () => {
+      const preview = await api.install()
+      if (preview.status === 'confirm') setInstalling(preview)
+      return null
+    }, 'Cannot install the plugin.')
+  }
+
+  function confirmInstall(preview: Extract<PluginInstallPreview, { status: 'confirm' }>): void {
+    setInstalling(null)
+    void manage(async () => {
+      await api.confirmInstall(preview.token)
+      return `Installed ${preview.name}. Enable it to start it.`
+    }, 'Cannot install the plugin.')
+  }
+
+  function confirmRemove(plugin: PluginInfo): void {
+    setRemoving(null)
+    void manage(async () => {
+      await api.remove(plugin.id)
+      if (expanded === plugin.id) setExpanded(null)
+      return `Removed ${plugin.name}.`
+    }, 'Cannot remove the plugin.')
+  }
+
+  async function run(pluginId: string, call: () => Promise<void>): Promise<void> {
+    setRowError(null)
+    try {
+      await call()
+    } catch (reason) {
+      setRowError({
+        id: pluginId,
+        message: formatErrorMessage(reason, 'The plugin request failed.'),
+      })
+    }
+  }
+
+  return (
+    <div className="flex max-w-[660px] flex-col gap-7">
+      <PageIntro
+        title="Plugins"
+        description="Plugins show information from outside NeKode and act on it. Each one runs as its own process."
+      />
+      {error ? (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      ) : null}
+      <SettingsGroup label="Installed plugins">
+        <SectionLabel
+          title="Installed plugins"
+          action={
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={secondaryClass}
+                disabled={busy}
+                onClick={() =>
+                  void manage(async () => {
+                    await api.reload()
+                    return 'Plugins reloaded.'
+                  }, 'Cannot reload plugins.')
+                }
+              >
+                Reload plugins
+              </button>
+              <button
+                type="button"
+                className={secondaryClass}
+                disabled={busy}
+                onClick={startInstall}
+              >
+                Install plugin…
+              </button>
+            </div>
+          }
+        />
+        {notice ? (
+          <p
+            role={notice.tone === 'error' ? 'alert' : 'status'}
+            className={cn('text-xs', notice.tone === 'error' ? 'text-error' : 'text-success')}
+          >
+            {notice.text}
+          </p>
+        ) : null}
+        <GroupBox>
+          {plugins.length === 0 ? (
+            <p className="px-4 py-3 text-[13px] text-ink-muted">No plugins found.</p>
+          ) : (
+            plugins.map((plugin, index) => {
+              const runnable = RUNNABLE.includes(plugin.status)
+              const open = expanded === plugin.id
+              const panelId = `plugin-panel-${plugin.id.replace(/[^a-z0-9-]/gi, '-')}`
+              return (
+                <div key={plugin.id} className={cn(index > 0 && 'border-t border-edge')}>
+                  <div className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={panelId}
+                      aria-label={`${open ? 'Collapse' : 'Expand'} ${plugin.name}`}
+                      onClick={() => setExpanded(open ? null : plugin.id)}
+                      className={secondaryClass}
+                    >
+                      {open ? (
+                        <Icon.chevronDown size={14} aria-hidden />
+                      ) : (
+                        <Icon.chevronRight size={14} aria-hidden />
+                      )}
+                    </button>
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-[13px] font-medium text-ink">
+                        {plugin.name}{' '}
+                        <span className="font-normal text-ink-muted">
+                          {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
+                        </span>
+                      </span>
+                      <span className={cn('text-xs', statusClass(plugin.status))}>
+                        {PLUGIN_STATUS_LABEL[plugin.status]}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={secondaryClass}
+                      aria-label={`Restart ${plugin.name}`}
+                      disabled={!runnable || !plugin.enabled}
+                      onClick={() => void run(plugin.id, () => api.restart(plugin.id))}
+                    >
+                      Restart
+                    </button>
+                    <SwitchControl
+                      checked={plugin.enabled}
+                      disabled={!runnable}
+                      label={`Enable ${plugin.name}`}
+                      onChange={(next) =>
+                        void run(plugin.id, () => api.setEnabled(plugin.id, next))
+                      }
+                    />
+                  </div>
+                  {rowError?.id === plugin.id ? (
+                    <p role="alert" className="px-4 pb-2 text-xs text-error">
+                      {rowError.message}
+                    </p>
+                  ) : null}
+                  {open ? (
+                    <div
+                      id={panelId}
+                      className="flex flex-col gap-3 border-t border-edge px-4 py-3"
+                    >
+                      {plugin.description ? (
+                        <p className="text-xs text-ink-secondary">{plugin.description}</p>
+                      ) : null}
+                      {runnable && plugin.configSchema.length > 0 ? (
+                        <PluginConfigForm plugin={plugin} api={api} />
+                      ) : null}
+                      {runnable ? <PluginDisplayIn plugin={plugin} api={api} /> : null}
+                      <div className="flex flex-col gap-1">
+                        <span className="text-xs font-medium text-ink">Last error</span>
+                        <span
+                          className={cn('text-xs', plugin.error ? 'text-error' : 'text-ink-muted')}
+                        >
+                          {plugin.error ?? 'None'}
+                        </span>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <span className="text-xs font-medium text-ink">Plugin output</span>
+                        {plugin.stderrTail ? (
+                          <pre
+                            className={cn(monoClass, 'max-h-40 overflow-auto whitespace-pre-wrap')}
+                          >
+                            {plugin.stderrTail}
+                          </pre>
+                        ) : (
+                          <span className="text-xs text-ink-muted">None</span>
+                        )}
+                      </div>
+                      {plugin.source === 'bundled' ? null : (
+                        <div>
+                          <button
+                            type="button"
+                            className={secondaryClass}
+                            aria-label={`Remove ${plugin.name}`}
+                            disabled={busy}
+                            onClick={() => setRemoving(plugin)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })
+          )}
+        </GroupBox>
+      </SettingsGroup>
+      {installing ? (
+        <ConfirmDialog
+          title={`Install ${installing.name} ${installing.version}?`}
+          body={`${installing.name} runs as its own process with your user permissions and can read and change your files. Install only plugins you trust.`}
+          confirmLabel={installing.replaces ? 'Replace' : 'Install'}
+          onConfirm={() => confirmInstall(installing)}
+          onCancel={() => setInstalling(null)}
+        >
+          {installing.replaces ? (
+            <p className="mt-2 text-sm text-ink-secondary">
+              It replaces the installed {installing.replaces.name} {installing.replaces.version}.
+              NeKode stops that plugin first.
+            </p>
+          ) : null}
+          {installing.overridesBundled ? (
+            <p className="mt-2 text-sm text-ink-secondary">
+              It overrides the bundled plugin with the id "{installing.id}".
+            </p>
+          ) : null}
+          <p className="mt-2 text-sm text-ink-secondary">The plugin starts disabled.</p>
+        </ConfirmDialog>
+      ) : null}
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove ${removing.name}?`}
+          body={`NeKode stops ${removing.name} and deletes its folder and its settings.`}
+          confirmLabel="Remove"
+          destructive
+          onConfirm={() => confirmRemove(removing)}
+          onCancel={() => setRemoving(null)}
+        >
+          {removing.source === 'overridesBundled' ? (
+            <p className="mt-2 text-sm text-ink-secondary">
+              The bundled plugin it overrides comes back with its own settings.
+            </p>
+          ) : null}
+        </ConfirmDialog>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * `Display in` (spec rule 21): one checkbox per slot the manifest offers.
+ * Each change saves at once; the plugin moves without a restart.
+ */
+function PluginDisplayIn({
+  plugin,
+  api,
+}: {
+  plugin: PluginInfo
+  api: PluginsApi
+}): React.JSX.Element {
+  const [error, setError] = useState<string | null>(null)
+  // Slots chosen but not yet confirmed by main. Toggles build on this, not on
+  // props, so quick toggles before a re-render keep each other (finding R3-6).
+  const [pendingSlots, setPendingSlots] = useState<PluginSlot[] | null>(null)
+  const pending = useRef<PluginSlot[] | null>(null)
+  const inFlight = useRef(0)
+  const saves = useRef<Promise<void>>(Promise.resolve())
+  const displayed = pendingSlots ?? plugin.displaySlots
+
+  function toggle(slot: PluginSlot, checked: boolean): void {
+    const base = pending.current ?? plugin.displaySlots
+    const next = PLUGIN_SLOTS.filter((item) => (item === slot ? checked : base.includes(item)))
+    pending.current = next
+    setPendingSlots(next)
+    setError(null)
+    async function save(): Promise<void> {
+      try {
+        await api.saveSlots(plugin.id, next)
+      } catch (reason) {
+        setError(formatErrorMessage(reason, 'Cannot save the display places.'))
+      } finally {
+        inFlight.current--
+        if (inFlight.current === 0) {
+          pending.current = null
+          setPendingSlots(null)
+        }
+      }
+    }
+    inFlight.current++
+    // Saves run in order, so the last choice is the one main keeps.
+    saves.current = inFlight.current === 1 ? save() : saves.current.then(save)
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-1.5" aria-label={`${plugin.name} display places`}>
+      <legend className="pb-1 text-xs font-medium text-ink">Display in</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {PLUGIN_SLOTS.filter((slot) => plugin.slots.includes(slot)).map((slot) => (
+          <label key={slot} className="flex items-center gap-2 text-xs text-ink-secondary">
+            <input
+              type="checkbox"
+              checked={displayed.includes(slot)}
+              disabled={pendingSlots !== null}
+              onChange={(event) => toggle(slot, event.target.checked)}
+            />
+            {PLUGIN_SLOT_LABEL[slot]}
+          </label>
+        ))}
+      </div>
+      {error ? (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  )
+}
+
+type Draft = Record<string, string | boolean>
+
+function initialDraft(plugin: PluginInfo): Draft {
+  const draft: Draft = {}
+  for (const field of plugin.configSchema) {
+    if (field.type === 'secret') continue
+    const value = plugin.config[field.key] ?? field.default
+    draft[field.key] =
+      field.type === 'boolean' ? value === true : value === undefined ? '' : String(value)
+  }
+  return draft
+}
+
+function environmentLabel(value: string, options: PluginEnvironmentOption[]): string {
+  const known = options.find((option) => option.value === value)
+  if (known) return known.label
+  const name = value.startsWith('wsl:') ? `WSL: ${value.slice(4)}` : value
+  return `${name} (Not installed)`
+}
+
+/**
+ * Settings form generated from the plugin's `configSchema` (spec rules 5, 24,
+ * 27). Main validates on save; a field error shows on that field and nothing
+ * is saved.
+ */
+export function PluginConfigForm({
+  plugin,
+  api,
+}: {
+  plugin: PluginInfo
+  api: PluginsApi
+}): React.JSX.Element {
+  const [draft, setDraft] = useState<Draft>(() => initialDraft(plugin))
+  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [environments, setEnvironments] = useState<PluginEnvironmentOption[] | null>(null)
+  const [environmentError, setEnvironmentError] = useState<string | null>(null)
+  const needsEnvironments = plugin.configSchema.some((field) => field.type === 'environment')
+
+  useEffect(() => {
+    if (!needsEnvironments) return
+    let alive = true
+    api.environmentOptions().then(
+      (options) => {
+        if (alive) setEnvironments(options)
+      },
+      (reason: unknown) => {
+        if (!alive) return
+        setEnvironments([])
+        setEnvironmentError(formatErrorMessage(reason, 'Cannot list environments.'))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [api, needsEnvironments])
+
+  function input(): PluginConfigInput {
+    const config: PluginConfigInput = {}
+    for (const field of plugin.configSchema) {
+      if (field.type === 'secret') {
+        if (field.key in secrets) config[field.key] = secrets[field.key] || null
+        continue
+      }
+      const value = draft[field.key]
+      if (field.type === 'boolean') config[field.key] = value === true
+      else if (value === '' || value === undefined) config[field.key] = null
+      else if (field.type === 'number') config[field.key] = Number(value)
+      else config[field.key] = value as string
+    }
+    return config
+  }
+
+  async function save(): Promise<void> {
+    setFieldErrors({})
+    setFormError(null)
+    setSaved(false)
+    try {
+      await api.saveConfig(plugin.id, input())
+      setSecrets({})
+      setSaved(true)
+    } catch (reason) {
+      const payload = parseAppErrorPayload(reason)
+      const message = formatErrorMessage(reason, 'Cannot save the settings.')
+      if (payload?.detail && plugin.configSchema.some((field) => field.key === payload.detail))
+        setFieldErrors({ [payload.detail]: message })
+      else setFormError(message)
+    }
+  }
+
+  const set = (key: string, value: string | boolean) => {
+    setSaved(false)
+    setDraft((current) => ({ ...current, [key]: value }))
+  }
+
+  function control(field: PluginConfigField, id: string, invalid: boolean): React.ReactNode {
+    const value = draft[field.key]
+    switch (field.type) {
+      case 'boolean':
+        return (
+          <SwitchControl
+            checked={value === true}
+            label={field.label}
+            onChange={(next) => set(field.key, next)}
+          />
+        )
+      case 'secret': {
+        const editing = field.key in secrets
+        const stored = plugin.secretsSet.includes(field.key)
+        return (
+          <MaskedKeyControl
+            masked={!editing ? (stored ? 'set' : 'not set') : null}
+            value={secrets[field.key] ?? ''}
+            inputId={id}
+            invalid={invalid}
+            tone="stored"
+            onValueChange={(next) => setSecrets((current) => ({ ...current, [field.key]: next }))}
+            onEdit={() => setSecrets((current) => ({ ...current, [field.key]: '' }))}
+            onClear={
+              stored
+                ? () => setSecrets((current) => ({ ...current, [field.key]: null }))
+                : undefined
+            }
+            onCancel={() =>
+              setSecrets((current) => {
+                const next = { ...current }
+                delete next[field.key]
+                return next
+              })
+            }
+          />
+        )
+      }
+      case 'choice':
+        return (
+          <SettingsSelect
+            id={id}
+            value={String(value ?? '')}
+            invalid={invalid}
+            onChange={(next) => set(field.key, next)}
+          >
+            {field.required ? null : <option value="">Not set</option>}
+            {(field.choices ?? []).map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
+              </option>
+            ))}
+          </SettingsSelect>
+        )
+      case 'environment': {
+        const options = environments ?? []
+        const current = String(value ?? '')
+        const missing = current !== '' && !options.some((option) => option.value === current)
+        return (
+          <SettingsSelect
+            id={id}
+            value={current}
+            invalid={invalid}
+            disabled={environments === null}
+            onChange={(next) => set(field.key, next)}
+          >
+            {current === '' ? <option value="">Not set</option> : null}
+            {options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+            {missing ? <option value={current}>{environmentLabel(current, options)}</option> : null}
+          </SettingsSelect>
+        )
+      }
+      case 'number':
+        return (
+          <input
+            id={id}
+            type="number"
+            min={field.min}
+            max={field.max}
+            step={field.step ?? 'any'}
+            value={String(value ?? '')}
+            aria-invalid={invalid || undefined}
+            onChange={(event) => set(field.key, event.target.value)}
+            className={cn(textClass, invalid && 'border-error')}
+          />
+        )
+      default:
+        return (
+          <input
+            id={id}
+            type="text"
+            maxLength={field.maxLength}
+            value={String(value ?? '')}
+            aria-invalid={invalid || undefined}
+            onChange={(event) => set(field.key, event.target.value)}
+            className={cn(textClass, invalid && 'border-error')}
+          />
+        )
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-2"
+      aria-label={`${plugin.name} settings`}
+      // Main validates against configSchema and names the field (spec rule 24).
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        void save()
+      }}
+    >
+      <div className="overflow-hidden rounded-[8px] border border-edge">
+        {plugin.configSchema.map((field, index) => {
+          const id = `plugin-${plugin.id}-${field.key}`
+          const fieldError = fieldErrors[field.key]
+          return (
+            <div key={field.key}>
+              <FieldRow
+                label={`${field.label}${field.required ? ' *' : ''}`}
+                htmlFor={field.type === 'boolean' ? undefined : id}
+                description={field.description}
+                divided={index > 0}
+              >
+                {control(field, id, fieldError !== undefined)}
+              </FieldRow>
+              {fieldError ? (
+                <p role="alert" className="px-4 pb-2 text-xs text-error">
+                  {fieldError}
+                </p>
+              ) : null}
+              {field.type === 'environment' && environmentError ? (
+                <p role="alert" className="px-4 pb-2 text-xs text-error">
+                  {environmentError}
+                </p>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="submit" className={primaryClass}>
+          Save settings
+        </button>
+        {saved ? (
+          <span role="status" className="text-xs text-success">
+            Saved.
+          </span>
+        ) : null}
+        {formError ? (
+          <span role="alert" className="text-xs text-error">
+            {formError}
+          </span>
+        ) : null}
+      </div>
+    </form>
+  )
+}

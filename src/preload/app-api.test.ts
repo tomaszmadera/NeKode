@@ -270,6 +270,48 @@ describe('preload app api', () => {
     unsubscribe()
     expect(ipc.listeners.get(IPC_CHANNEL.taskProgressChanged)?.size).toBe(0)
   })
+  it('routes plugin calls and filters malformed plugins:changed events', async () => {
+    const ipc = createIpcMock()
+    const api = createAppApi(ipc)
+    await api.plugins.setEnabled('docker', false)
+    await api.plugins.invokeAction('docker', 'stop', 'c1')
+    await api.plugins.openLink('docker', 'http://localhost:80')
+    await api.plugins.saveSlots('docker', ['tab'])
+    expect(ipc.invocations).toEqual([
+      { channel: IPC_CHANNEL.pluginsSetEnabled, args: ['docker', false] },
+      { channel: IPC_CHANNEL.pluginsInvokeAction, args: ['docker', 'stop', 'c1'] },
+      { channel: IPC_CHANNEL.pluginsOpenLink, args: ['docker', 'http://localhost:80'] },
+      { channel: IPC_CHANNEL.pluginsSaveSlots, args: ['docker', ['tab']] },
+    ])
+    ipc.invocations.length = 0
+    await api.plugins.install()
+    await api.plugins.confirmInstall('token')
+    await api.plugins.remove('example')
+    await api.plugins.reload()
+    await api.plugins.setActiveProject('p1')
+    await api.plugins.saveProjectOverrides('p1', 'example', { enabled: 'off', config: {} })
+    expect(ipc.invocations).toEqual([
+      { channel: IPC_CHANNEL.pluginsInstall, args: [] },
+      { channel: IPC_CHANNEL.pluginsConfirmInstall, args: ['token'] },
+      { channel: IPC_CHANNEL.pluginsRemove, args: ['example'] },
+      { channel: IPC_CHANNEL.pluginsReload, args: [] },
+      { channel: IPC_CHANNEL.pluginsSetActiveProject, args: ['p1'] },
+      {
+        channel: IPC_CHANNEL.pluginsSaveProjectOverrides,
+        args: ['p1', 'example', { enabled: 'off', config: {} }],
+      },
+    ])
+    const callback = vi.fn()
+    const unsubscribe = api.plugins.onChanged(callback)
+    const listener = [...(ipc.listeners.get(IPC_CHANNEL.pluginsChanged) ?? [])][0]
+    listener({}, { plugins: 'x' })
+    listener({}, { plugins: [{ id: 1 }] })
+    expect(callback).not.toHaveBeenCalled()
+    listener({}, { plugins: [{ id: 'docker', status: 'running' }] })
+    expect(callback).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    expect(ipc.listeners.get(IPC_CHANNEL.pluginsChanged)?.size).toBe(0)
+  })
   it('routes the five dictation methods without exposing transport controls', async () => {
     const ipc = createIpcMock()
     const api = createAppApi(ipc)

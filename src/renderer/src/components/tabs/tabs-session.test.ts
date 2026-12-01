@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   activateTab,
   closeFileTab,
+  closePluginTab,
   emptyTabsSession,
   KANBAN_TAB,
+  leavePluginTab,
   openFileTab,
+  openPluginTab,
+  retainPluginTabs,
   TERMINAL_TAB,
 } from './tabs-session'
 
@@ -121,5 +125,63 @@ describe('tabs session — kanban tab (spec kanban-adapter-interface Behaviour 1
     session = closeFileTab(session, 'a.ts')
     expect(session.active).toEqual({ kind: 'kanban' })
     expect(session.openFiles).toEqual([])
+  })
+})
+
+// Plugin tabs (plugin-system spec rule 21, slot `tab`): one tab per plugin,
+// closed like a file tab, and closed when the plugin leaves the slot.
+describe('tabs session - plugin tabs (plugin-system spec rule 21)', () => {
+  it('opens one tab per plugin and focuses an open one without reordering', () => {
+    let session = openPluginTab(emptyTabsSession(), 'docker')
+    session = openPluginTab(session, 'other')
+    session = openPluginTab(session, 'docker')
+    expect(session.openPlugins).toEqual(['docker', 'other'])
+    expect(session.active).toEqual({ kind: 'plugin', pluginId: 'docker' })
+  })
+
+  it('falls back to the previous open tab on close', () => {
+    let session = activateTab(emptyTabsSession(), KANBAN_TAB)
+    session = openPluginTab(session, 'docker')
+    session = closePluginTab(session, 'docker')
+    expect(session).toEqual({ ...emptyTabsSession(), active: KANBAN_TAB, previous: null })
+  })
+
+  it('a closed plugin tab is never a close fallback', () => {
+    let session = openPluginTab(emptyTabsSession(), 'docker')
+    session = openFileTab(session, 'a.ts')
+    session = closePluginTab(session, 'docker')
+    expect(session.previous).toBeNull()
+    session = closeFileTab(session, 'a.ts')
+    expect(session.active).toEqual(TERMINAL_TAB)
+  })
+
+  it('leaves an active hidden plugin tab like a close, but keeps the tab open', () => {
+    let session = activateTab(emptyTabsSession(), KANBAN_TAB)
+    session = openPluginTab(session, 'docker')
+    expect(leavePluginTab(session, 'other')).toBe(session)
+    session = leavePluginTab(session, 'docker')
+    expect(session).toEqual({
+      ...emptyTabsSession(),
+      openPlugins: ['docker'],
+      active: KANBAN_TAB,
+      previous: null,
+    })
+    // An inactive plugin tab is left alone.
+    expect(leavePluginTab(session, 'docker')).toBe(session)
+    // Without an open previous tab the terminal-chat tab is selected.
+    session = leavePluginTab(openPluginTab(emptyTabsSession(), 'docker'), 'docker')
+    expect(session.active).toEqual(TERMINAL_TAB)
+  })
+
+  it('retains only plugins still shown in the tab slot', () => {
+    let session = openPluginTab(emptyTabsSession(), 'docker')
+    session = openPluginTab(session, 'other')
+    expect(retainPluginTabs(session, ['docker', 'other'])).toBe(session)
+    session = retainPluginTabs(session, ['docker'])
+    expect(session.openPlugins).toEqual(['docker'])
+    expect(session.active).toEqual({ kind: 'plugin', pluginId: 'docker' })
+    session = retainPluginTabs(session, [])
+    expect(session.openPlugins).toEqual([])
+    expect(session.active).toEqual(TERMINAL_TAB)
   })
 })

@@ -1,0 +1,49 @@
+{
+  "id": "docker",
+  "name": "Docker",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Shows Docker containers grouped by compose project and starts, stops or restarts them.",
+  "invocation": { "command": "node", "args": ["dist/index.cjs"] },
+  "slots": ["titleBar", "rightPanel", "leftNavigation"],
+  "defaultSlots": ["titleBar"],
+  "configSchema": [
+    {
+      "key": "source",
+      "label": "Docker source",
+      "type": "environment",
+      "description": "Where the Docker CLI runs.",
+      "default": "local"
+    },
+    {
+      "key": "refreshSeconds",
+      "label": "Refresh interval (seconds)",
+      "type": "number",
+      "min": 2,
+      "max": 300,
+      "step": 1,
+      "default": 5
+    },
+    {
+      "key": "filter",
+      "label": "Filter",
+      "type": "text",
+      "description": "Show containers whose name, image or compose project contains this text.",
+      "maxLength": 200
+    },
+    {
+      "key": "context",
+      "label": "Docker context",
+      "type": "text",
+      "description": "A Docker context name. Leave empty when Host is set.",
+      "maxLength": 200
+    },
+    {
+      "key": "host",
+      "label": "Docker host",
+      "type": "text",
+      "description": "A Docker host URL, for example tcp://host:2375. Leave empty when Context is set.",
+      "maxLength": 500
+    }
+  ]
+}

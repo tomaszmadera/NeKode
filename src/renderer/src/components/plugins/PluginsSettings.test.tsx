@@ -1,0 +1,264 @@
+import type { PluginInfo, PluginsChangedEvent } from '@shared/contracts/plugins-contract'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PluginsSettings } from './PluginsSettings'
+import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
+
+const SCHEMA: PluginInfo['configSchema'] = [
+  { key: 'source', label: 'Docker source', type: 'environment', default: 'local' },
+  {
+    key: 'refreshSeconds',
+    label: 'Refresh interval',
+    type: 'number',
+    min: 2,
+    max: 300,
+    default: 5,
+  },
+  { key: 'filter', label: 'Filter', type: 'text', maxLength: 200 },
+  { key: 'token', label: 'Token', type: 'secret' },
+]
+
+afterEach(cleanup)
+
+describe('PluginsSettings', () => {
+  it('lists plugins with source and status, and follows pushes', async () => {
+    let push: (event: PluginsChangedEvent) => void = () => undefined
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([
+        pluginInfo(),
+        pluginInfo({
+          id: 'user:old',
+          name: 'Old',
+          source: 'user',
+          status: 'incompatible',
+          enabled: false,
+          error: 'Requires plugin API 2; NeKode supports 1',
+        }),
+      ]),
+      onChanged: vi.fn((callback) => {
+        push = callback
+        return () => undefined
+      }),
+    })
+    render(<PluginsSettings api={api} />)
+    expect(await screen.findByText('Running')).toBeTruthy()
+    expect(screen.getByText('Incompatible')).toBeTruthy()
+    expect(screen.getByText(/1.0.0 - Bundled/)).toBeTruthy()
+    expect((screen.getByRole('switch', { name: 'Enable Old' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    act(() => push({ plugins: [pluginInfo({ status: 'crashed' })] }))
+    expect(screen.getByText('Crashed')).toBeTruthy()
+  })
+
+  it('enables, disables and restarts', async () => {
+    const api = pluginsApi({ list: vi.fn().mockResolvedValue([pluginInfo()]) })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enable Docker' }))
+    expect(api.setEnabled).toHaveBeenCalledWith('docker', false)
+    fireEvent.click(screen.getByRole('button', { name: 'Restart Docker' }))
+    expect(api.restart).toHaveBeenCalledWith('docker')
+  })
+
+  it('shows last error and plugin output in the expanded panel', async () => {
+    const api = pluginsApi({
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          pluginInfo({ status: 'error', error: 'Invalid view: summary.tone', stderrTail: 'boom' }),
+        ]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    expect(screen.getByText('Invalid view: summary.tone')).toBeTruthy()
+    expect(screen.getByText('boom')).toBeTruthy()
+  })
+
+  it('generates the settings form, saves typed values and shows a field error from main', async () => {
+    const saveConfig = vi
+      .fn()
+      .mockRejectedValueOnce({
+        nekodeAppError: true,
+        code: 'validation',
+        message: 'Refresh interval must be from 2 to 300.',
+        detail: 'refreshSeconds',
+      })
+      .mockResolvedValueOnce(undefined)
+    const api = pluginsApi({
+      saveConfig,
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          configSchema: SCHEMA,
+          config: { source: 'wsl:Gone' },
+          secretsSet: ['token'],
+        }),
+      ]),
+      environmentOptions: vi.fn().mockResolvedValue([
+        { value: 'local', label: 'Windows' },
+        { value: 'wsl:Ubuntu', label: 'WSL: Ubuntu' },
+      ]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const form = screen.getByRole('form', { name: 'Docker settings' })
+    const source = within(form).getByLabelText('Docker source') as HTMLSelectElement
+    await waitFor(() => expect(source.disabled).toBe(false))
+    expect(source.value).toBe('wsl:Gone')
+    expect(within(source).getByText('WSL: Gone (Not installed)')).toBeTruthy()
+    expect(within(form).getByText('set')).toBeTruthy()
+    fireEvent.change(within(form).getByLabelText('Refresh interval'), { target: { value: '1' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await within(form).findByText('Refresh interval must be from 2 to 300.')).toBeTruthy()
+    expect(saveConfig).toHaveBeenLastCalledWith('docker', {
+      source: 'wsl:Gone',
+      refreshSeconds: 1,
+      filter: null,
+    })
+    fireEvent.change(within(form).getByLabelText('Refresh interval'), { target: { value: '10' } })
+    fireEvent.change(within(form).getByLabelText('Filter'), { target: { value: 'web' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Change' }))
+    fireEvent.change(within(form).getByLabelText('Token'), { target: { value: 'new-secret' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await within(form).findByText('Saved.')).toBeTruthy()
+    expect(saveConfig).toHaveBeenLastCalledWith('docker', {
+      source: 'wsl:Gone',
+      refreshSeconds: 10,
+      filter: 'web',
+      token: 'new-secret',
+    })
+  })
+
+  it('saves Display in at once with the chosen slots in slot order', async () => {
+    const saveSlots = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce({
+      nekodeAppError: true,
+      code: 'validation',
+      message: 'This plugin cannot be shown in Tab.',
+    })
+    const api = pluginsApi({
+      saveSlots,
+      list: vi.fn().mockResolvedValue([pluginInfo({ displaySlots: ['tab'] })]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const group = screen.getByRole('group', { name: 'Docker display places' })
+    expect(within(group).queryByRole('checkbox', { name: 'Right panel' })).toBeNull()
+    expect((within(group).getByRole('checkbox', { name: 'Tab' }) as HTMLInputElement).checked).toBe(
+      true,
+    )
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'Title bar' }))
+    expect(saveSlots).toHaveBeenLastCalledWith('docker', ['titleBar', 'tab'])
+    await waitFor(() =>
+      expect(
+        (within(group).getByRole('checkbox', { name: 'Tab' }) as HTMLInputElement).disabled,
+      ).toBe(false),
+    )
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'Tab' }))
+    expect(saveSlots).toHaveBeenLastCalledWith('docker', [])
+    expect(await within(group).findByRole('alert')).toBeTruthy()
+    expect(screen.getByText('This plugin cannot be shown in Tab.')).toBeTruthy()
+  })
+  it('keeps every Display in toggle made before a re-render and saves them in order', async () => {
+    const resolvers: Array<() => void> = []
+    const saveSlots = vi.fn(() => new Promise<void>((resolve) => resolvers.push(resolve)))
+    const api = pluginsApi({
+      saveSlots,
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          pluginInfo({ slots: ['titleBar', 'rightPanel', 'tab'], displaySlots: ['titleBar'] }),
+        ]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const group = screen.getByRole('group', { name: 'Docker display places' })
+    const rightPanel = within(group).getByRole('checkbox', { name: 'Right panel' })
+    const tab = within(group).getByRole('checkbox', { name: 'Tab' })
+    // Two toggles in one task: the second must build on the first.
+    act(() => {
+      fireEvent.click(rightPanel)
+      fireEvent.click(tab)
+    })
+    // The second save waits for the first.
+    expect(saveSlots).toHaveBeenCalledTimes(1)
+    expect(saveSlots).toHaveBeenLastCalledWith('docker', ['titleBar', 'rightPanel'])
+    expect((tab as HTMLInputElement).checked).toBe(true)
+    await act(async () => resolvers[0]())
+    await waitFor(() => expect(saveSlots).toHaveBeenCalledTimes(2))
+    expect(saveSlots).toHaveBeenLastCalledWith('docker', ['titleBar', 'rightPanel', 'tab'])
+    await act(async () => resolvers[1]())
+  })
+
+  it('installs from a folder after the trust confirmation', async () => {
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([pluginInfo()]),
+      install: vi
+        .fn()
+        .mockResolvedValueOnce({ status: 'canceled' })
+        .mockResolvedValueOnce({
+          status: 'confirm',
+          token: 'tok',
+          id: 'example',
+          name: 'Example',
+          version: '1.0.0',
+          replaces: { name: 'Example', version: '0.9.0' },
+          overridesBundled: false,
+        }),
+    })
+    render(<PluginsSettings api={api} />)
+    const install = await screen.findByRole('button', { name: 'Install plugin…' })
+    fireEvent.click(install)
+    await waitFor(() => expect(api.install).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect((install as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(install)
+    const dialog = await screen.findByRole('dialog', { name: 'Install Example 1.0.0?' })
+    expect(
+      within(dialog).getByText(/runs as its own process with your user permissions/),
+    ).toBeTruthy()
+    expect(within(dialog).getByText(/replaces the installed Example 0.9.0/)).toBeTruthy()
+    expect(api.confirmInstall).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Replace' }))
+    expect(api.confirmInstall).toHaveBeenCalledWith('tok')
+    expect(await screen.findByText('Installed Example. Enable it to start it.')).toBeTruthy()
+  })
+
+  it('shows install validation errors and copies nothing', async () => {
+    const api = pluginsApi({
+      install: vi.fn().mockRejectedValue({
+        nekodeAppError: true,
+        code: 'validation',
+        message: 'Invalid plugin.json: slots must be a non-empty array of slots',
+      }),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Install plugin…' }))
+    expect(
+      await screen.findByText('Invalid plugin.json: slots must be a non-empty array of slots'),
+    ).toBeTruthy()
+    expect(api.confirmInstall).not.toHaveBeenCalled()
+  })
+
+  it('removes only user plugins after confirmation and reloads plugins', async () => {
+    const api = pluginsApi({
+      list: vi
+        .fn()
+        .mockResolvedValue([
+          pluginInfo(),
+          pluginInfo({ id: 'example', name: 'Example', source: 'overridesBundled' }),
+        ]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    expect(screen.queryByRole('button', { name: 'Remove Docker' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Example' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Example' }))
+    const dialog = screen.getByRole('dialog', { name: 'Remove Example?' })
+    expect(within(dialog).getByText(/bundled plugin it overrides comes back/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
+    expect(api.remove).toHaveBeenCalledWith('example')
+    expect(await screen.findByText('Removed Example.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reload plugins' }))
+    expect(api.reload).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('Plugins reloaded.')).toBeTruthy()
+  })
+})

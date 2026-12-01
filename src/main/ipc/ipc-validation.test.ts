@@ -3,12 +3,14 @@ import { AppError } from '@shared/ipc-error'
 import { describe, expect, it, vi } from 'vitest'
 import { hostPath } from '../test-support/host-path'
 import { buildValidatedChannels, ValidationError } from './ipc-validation'
+import { pluginsTestStub } from './plugins-test-stub'
 import { resumeSourcesTestStub } from './resume-sources-test-stub'
 import type { AppServices } from './service-registry'
 import { usageTestStub } from './usage-test-stub'
 
 function fakeServices(): AppServices {
   return {
+    plugins: pluginsTestStub(),
     usage: usageTestStub(),
     resumeSources: resumeSourcesTestStub(),
     appUpdate: {
@@ -918,6 +920,7 @@ describe('ipc payload validation', () => {
       IPC_CHANNEL.terminalsExit,
       IPC_CHANNEL.taskProgressChanged,
       IPC_CHANNEL.resumeSourcesChanged,
+      IPC_CHANNEL.pluginsChanged,
     ])
     const expectedInvokeChannels = new Set(
       Object.values(IPC_CHANNEL).filter((channel) => !pushChannels.has(channel)),
@@ -1046,6 +1049,110 @@ describe('ipc payload validation', () => {
         new ValidationError(message),
       )
     }
+  })
+
+  it('validates plugin channel payloads before the service runs', () => {
+    const services = fakeServices()
+    const channels = new Map(buildValidatedChannels(services).map((c) => [c.channel, c]))
+    const cases: Array<[string, unknown[], string]> = [
+      ['plugins:setEnabled', ['docker', 'yes'], 'plugins:setEnabled arg[1] must be a boolean'],
+      ['plugins:setEnabled', ['Docker', true], 'plugins:setEnabled arg[0] must be a plugin id'],
+      ['plugins:restart', ['user:dup'], 'plugins:restart arg[0] must be a plugin id'],
+      ['plugins:saveConfig', ['docker', []], 'plugins:saveConfig arg[1] must be an object'],
+      [
+        'plugins:saveConfig',
+        ['docker', { a: { nested: true } }],
+        'plugins:saveConfig arg[1].a must be text, a number, a boolean or null',
+      ],
+      [
+        'plugins:saveSlots',
+        ['docker', 'tab'],
+        'plugins:saveSlots arg[1] must be a list of distinct plugin slots',
+      ],
+      [
+        'plugins:saveSlots',
+        ['docker', ['tab', 'tab']],
+        'plugins:saveSlots arg[1] must be a list of distinct plugin slots',
+      ],
+      [
+        'plugins:saveSlots',
+        ['docker', ['sidebar']],
+        'plugins:saveSlots arg[1] must be a list of distinct plugin slots',
+      ],
+      [
+        'plugins:invokeAction',
+        ['docker', 'stop now', 'c1'],
+        'plugins:invokeAction arg[1] must be a plugin view id',
+      ],
+      [
+        'plugins:openLink',
+        ['docker', 'javascript:alert(1)'],
+        'plugins:openLink arg[1] must be an http(s) URL',
+      ],
+    ]
+    for (const [channel, payload, message] of cases)
+      expect(() => channels.get(channel)?.parse(payload), channel).toThrow(
+        new ValidationError(message),
+      )
+    const invoke = channels.get('plugins:invokeAction')
+    invoke?.invoke(invoke.parse(['docker', 'stop', 'c1']))
+    expect(services.plugins.invokeAction).toHaveBeenCalledWith('docker', 'stop', 'c1')
+    const slots = channels.get('plugins:saveSlots')
+    slots?.invoke(slots.parse(['docker', ['rightPanel', 'tab']]))
+    expect(services.plugins.saveSlots).toHaveBeenCalledWith('docker', ['rightPanel', 'tab'])
+    const save = channels.get('plugins:saveConfig')
+    save?.invoke(save.parse(['docker', { refreshSeconds: 5, filter: null, on: true }]))
+    expect(services.plugins.saveConfig).toHaveBeenCalledWith('docker', {
+      refreshSeconds: 5,
+      filter: null,
+      on: true,
+    })
+  })
+
+  it('validates plugin install, remove and project override payloads (stage 3)', () => {
+    const services = fakeServices()
+    const channels = new Map(buildValidatedChannels(services).map((c) => [c.channel, c]))
+    const cases: Array<[string, unknown[], string]> = [
+      // Install never takes a path from the renderer (spec rule 25).
+      ['plugins:install', ['/tmp/plugin'], 'plugins:install: expected 0 argument(s), got 1'],
+      [
+        'plugins:confirmInstall',
+        ['../x'],
+        'plugins:confirmInstall arg[0] must be an install token',
+      ],
+      ['plugins:remove', [''], 'plugins:remove arg[0] must be a listed plugin id'],
+      ['plugins:setActiveProject', [42], 'plugins:setActiveProject arg[0] must be a project id'],
+      ['plugins:projectOverrides', [''], 'plugins:projectOverrides arg[0] must be a project id'],
+      [
+        'plugins:saveProjectOverrides',
+        ['p1', 'docker', { enabled: 'maybe', config: {} }],
+        'plugins:saveProjectOverrides arg[2].enabled must be inherit, on or off',
+      ],
+      [
+        'plugins:saveProjectOverrides',
+        ['p1', 'docker', { enabled: 'on', config: {}, extra: 1 }],
+        'plugins:saveProjectOverrides arg[2] has unknown fields',
+      ],
+      [
+        'plugins:saveProjectOverrides',
+        ['p1', 'docker', { enabled: 'on', config: { a: [] } }],
+        'plugins:saveProjectOverrides arg[2].config.a must be text, a number, a boolean or null',
+      ],
+    ]
+    for (const [channel, payload, message] of cases)
+      expect(() => channels.get(channel)?.parse(payload), channel).toThrow(
+        new ValidationError(message),
+      )
+    const remove = channels.get('plugins:remove')
+    remove?.invoke(remove.parse(['user:broken dir']))
+    expect(services.plugins.remove).toHaveBeenCalledWith('user:broken dir')
+    const active = channels.get('plugins:setActiveProject')
+    active?.invoke(active.parse([null]))
+    expect(services.plugins.setActiveProject).toHaveBeenCalledWith(null)
+    const save = channels.get('plugins:saveProjectOverrides')
+    const input = { enabled: 'off', config: { greeting: null } }
+    save?.invoke(save.parse(['p1', 'example', input]))
+    expect(services.plugins.saveProjectOverrides).toHaveBeenCalledWith('p1', 'example', input)
   })
 
   it('reports shared agent profile rules as their own sentence without a label', () => {
@@ -1562,6 +1669,9 @@ describe('ipc payload validation', () => {
       // Written only through the validated taskProgress:* channels.
       'project.taskProgressAdapter:p1',
       'project.taskProgressConfig:p1',
+      // Plugin settings carry encrypted secrets (plugin-system Data/API).
+      'plugins.state',
+      'project.plugins:p1',
     ]) {
       expect(() => stateGet.parse([key])).toThrow(/is a protected key/)
       expect(() => stateSet.parse([key, 'val'])).toThrow(/is a protected key/)

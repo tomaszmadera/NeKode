@@ -115,6 +115,11 @@ export function isTaskProgressStateKey(key: string): boolean {
   )
 }
 
+/** Plugin settings JSON (spec plugin-system Data/API); secrets stored encrypted. */
+export const PLUGINS_STATE_KEY = 'plugins.state'
+/** Per-project plugin overrides: `project.plugins:<projectId>` (plugin-system rule 23). */
+export const PROJECT_PLUGINS_KEY_PREFIX = 'project.plugins:'
+
 /** Keys that carry secret values and must never be accessed via generic state IPC. */
 export function isSecretStateKey(key: string): boolean {
   return (
@@ -122,7 +127,11 @@ export function isSecretStateKey(key: string): boolean {
     key === 'project.kanbanConfig' ||
     key.startsWith('project.kanbanConfig:') ||
     key.startsWith('dictation.providerConfig:') ||
-    key === APP_STATE_KEY.dictationPostProcessingApiKey
+    key === APP_STATE_KEY.dictationPostProcessingApiKey ||
+    // Plugin settings carry encrypted secrets and are written only through
+    // the validated plugins:* channels (plugin-system Data/API).
+    key === PLUGINS_STATE_KEY ||
+    key.startsWith(PROJECT_PLUGINS_KEY_PREFIX)
   )
 }
 

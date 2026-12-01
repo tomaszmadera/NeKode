@@ -1,4 +1,5 @@
 import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { PluginsChangedEvent } from '@shared/contracts/plugins-contract'
 import {
   APP_STATE_KEY,
   IPC_CHANNEL,
@@ -38,6 +39,8 @@ export interface RegisterHandlersOptions {
   /** taskProgress:changed fan-out to every trusted window (spec Behaviour 22). */
   broadcastTaskProgress?: (event: TaskProgressChangedEvent) => void
   broadcastResumeSources?: (event: ResumeSourcesChanged) => void
+  /** plugins:changed fan-out to every trusted window (plugin-system Data/API). */
+  broadcastPlugins?: (event: PluginsChangedEvent) => void
   /** Main-owned window identity. No renderer window/key/path is accepted. */
   desktopWindow?: (event: IpcMainInvokeEvent) => string | null
   /**
@@ -64,6 +67,7 @@ export function registerAppIpcHandlers(
   services.dictation.onResult((result) => options.broadcastDictation?.(result))
   services.taskProgress.onChanged((event) => options.broadcastTaskProgress?.(event))
   services.resumeSources.onChanged((event) => options.broadcastResumeSources?.(event))
+  services.plugins.onChanged((event) => options.broadcastPlugins?.(event))
 
   const validated = new Map<string, ValidatedChannel>()
   for (const entry of buildValidatedChannels(services)) {

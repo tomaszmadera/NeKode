@@ -1,0 +1,1237 @@
+import { spawn as nodeSpawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import {
+  PLUGIN_API_VERSIONS,
+  PLUGIN_SLOT_LABEL,
+  type PluginConfigInput,
+  type PluginConfigValue,
+  type PluginEnvironmentOption,
+  type PluginInfo,
+  type PluginInstallPreview,
+  type PluginProjectOverride,
+  type PluginProjectOverrideInput,
+  type PluginSlot,
+  type PluginStatus,
+  type PluginsChangedEvent,
+  type PluginView,
+} from '@shared/contracts/plugins-contract'
+import { IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
+import { AppError } from '@shared/ipc-error'
+import type { SafeStorageLike } from '../kanban/kanban-service'
+import { HostExecRunner, parseExecParams, RPC_METHOD_NOT_FOUND } from './host-exec'
+import {
+  type DiscoveredPlugin,
+  discoverPlugins,
+  PLUGIN_MANIFEST_FILE,
+  readPluginDirectory,
+} from './manifest'
+import {
+  type KillTreeFn,
+  killPluginTree,
+  PluginConnection,
+  PluginRpcError,
+  RpcRequestError,
+  type SpawnFn,
+} from './plugin-connection'
+import {
+  buildStoredConfig,
+  effectiveConfig,
+  mergeProjectConfig,
+  overridableSchema,
+  overrideEnablement,
+  PLUGINS_STATE_KEY,
+  PROJECT_PLUGINS_KEY_PREFIX,
+  parseProjectOverrides,
+  parseStoredState,
+  projectPluginsKey,
+  rendererConfig,
+  type StoredPluginSettings,
+  type StoredPluginsState,
+  type StoredProjectOverride,
+  type StoredProjectOverrides,
+  settingsKey,
+  storedEnabled,
+  storedSlots,
+} from './plugin-settings'
+import { ViewError, validateView, viewHasAction, viewHasLink } from './view'
+
+/** Spec rule 7 and 13 deadlines. */
+export const PLUGIN_INITIALIZE_DEADLINE_MS = 10_000
+export const PLUGIN_ACTION_DEADLINE_MS = 60_000
+/** Spec rule 9 crash policy. */
+export const PLUGIN_RESTART_DELAYS_MS = [1000, 2000, 4000, 8000, 16_000, 30_000]
+export const PLUGIN_CRASH_LIMIT = 5
+export const PLUGIN_CRASH_WINDOW_MS = 5 * 60_000
+const ACTION_ERROR_MAX = 200
+const WSL_LIST_CACHE_MS = 30_000
+
+export interface PluginStateStore {
+  get(key: string): string | null
+  set(key: string, value: string): void
+  delete(key: string): void
+  listPrefix(prefix: string): Array<{ key: string; value: string }>
+}
+
+export interface PluginServiceDeps {
+  state: PluginStateStore
+  userPluginsDir: string
+  bundledDirectories: readonly string[]
+  safeStorage?: SafeStorageLike
+  host: { name: string; version: string }
+  openExternal(url: string): Promise<void>
+  listWslDistributions(): Promise<string[]>
+  /** Native folder picker for `Install plugin…` (spec rule 25); null on cancel. */
+  pickFolder?: () => Promise<string | null>
+  /** Whether a project id names an existing project (project overrides, rule 23). */
+  projectExists?: (projectId: string) => boolean
+  /** Project selected at app start; the renderer reports later changes. */
+  activeProjectId?: string | null
+  platform?: NodeJS.Platform
+  spawn?: SpawnFn
+  killTree?: KillTreeFn
+  now?: () => number
+  log?: (message: string) => void
+}
+
+type Phase = 'stopped' | 'starting' | 'running' | 'backoff' | 'crashed'
+
+interface Runtime {
+  plugin: DiscoveredPlugin
+  phase: Phase
+  connection: PluginConnection | null
+  exec: HostExecRunner | null
+  /** Bumped on every start and stop so events of an older process are ignored. */
+  generation: number
+  initialized: boolean
+  view: PluginView | null
+  viewError: string | null
+  pluginError: string | null
+  lastError: string | null
+  stderrTail: string
+  crashTimes: number[]
+  restartTimer: ReturnType<typeof setTimeout> | null
+  stableTimer: ReturnType<typeof setTimeout> | null
+  /** Serializes start and stop of this plugin. */
+  lifecycle: Promise<void>
+  actions: Map<string, Promise<void>>
+  /** Effective config last sent to the process. */
+  sentConfig: string
+}
+
+/**
+ * Plugin host (docs/features/plugin-system/spec.md): discovery, one
+ * long-lived JSON-RPC process per enabled plugin, restart with backoff,
+ * configuration, views and action routing.
+ */
+export class PluginService {
+  private readonly runtimes = new Map<string, Runtime>()
+  private readonly listeners = new Set<(event: PluginsChangedEvent) => void>()
+  private visible = false
+  private shuttingDown = false
+  private wslCache: { at: number; names: Promise<string[]> } | null = null
+  private activeProjectId: string | null
+  /** The folder `install` validated, waiting for the trust confirmation (rule 25). */
+  private pendingInstall: { token: string; source: string; id: string } | null = null
+  /** Parsed `project.plugins:*` rows for list(); cleared on every write to them. */
+  private projectEnablementCache: Array<{
+    projectId: string
+    overrides: StoredProjectOverrides | null
+  }> | null = null
+  /** Serializes install, remove and reload, which rewrite the plugin registry. */
+  private registry: Promise<unknown> = Promise.resolve()
+  private readonly spawn: SpawnFn
+  private readonly killTree: KillTreeFn
+  private readonly platform: NodeJS.Platform
+  private readonly now: () => number
+
+  constructor(private readonly deps: PluginServiceDeps) {
+    this.spawn = deps.spawn ?? nodeSpawn
+    this.killTree = deps.killTree ?? ((child) => killPluginTree(child))
+    this.platform = deps.platform ?? process.platform
+    this.now = deps.now ?? Date.now
+    this.activeProjectId = deps.activeProjectId ?? null
+  }
+
+  /** Discovers plugins and starts every enabled valid one (spec rule 6). */
+  startAll(): void {
+    for (const plugin of discoverPlugins(this.deps.userPluginsDir, this.deps.bundledDirectories)) {
+      this.runtimes.set(plugin.id, this.newRuntime(plugin))
+      if (plugin.status !== 'ok') this.log(`${plugin.id}: ${plugin.error}`)
+    }
+    // Corrupt stored settings show as an error on each plugin, not an app start failure.
+    const stateError = this.stateError()
+    if (stateError) {
+      this.log(stateError)
+      this.emit()
+      return
+    }
+    for (const runtime of this.runtimes.values())
+      if (runtime.plugin.status === 'ok' && this.isEnabled(runtime)) this.queueStart(runtime)
+    this.emit()
+  }
+
+  list(): PluginInfo[] {
+    let state: StoredPluginsState = {}
+    let stateError: string | null = null
+    try {
+      state = this.readState()
+    } catch (error) {
+      stateError = (error as Error).message
+    }
+    const projects = this.projectEnablementSource()
+    return [...this.runtimes.values()].map((runtime) => {
+      const info = this.info(runtime, state, projects)
+      if (!stateError || runtime.plugin.status !== 'ok') return info
+      return { ...info, status: 'error', error: stateError, view: null }
+    })
+  }
+
+  onChanged(callback: (event: PluginsChangedEvent) => void): Unsubscribe {
+    this.listeners.add(callback)
+    return () => this.listeners.delete(callback)
+  }
+
+  async setEnabled(pluginId: string, enabled: boolean): Promise<void> {
+    const runtime = this.runnable(pluginId, IPC_CHANNEL.pluginsSetEnabled)
+    this.updateStored(runtime, (stored) => ({ ...stored, enabled }))
+    if (enabled) runtime.crashTimes = []
+    // A project `On` override keeps the process for the active project (rule 23).
+    if (this.isEnabled(runtime)) {
+      if (runtime.phase === 'stopped' || runtime.phase === 'crashed') this.queueStart(runtime)
+    } else {
+      await this.queueStop(runtime)
+    }
+    this.emit()
+  }
+
+  /** `Restart` in settings: stop, reset the crash counter, start (spec rule 9). */
+  async restart(pluginId: string): Promise<void> {
+    const runtime = this.runnable(pluginId, IPC_CHANNEL.pluginsRestart)
+    if (!this.isEnabled(runtime))
+      throw new AppError(
+        'validation',
+        'Enable the plugin before restarting it.',
+        IPC_CHANNEL.pluginsRestart,
+      )
+    runtime.crashTimes = []
+    await this.queueStop(runtime)
+    await this.queueStart(runtime)
+  }
+
+  saveConfig(pluginId: string, input: PluginConfigInput): void {
+    const channel = IPC_CHANNEL.pluginsSaveConfig
+    const runtime = this.runnable(pluginId, channel)
+    const schema = runtime.plugin.manifest?.configSchema ?? []
+    const state = this.readState()
+    const previous = state[settingsKey(runtime.plugin)]?.config ?? {}
+    const config = buildStoredConfig(schema, input, previous, this.deps.safeStorage, channel)
+    this.updateStored(runtime, (stored) => ({ ...stored, config }))
+    this.sendConfigIfChanged(runtime)
+    this.emit()
+  }
+
+  /** `Display in` (spec rule 21). Only slots the manifest offers; no restart. */
+  saveSlots(pluginId: string, slots: PluginSlot[]): void {
+    const channel = IPC_CHANNEL.pluginsSaveSlots
+    const runtime = this.runnable(pluginId, channel)
+    const offered = runtime.plugin.manifest?.slots ?? []
+    const rejected = slots.find((slot) => !offered.includes(slot))
+    if (rejected !== undefined)
+      throw new AppError(
+        'validation',
+        `This plugin cannot be shown in ${PLUGIN_SLOT_LABEL[rejected]}.`,
+        channel,
+      )
+    this.updateStored(runtime, (stored) => ({ ...stored, slots: [...new Set(slots)] }))
+    this.emit()
+  }
+
+  async invokeAction(pluginId: string, actionId: string, targetId: string): Promise<void> {
+    const channel = IPC_CHANNEL.pluginsInvokeAction
+    const runtime = this.runtimes.get(pluginId)
+    if (runtime?.phase !== 'running' || !runtime.connection || !runtime.initialized)
+      throw new AppError('conflict', 'The plugin is not running.', channel)
+    // Spec rule 20: only an action present in the current view reaches the plugin.
+    if (!viewHasAction(runtime.view, actionId, targetId))
+      throw new AppError('validation', 'This action is not in the current plugin view.', channel)
+    const key = `${actionId}\u0000${targetId}`
+    const inFlight = runtime.actions.get(key)
+    if (inFlight) return inFlight
+    const connection = runtime.connection
+    const call = connection
+      .request('action/invoke', { actionId, targetId }, PLUGIN_ACTION_DEADLINE_MS)
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          if (error instanceof PluginRpcError)
+            throw new AppError(
+              'adapter',
+              error.rpc.message.slice(0, ACTION_ERROR_MAX) || 'Action failed.',
+              channel,
+            )
+          if (error instanceof AppError && error.code === 'timeout')
+            throw new AppError(
+              'timeout',
+              'The plugin did not finish the action within 60 s.',
+              channel,
+            )
+          throw new AppError(
+            'protocol',
+            'The plugin stopped before it finished the action.',
+            channel,
+          )
+        },
+      )
+      .finally(() => runtime.actions.delete(key))
+    runtime.actions.set(key, call)
+    return call
+  }
+
+  async openLink(pluginId: string, href: string): Promise<void> {
+    const runtime = this.runtimes.get(pluginId)
+    // Spec rule 19: validated again in main; only a link of the current view opens.
+    if (!runtime || !viewHasLink(runtime.view, href))
+      throw new AppError(
+        'validation',
+        'This link is not in the current plugin view.',
+        IPC_CHANNEL.pluginsOpenLink,
+      )
+    await this.deps.openExternal(href)
+  }
+
+  /** `environment` field options (spec rule 27). */
+  async environmentOptions(): Promise<PluginEnvironmentOption[]> {
+    if (this.platform !== 'win32') return [{ value: 'local', label: 'This computer' }]
+    const names = await this.wslDistributions()
+    return [
+      { value: 'local', label: 'Windows' },
+      ...names.map((name) => ({ value: `wsl:${name}`, label: `WSL: ${name}` })),
+    ]
+  }
+
+  /**
+   * `Install plugin…` step 1 (spec rule 25): folder picker in main, then
+   * validation. Nothing is copied until `confirmInstall` with the token.
+   */
+  async install(): Promise<PluginInstallPreview> {
+    const channel = IPC_CHANNEL.pluginsInstall
+    if (!this.deps.pickFolder)
+      throw new AppError('unsupported', 'Installing plugins is not available.', channel)
+    const folder = await this.deps.pickFolder()
+    if (folder === null) return { status: 'canceled' }
+    // The real path: a symlinked folder is copied as its content, and the
+    // plugins-folder check sees where it really points.
+    const source = canonicalFolder(folder, channel)
+    const plugin = this.readInstallable(source, channel)
+    this.checkInstallTarget(plugin.id, channel)
+    const current = this.runtimes.get(plugin.id)
+    const replaces =
+      current && current.plugin.source !== 'bundled'
+        ? { name: current.plugin.name, version: current.plugin.version }
+        : null
+    const token = randomUUID()
+    this.pendingInstall = { token, source, id: plugin.id }
+    return {
+      status: 'confirm',
+      token,
+      id: plugin.id,
+      name: plugin.name,
+      version: plugin.version,
+      replaces,
+      overridesBundled:
+        current?.plugin.source === 'bundled' || current?.plugin.source === 'overridesBundled',
+    }
+  }
+
+  /**
+   * `Install plugin…` step 2, after the trust confirmation: copies the folder
+   * to `<userData>/plugins/<id>`, replacing a user plugin with that id after
+   * stopping it. The new plugin appears disabled.
+   */
+  confirmInstall(token: string): Promise<void> {
+    return this.serial(async () => {
+      const channel = IPC_CHANNEL.pluginsConfirmInstall
+      const pending = this.pendingInstall
+      if (pending?.token !== token)
+        throw new AppError(
+          'conflict',
+          'This install is no longer pending. Choose the plugin folder again.',
+          channel,
+        )
+      this.pendingInstall = null
+      // The folder may have changed since the preview; validate it again.
+      const plugin = this.readInstallable(pending.source, channel)
+      if (plugin.id !== pending.id || canonicalFolder(pending.source, channel) !== pending.source)
+        throw new AppError(
+          'conflict',
+          'The plugin folder changed after it was chosen. Choose it again.',
+          channel,
+        )
+      // A folder that appeared at the target since the preview is never deleted.
+      this.checkInstallTarget(plugin.id, channel)
+      // Validate stored settings before the first file change.
+      this.readState()
+      this.readProjectEntries(channel)
+      const userDir = resolve(this.deps.userPluginsDir)
+      const target = join(userDir, plugin.id)
+      // Dot folders are never discovered (rule 2).
+      const staging = join(userDir, `.install-${token}`)
+      const backup = join(userDir, `.backup-${token}`)
+      const key = settingsKey({ id: plugin.id, source: 'user' })
+      const replaced = this.runtimes.get(plugin.id)
+      // checkInstallTarget left the target free or the replaced plugin's folder.
+      const replacedDir =
+        replaced && replaced.plugin.source !== 'bundled' ? resolve(replaced.plugin.directory) : null
+      mkdirSync(userDir, { recursive: true })
+      try {
+        let backedUp = false
+        let installed = false
+        // The step a failure names in its message.
+        let step = 'copy the plugin'
+        try {
+          // verbatimSymlinks: relative links inside the plugin stay relative.
+          cpSync(pending.source, staging, { recursive: true, verbatimSymlinks: true })
+          if (replaced && replacedDir !== null) {
+            await this.queueStop(replaced)
+            step = 'move the old version aside'
+            renameSync(replacedDir, backup)
+            backedUp = true
+          }
+          step = 'move the new version into place'
+          renameSync(staging, target)
+          installed = true
+          step = 'save the plugin settings'
+          // New code never runs until the user enables it (rule 25). Read
+          // again: settings saved while the old process stopped stay.
+          const state = this.readState()
+          state[key] = { ...state[key], enabled: false }
+          this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
+          this.deleteProjectOverrides(key, channel)
+        } catch (error) {
+          // A failed install leaves the replaced plugin as it was.
+          try {
+            if (installed) renameSync(target, staging)
+            if (backedUp && replacedDir !== null) renameSync(backup, replacedDir)
+          } catch (restoreError) {
+            this.log(
+              `${plugin.id}: cannot restore the replaced plugin from ${backup}: ${(restoreError as Error).message}`,
+            )
+          }
+          throw new AppError(
+            'io',
+            `Cannot ${step}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+            channel,
+          )
+        } finally {
+          rmSync(staging, { recursive: true, force: true })
+        }
+        if (backedUp) {
+          try {
+            rmSync(backup, { recursive: true, force: true })
+          } catch (error) {
+            // The plugin is installed; the dot folder is never discovered.
+            this.log(`${plugin.id}: cannot delete ${backup}: ${(error as Error).message}`)
+          }
+        }
+      } finally {
+        // A stopped runtime never stays `Starting` after a failed file change.
+        await this.rescan()
+      }
+    })
+  }
+
+  /**
+   * `Remove` (spec rule 26): user plugins only. Stops the process, moves the
+   * directory aside, deletes the plugin's stored settings, then the moved
+   * folder; a bundled plugin it overrode comes back with its own settings.
+   */
+  remove(pluginId: string): Promise<void> {
+    return this.serial(async () => {
+      const channel = IPC_CHANNEL.pluginsRemove
+      const runtime = this.runtimes.get(pluginId)
+      if (!runtime) throw new AppError('not_found', 'Plugin not found.', channel)
+      const { plugin } = runtime
+      const directory = resolve(plugin.directory)
+      if (plugin.source === 'bundled' || dirname(directory) !== resolve(this.deps.userPluginsDir))
+        throw new AppError('validation', 'Only user plugins can be removed.', channel)
+      // Validate every settings value before the first change; corrupt ones fail here.
+      const key = plugin.manifest ? settingsKey(plugin) : null
+      if (key) {
+        this.readState()
+        this.readProjectEntries(channel)
+      }
+      await this.queueStop(runtime)
+      // Dot folders are never discovered (rule 2): a failed delete of the
+      // moved folder never leaves a half-deleted plugin that starts again.
+      const trash = join(dirname(directory), `.remove-${randomUUID()}`)
+      try {
+        try {
+          renameSync(directory, trash)
+        } catch (error) {
+          throw new AppError(
+            'io',
+            `Cannot delete the plugin folder: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+            channel,
+          )
+        }
+        if (key) {
+          // Read again: settings other plugins saved while this one stopped stay.
+          const state = this.readState()
+          delete state[key]
+          this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
+          this.deleteProjectOverrides(key, channel)
+        }
+        try {
+          rmSync(trash, { recursive: true, force: true })
+        } catch (error) {
+          // The plugin is removed; the dot folder is never discovered.
+          this.log(`${plugin.id}: cannot delete ${trash}: ${(error as Error).message}`)
+        }
+      } finally {
+        // A stopped runtime never stays `Starting` after a failed delete.
+        await this.rescan()
+      }
+    })
+  }
+
+  /** `Reload plugins` (spec rule 26). */
+  reload(): Promise<void> {
+    return this.serial(() => this.rescan())
+  }
+
+  /**
+   * The project whose overrides apply (spec rule 23). A change sends
+   * `config/changed` when the effective configuration changes and shows or
+   * hides views; `Off` keeps the process running.
+   */
+  setActiveProject(projectId: string | null): void {
+    // The renderer reports only after its startup hydration settled, so the
+    // first report is the real selection.
+    if (projectId === this.activeProjectId) return
+    this.activeProjectId = projectId
+    for (const runtime of this.runtimes.values()) {
+      if (!runtime.plugin.manifest?.projectScoped) continue
+      this.applyEnablement(runtime)
+      this.sendConfigIfChanged(runtime)
+    }
+    this.emit()
+  }
+
+  /** Overrides of every runnable `projectScoped` plugin for one project, by plugin id. */
+  projectOverrides(projectId: string): Record<string, PluginProjectOverride> {
+    const overrides = this.readProjectOverrides(projectId, IPC_CHANNEL.pluginsProjectOverrides)
+    const result: Record<string, PluginProjectOverride> = {}
+    for (const runtime of this.runtimes.values()) {
+      const manifest = runtime.plugin.manifest
+      if (runtime.plugin.status !== 'ok' || !manifest?.projectScoped) continue
+      const stored = overrides[settingsKey(runtime.plugin)]
+      result[runtime.plugin.id] = {
+        enabled: overrideEnablement(stored),
+        ...rendererConfig(overridableSchema(manifest.configSchema), stored?.config ?? {}),
+      }
+    }
+    return result
+  }
+
+  /** Saves one plugin's overrides for one project after validation (spec rules 23-24). */
+  saveProjectOverrides(
+    projectId: string,
+    pluginId: string,
+    input: PluginProjectOverrideInput,
+  ): void {
+    const channel = IPC_CHANNEL.pluginsSaveProjectOverrides
+    if (this.deps.projectExists && !this.deps.projectExists(projectId))
+      throw new AppError('not_found', 'Project not found.', channel)
+    const runtime = this.runnable(pluginId, channel)
+    const manifest = runtime.plugin.manifest
+    if (!manifest?.projectScoped)
+      throw new AppError('validation', 'This plugin has no project settings.', channel)
+    const overrides = this.readProjectOverrides(projectId, channel)
+    const key = settingsKey(runtime.plugin)
+    const config = buildStoredConfig(
+      overridableSchema(manifest.configSchema),
+      input.config,
+      overrides[key]?.config ?? {},
+      this.deps.safeStorage,
+      channel,
+    )
+    if (input.enabled === 'inherit' && Object.keys(config).length === 0) delete overrides[key]
+    else overrides[key] = { enabled: input.enabled, config }
+    this.projectEnablementCache = null
+    if (Object.keys(overrides).length === 0) this.deps.state.delete(projectPluginsKey(projectId))
+    else this.deps.state.set(projectPluginsKey(projectId), JSON.stringify(overrides))
+    if (projectId === this.activeProjectId) {
+      this.applyEnablement(runtime)
+      this.sendConfigIfChanged(runtime)
+    }
+    this.emit()
+  }
+
+  /** Window visibility (spec rule 10). The process keeps running. */
+  setVisible(visible: boolean): void {
+    if (visible === this.visible) return
+    this.visible = visible
+    for (const runtime of this.runtimes.values())
+      if (runtime.initialized) runtime.connection?.notify('visibility/changed', { visible })
+  }
+
+  /** App quit: stop every plugin in parallel (spec rule 8); never rejects. */
+  async shutdown(): Promise<void> {
+    this.shuttingDown = true
+    await Promise.all(
+      [...this.runtimes.values()].map((runtime) => this.queueStop(runtime).catch(() => undefined)),
+    )
+  }
+
+  // -------------------------------------------------------------------------
+
+  private newRuntime(plugin: DiscoveredPlugin): Runtime {
+    return {
+      plugin,
+      phase: 'stopped',
+      connection: null,
+      exec: null,
+      generation: 0,
+      initialized: false,
+      view: null,
+      viewError: null,
+      pluginError: null,
+      lastError: null,
+      stderrTail: '',
+      crashTimes: [],
+      restartTimer: null,
+      stableTimer: null,
+      lifecycle: Promise.resolve(),
+      actions: new Map(),
+      sentConfig: '',
+    }
+  }
+
+  private log(message: string): void {
+    ;(this.deps.log ?? ((text: string) => console.error(text)))(`[plugins] ${message}`)
+  }
+
+  private serial<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.registry.then(operation)
+    this.registry = result.catch(() => undefined)
+    return result
+  }
+
+  /**
+   * `<userData>/plugins/<id>` must be free or hold the user plugin the
+   * install replaces (spec rule 25): the trust dialog names only that plugin,
+   * so any other folder there is never deleted.
+   */
+  private checkInstallTarget(id: string, channel: string): void {
+    const target = join(resolve(this.deps.userPluginsDir), id)
+    if (!pathExists(target)) return
+    const replaced = this.runtimes.get(id)
+    if (
+      replaced &&
+      replaced.plugin.source !== 'bundled' &&
+      resolve(replaced.plugin.directory) === target &&
+      !lstatSync(target).isSymbolicLink()
+    )
+      return
+    throw new AppError(
+      'conflict',
+      `A folder named "${id}" already exists in the NeKode plugins folder. Move or remove it first.`,
+      channel,
+    )
+  }
+
+  /** Validates a folder chosen for install (spec rule 25); nothing is copied here. */
+  private readInstallable(source: string, channel: string): DiscoveredPlugin {
+    const userDir = canonicalPath(this.deps.userPluginsDir)
+    if (isWithin(source, userDir) || isWithin(userDir, source))
+      throw new AppError(
+        'validation',
+        'Choose a plugin folder outside the NeKode plugins folder.',
+        channel,
+      )
+    if (!existsSync(join(source, PLUGIN_MANIFEST_FILE)))
+      throw new AppError('validation', `The chosen folder has no ${PLUGIN_MANIFEST_FILE}.`, channel)
+    const plugin = readPluginDirectory(source, 'user', false)
+    if (plugin.status !== 'ok' || !plugin.manifest)
+      throw new AppError('validation', plugin.error ?? 'Invalid plugin.json.', channel)
+    return plugin
+  }
+
+  /**
+   * Rediscovers both plugin directories (spec rule 26): unchanged plugins
+   * keep running, removed or changed ones stop first, then new enabled ones
+   * start.
+   */
+  private async rescan(): Promise<void> {
+    if (this.shuttingDown) return
+    this.projectEnablementCache = null
+    const previous = this.runtimes
+    const next = new Map<string, Runtime>()
+    const replaced: Runtime[] = []
+    for (const plugin of discoverPlugins(this.deps.userPluginsDir, this.deps.bundledDirectories)) {
+      const current = previous.get(plugin.id)
+      if (current && samePlugin(current.plugin, plugin)) {
+        next.set(plugin.id, current)
+        continue
+      }
+      if (current) replaced.push(current)
+      next.set(plugin.id, this.newRuntime(plugin))
+      if (plugin.status !== 'ok') this.log(`${plugin.id}: ${plugin.error}`)
+    }
+    for (const [id, runtime] of previous) if (!next.has(id)) replaced.push(runtime)
+    this.runtimes.clear()
+    for (const [id, runtime] of next) this.runtimes.set(id, runtime)
+    await Promise.all(replaced.map((runtime) => this.queueStop(runtime).catch(() => undefined)))
+    if (!this.stateError())
+      for (const runtime of this.runtimes.values())
+        if (
+          runtime.plugin.status === 'ok' &&
+          runtime.phase === 'stopped' &&
+          this.isEnabled(runtime)
+        )
+          void this.queueStart(runtime)
+    this.emit()
+  }
+
+  private parseProjectEntry(raw: string | null, channel?: string): StoredProjectOverrides {
+    try {
+      return parseProjectOverrides(raw)
+    } catch (error) {
+      throw new AppError(
+        'config',
+        `Stored project plugin settings are corrupt: ${(error as Error).message}`,
+        channel,
+      )
+    }
+  }
+
+  /** Every stored project override value, parsed; a corrupt one fails. */
+  private readProjectEntries(
+    channel: string,
+  ): Array<{ key: string; overrides: StoredProjectOverrides }> {
+    return this.deps.state.listPrefix(PROJECT_PLUGINS_KEY_PREFIX).map((entry) => ({
+      key: entry.key,
+      overrides: this.parseProjectEntry(entry.value, channel),
+    }))
+  }
+
+  /** Deletes one plugin's overrides in every project; reads every value before the first write. */
+  private deleteProjectOverrides(key: string, channel: string): void {
+    for (const project of this.readProjectEntries(channel)) {
+      if (!(key in project.overrides)) continue
+      this.projectEnablementCache = null
+      delete project.overrides[key]
+      if (Object.keys(project.overrides).length === 0) this.deps.state.delete(project.key)
+      else this.deps.state.set(project.key, JSON.stringify(project.overrides))
+    }
+  }
+
+  /**
+   * Every project's overrides for `PluginInfo.projectEnablement`, by project
+   * id, cached until a write to them. A corrupt value is null: its project
+   * hides the plugin's views and a project `On` does not apply (info,
+   * isEnabled), and info() reports it for the active project.
+   */
+  private projectEnablementSource(): Array<{
+    projectId: string
+    overrides: StoredProjectOverrides | null
+  }> {
+    this.projectEnablementCache ??= this.deps.state
+      .listPrefix(PROJECT_PLUGINS_KEY_PREFIX)
+      .map((entry) => {
+        let overrides: StoredProjectOverrides | null
+        try {
+          overrides = parseProjectOverrides(entry.value)
+        } catch {
+          overrides = null
+        }
+        return { projectId: entry.key.slice(PROJECT_PLUGINS_KEY_PREFIX.length), overrides }
+      })
+    return this.projectEnablementCache
+  }
+
+  private readProjectOverrides(projectId: string, channel?: string): StoredProjectOverrides {
+    return this.parseProjectEntry(this.deps.state.get(projectPluginsKey(projectId)), channel)
+  }
+
+  /** The active project's stored override of a `projectScoped` plugin. */
+  private activeOverride(runtime: Runtime): StoredProjectOverride | undefined {
+    if (!runtime.plugin.manifest?.projectScoped || this.activeProjectId === null) return undefined
+    return this.readProjectOverrides(this.activeProjectId)[settingsKey(runtime.plugin)]
+  }
+
+  /** Starts or stops the process to match the effective enablement (rules 6, 23). */
+  private applyEnablement(runtime: Runtime): void {
+    if (runtime.plugin.status !== 'ok') return
+    let enabled: boolean
+    try {
+      enabled = this.isEnabled(runtime)
+    } catch (error) {
+      this.log(`${runtime.plugin.id}: ${(error as Error).message}`)
+      return
+    }
+    if (enabled && runtime.phase === 'stopped') void this.queueStart(runtime)
+    else if (!enabled && runtime.phase !== 'stopped') void this.queueStop(runtime)
+  }
+
+  private runnable(pluginId: string, channel: string): Runtime {
+    const runtime = this.runtimes.get(pluginId)
+    if (!runtime) throw new AppError('not_found', 'Plugin not found.', channel)
+    if (runtime.plugin.status !== 'ok' || !runtime.plugin.manifest)
+      throw new AppError('validation', 'This plugin cannot run. Fix its manifest first.', channel)
+    return runtime
+  }
+
+  private readState(): StoredPluginsState {
+    try {
+      return parseStoredState(this.deps.state.get(PLUGINS_STATE_KEY))
+    } catch (error) {
+      throw new AppError(
+        'config',
+        `Stored plugin settings are corrupt: ${(error as Error).message}`,
+      )
+    }
+  }
+
+  /** The corrupt stored settings message, or null when they read. */
+  private stateError(): string | null {
+    try {
+      this.readState()
+      return null
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+
+  private updateStored(
+    runtime: Runtime,
+    update: (stored: StoredPluginSettings) => StoredPluginSettings,
+  ): void {
+    const state = this.readState()
+    const key = settingsKey(runtime.plugin)
+    state[key] = update(state[key] ?? {})
+    this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
+  }
+
+  /**
+   * Whether the process should run: enabled globally, or `On` for the active
+   * project (spec rule 23). `Off` only hides views; the process keeps running.
+   */
+  private isEnabled(runtime: Runtime): boolean {
+    if (storedEnabled(this.readState()[settingsKey(runtime.plugin)], runtime.plugin)) return true
+    try {
+      return overrideEnablement(this.activeOverride(runtime)) === 'on'
+    } catch {
+      // info() reports the corrupt project value on the plugin; the global value applies.
+      return false
+    }
+  }
+
+  private status(runtime: Runtime, enabled: boolean): PluginStatus {
+    const { status } = runtime.plugin
+    if (status !== 'ok') return status
+    if (!enabled) return 'disabled'
+    switch (runtime.phase) {
+      case 'crashed':
+        return 'crashed'
+      case 'backoff':
+        return 'error'
+      case 'running':
+        return runtime.viewError || runtime.pluginError ? 'error' : 'running'
+      default:
+        return 'starting'
+    }
+  }
+
+  private info(
+    runtime: Runtime,
+    state: StoredPluginsState,
+    projects: ReturnType<PluginService['projectEnablementSource']>,
+  ): PluginInfo {
+    const { plugin } = runtime
+    const stored = state[settingsKey(plugin)]
+    const enabled = plugin.status === 'ok' && storedEnabled(stored, plugin)
+    const schema = plugin.manifest?.configSchema ?? []
+    const { config, secretsSet } = rendererConfig(schema, stored?.config ?? {})
+    let projectEnablement = overrideEnablement(undefined)
+    let projectError: string | null = null
+    try {
+      projectEnablement = overrideEnablement(this.activeOverride(runtime))
+    } catch (error) {
+      projectError = (error as Error).message
+    }
+    const projectEnablements: Record<string, 'on' | 'off'> = {}
+    if (plugin.status === 'ok' && plugin.manifest?.projectScoped)
+      for (const project of projects) {
+        const enablement =
+          project.overrides === null
+            ? 'off'
+            : overrideEnablement(project.overrides[settingsKey(plugin)])
+        if (enablement !== 'inherit') projectEnablements[project.projectId] = enablement
+      }
+    const running = plugin.status === 'ok' && (enabled || projectEnablement === 'on')
+    const shown = running && projectEnablement !== 'off' && projectError === null
+    return {
+      id: plugin.id,
+      name: plugin.name,
+      version: plugin.version,
+      description: plugin.manifest?.description ?? null,
+      source: plugin.source,
+      status: this.status(runtime, running),
+      error:
+        plugin.error ??
+        projectError ??
+        (runtime.viewError ? `Invalid view: ${runtime.viewError}` : null) ??
+        runtime.pluginError ??
+        runtime.lastError,
+      stderrTail: runtime.stderrTail,
+      enabled,
+      slots: plugin.manifest?.slots ?? [],
+      displaySlots: storedSlots(stored, plugin),
+      configSchema: schema,
+      config,
+      secretsSet,
+      projectScoped: plugin.manifest?.projectScoped ?? false,
+      shown,
+      projectEnablement: projectEnablements,
+      view: shown && runtime.phase === 'running' ? runtime.view : null,
+    }
+  }
+
+  private emit(): void {
+    if (this.listeners.size === 0) return
+    let event: PluginsChangedEvent
+    try {
+      event = { plugins: this.list() }
+    } catch (error) {
+      this.log(`cannot publish plugin state: ${(error as Error).message}`)
+      return
+    }
+    for (const listener of this.listeners) listener(event)
+  }
+
+  private queueStart(runtime: Runtime): Promise<void> {
+    runtime.lifecycle = runtime.lifecycle.then(() => {
+      if (!this.shuttingDown && this.isEnabled(runtime) && !runtime.connection) this.start(runtime)
+    })
+    return runtime.lifecycle
+  }
+
+  private queueStop(runtime: Runtime): Promise<void> {
+    runtime.lifecycle = runtime.lifecycle.then(() => this.stop(runtime))
+    return runtime.lifecycle
+  }
+
+  private clearTimers(runtime: Runtime): void {
+    if (runtime.restartTimer) clearTimeout(runtime.restartTimer)
+    if (runtime.stableTimer) clearTimeout(runtime.stableTimer)
+    runtime.restartTimer = null
+    runtime.stableTimer = null
+  }
+
+  private async stop(runtime: Runtime): Promise<void> {
+    runtime.generation++
+    this.clearTimers(runtime)
+    const { connection, exec, initialized } = runtime
+    runtime.connection = null
+    runtime.exec = null
+    runtime.initialized = false
+    runtime.phase = 'stopped'
+    runtime.view = null
+    runtime.viewError = null
+    runtime.pluginError = null
+    this.emit()
+    exec?.dispose()
+    if (connection) await connection.stop(initialized)
+  }
+
+  private start(runtime: Runtime): void {
+    const { plugin } = runtime
+    const manifest = plugin.manifest
+    if (!manifest) return
+    const generation = ++runtime.generation
+    this.clearTimers(runtime)
+    runtime.phase = 'starting'
+    runtime.initialized = false
+    runtime.view = null
+    runtime.viewError = null
+    runtime.pluginError = null
+    runtime.stderrTail = ''
+    let config: Record<string, PluginConfigValue>
+    try {
+      config = this.effective(runtime)
+    } catch (error) {
+      this.crash(runtime, generation, (error as Error).message)
+      return
+    }
+    const env = { ...process.env }
+    for (const key of Object.keys(env))
+      if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[key]
+    // Bundled `node` plugins run on the NeKode executable in Node mode.
+    if (plugin.bundled && manifest.invocation.command === 'node') env.ELECTRON_RUN_AS_NODE = '1'
+    const current = () => runtime.generation === generation
+    let connection: PluginConnection
+    try {
+      connection = new PluginConnection(
+        plugin.command,
+        plugin.args,
+        { cwd: plugin.directory, env },
+        {
+          onRequest: (method, params) => this.onRequest(runtime, generation, method, params),
+          onNotification: (method, params) => {
+            if (current()) this.onNotification(runtime, method, params)
+          },
+          onProtocolError: (message) =>
+            this.crash(runtime, generation, `Protocol error: ${message}`),
+          onExit: (description) => this.crash(runtime, generation, description),
+          onStderr: (tail) => {
+            if (!current()) return
+            runtime.stderrTail = tail
+            this.emit()
+          },
+        },
+        this.spawn,
+        this.killTree,
+      )
+    } catch (error) {
+      this.crash(runtime, generation, `Cannot start the plugin: ${(error as Error).message}`)
+      return
+    }
+    runtime.connection = connection
+    runtime.exec = new HostExecRunner({
+      spawn: this.spawn,
+      killTree: this.killTree,
+      platform: this.platform,
+      listDistributions: () => this.wslDistributions(),
+    })
+    runtime.sentConfig = JSON.stringify(config)
+    this.emit()
+    const sentVisible = this.visible
+    connection
+      .request(
+        'initialize',
+        {
+          apiVersion: manifest.apiVersion,
+          host: { ...this.deps.host, platform: this.platform },
+          config,
+          visible: sentVisible,
+        },
+        PLUGIN_INITIALIZE_DEADLINE_MS,
+        // Synchronous: a message right after the answer in the same chunk is valid.
+        (result) => {
+          if (!current()) return
+          const answered = (result as { apiVersion?: unknown } | null)?.apiVersion
+          if (
+            answered !== manifest.apiVersion ||
+            !PLUGIN_API_VERSIONS.includes(answered as number)
+          ) {
+            this.crash(
+              runtime,
+              generation,
+              `Protocol error: initialize answered apiVersion ${String(answered)}`,
+            )
+            return
+          }
+          runtime.initialized = true
+          connection.notify('initialized')
+          // A visibility change while initialize was in flight (spec rule 10).
+          if (this.visible !== sentVisible)
+            connection.notify('visibility/changed', { visible: this.visible })
+          runtime.phase = 'running'
+          runtime.lastError = null
+          // A run of 5 minutes without a crash resets the counter (spec rule 9).
+          runtime.stableTimer = setTimeout(() => {
+            runtime.crashTimes = []
+          }, PLUGIN_CRASH_WINDOW_MS)
+          // Configuration saved while initialize was in flight.
+          this.sendConfigIfChanged(runtime)
+          this.emit()
+        },
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => {
+          if (!current()) return
+          const message =
+            error instanceof AppError && error.code === 'timeout'
+              ? 'The plugin did not answer initialize within 10 s'
+              : error instanceof PluginRpcError
+                ? `initialize failed: ${error.rpc.message.slice(0, ACTION_ERROR_MAX)}`
+                : 'The plugin stopped during initialize'
+          this.crash(runtime, generation, message)
+        },
+      )
+  }
+
+  /** Unexpected exit, protocol error or missed initialize deadline (spec rule 9). */
+  private crash(runtime: Runtime, generation: number, message: string): void {
+    if (runtime.generation !== generation || this.shuttingDown) return
+    runtime.generation++
+    this.log(`${runtime.plugin.id}: ${message}`)
+    this.clearTimers(runtime)
+    runtime.connection?.kill()
+    runtime.exec?.dispose()
+    runtime.connection = null
+    runtime.exec = null
+    runtime.initialized = false
+    runtime.view = null
+    runtime.viewError = null
+    runtime.pluginError = null
+    const now = this.now()
+    runtime.crashTimes = [
+      ...runtime.crashTimes.filter((at) => now - at < PLUGIN_CRASH_WINDOW_MS),
+      now,
+    ]
+    if (runtime.crashTimes.length >= PLUGIN_CRASH_LIMIT) {
+      runtime.phase = 'crashed'
+      runtime.lastError = `${message}. Stopped after ${PLUGIN_CRASH_LIMIT} crashes; use Restart.`
+    } else {
+      const delay =
+        PLUGIN_RESTART_DELAYS_MS[
+          Math.min(runtime.crashTimes.length - 1, PLUGIN_RESTART_DELAYS_MS.length - 1)
+        ]
+      runtime.phase = 'backoff'
+      runtime.lastError = `${message}. Restarting in ${delay / 1000} s.`
+      runtime.restartTimer = setTimeout(() => {
+        runtime.restartTimer = null
+        if (runtime.phase === 'backoff') void this.queueStart(runtime)
+      }, delay)
+    }
+    this.emit()
+  }
+
+  private effective(runtime: Runtime): Record<string, PluginConfigValue> {
+    const schema = runtime.plugin.manifest?.configSchema ?? []
+    const stored = this.readState()[settingsKey(runtime.plugin)]?.config ?? {}
+    const override = this.activeOverride(runtime)?.config
+    return effectiveConfig(
+      schema,
+      mergeProjectConfig(schema, stored, override),
+      this.deps.safeStorage,
+    )
+  }
+
+  /** Spec rule 11: `config/changed` with the effective configuration, no restart. */
+  private sendConfigIfChanged(runtime: Runtime): void {
+    if (!runtime.initialized || !runtime.connection) return
+    let config: Record<string, PluginConfigValue>
+    try {
+      config = this.effective(runtime)
+    } catch (error) {
+      runtime.pluginError = (error as Error).message
+      return
+    }
+    const serialized = JSON.stringify(config)
+    if (serialized === runtime.sentConfig) return
+    runtime.sentConfig = serialized
+    runtime.connection.notify('config/changed', { config })
+  }
+
+  private onNotification(runtime: Runtime, method: string, params: unknown): void {
+    // Spec edge case: a plugin message before initialize completes is a protocol error.
+    if (!runtime.initialized) throw new Error(`${method} before initialize completed`)
+    const p = (params ?? {}) as Record<string, unknown>
+    if (method === 'view/update') {
+      try {
+        runtime.view = validateView(p.view)
+        runtime.viewError = null
+      } catch (error) {
+        if (!(error instanceof ViewError)) throw error
+        // Spec rule 18: the last valid view stays.
+        runtime.viewError = error.message
+        this.log(`${runtime.plugin.id}: invalid view: ${error.message}`)
+      }
+      this.emit()
+      return
+    }
+    if (method === 'status/error') {
+      if (p.message === null) runtime.pluginError = null
+      else if (typeof p.message === 'string') runtime.pluginError = p.message.slice(0, 500)
+      else throw new Error('status/error message must be a string or null')
+      this.emit()
+      return
+    }
+    throw new Error(`unknown notification ${method}`)
+  }
+
+  private async onRequest(
+    runtime: Runtime,
+    generation: number,
+    method: string,
+    params: unknown,
+  ): Promise<unknown> {
+    if (runtime.generation !== generation)
+      throw new RpcRequestError(-32603, 'The plugin is stopping.')
+    if (!runtime.initialized) {
+      this.crash(runtime, generation, `Protocol error: ${method} before initialize completed`)
+      throw new RpcRequestError(-32600, `${method} before initialize completed`)
+    }
+    if (method !== 'host/exec')
+      throw new RpcRequestError(RPC_METHOD_NOT_FOUND, `Unknown method ${method}`)
+    const exec = runtime.exec
+    if (!exec) throw new RpcRequestError(-32603, 'The plugin is stopping.')
+    return exec.run(parseExecParams(params))
+  }
+
+  private wslDistributions(): Promise<string[]> {
+    const now = this.now()
+    if (!this.wslCache || now - this.wslCache.at > WSL_LIST_CACHE_MS) {
+      const names = this.deps.listWslDistributions()
+      this.wslCache = { at: now, names }
+      names.catch(() => {
+        if (this.wslCache?.names === names) this.wslCache = null
+      })
+    }
+    return this.wslCache.names
+  }
+}
+
+/** The real path of a folder chosen for install; symlinks resolved. */
+function canonicalFolder(folder: string, channel: string): string {
+  try {
+    return realpathSync(resolve(folder))
+  } catch (error) {
+    throw new AppError(
+      'validation',
+      `Cannot read the chosen folder: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+      channel,
+    )
+  }
+}
+
+/** The real path when it exists, else the resolved path. */
+function canonicalPath(path: string): string {
+  const resolved = resolve(path)
+  return existsSync(resolved) ? realpathSync(resolved) : resolved
+}
+
+/** Whether anything, a dangling symlink included, sits at `path`. */
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path)
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+}
+
+function isWithin(path: string, parent: string): boolean {
+  const fromParent = relative(parent, path)
+  return fromParent === '' || (!fromParent.startsWith('..') && !isAbsolute(fromParent))
+}
+
+/** Same directory, source and manifest: a rescan keeps the running process. */
+function samePlugin(a: DiscoveredPlugin, b: DiscoveredPlugin): boolean {
+  return (
+    a.directory === b.directory &&
+    a.source === b.source &&
+    a.status === b.status &&
+    a.error === b.error &&
+    a.command === b.command &&
+    JSON.stringify(a.args) === JSON.stringify(b.args) &&
+    JSON.stringify(a.manifest) === JSON.stringify(b.manifest)
+  )
+}

@@ -1,5 +1,5 @@
 import { APP_STATE_KEY } from '@shared/ipc-contract'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { activateTab, KANBAN_TAB } from '../../components/tabs/tabs-session'
 import { errorMessage } from '../../lib/app-error-message'
@@ -16,7 +16,8 @@ function normalizeStoredId(value: string | null): string | null {
 /**
  * Startup hydration: real project list, persisted selection (dropped when it
  * no longer matches existing records), region sizes, layout mode, panel open
- * flags, and bottom panel visibility.
+ * flags, and bottom panel visibility. Returns whether hydration settled
+ * (success or failure), so the selection is final from then on.
  */
 export function useWorkspaceHydration(
   runtime: WorkspaceRuntime,
@@ -30,7 +31,8 @@ export function useWorkspaceHydration(
       savedRightOpen: string | null,
     ) => void
   },
-): void {
+): boolean {
+  const [settled, setSettled] = useState(false)
   const { app, setNotice, removedProjectIdsRef, removedChatIdsRef, chatsByProjectRef } = runtime
   const { applyChatsUpdate } = runtime
   const { restoreRegionSizes, restoreBottomOpen, restoreWorkspaceLayout } = restore
@@ -131,6 +133,10 @@ export function useWorkspaceHydration(
         if (!cancelled) {
           setNotice(errorMessage(error, 'Failed to restore the workspace state.'))
         }
+      } finally {
+        if (!cancelled) {
+          setSettled(true)
+        }
       }
     }
 
@@ -155,4 +161,5 @@ export function useWorkspaceHydration(
     setProjects,
     updateTabsSession,
   ])
+  return settled
 }

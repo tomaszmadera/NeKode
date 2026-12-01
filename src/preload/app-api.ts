@@ -8,6 +8,13 @@ import {
   isDictationResult,
   type SttProviderSummary,
 } from '@shared/contracts/dictation-contract'
+import {
+  isPluginsChangedEvent,
+  type PluginEnvironmentOption,
+  type PluginInfo,
+  type PluginInstallPreview,
+  type PluginProjectOverride,
+} from '@shared/contracts/plugins-contract'
 import { isResumeSourcesChanged } from '@shared/contracts/resume-sources-contract'
 import type {
   ActionControl,
@@ -91,6 +98,39 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       latest: () => invoke(IPC_CHANNEL.appUpdateLatest),
       download: () => invoke(IPC_CHANNEL.appUpdateDownload),
       launch: () => invoke(IPC_CHANNEL.appUpdateLaunch),
+    },
+    plugins: {
+      list: () => invoke<PluginInfo[]>(IPC_CHANNEL.pluginsList),
+      setEnabled: (pluginId, enabled) =>
+        invoke<void>(IPC_CHANNEL.pluginsSetEnabled, pluginId, enabled),
+      restart: (pluginId) => invoke<void>(IPC_CHANNEL.pluginsRestart, pluginId),
+      saveConfig: (pluginId, config) =>
+        invoke<void>(IPC_CHANNEL.pluginsSaveConfig, pluginId, config),
+      saveSlots: (pluginId, slots) => invoke<void>(IPC_CHANNEL.pluginsSaveSlots, pluginId, slots),
+      invokeAction: (pluginId, actionId, targetId) =>
+        invoke<void>(IPC_CHANNEL.pluginsInvokeAction, pluginId, actionId, targetId),
+      openLink: (pluginId, href) => invoke<void>(IPC_CHANNEL.pluginsOpenLink, pluginId, href),
+      environmentOptions: () =>
+        invoke<PluginEnvironmentOption[]>(IPC_CHANNEL.pluginsEnvironmentOptions),
+      install: () => invoke<PluginInstallPreview>(IPC_CHANNEL.pluginsInstall),
+      confirmInstall: (token) => invoke<void>(IPC_CHANNEL.pluginsConfirmInstall, token),
+      remove: (pluginId) => invoke<void>(IPC_CHANNEL.pluginsRemove, pluginId),
+      reload: () => invoke<void>(IPC_CHANNEL.pluginsReload),
+      setActiveProject: (projectId) => invoke<void>(IPC_CHANNEL.pluginsSetActiveProject, projectId),
+      projectOverrides: (projectId) =>
+        invoke<Record<string, PluginProjectOverride>>(
+          IPC_CHANNEL.pluginsProjectOverrides,
+          projectId,
+        ),
+      saveProjectOverrides: (projectId, pluginId, input) =>
+        invoke<void>(IPC_CHANNEL.pluginsSaveProjectOverrides, projectId, pluginId, input),
+      onChanged: (callback) => {
+        const listener = (...args: unknown[]) => {
+          if (isPluginsChangedEvent(args[1])) callback(args[1])
+        }
+        ipc.on(IPC_CHANNEL.pluginsChanged, listener)
+        return () => ipc.off(IPC_CHANNEL.pluginsChanged, listener)
+      },
     },
     usage: {
       listAdapters: () => invoke(IPC_CHANNEL.usageListAdapters),

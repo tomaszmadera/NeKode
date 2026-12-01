@@ -227,6 +227,23 @@ export const IPC_CHANNEL = {
   taskProgressObserve: 'taskProgress:observe',
   taskProgressGet: 'taskProgress:get',
   taskProgressChanged: 'taskProgress:changed',
+  pluginsList: 'plugins:list',
+  pluginsSetEnabled: 'plugins:setEnabled',
+  pluginsRestart: 'plugins:restart',
+  pluginsSaveConfig: 'plugins:saveConfig',
+  pluginsSaveSlots: 'plugins:saveSlots',
+  pluginsInvokeAction: 'plugins:invokeAction',
+  pluginsOpenLink: 'plugins:openLink',
+  pluginsEnvironmentOptions: 'plugins:environmentOptions',
+  pluginsInstall: 'plugins:install',
+  pluginsConfirmInstall: 'plugins:confirmInstall',
+  pluginsRemove: 'plugins:remove',
+  pluginsReload: 'plugins:reload',
+  pluginsSetActiveProject: 'plugins:setActiveProject',
+  pluginsProjectOverrides: 'plugins:projectOverrides',
+  pluginsSaveProjectOverrides: 'plugins:saveProjectOverrides',
+  /** Push event: plugin statuses and views (plugin-system Data/API). */
+  pluginsChanged: 'plugins:changed',
   agentProfilesGet: 'agentProfiles:get',
   agentProfilesPut: 'agentProfiles:put',
   agentProfilesDelete: 'agentProfiles:delete',
@@ -256,6 +273,8 @@ export interface AppApi {
     launch(): Promise<void>
   }
   usage: import('./contracts/usage-contract').UsageApi
+  /** Plugin system (docs/features/plugin-system/spec.md). */
+  plugins: import('./contracts/plugins-contract').PluginsApi
   dictation: {
     desktopSetup(): Promise<DesktopDictationSetup>
     desktopConfigure(settings: DesktopDictationSettings): Promise<DesktopDictationSetup>

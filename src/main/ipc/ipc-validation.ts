@@ -35,6 +35,15 @@ import {
   kanbanSetConfigInputSchema,
   kanbanUpdatePatchSchema,
 } from '@shared/contracts/kanban-schema'
+import {
+  PLUGIN_ID_PATTERN,
+  PLUGIN_PROJECT_ENABLEMENTS,
+  PLUGIN_SLOTS,
+  PLUGIN_VIEW_ID_PATTERN,
+  type PluginConfigInput,
+  type PluginProjectOverrideInput,
+  type PluginSlot,
+} from '@shared/contracts/plugins-contract'
 import type { SshProjectInput } from '@shared/contracts/projects-contract'
 import {
   resumeIdSchema,
@@ -61,6 +70,7 @@ import {
   isTaskProgressStateKey,
 } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
+import { isSafeExternalUrl } from '@shared/safe-url'
 import { validateSshLocation } from '@shared/ssh-target'
 import { wslProjectPath } from '@shared/wsl-path'
 import type { z } from 'zod'
@@ -135,6 +145,49 @@ const assertStateKey: Validator = (value, label) => {
   ) {
     fail(label, 'is a protected key')
   }
+}
+
+/** A manifest plugin id; plugins that cannot run have no callable id. */
+const assertPluginId: Validator = (value, label) => {
+  if (typeof value !== 'string' || !PLUGIN_ID_PATTERN.test(value))
+    fail(label, 'must be a plugin id')
+}
+
+/**
+ * Any listed plugin id, including `<source>:<directory>` of a plugin that
+ * cannot run (plugins:remove). Main only looks it up in its own registry.
+ */
+const assertListedPluginId: Validator = (value, label) => {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 300 || value.includes('\0'))
+    fail(label, 'must be a listed plugin id')
+}
+
+/** A project id for plugin overrides (plugin-system spec rule 23). */
+const assertPluginProjectId: Validator = (value, label) => {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 200 || value.includes('\0'))
+    fail(label, 'must be a project id')
+}
+
+/** plugins:saveConfig and saveProjectOverrides values; main validates them against the schema. */
+const assertPluginConfigInput: Validator = (value, label) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    fail(label, 'must be an object')
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (entries.length > 50) fail(label, 'has too many fields')
+  for (const [key, field] of entries)
+    if (
+      field !== null &&
+      typeof field !== 'boolean' &&
+      !(typeof field === 'number' && Number.isFinite(field)) &&
+      !(typeof field === 'string' && field.length <= 10_000)
+    )
+      fail(`${label}.${key}`, 'must be text, a number, a boolean or null')
+}
+
+/** A view action or target id (plugin-system spec rule 17). */
+const assertViewId: Validator = (value, label) => {
+  if (typeof value !== 'string' || !PLUGIN_VIEW_ID_PATTERN.test(value))
+    fail(label, 'must be a plugin view id')
 }
 
 /** Upper bound for the visible project set of taskProgress:observe. */
@@ -1173,6 +1226,152 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     serviceChannel(IPC_CHANNEL.taskProgressGet, ['string'], (args) =>
       services.taskProgress.get(args[0]),
     ),
+    // Plugin channels (plugin-system Data/API). The renderer names a plugin,
+    // action and target only; main checks them against the current view.
+    serviceChannel(IPC_CHANNEL.pluginsList, [], () => services.plugins.list()),
+    {
+      channel: IPC_CHANNEL.pluginsSetEnabled,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsSetEnabled
+        requireArgs(payload, 2, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        if (typeof payload[1] !== 'boolean') fail(`${channel} arg[1]`, 'must be a boolean')
+        return payload
+      },
+      invoke: (args) => services.plugins.setEnabled(args[0] as string, args[1] as boolean),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsRestart,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.pluginsRestart)
+        assertPluginId(payload[0], `${IPC_CHANNEL.pluginsRestart} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.plugins.restart(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsSaveConfig,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsSaveConfig
+        requireArgs(payload, 2, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        assertPluginConfigInput(payload[1], `${channel} arg[1]`)
+        return payload
+      },
+      invoke: (args) =>
+        services.plugins.saveConfig(args[0] as string, args[1] as PluginConfigInput),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsSaveSlots,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsSaveSlots
+        requireArgs(payload, 2, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        const slots = payload[1]
+        if (
+          !Array.isArray(slots) ||
+          slots.length > PLUGIN_SLOTS.length ||
+          new Set(slots).size !== slots.length ||
+          !slots.every((slot) => (PLUGIN_SLOTS as readonly unknown[]).includes(slot))
+        )
+          fail(`${channel} arg[1]`, 'must be a list of distinct plugin slots')
+        return payload
+      },
+      invoke: (args) => services.plugins.saveSlots(args[0] as string, args[1] as PluginSlot[]),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsInvokeAction,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsInvokeAction
+        requireArgs(payload, 3, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        assertViewId(payload[1], `${channel} arg[1]`)
+        assertViewId(payload[2], `${channel} arg[2]`)
+        return payload
+      },
+      invoke: (args) =>
+        services.plugins.invokeAction(args[0] as string, args[1] as string, args[2] as string),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsOpenLink,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsOpenLink
+        requireArgs(payload, 2, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        if (!isSafeExternalUrl(payload[1])) fail(`${channel} arg[1]`, 'must be an http(s) URL')
+        return payload
+      },
+      invoke: (args) => services.plugins.openLink(args[0] as string, args[1] as string),
+    },
+    serviceChannel(IPC_CHANNEL.pluginsEnvironmentOptions, [], () =>
+      services.plugins.environmentOptions(),
+    ),
+    // Install takes no path: main opens the folder picker (spec rule 25).
+    serviceChannel(IPC_CHANNEL.pluginsInstall, [], () => services.plugins.install()),
+    {
+      channel: IPC_CHANNEL.pluginsConfirmInstall,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsConfirmInstall
+        requireArgs(payload, 1, channel)
+        if (typeof payload[0] !== 'string' || !/^[0-9a-f-]{36}$/.test(payload[0]))
+          fail(`${channel} arg[0]`, 'must be an install token')
+        return payload
+      },
+      invoke: (args) => services.plugins.confirmInstall(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsRemove,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.pluginsRemove)
+        assertListedPluginId(payload[0], `${IPC_CHANNEL.pluginsRemove} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.plugins.remove(args[0] as string),
+    },
+    serviceChannel(IPC_CHANNEL.pluginsReload, [], () => services.plugins.reload()),
+    {
+      channel: IPC_CHANNEL.pluginsSetActiveProject,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.pluginsSetActiveProject)
+        if (payload[0] !== null)
+          assertPluginProjectId(payload[0], `${IPC_CHANNEL.pluginsSetActiveProject} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.plugins.setActiveProject(args[0] as string | null),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsProjectOverrides,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.pluginsProjectOverrides)
+        assertPluginProjectId(payload[0], `${IPC_CHANNEL.pluginsProjectOverrides} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.plugins.projectOverrides(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsSaveProjectOverrides,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsSaveProjectOverrides
+        requireArgs(payload, 3, channel)
+        assertPluginProjectId(payload[0], `${channel} arg[0]`)
+        assertPluginId(payload[1], `${channel} arg[1]`)
+        const input = payload[2]
+        if (typeof input !== 'object' || input === null || Array.isArray(input))
+          fail(`${channel} arg[2]`, 'must be an object')
+        const { enabled, config, ...rest } = input as Record<string, unknown>
+        if (Object.keys(rest).length > 0) fail(`${channel} arg[2]`, 'has unknown fields')
+        if (!(PLUGIN_PROJECT_ENABLEMENTS as readonly unknown[]).includes(enabled))
+          fail(`${channel} arg[2].enabled`, 'must be inherit, on or off')
+        assertPluginConfigInput(config, `${channel} arg[2].config`)
+        return payload
+      },
+      invoke: (args) =>
+        services.plugins.saveProjectOverrides(
+          args[0] as string,
+          args[1] as string,
+          args[2] as PluginProjectOverrideInput,
+        ),
+    },
     serviceChannel(IPC_CHANNEL.agentProfilesGet, ['string'], (args) =>
       services.agentProfiles.get(args[0]),
     ),

@@ -1,0 +1,283 @@
+/* Plugin slot rendering (plugin-system spec rules 17-21). Title-bar trigger
+   and popover follow the usage toolbar (usage.css). */
+.plugin-trigger,
+.plugin-panel {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--color-ink);
+  -webkit-app-region: no-drag;
+}
+.plugin-trigger {
+  height: 32px;
+  max-width: 220px;
+  margin-left: 8px;
+  display: flex;
+  flex-shrink: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--color-edge);
+  border-radius: 8px;
+  background: var(--color-usage-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.plugin-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plugin-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+.plugin-tone-neutral {
+  color: var(--color-ink-muted);
+}
+.plugin-tone-ok {
+  color: var(--color-success);
+}
+.plugin-tone-warning {
+  color: var(--color-warning);
+}
+.plugin-tone-error {
+  color: var(--color-error);
+}
+.plugin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(8, 9, 14, 0.35);
+  -webkit-app-region: no-drag;
+}
+.plugin-panel {
+  position: fixed;
+  z-index: 91;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 62px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--color-edge);
+  border-radius: 10px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  background: var(--color-usage-surface);
+  outline: none;
+}
+.plugin-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--color-edge);
+}
+.plugin-panel h2 {
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0;
+}
+.plugin-head-note {
+  margin-left: auto;
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+.plugin-panel > header > button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 18px;
+  cursor: pointer;
+}
+.plugin-panel button:hover:not(:disabled) {
+  background: var(--color-usage-pin);
+}
+.plugin-panel button:focus-visible,
+.plugin-trigger:focus-visible {
+  outline: 2px solid var(--color-usage-current);
+  outline-offset: -2px;
+}
+.plugin-view {
+  padding-bottom: 6px;
+}
+.plugin-notice,
+.plugin-placeholder,
+.plugin-error {
+  margin: 8px 14px;
+  font-size: 11px;
+}
+.plugin-placeholder {
+  color: var(--color-ink-muted);
+}
+.plugin-error {
+  color: var(--color-error);
+}
+.plugin-section {
+  border-bottom: 1px solid var(--color-edge);
+}
+.plugin-section:last-of-type {
+  border-bottom: none;
+}
+.plugin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* The title keeps its full width: when title and group actions do not fit
+   on one row (narrow right panel and left navigation slots), the actions
+   wrap below the title instead of shrinking it. */
+.plugin-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px 2px;
+}
+.plugin-section-head h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plugin-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 14px;
+}
+.plugin-item-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.plugin-item-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.plugin-item-subtitle {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.plugin-status {
+  font-size: 11px;
+}
+.plugin-badge {
+  padding: 0 6px;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+  font-size: 11px;
+}
+.plugin-badge-link {
+  color: var(--color-accent, var(--color-ink));
+  cursor: pointer;
+  text-decoration: underline;
+}
+.plugin-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.plugin-action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Right panel, left navigation and tab slots (spec rule 21). */
+.plugin-slot {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--color-ink);
+}
+.plugin-slot-right-panel,
+.plugin-slot-left-navigation {
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--color-edge);
+}
+.plugin-slot-right-panel {
+  max-height: 60%;
+}
+.plugin-slot-left-navigation {
+  max-height: 40vh;
+}
+.plugin-slot-section + .plugin-slot-section {
+  border-top: 1px solid var(--color-edge);
+}
+.plugin-slot-head {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.plugin-slot-head:hover {
+  background: var(--color-usage-pin);
+}
+.plugin-slot-head:focus-visible {
+  outline: 2px solid var(--color-usage-current);
+  outline-offset: -2px;
+}
+.plugin-slot-name {
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.plugin-slot-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-ink-secondary);
+}
+.plugin-slot-tab {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.plugin-slot-tab-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-edge);
+}
+.plugin-slot-tab-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.plugin-slot button:not(.plugin-slot-head):hover:not(:disabled) {
+  background: var(--color-usage-pin);
+}
+.plugin-slot button:not(.plugin-slot-head):focus-visible {
+  outline: 2px solid var(--color-usage-current);
+  outline-offset: -2px;
+}

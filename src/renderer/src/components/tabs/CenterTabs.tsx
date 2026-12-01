@@ -1,3 +1,4 @@
+import type { PluginInfo } from '@shared/contracts/plugins-contract'
 import type { AppApi, ProjectInfo } from '@shared/ipc-contract'
 import type React from 'react'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -12,6 +13,7 @@ import {
   ProjectHomeLoading,
   ProjectHomeWelcome,
 } from '../kanban/ProjectHomeWelcome'
+import { PluginTabView, pluginsInSlot } from '../plugins/PluginSlots'
 import { TabStrip } from './TabStrip'
 import type { ProjectTabsSession, TabId } from './tabs-session'
 
@@ -81,6 +83,10 @@ export interface CenterTabsProps {
   onConnectTracker: () => void
   onOpenExternalError: (message: string) => void
   onNotice?: (message: string) => void
+  /** Every listed plugin; those shown in the `tab` slot get tabs (plugin-system rule 21). */
+  plugins: PluginInfo[]
+  onOpenPlugin: (pluginId: string) => void
+  onClosePlugin: (pluginId: string) => void
 }
 
 export function CenterTabs({
@@ -104,8 +110,18 @@ export function CenterTabs({
   onConnectTracker,
   onOpenExternalError,
   onNotice,
+  plugins,
+  onOpenPlugin,
+  onClosePlugin,
 }: CenterTabsProps): React.JSX.Element {
   const activeTab = session.active
+  // Plugin tabs belong to the tab-strip project's session; without a project
+  // there is no session to open them in.
+  const tabPlugins = project === null ? [] : pluginsInSlot(plugins, 'tab')
+  const activePlugin =
+    activeTab.kind === 'plugin'
+      ? (tabPlugins.find((plugin) => plugin.id === activeTab.pluginId) ?? null)
+      : null
   return (
     <div className="nk-center-column relative z-10 flex min-w-0 flex-1 flex-col bg-app">
       {/* Center column (spec Behaviour 1): tab strip, reserved action-row
@@ -130,6 +146,10 @@ export function CenterTabs({
         onCloseFile={onCloseFile}
         onSettings={onOpenSettings}
         onNotice={onNotice ?? onOpenExternalError}
+        plugins={tabPlugins}
+        openPlugins={session.openPlugins}
+        onOpenPlugin={onOpenPlugin}
+        onClosePlugin={onClosePlugin}
       />
       {/* Floating theme: the content below the tab strip sits in a
           rounded frame (user decision 2026-10-04) that keeps the tabs
@@ -203,6 +223,7 @@ export function CenterTabs({
           ) : homeTabState === 'loading' ? (
             <ProjectHomeLoading />
           ) : null}
+          {activePlugin !== null ? <PluginTabView plugin={activePlugin} api={app.plugins} /> : null}
         </main>
       </div>
     </div>

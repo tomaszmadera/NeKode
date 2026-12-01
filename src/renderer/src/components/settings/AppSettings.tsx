@@ -7,6 +7,7 @@ import { Icon, type LucideIcon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { isThemeId, THEME_IDS, THEMES } from '../../lib/theme'
 import { settingsError, useSettingsStore } from '../../stores/useSettingsStore'
+import { PluginsSettings } from '../plugins/PluginsSettings'
 import { UsageSettings } from '../usage/UsageSettings'
 import { AppUpdateBlock } from './AppUpdateBlock'
 import { DictationDictionary } from './DictationDictionary'
@@ -45,6 +46,7 @@ type SettingsTab =
   | 'dictation'
   | 'agents'
   | 'usage'
+  | 'plugins'
   | 'instructions'
   | 'resume'
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }> = [
@@ -56,6 +58,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }>
   { id: 'instructions', label: 'Instructions', icon: Icon.book },
   { id: 'resume', label: 'Work record sources', icon: Icon.sliders },
   { id: 'usage', label: 'Usage', icon: Icon.gauge },
+  { id: 'plugins', label: 'Plugins', icon: Icon.plugin },
 ]
 function tabId(tab: SettingsTab): string {
   return tab === 'agents' ? 'app-settings-tab-agents' : `settings-tab-${tab}`
@@ -389,6 +392,8 @@ export function AppSettings({
         <ResumeTemplatesSettings app={app} resumeInstruction={resumeInstruction} />
       ) : activeTab === 'usage' ? (
         <UsageSettings app={app} onSaved={onUsageSaved} />
+      ) : activeTab === 'plugins' ? (
+        <PluginsSettings api={app.plugins} />
       ) : activeTab === 'agents' ? (
         <GlobalAgentProfilesSettings app={app} />
       ) : activeTab === 'fonts' ? (

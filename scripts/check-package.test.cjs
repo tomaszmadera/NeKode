@@ -92,7 +92,20 @@ test('afterPack hook checks the archive in the target output directory', async (
   copyFileSync(archive, join(appOutDir, 'resources/app.asar'))
   cpSync(`${archive}.unpacked`, join(appOutDir, 'resources/app.asar.unpacked'), { recursive: true })
   const context = { appOutDir, arch: 1, electronPlatformName: process.platform }
+  assert.throws(() => require('./check-package.cjs')(context), /Missing bundled plugin directory/)
+  mkdirSync(join(appOutDir, 'resources/plugins/docker/dist'), { recursive: true })
+  writeFileSync(join(appOutDir, 'resources/plugins/docker/plugin.json'), '{}')
+  writeFileSync(join(appOutDir, 'resources/plugins/docker/dist/index.cjs'), 'fixture')
   assert.equal(require('./check-package.cjs')(context).files, required.length)
+  writeFileSync(join(appOutDir, 'resources/plugins/docker/vite.config.ts'), 'source')
+  assert.throws(() => require('./check-package.cjs')(context), /must contain exactly/)
+  rmSync(join(appOutDir, 'resources/plugins/docker/vite.config.ts'))
+  mkdirSync(join(appOutDir, 'resources/plugins/example'))
+  assert.throws(
+    () => require('./check-package.cjs')(context),
+    /Unexpected packaged plugin directory: plugins\/example/,
+  )
+  rmSync(join(appOutDir, 'resources/plugins/example'), { recursive: true })
   const forbidden = await fixture(t, ['.agents/.env'])
   copyFileSync(forbidden, join(appOutDir, 'resources/app.asar'))
   assert.throws(() => require('./check-package.cjs')(context), /Forbidden package content/)

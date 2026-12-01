@@ -25,6 +25,7 @@ import {
 import { isTrustedRendererUrl } from './security/sender-guard'
 import { createServices } from './services/create-services'
 import { DesktopShortcutSender, desktopHelperPath } from './services/dictation/desktop-sender'
+import { bundledPluginDirectories } from './services/plugins/manifest'
 import { bundledTaskProgressAdapterDirectories } from './services/task-progress/adapter-manifest'
 import { bundledUsageAdapterDirectories } from './services/usage/adapter-host'
 import { registerShutdown } from './shutdown'
@@ -314,6 +315,17 @@ function startApplication(): void {
               app.getAppPath(),
               process.resourcesPath,
             ),
+            bundledPluginDirectories: bundledPluginDirectories(
+              app.isPackaged,
+              app.getAppPath(),
+              process.resourcesPath,
+            ),
+            // Plugin badge links: the service checks the link against the
+            // current view; the shared allowlist is checked again here.
+            openUrl: async (url) => {
+              if (!isSafeExternalUrl(url)) throw new Error('Rejected unsafe plugin link.')
+              await shell.openExternal(url)
+            },
             // The single OS-facing action of the project-files feature (spec
             // Behaviour 11): open with the OS default application. '' = success.
             openExternal: (absolutePath) => shell.openPath(absolutePath),
@@ -405,7 +417,17 @@ function startApplication(): void {
                 event,
               )
             },
+            broadcastPlugins: (event) => {
+              broadcastToTrustedWindows(
+                appWindows(),
+                getTrustedRendererUrls(),
+                IPC_CHANNEL.pluginsChanged,
+                event,
+              )
+            },
           })
+          // Plugins start once plugins:changed has a subscriber (spec rule 6).
+          services.plugins.startAll()
 
           // Usage polling and task progress reads pause while no window is
           // visible and not minimized (usage-quota rule 12, task-progress-adapters
@@ -416,6 +438,7 @@ function startApplication(): void {
             )
             services.usage.setVisible(visible)
             services.taskProgress.setVisible(visible)
+            services.plugins.setVisible(visible)
           }
           app.on('browser-window-created', (_, window) => {
             window.on('show', updateUsageVisibility)
@@ -450,6 +473,7 @@ function startApplication(): void {
               shutdownUsage: () => services.usage.shutdown(),
               shutdownTaskProgress: () => services.taskProgress.shutdown(),
               shutdownResumeSources: () => services.resumeSources.shutdown(),
+              shutdownPlugins: () => services.plugins.shutdown(),
               stopActions: () => services.actions.stopAll(),
               closeDatabase: () => services.closeDatabase?.(),
               allowQuit: () => quitGate?.allowTeardown() ?? true,
