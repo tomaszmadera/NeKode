@@ -64,6 +64,32 @@ import type {
 // handlers invoke.
 
 export interface AppServices {
+  /**
+   * Plugin host (docs/features/plugin-system/spec.md). `startAll`,
+   * `onChanged`, `setVisible` and `shutdown` are main-only.
+   */
+  plugins: Pick<
+    import('../services/plugins/plugin-service').PluginService,
+    | 'list'
+    | 'setEnabled'
+    | 'restart'
+    | 'saveConfig'
+    | 'saveSlots'
+    | 'invokeAction'
+    | 'openLink'
+    | 'environmentOptions'
+    | 'install'
+    | 'confirmInstall'
+    | 'remove'
+    | 'reload'
+    | 'setActiveProject'
+    | 'projectOverrides'
+    | 'saveProjectOverrides'
+    | 'onChanged'
+    | 'setVisible'
+    | 'shutdown'
+    | 'startAll'
+  >
   usage: Pick<
     import('../services/usage/usage-service').UsageService,
     | 'listAdapters'

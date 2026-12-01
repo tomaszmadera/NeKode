@@ -1,3 +1,4 @@
+import type { PluginInfo, PluginsChangedEvent } from '@shared/contracts/plugins-contract'
 import type {
   ActionControl,
   AgentProfile,
@@ -20,6 +21,7 @@ import { AppError } from '@shared/ipc-error'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, TEST_ID, testIdFor } from './App'
+import { pluginInfo } from './components/plugins/plugin-test-fixtures'
 import { DESKTOP_SHORTCUT_METHOD } from './components/settings/DictationSettings'
 import { playAttentionChime } from './lib/chime'
 import { TERMINAL_FONT_SIZE_STORAGE_KEY } from './lib/terminal-font'
@@ -4718,5 +4720,164 @@ describe('kanban task resume — removing the project', () => {
     expect(within(kanbanBoard).queryByRole('heading', { name: 'Kanban' })).toBeNull()
 
     expect(screen.getByRole('button', { name: 'Project Settings' })).toBeTruthy()
+  })
+})
+
+// Plugin `tab` slot (plugin-system spec rule 21): a plugin that leaves the
+// `tab` slot closes its open tab in every project and the active tab falls
+// back.
+describe('plugin tabs follow plugins:changed in every project', () => {
+  let app: AppApi
+  let push: (event: PluginsChangedEvent) => void
+  const docker = pluginInfo({ displaySlots: ['tab'] })
+
+  beforeEach(() => {
+    app = createAppApiStub()
+    vi.mocked(app.projects.list).mockResolvedValue([projectA, projectNoRuntime])
+    vi.mocked(app.plugins.list).mockResolvedValue([docker])
+    vi.mocked(app.plugins.onChanged).mockImplementation((callback) => {
+      push = callback
+      return () => undefined
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  function selectedTabTestId(): string | null {
+    return (
+      screen
+        .getByTestId(TEST_ID.tabStrip)
+        .querySelector('[data-selected="true"]')
+        ?.getAttribute('data-testid') ?? null
+    )
+  }
+
+  function openPluginTabIn(projectId: string): string | null {
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect(projectId)))
+    const before = selectedTabTestId()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Docker' }))
+    expect(
+      document
+        .querySelector('.nk-tab-plugin[data-plugin-id="docker"]')
+        ?.getAttribute('data-selected'),
+    ).toBe('true')
+    return before
+  }
+
+  it.each<[string, PluginInfo]>([
+    ['leaves the tab display slot', { ...docker, displaySlots: ['titleBar'] }],
+    ['is disabled', { ...docker, enabled: false, shown: false, status: 'disabled' }],
+  ])('closes the tabs in both projects when the plugin %s', async (_name, changed) => {
+    render(<App app={app} />)
+    await screen.findByTestId(testIdFor.projectSelect('p2'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByRole('button', { name: 'Open Docker' })
+    const fallbackP1 = openPluginTabIn('p1')
+    const fallbackP2 = openPluginTabIn('p2')
+    expect(fallbackP1).not.toBeNull()
+    expect(fallbackP2).not.toBeNull()
+
+    act(() => push({ plugins: [changed] }))
+    expect(document.querySelector('.nk-tab-plugin')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Docker' })).toBeNull()
+    expect(selectedTabTestId()).toBe(fallbackP2)
+
+    // Showing the tab slot again proves the sessions dropped the tabs: no
+    // tab returns in either project, only the Open entry.
+    act(() => push({ plugins: [docker] }))
+    expect(document.querySelector('.nk-tab-plugin')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open Docker' })).toBeTruthy()
+    expect(selectedTabTestId()).toBe(fallbackP2)
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    expect(document.querySelector('.nk-tab-plugin')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open Docker' })).toBeTruthy()
+    expect(selectedTabTestId()).toBe(fallbackP1)
+  })
+
+  it('keeps the tabs in every project while a project Off override hides the plugin', async () => {
+    render(<App app={app} />)
+    await screen.findByTestId(testIdFor.projectSelect('p2'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByRole('button', { name: 'Open Docker' })
+    openPluginTabIn('p1')
+    const fallbackP2 = openPluginTabIn('p2')
+
+    // The selected project p2 turns the plugin Off: its views hide, the process
+    // runs, and the active plugin tab falls back instead of a blank center.
+    act(() => push({ plugins: [{ ...docker, shown: false, projectEnablement: { p2: 'off' } }] }))
+    expect(document.querySelector('.nk-tab-plugin')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open Docker' })).toBeNull()
+    expect(selectedTabTestId()).toBe(fallbackP2)
+
+    // Back in a project without Off, the tabs are still open in both projects.
+    act(() => push({ plugins: [docker] }))
+    expect(document.querySelector('.nk-tab-plugin[data-plugin-id="docker"]')).not.toBeNull()
+    expect(selectedTabTestId()).toBe(fallbackP2)
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    expect(document.querySelector('.nk-tab-plugin[data-plugin-id="docker"]')).not.toBeNull()
+  })
+
+  it('closes a plugin tab only in projects where the plugin cannot run', async () => {
+    render(<App app={app} />)
+    await screen.findByTestId(testIdFor.projectSelect('p2'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByRole('button', { name: 'Open Docker' })
+    openPluginTabIn('p1')
+    openPluginTabIn('p2')
+    const projectOn = { ...docker, enabled: false, projectEnablement: { p1: 'on' as const } }
+
+    // Globally disabled with On in p1, while p2 is active: only p2 loses its tab.
+    act(() => push({ plugins: [{ ...projectOn, status: 'disabled', shown: false }] }))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    act(() => push({ plugins: [{ ...projectOn, status: 'running', shown: true }] }))
+    expect(document.querySelector('.nk-tab-plugin[data-plugin-id="docker"]')).not.toBeNull()
+
+    // Enabled globally again: p1 still has its tab, p2's tab stayed closed.
+    act(() => push({ plugins: [docker] }))
+    expect(document.querySelector('.nk-tab-plugin[data-plugin-id="docker"]')).not.toBeNull()
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p2')))
+    expect(document.querySelector('.nk-tab-plugin')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open Docker' })).toBeTruthy()
+  })
+
+  it('reports the restored project once hydration settled, never null first', async () => {
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === APP_STATE_KEY.selectedProjectId ? 'p1' : null,
+    )
+    render(<App app={app} />)
+    await waitFor(() => expect(app.plugins.setActiveProject).toHaveBeenCalled())
+    expect(vi.mocked(app.plugins.setActiveProject).mock.calls).toEqual([['p1']])
+  })
+
+  it('reports no project after a failed hydration, and nothing before it settled', async () => {
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === APP_STATE_KEY.selectedProjectId ? 'p1' : null,
+    )
+    let rejectChats: (error: Error) => void = () => undefined
+    vi.mocked(app.chats.list).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectChats = reject
+        }),
+    )
+    render(<App app={app} />)
+    await waitFor(() => expect(app.chats.list).toHaveBeenCalledWith('p1'))
+    expect(app.plugins.setActiveProject).not.toHaveBeenCalled()
+    await act(async () => {
+      rejectChats(new Error('database is locked'))
+    })
+    await waitFor(() => expect(app.plugins.setActiveProject).toHaveBeenCalled())
+    expect(vi.mocked(app.plugins.setActiveProject).mock.calls).toEqual([[null]])
+  })
+
+  it('reports the selected project to the plugin host for project overrides', async () => {
+    render(<App app={app} />)
+    await screen.findByTestId(testIdFor.projectSelect('p2'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    await waitFor(() => expect(app.plugins.setActiveProject).toHaveBeenLastCalledWith('p1'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p2')))
+    await waitFor(() => expect(app.plugins.setActiveProject).toHaveBeenLastCalledWith('p2'))
   })
 })

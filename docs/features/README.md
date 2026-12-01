@@ -46,6 +46,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [mvp-core-shell](mvp-core-shell/spec.md) | NeKode MVP Core Shell - first vertical slice | Delivered |
 | [new-chat-agent-menu](new-chat-agent-menu/spec.md) | New chat agent profile menu | Delivered |
 | [openwhispr-dictation](openwhispr-dictation/spec.md) | OpenWhispr dictation integration | Delivered for desktop V1; the public Cloud API stays deferred (backlog item NEKODE-37) |
+| [plugin-system](plugin-system/spec.md) | Plugin system with a bundled Docker plugin | Delivered (NEKODE-195; Windows/WSL behavior covered by unit tests only) |
 | [project-environments](project-environments/spec.md) | Project environments: opening WSL projects | Delivered (WSL opening and the add-project UI extension) |
 | [project-files-view](project-files-view/spec.md) | Project Files: File Tree and Read-Only Preview | Delivered |
 | [project-home](project-home/spec.md) | Project home: Tasks tab, local file, and agent skill | Delivered (work item skill file only; the separate work record tab and skill are owned by [work-items-work-record-separation](work-items-work-record-separation/spec.md); no per-agent skill folders) |

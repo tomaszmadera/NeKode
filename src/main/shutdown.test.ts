@@ -40,6 +40,27 @@ it('waits for owned Resume source cleanup before quitting', async () => {
   expect(app.quit).toHaveBeenCalledOnce()
 })
 
+it('waits for plugin stop sequences before quitting and still quits after a plugin failure', async () => {
+  const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
+  let finish!: (error?: Error) => void
+  const plugins = vi.fn(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        finish = (error) => (error ? reject(error) : resolve())
+      }),
+  )
+  const failed = vi.fn()
+  registerShutdown(app, async () => undefined, vi.fn(), failed, { shutdownPlugins: plugins })
+  app.emit('before-quit', { preventDefault: vi.fn() })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  expect(plugins).toHaveBeenCalledOnce()
+  expect(app.quit).not.toHaveBeenCalled()
+  finish(new Error('plugin stop failed'))
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  expect(failed).toHaveBeenCalledOnce()
+  expect(app.quit).toHaveBeenCalledOnce()
+})
+
 it('keeps terminal teardown pending when Resume source cleanup fails', async () => {
   const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
   let finish!: () => void

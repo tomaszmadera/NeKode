@@ -1,3 +1,4 @@
+import type { PluginInfo } from '@shared/contracts/plugins-contract'
 import type { ActionControl, ActionInput, AppApi } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
@@ -14,6 +15,7 @@ import {
 import { getProjectInitials } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
+import { ProjectPluginsSettings, projectScopedPlugins } from '../plugins/ProjectPluginsSettings'
 import { AgentProfilesSettings } from '../settings/AgentProfilesSettings'
 import { KanbanSettings } from '../settings/KanbanSettings'
 import { ProjectResumeSettings } from '../settings/ProjectResumeSettings'
@@ -61,6 +63,8 @@ interface Props {
   projectColor?: string | null
   libraryRefreshKey?: number
   suspended?: boolean
+  /** Live plugin list (App `usePlugins`); a `projectScoped` one adds the Plugins tab. */
+  plugins?: PluginInfo[]
 }
 
 export type SettingsTabId =
@@ -70,6 +74,7 @@ export type SettingsTabId =
   | 'workRecord'
   | 'taskProgress'
   | 'agents'
+  | 'plugins'
 
 const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
   { id: 'shell', label: 'Shell', icon: Icon.terminal },
@@ -78,6 +83,8 @@ const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }
   { id: 'workRecord', label: 'Work record', icon: Icon.book },
   { id: 'taskProgress', label: 'Step progress', icon: Icon.activity },
   { id: 'agents', label: 'Agents', icon: Icon.agent },
+  // Shown only when a plugin offers project settings (plugin-system rule 23).
+  { id: 'plugins', label: 'Plugins', icon: Icon.plugin },
 ]
 
 const TAB_TEST_ID: Record<SettingsTabId, string> = {
@@ -87,6 +94,7 @@ const TAB_TEST_ID: Record<SettingsTabId, string> = {
   workRecord: TEST_ID.settingsWorkRecordTab,
   taskProgress: TEST_ID.settingsTaskProgressTab,
   agents: TEST_ID.settingsAgentsTab,
+  plugins: TEST_ID.settingsPluginsTab,
 }
 
 const POWERSHELL_PREFIX = 'powershell -NoProfile -ExecutionPolicy Bypass -File '
@@ -156,12 +164,13 @@ export function ActionSettings({
   projectColor = null,
   libraryRefreshKey,
   suspended = false,
+  plugins = [],
 }: Props): React.JSX.Element {
   // Tab state is renderer-local (spec project-shell-selection Stage 4): the
   // Shell tab is the default, each tab keeps its own unsaved edits, and an
   // explicit `initialTab` (the board's Configure button) overrides the default
   // for this mount only.
-  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab ?? 'shell')
+  const [selectedTab, setActiveTab] = useState<SettingsTabId>(initialTab ?? 'shell')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<ActionInput | null>(null)
   const [runWithPowerShell, setRunWithPowerShell] = useState(false)
@@ -248,7 +257,12 @@ export function ActionSettings({
     })
   }
 
-  const navItems: SettingsNavItem[] = PROJECT_TABS.map((tab) => ({
+  const showPlugins = projectId !== null && projectScopedPlugins(plugins).length > 0
+  // The Plugins page disappears with its last projectScoped plugin (e.g. Remove).
+  const activeTab = selectedTab === 'plugins' && !showPlugins ? 'shell' : selectedTab
+  const navItems: SettingsNavItem[] = PROJECT_TABS.filter(
+    (tab) => tab.id !== 'plugins' || showPlugins,
+  ).map((tab) => ({
     id: tab.id,
     label: tab.label,
     icon: tab.icon,
@@ -305,6 +319,8 @@ export function ActionSettings({
         </div>
       ) : activeTab === 'taskProgress' ? (
         <TaskProgressSettings app={app} projectId={projectId} />
+      ) : activeTab === 'plugins' && projectId !== null ? (
+        <ProjectPluginsSettings api={app.plugins} projectId={projectId} plugins={plugins} />
       ) : activeTab === 'agents' ? (
         <AgentProfilesSettings
           app={app}

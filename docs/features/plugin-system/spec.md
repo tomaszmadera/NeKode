@@ -1,0 +1,298 @@
+# Plugin system
+
+Status: Delivered (NEKODE-195: plugin host, bundled Docker plugin, management UI, user plugins and project overrides; Windows/WSL behavior covered by unit tests only).
+Path: `docs/features/plugin-system/spec.md`.
+
+## Goal
+
+Let NeKode show and act on information from sources outside its core, through plugins that a user can enable, configure and monitor in one place. Bundled plugins ship with NeKode. Users can add their own plugins from disk. The first bundled plugin shows Docker containers in the title bar and controls them.
+
+## Related requirements
+
+- NEKODE-195 (Plane): plugin system with a configurable Docker plugin. Maintainer decisions from 2026-12-01 are recorded in the task record `.agents/tasks/nekode-195/task.md`, section `Decisions`, and summarized in this contract.
+- NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. It is out of scope here.
+- [Product requirements](../../product/requirements.md): English UI.
+- [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
+
+## Architecture decision (2026-12-01)
+
+Every plugin runs as its own long-lived child process. The process talks to NeKode main through JSON-RPC 2.0 over stdin and stdout (the LSP and MCP model).
+
+Rejected alternatives:
+- Process per request, as used by the existing usage, kanban and task-progress adapter hosts. It cannot push changes, and it would start a process on every poll.
+- One shared Electron `utilityProcess` that loads plugin JavaScript. It runs JavaScript only, while `adapters/plane` is Python. One faulty plugin could also affect every other plugin.
+
+Consequences:
+- Plugins can be written in any language, and each plugin is isolated in its own process.
+- A plugin can push state. Actions are ordinary requests.
+- Requests run in both directions, so the host API can grow by `apiVersion`.
+- NeKode owns process lifecycle, restart and limits.
+
+Conventions kept from the existing adapter hosts: a JSON manifest; bundled plugins in the repository copied into packaged resources; user plugins in `<userData>`; a user plugin with a bundled id replaces the bundled one; a `node` command runs with the NeKode executable and `ELECTRON_RUN_AS_NODE=1` for bundled plugins only; process-tree kill on Windows and POSIX; bounded deadlines from [main-service-resilience](../main-service-resilience/spec.md).
+
+This contract supersedes the "no plugin registry" deferral in [project-environment-adapters](../../architecture/project-environment-adapters.md) for plugins only. It introduces no generic environment adapter for other services.
+
+## Scope
+
+- Plugin discovery, manifest validation and `apiVersion` compatibility.
+- Plugin host: process lifecycle, JSON-RPC transport, restart with backoff, shutdown.
+- Host API version 1: initialize, configuration, visibility, view publication, actions, command execution in an environment, error reporting.
+- A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
+- Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
+- Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
+- User plugins from `<userData>/plugins`: install from a folder, remove, reload.
+- Bundled Docker plugin.
+- Plugin author guide and an example plugin that is not shipped.
+
+## Non-goals
+
+- Migrating the usage, kanban or task-progress adapters (NEKODE-201).
+- Plugin-provided React components, HTML, CSS or scripts in the renderer.
+- Sandboxing or permission prompts. User plugins are trusted and run with the user's permissions.
+- Marketplace, download, update or signing of plugins.
+- SSH environments in host API version 1.
+- Docker container logs, `docker exec`, image, volume or network management, and `docker compose` file operations.
+- macOS support beyond what NeKode already has.
+
+## Behaviour
+
+### Discovery and manifest
+
+1. A plugin is a directory with a `plugin.json` manifest. Bundled plugins live in the repository under `plugins/<name>`. A packaged app copies them read-only into `<resources>/plugins/<name>`; an unpackaged app reads them from `plugins/<name>`. Only the bundled names listed in code are read.
+2. User plugins live one level under `<userData>/plugins/<dir>/plugin.json`. Folders whose names start with a dot are ignored; install uses them for staging. A valid user plugin whose `id` equals a bundled id replaces that bundled plugin and is labelled `Overrides bundled`. An invalid user manifest never hides a bundled plugin. Two user plugins with one id both stay disabled as duplicates.
+3. Manifest fields:
+   - `id`: matches `[a-z][a-z0-9-]{0,63}`.
+   - `name`: 1-80 characters.
+   - `version`: semantic version string.
+   - `apiVersion`: integer.
+   - `description` (optional): at most 500 characters.
+   - `invocation`: `{command, args}`. `command` is `node` or a path. `args` are strings; a relative path argument resolves against the plugin directory.
+   - `slots`: non-empty subset of `titleBar`, `rightPanel`, `leftNavigation`, `tab`.
+   - `defaultSlots`: subset of `slots`.
+   - `configSchema`: array of fields (rule 5).
+   - `projectScoped` (optional boolean, default `false`): allows the per-project overrides in rules 22-23.
+4. A manifest with an `apiVersion` NeKode does not support is listed with status `Incompatible` and the message `Requires plugin API <n>; NeKode supports <list>`. It never starts. Any other invalid manifest is listed with status `Invalid` and a message that names the field. Unknown manifest fields are rejected.
+5. Config field types:
+   - `text`: optional `maxLength`.
+   - `secret`: stored encrypted.
+   - `boolean`.
+   - `number`: `min`, `max`, optional `step`.
+   - `choice`: fixed `choices`.
+   - `environment`: options supplied by NeKode (rule 27).
+
+   Every field has `key` matching `[a-zA-Z][a-zA-Z0-9_]{0,63}`, `label`, optional `description`, optional `default`, optional `required`, and optional `projectOverridable` (only when the manifest is `projectScoped`).
+
+### Lifecycle
+
+6. NeKode starts the process of every enabled, valid plugin at app start and when it is enabled. Disabling a plugin stops its process and removes its views.
+7. Start sequence:
+   - Host request `initialize` with `{apiVersion, host: {name, version, platform}, config, visible}`.
+   - The plugin answers with `{apiVersion}` within 10 s. A different `apiVersion` in the answer is a protocol error.
+   - Host notification `initialized`.
+   - The status becomes `Running`.
+8. Stop sequence:
+   - Host request `shutdown` with a 2 s deadline, then notification `exit`.
+   - After a further 2 s grace, NeKode kills the process tree and settles even if the process never closes.
+   - App quit runs this for all plugins in parallel, inside the existing shutdown hooks.
+9. Unexpected exit, a protocol error, or a missed `initialize` deadline counts as a crash. NeKode restarts the plugin after 1, 2, 4, then 8 s for crashes 1 to 4. The 5th crash within 5 minutes sets the status to `Crashed`, and the plugin waits for `Restart` in settings. A run of 5 minutes without a crash resets the counter.
+10. Window visibility changes send notification `visibility/changed` `{visible}`. Plugins should pause polling while hidden. NeKode does not stop the process for visibility.
+11. Configuration changes send notification `config/changed` `{config}` with the effective configuration (rule 23). There is no restart.
+
+### Transport
+
+12. One JSON-RPC 2.0 message per line, UTF-8, on stdin and stdout. A line longer than 1 MiB, invalid JSON, or a message that is not valid JSON-RPC is a protocol error. stderr is not protocol: NeKode keeps its last 8 KiB per plugin for the status details.
+13. Every host request has a deadline: `initialize` 10 s, `shutdown` 2 s, `action/invoke` 60 s. A missed deadline fails that request with `timeout`. Only a missed `initialize` deadline restarts the plugin.
+
+### Host API version 1
+
+14. Host to plugin:
+    - `initialize` (request).
+    - `initialized` (notification).
+    - `config/changed` (notification).
+    - `visibility/changed` (notification).
+    - `action/invoke` (request) with `{actionId, targetId}`, returning `{}` or a JSON-RPC error.
+    - `shutdown` (request).
+    - `exit` (notification).
+15. Plugin to host:
+    - `view/update` (notification) with `{view}` (rule 17). It replaces the plugin's whole view.
+    - `host/exec` (request) with `{environment, command, args, timeoutMs}`. It returns `{exitCode, stdout, stderr}` or error `exec_failed` / `timeout`.
+    - `status/error` (notification) with `{message}` or `{message: null}` to clear.
+16. `host/exec` rules:
+    - `environment` is a value from rule 27.
+    - `local` runs `command` directly, without a shell.
+    - `wsl:<distribution>` runs it as `wsl.exe --distribution <distribution> --exec <command> <args...>`.
+    - `timeoutMs` is from 1000 to 60000.
+    - stdout is capped at 1 MiB and stderr at 64 KiB. An overflow kills the process tree and fails with `exec_failed`.
+    - At most 4 concurrent `host/exec` calls per plugin; extra calls wait in order.
+    - A WSL environment on a non-Windows host, or an unknown distribution, fails with `exec_failed`.
+
+### View model
+
+17. A view contains:
+    - `summary` (optional): `{text, tone, tooltip?}`. `text` has at most 40 characters; `tone` is one of `neutral`, `ok`, `warning`, `error`.
+    - `notice` (optional): `{text, tone}` with at most 200 characters, shown above the sections.
+    - `sections`: at most 50.
+    - `emptyText` (optional): text shown when there are no items.
+
+    A section contains:
+    - `id`.
+    - `title`: at most 80 characters.
+    - `actions` (optional).
+    - `items`: at most 500 per view in total.
+
+    An item contains:
+    - `id`.
+    - `title`: at most 120 characters.
+    - `subtitle` (optional): at most 200 characters.
+    - `status` (optional): `{label, tone}`.
+    - `badges` (optional): up to 10 entries of `{label, href?}`.
+    - `actions` (optional): up to 6 entries of `{id, label, icon?}`. `icon` comes from a fixed list: `play`, `stop`, `restart`, `open`.
+    - `busy` (optional boolean).
+
+    Ids match `[A-Za-z0-9._:-]{1,128}` and are unique within their parent.
+18. NeKode validates every `view/update`. An invalid view is rejected: the last valid view stays, and the plugin status shows `Invalid view: <reason>`. A `view/update` is never shown partially.
+19. All text renders as plain text. A badge `href` must be an `http:` or `https:` URL. NeKode opens it in the default browser through main after validating it again. Any other scheme rejects the view.
+20. Activating an action sends `action/invoke` for that action's id and its item or section id. While the call runs, NeKode shows the control as busy and ignores repeated activation of the same action and target. A JSON-RPC error shows the error's `message` (at most 200 characters, plain text) next to the item until the next successful action or 10 s pass. The renderer can only invoke action ids present in the current view; main checks this again.
+
+### Slots and display places
+
+21. Each enabled plugin is shown in the slots chosen in its settings (`Display in`). The initial choice is `defaultSlots`. `Display in` offers the manifest `slots`; each change is saved at once (`saveSlots`) and moves the plugin without a restart. Rendering per slot:
+    - `titleBar`: a no-drag trigger next to the usage toolbar, showing `summary` (or the plugin name without a summary). Activating it opens a popover dialog with `notice` and `sections`. Escape and outside click close it.
+    - `rightPanel`: a collapsible section per plugin in the right panel, below the project files and expanded at first. It needs the three-column layout with the right panel open.
+    - `leftNavigation`: a collapsible section above the left panel footer. Collapsed, it shows the plugin name and `summary`; expanded, the sections.
+    - `tab`: an `Open <plugin name>` entry in the center tab area. It opens one tab per plugin with the sections. Plugin tabs belong to the selected project's tab strip like file tabs, so the entry needs a selected project. Plugin tabs close per project: a plugin tab in project P closes only when the plugin cannot run in P (invalid, incompatible or duplicate, or globally disabled without an `On` override in P), when the plugin is removed, or when it leaves the `tab` slot. Switching the active project closes no tab. An `Off` override in P keeps the plugin's tabs in P but hides them (rule 23); when the active tab of P is such a hidden plugin tab, the active tab falls back as if that tab were closed (the previously active tab when it is still open, otherwise the terminal-chat tab).
+
+### Configuration and management
+
+22. App settings get a `Plugins` page that lists every discovered plugin with:
+    - name, version and source (`Bundled`, `User`, `Overrides bundled`),
+    - status (`Disabled`, `Starting`, `Running`, `Error`, `Crashed`, `Invalid`, `Incompatible`, `Duplicate`),
+    - an enable switch and `Restart`,
+    - an expandable panel with description, settings generated from `configSchema`, `Display in`, the last error, and the stderr tail.
+
+    Bundled plugins are enabled by default. User plugins are disabled until the user enables them.
+23. A `projectScoped` plugin gets a `Plugins` page in Project settings. For each plugin it offers enablement `Inherit`, `On` or `Off`, and overrides of `projectOverridable` fields. A cleared override inherits the global value. The active project is the project selected in the left navigation; the renderer reports it to main after its startup restore settles (success or failure), and main applies every report, `null` included. Until then main uses the stored selection. The effective configuration is the global configuration merged with the active project's overrides. A change of the active project sends `config/changed` when the effective configuration changes. Enablement `Off` for the active project hides the plugin's views while that project is active. The process keeps running. Enablement `On` runs a globally disabled plugin while that project is active, and stops it again when another project without `On` becomes active.
+24. Settings are saved only after validation against `configSchema`. An invalid value is rejected with a message on the field, and the previous value stays. Fields that the manifest no longer declares are dropped on the next save. Secrets are encrypted with `safeStorage`, are never sent back to the renderer (only `set` or `not set` is shown), and are sent decrypted only to the plugin process.
+25. `Install plugin…` opens a folder picker in main:
+    - The chosen folder must contain a valid `plugin.json` and lie outside `<userData>/plugins`. Validation errors are shown, and nothing is copied.
+    - A trust confirmation names the plugin and says it runs with the user's permissions. If a user plugin with that id exists, the same dialog says that it replaces that plugin, and confirming it is the replace confirmation. If a bundled plugin has that id, the dialog says the new plugin overrides it.
+    - After confirmation, main validates the folder again and copies it to `<userData>/plugins/<id>` through a staging directory, so a failed copy leaves no partial plugin. Symlinks inside the folder are copied as they are, so relative links stay relative. Replacing stops the old process first, moves the old folder aside and deletes it only after the new folder is in place; a failure restores the old folder. Replacing keeps the stored global settings (`Display in` and configuration).
+    - The new plugin appears disabled: install and replace set its global enablement off and delete its project overrides in every project, so no project `On` starts the new code before the user enables it.
+26. `Remove` exists only for user plugins. After confirmation, NeKode stops the process, moves the plugin directory aside to a dot folder in `<userData>/plugins` (never discovered), deletes its stored settings and project overrides, then deletes the moved folder; a failure to delete the moved folder is only logged. If the directory cannot be moved aside, the plugin and its settings stay unchanged, the error is shown, and the plugin starts again when enabled. A removed user plugin that was overriding a bundled one makes the bundled plugin visible again with its own stored settings. `Reload plugins` rescans both directories, stops plugins that disappeared, and starts newly found enabled ones.
+27. `environment` field options:
+    - On Linux: only `local` (label `This computer`).
+    - On Windows: `local` (label `Windows`) plus `wsl:<distribution>` for each installed distribution (label `WSL: <distribution>`), listed asynchronously with a deadline.
+
+    A stored distribution that no longer exists stays selected, is marked `Not installed`, and makes `host/exec` fail visibly.
+
+### Bundled Docker plugin
+
+28. `plugins/docker`, id `docker`, name `Docker`, `apiVersion` 1, slots: `titleBar`, `rightPanel` and `leftNavigation` (no `tab`), `defaultSlots: ["titleBar"]`, not `projectScoped`. Source is TypeScript compiled to one `.cjs` file. `invocation` is `node` with that file.
+29. Settings:
+    - `source`: `environment`, default `local`.
+    - `refreshSeconds`: `number`, 2-300, default 5.
+    - `filter`: `text`, optional, at most 200 characters.
+    - `context`: `text`, optional, a Docker context name.
+    - `host`: `text`, optional, a Docker host URL.
+
+    Setting both `context` and `host` is a configuration error shown in plugin status. No containers are read until the user fixes it.
+30. Reading:
+    - Every `refreshSeconds` while visible, the plugin runs through `host/exec` in `source`: `docker [--context X | --host Y] ps --all --no-trunc --format <template>`. The template writes one JSON object per container with its ID, names, image, state, status, ports and the `com.docker.compose.project` label as its own field (`{{json (.Label "com.docker.compose.project")}}`), because the `Labels` string joins labels with commas and label values can contain commas.
+    - It does not start a new read while one is running.
+    - When hidden, it stops reading. When visible again, it reads at once.
+31. Display:
+    - Containers are grouped by the label `com.docker.compose.project`. Containers without it go to a section titled `Standalone`, listed last. Groups sort by name.
+    - Each item shows:
+      - title: the container name,
+      - subtitle: the image and the Docker status text,
+      - status: the state label, with tone `ok` for running and healthy, `warning` for restarting, paused or unhealthy, and `neutral` otherwise,
+      - badges: published host ports.
+    - Each published TCP port gets a badge `<port>` linking to `http://localhost:<port>`. Duplicate IPv4 and IPv6 bindings show once.
+    - `filter` keeps containers whose name, image or compose project contains the text, ignoring case.
+    - `summary` is `Docker <running>/<total>` over the filtered containers, with tone `ok` when all are running and `neutral` otherwise. With no containers it is `Docker 0`.
+32. Actions:
+    - Items get `Start` when not running, and `Stop` and `Restart` when running.
+    - A compose section gets `Start all`, `Stop all` and `Restart all`, applied to the section's filtered containers with `docker start|stop|restart <ids...>`.
+    - No confirmation.
+    - A successful action triggers an immediate read.
+    - A failed action returns the Docker error text, shortened to 200 characters.
+33. Unavailable states:
+    - When the Docker CLI is not found, the daemon is not reachable, or access is denied, the plugin publishes summary `Docker unavailable` with tone `neutral`, a `notice` with the reason (`Docker CLI not found`, `Docker daemon is not running`, or `Permission denied for the Docker socket`), and no sections.
+    - Any other failure keeps the last list and shows a `warning` notice `Last refresh failed: <reason>`.
+
+## Business rules
+
+- The plugin host never runs a plugin whose manifest is invalid, incompatible or duplicated.
+- Protocol, view and configuration validation happens in main. The renderer receives only validated views and validated status.
+- An action reaches a plugin only if its id and target exist in the plugin's current view.
+- A timeout is a failure, never a success and never an implicit retry. In-flight state is cleared after success, failure, timeout or plugin exit.
+- A plugin exit fails all of its pending requests and `host/exec` calls and kills their process trees.
+
+## Authorization
+
+The renderer reaches plugin features only through typed IPC with the existing trusted-sender validation. User plugins are trusted code, installed by explicit user action with a trust confirmation. NeKode adds no further authorization.
+
+## Data / API
+
+- Persistence in `app_state`:
+  - `plugins.state`: JSON `{[key]: {enabled, slots, config}}` with encrypted secret values. The key is the plugin id for a bundled plugin and `user:<pluginId>` for a user plugin, so a user plugin that overrides a bundled one keeps its settings apart (rule 26).
+  - `project.plugins:<projectId>`: JSON `{[key]: {enabled: "inherit"|"on"|"off", config}}` with encrypted secret values, keyed like `plugins.state` (plugin id for a bundled plugin, `user:<pluginId>` for a user plugin). An entry that inherits enablement and has no overrides is deleted, and so is an empty project key.
+  - Both keys are blocked from the generic state IPC, like the existing secret keys.
+- IPC domain `plugins`:
+  - `list`.
+  - `setEnabled`, `restart`, `saveConfig`, `saveSlots`.
+  - `setActiveProject` (the selected project id or null), `projectOverrides` (read one project's overrides), `saveProjectOverrides`.
+  - `invokeAction`, `openLink`.
+  - `install` (folder picker and validation in main; returns a preview with a one-time token, never takes a path from the renderer), `confirmInstall` (token), `remove`, `reload`.
+  - `environmentOptions`.
+  - Push event `plugins:changed` with plugin status, views and each `projectScoped` plugin's per-project `On` and `Off` overrides (for rule 21 tab closing), broadcast to trusted windows like `taskProgressChanged`.
+- Packaging: `electron-builder.yml` copies each bundled plugin directory (only its manifest and built file) to `plugins/<name>`, kept in sync with the bundled list in code. The RunAsNode fuse stays enabled.
+- The protocol and view schema are documented for authors in `docs/features/plugin-system/authoring.md`. An unshipped example plugin under `plugins/example` exercises every field type, every slot, `projectScoped` overrides, actions and `host/exec`.
+
+## Edge cases
+
+- A plugin writes non-JSON to stdout: protocol error, crash handling.
+- A plugin never answers `shutdown`: killed after the grace period. App quit does not wait longer than the shutdown budget.
+- A plugin sends `view/update` before `initialize` completes: protocol error.
+- The plugin directory is deleted while the plugin runs: the process keeps running until stop, and `Reload plugins` removes the plugin.
+- A WSL distribution starts cold: `host/exec` deadlines include WSL start time. The Docker plugin shows `Last refresh failed: timeout` and tries again on the next interval.
+- Docker reports a container without ports or names: the item has no badges, and the title falls back to the short container id.
+- Both a user and a bundled `docker` exist: the user plugin runs, and the bundled one is hidden.
+
+## Errors
+
+Every failure appears in plugin status or next to the affected control, with a readable message. There are no silent fallbacks. Main logs process, protocol and validation failures with the plugin id. Plugin stderr goes to status details as plugin output, never into IPC error messages.
+
+## Acceptance criteria
+
+1. With Docker running locally on Linux, the title bar shows `Docker <running>/<total>`. The popover lists containers grouped by compose project, with state and port links. A port link opens the browser.
+2. `Stop`, `Start` and `Restart` on a container, and `Stop all` on a compose group, change the container state without a confirmation, and the list updates within one refresh interval.
+3. With the Docker daemon stopped, the title bar shows `Docker unavailable` with the reason, and NeKode stays responsive. Starting the daemon restores the list without restarting NeKode.
+4. On Windows, `source` lists `Windows` and each installed WSL distribution. Choosing a distribution with Docker shows its containers.
+5. Disabling Docker in `Plugins` stops its process (verified by process listing) and removes its title-bar item. Enabling it brings it back.
+6. Changing `Display in` moves the Docker plugin between title bar, right panel and left navigation without restart.
+7. A plugin that crashes on start is restarted with backoff. After 5 crashes it shows `Crashed`, and `Restart` starts it again.
+8. A manifest with `apiVersion` 2 shows `Incompatible` with the required version and never starts.
+9. Installing the example plugin from a folder copies it to `<userData>/plugins/example`, shows it disabled, and after enabling it shows its views. Removing it deletes the directory and its settings.
+10. Project override `Off` for a `projectScoped` plugin hides its views while that project is active.
+11. App quit stops every plugin process, and no plugin process remains afterwards.
+
+## Required tests
+
+- Manifest parser: every field and type, `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement.
+- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, line limit, crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
+- `host/exec`: local and WSL argv construction, caps, timeout kill, concurrency limit, unsupported environment.
+- View validation: limits, ids, tones, href schemes, rejection keeps the last view.
+- Action routing: unknown action or target rejected in main, busy state cleared on success, error, timeout and exit.
+- Settings: validation, secret encryption and masking, dropped fields, project override merge, `config/changed` on project switch.
+- Install, remove and reload with temporary directories, including replacement and override of a bundled plugin.
+- Renderer: each slot renders a view and invokes actions; the Plugins settings page shows statuses, the generated form and its validation errors.
+- Docker plugin: `docker ps` JSON parsing, grouping, port parsing and deduplication, filter, summary, unavailable reasons, actions, pause while hidden, configuration error for `context` with `host`.
+- One real smoke run of NeKode with the bundled Docker plugin against a real Docker daemon on Linux, with evidence recorded in the task record.
+
+## Relevant SDD / ADR
+
+- Architecture decision above (2026-12-01).
+- [main-service-resilience](../main-service-resilience/spec.md): deadlines, kill and settle rules.
+- [project-environment-adapters](../../architecture/project-environment-adapters.md): WSL command conventions. Its plugin-registry deferral is superseded for plugins only.
+- Existing adapter hosts reused as conventions: [usage-quota](../usage-quota/spec.md), [task-progress-adapters](../task-progress-adapters/spec.md), [kanban-adapter-interface](../kanban-adapter-interface/spec.md).

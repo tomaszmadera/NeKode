@@ -294,6 +294,8 @@ export const TEST_ID = {
   settingsTaskProgressReadState: 'settings-task-progress-read-state',
   /** Project Settings: Agents tab (kanban task launch amendment). */
   settingsAgentsTab: 'settings-agents-tab',
+  /** Project Settings `Plugins` tab (plugin-system spec rule 23). */
+  settingsPluginsTab: 'settings-plugins-tab',
   settingsAgentsPanel: 'settings-agents-panel',
   settingsAgentsEmpty: 'settings-agents-empty',
   settingsAgentsError: 'settings-agents-error',

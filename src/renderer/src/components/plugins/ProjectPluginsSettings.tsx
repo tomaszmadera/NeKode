@@ -1,0 +1,343 @@
+import type {
+  PluginConfigField,
+  PluginConfigInput,
+  PluginEnvironmentOption,
+  PluginInfo,
+  PluginProjectEnablement,
+  PluginProjectOverride,
+  PluginsApi,
+} from '@shared/contracts/plugins-contract'
+import { formatErrorMessage, parseAppErrorPayload } from '@shared/ipc-error'
+import { useCallback, useEffect, useState } from 'react'
+import { cn } from '../../lib/cn'
+import {
+  FieldRow,
+  GroupBox,
+  MaskedKeyControl,
+  PageIntro,
+  primaryClass,
+  SectionLabel,
+  SettingsGroup,
+  SettingsSelect,
+  textClass,
+} from '../settings/settings-ui'
+
+/** Plugins that offer per-project overrides (spec rule 23). */
+export function projectScopedPlugins(plugins: PluginInfo[]): PluginInfo[] {
+  return plugins.filter(
+    (plugin) =>
+      plugin.projectScoped && !['invalid', 'incompatible', 'duplicate'].includes(plugin.status),
+  )
+}
+
+const INHERIT: PluginProjectOverride = { enabled: 'inherit', config: {}, secretsSet: [] }
+
+/**
+ * Project settings `Plugins` page (spec rule 23): per `projectScoped`
+ * plugin, enablement `Inherit`, `On` or `Off` and overrides of its
+ * `projectOverridable` fields. A cleared override inherits the global value.
+ */
+export function ProjectPluginsSettings({
+  api,
+  projectId,
+  plugins,
+}: {
+  api: PluginsApi
+  projectId: string
+  /** Live plugin list from App (`usePlugins`). */
+  plugins: PluginInfo[]
+}): React.JSX.Element {
+  const [overrides, setOverrides] = useState<Record<string, PluginProjectOverride> | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [savedId, setSavedId] = useState<string | null>(null)
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      setOverrides(await api.projectOverrides(projectId))
+      setLoadError(null)
+    } catch (reason) {
+      setLoadError(formatErrorMessage(reason, 'Cannot read the project plugin settings.'))
+    }
+  }, [api, projectId])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const scoped = projectScopedPlugins(plugins)
+  return (
+    <div className="flex max-w-[660px] flex-col gap-7">
+      <PageIntro
+        title="Plugins"
+        description="Turn plugins on or off for this project and override their project settings. Cleared values use the App settings value."
+      />
+      {loadError ? (
+        <p role="alert" className="text-xs text-error">
+          {loadError}
+        </p>
+      ) : null}
+      {scoped.length === 0 ? (
+        <p className="text-[13px] text-ink-muted">No plugin offers project settings.</p>
+      ) : overrides === null ? null : (
+        scoped.map((plugin) => (
+          <ProjectPluginForm
+            key={`${plugin.id}:${JSON.stringify(overrides[plugin.id] ?? INHERIT)}`}
+            api={api}
+            projectId={projectId}
+            plugin={plugin}
+            override={overrides[plugin.id] ?? INHERIT}
+            saved={savedId === plugin.id}
+            onSaved={async () => {
+              setSavedId(plugin.id)
+              await load()
+            }}
+          />
+        ))
+      )}
+    </div>
+  )
+}
+
+type Draft = Record<string, string>
+
+function globalValue(plugin: PluginInfo, field: PluginConfigField): string {
+  if (field.type === 'secret') return plugin.secretsSet.includes(field.key) ? 'set' : 'not set'
+  const value = plugin.config[field.key] ?? field.default
+  if (value === undefined || value === '') return 'not set'
+  if (field.type === 'boolean') return value === true ? 'On' : 'Off'
+  return String(value)
+}
+
+function ProjectPluginForm({
+  api,
+  projectId,
+  plugin,
+  override,
+  saved,
+  onSaved,
+}: {
+  api: PluginsApi
+  projectId: string
+  plugin: PluginInfo
+  override: PluginProjectOverride
+  saved: boolean
+  onSaved: () => Promise<void>
+}): React.JSX.Element {
+  const fields = plugin.configSchema.filter((field) => field.projectOverridable === true)
+  const [enabled, setEnabled] = useState<PluginProjectEnablement>(override.enabled)
+  const [draft, setDraft] = useState<Draft>(() => {
+    const initial: Draft = {}
+    for (const field of fields) {
+      if (field.type === 'secret') continue
+      const value = override.config[field.key]
+      initial[field.key] =
+        value === undefined ? '' : field.type === 'boolean' ? (value ? 'on' : 'off') : String(value)
+    }
+    return initial
+  })
+  const [secrets, setSecrets] = useState<Record<string, string | null>>({})
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [environments, setEnvironments] = useState<PluginEnvironmentOption[]>([])
+  const needsEnvironments = fields.some((field) => field.type === 'environment')
+
+  useEffect(() => {
+    if (!needsEnvironments) return
+    let alive = true
+    api.environmentOptions().then(
+      (options) => {
+        if (alive) setEnvironments(options)
+      },
+      (reason: unknown) => {
+        if (alive) setFormError(formatErrorMessage(reason, 'Cannot list environments.'))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [api, needsEnvironments])
+
+  function input(): PluginConfigInput {
+    const config: PluginConfigInput = {}
+    for (const field of fields) {
+      if (field.type === 'secret') {
+        if (field.key in secrets) config[field.key] = secrets[field.key] || null
+        continue
+      }
+      const value = draft[field.key] ?? ''
+      if (value === '') config[field.key] = null
+      else if (field.type === 'boolean') config[field.key] = value === 'on'
+      else if (field.type === 'number') config[field.key] = Number(value)
+      else config[field.key] = value
+    }
+    return config
+  }
+
+  async function save(): Promise<void> {
+    setSaving(true)
+    setFieldErrors({})
+    setFormError(null)
+    try {
+      await api.saveProjectOverrides(projectId, plugin.id, { enabled, config: input() })
+      // Reloading remounts this form with the saved values.
+      await onSaved()
+    } catch (reason) {
+      const payload = parseAppErrorPayload(reason)
+      const message = formatErrorMessage(reason, 'Cannot save the project plugin settings.')
+      if (payload?.detail && fields.some((field) => field.key === payload.detail))
+        setFieldErrors({ [payload.detail]: message })
+      else setFormError(message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const set = (key: string, value: string) => setDraft((current) => ({ ...current, [key]: value }))
+  const inherit = (field: PluginConfigField) => `Inherit (${globalValue(plugin, field)})`
+
+  function control(field: PluginConfigField, id: string, invalid: boolean): React.ReactNode {
+    const value = draft[field.key] ?? ''
+    switch (field.type) {
+      case 'secret': {
+        const editing = field.key in secrets
+        const stored = override.secretsSet.includes(field.key)
+        return (
+          <MaskedKeyControl
+            masked={!editing ? (stored ? 'set' : inherit(field)) : null}
+            value={secrets[field.key] ?? ''}
+            inputId={id}
+            invalid={invalid}
+            tone="stored"
+            onValueChange={(next) => setSecrets((current) => ({ ...current, [field.key]: next }))}
+            onEdit={() => setSecrets((current) => ({ ...current, [field.key]: '' }))}
+            onClear={
+              stored
+                ? () => setSecrets((current) => ({ ...current, [field.key]: null }))
+                : undefined
+            }
+            onCancel={() =>
+              setSecrets((current) => {
+                const next = { ...current }
+                delete next[field.key]
+                return next
+              })
+            }
+          />
+        )
+      }
+      case 'boolean':
+      case 'choice':
+      case 'environment': {
+        const options: Array<{ value: string; label: string }> =
+          field.type === 'boolean'
+            ? [
+                { value: 'on', label: 'On' },
+                { value: 'off', label: 'Off' },
+              ]
+            : field.type === 'choice'
+              ? (field.choices ?? []).map((choice) => ({ value: choice, label: choice }))
+              : environments
+        const missing = value !== '' && !options.some((option) => option.value === value)
+        return (
+          <SettingsSelect
+            id={id}
+            value={value}
+            invalid={invalid}
+            onChange={(next) => set(field.key, next)}
+          >
+            <option value="">{inherit(field)}</option>
+            {options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+            {missing ? <option value={value}>{`${value} (Not installed)`}</option> : null}
+          </SettingsSelect>
+        )
+      }
+      default:
+        return (
+          <input
+            id={id}
+            type={field.type === 'number' ? 'number' : 'text'}
+            min={field.min}
+            max={field.max}
+            step={field.type === 'number' ? (field.step ?? 'any') : undefined}
+            maxLength={field.maxLength}
+            value={value}
+            placeholder={inherit(field)}
+            aria-invalid={invalid || undefined}
+            onChange={(event) => set(field.key, event.target.value)}
+            className={cn(textClass, invalid && 'border-error')}
+          />
+        )
+    }
+  }
+
+  const enabledId = `plugin-project-${plugin.id}-enabled`
+  return (
+    <SettingsGroup label={plugin.name}>
+      <SectionLabel title={plugin.name} />
+      <form
+        aria-label={`${plugin.name} project settings`}
+        data-plugin-id={plugin.id}
+        className="flex flex-col gap-2"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <GroupBox>
+          <FieldRow
+            label="Enabled in this project"
+            htmlFor={enabledId}
+            description="Off hides the plugin's views while this project is selected. The plugin keeps running."
+          >
+            <SettingsSelect
+              id={enabledId}
+              value={enabled}
+              onChange={(next) => setEnabled(next as PluginProjectEnablement)}
+            >
+              <option value="inherit">{`Inherit (${plugin.enabled ? 'On' : 'Off'})`}</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </SettingsSelect>
+          </FieldRow>
+          {fields.map((field) => {
+            const id = `plugin-project-${plugin.id}-${field.key}`
+            const fieldError = fieldErrors[field.key]
+            return (
+              <div key={field.key}>
+                <FieldRow label={field.label} htmlFor={id} description={field.description} divided>
+                  {control(field, id, fieldError !== undefined)}
+                </FieldRow>
+                {fieldError ? (
+                  <p role="alert" className="px-4 pb-2 text-xs text-error">
+                    {fieldError}
+                  </p>
+                ) : null}
+              </div>
+            )
+          })}
+        </GroupBox>
+        <div className="flex items-center gap-3">
+          <button type="submit" className={primaryClass} disabled={saving}>
+            Save project settings
+          </button>
+          {saved && !formError ? (
+            <span role="status" className="text-xs text-success">
+              Saved.
+            </span>
+          ) : null}
+          {formError ? (
+            <span role="alert" className="text-xs text-error">
+              {formError}
+            </span>
+          ) : null}
+        </div>
+      </form>
+    </SettingsGroup>
+  )
+}

@@ -32,6 +32,16 @@ extraResources:
     to: task-progress-adapters/task-progress-nekode-work-record
   - from: adapters/task-progress-agent-harness
     to: task-progress-adapters/task-progress-agent-harness
+  # Bundled plugins (plugin-system spec rule 1, Data/API). Keep in sync with
+  # BUNDLED_PLUGINS in src/main/services/plugins/manifest.ts. Only the manifest
+  # and the built file ship; `pnpm run build` compiles dist/index.cjs first.
+  # The plugin runs on the NeKode executable with ELECTRON_RUN_AS_NODE, so the
+  # RunAsNode Electron fuse must stay enabled.
+  - from: plugins/docker
+    to: plugins/docker
+    filter:
+      - plugin.json
+      - dist/index.cjs
 
 # Windows application icon (added 2026-10-01, user request): the branded cat
 # rasterized from src/renderer/src/assets/brand/cat-icon.svg, a rounded tile

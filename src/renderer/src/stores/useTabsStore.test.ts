@@ -22,6 +22,7 @@ describe('tabs store', () => {
 
     expect(store.getState().tabsByProject.p1).toEqual({
       openFiles: ['a.md', 'b.ts'],
+      openPlugins: [],
       active: { kind: 'file', path: 'b.ts' },
       previous: { kind: 'file', path: 'a.md' },
     })

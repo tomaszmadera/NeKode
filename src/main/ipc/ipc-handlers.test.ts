@@ -11,6 +11,7 @@ import {
 } from '../services/terminal/terminal-service'
 import { hostPath } from '../test-support/host-path'
 import { registerAppIpcHandlers } from './ipc-handlers'
+import { pluginsTestStub } from './plugins-test-stub'
 import { resumeSourcesTestStub } from './resume-sources-test-stub'
 import type { AppServices } from './service-registry'
 import { usageTestStub } from './usage-test-stub'
@@ -277,6 +278,7 @@ function createHarness(
   }
 
   const services: AppServices = {
+    plugins: pluginsTestStub(),
     resumeSources: resumeSourcesTestStub(),
     usage: usageTestStub(),
     appUpdate: {

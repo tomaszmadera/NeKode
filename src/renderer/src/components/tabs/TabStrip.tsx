@@ -15,7 +15,9 @@ import { KANBAN_TAB, type TabId, TERMINAL_TAB } from './tabs-session'
 // tooltip = the path relative to the project root), and the Project Settings
 // control at the right end. File tabs close on
 // middle click and carry a context menu (right click / ContextMenu key /
-// Shift+F10) copying the file's relative and absolute path.
+// Shift+F10) copying the file's relative and absolute path. Plugins shown in
+// the `tab` slot (plugin-system spec rule 21) follow the file tabs: an open
+// plugin tab, or an `Open <plugin name>` entry that opens it.
 
 interface TabStripProps {
   /**
@@ -40,6 +42,12 @@ interface TabStripProps {
   onCloseFile: (relativePath: string) => void
   onSettings: () => void
   onNotice?: (message: string) => void
+  /** Plugins shown in the `tab` slot, in list order. */
+  plugins?: ReadonlyArray<{ id: string; name: string }>
+  /** Open plugin tabs of the active project, in open order. */
+  openPlugins?: readonly string[]
+  onOpenPlugin?: (pluginId: string) => void
+  onClosePlugin?: (pluginId: string) => void
 }
 
 /** Project names longer than this many characters are shortened. */
@@ -92,6 +100,10 @@ export function TabStrip({
   onCloseFile,
   onSettings,
   onNotice,
+  plugins = [],
+  openPlugins = [],
+  onOpenPlugin,
+  onClosePlugin,
 }: TabStripProps): React.JSX.Element {
   const [contextMenu, setContextMenu] = useState<TabContextMenuState | null>(null)
 
@@ -247,6 +259,59 @@ export function TabStrip({
           </div>
         )
       })}
+      {openPlugins.map((pluginId) => {
+        const plugin = plugins.find((item) => item.id === pluginId)
+        if (plugin === undefined) {
+          return null
+        }
+        const isActive = active.kind === 'plugin' && active.pluginId === pluginId
+        return (
+          <div
+            key={`plugin:${pluginId}`}
+            className={cn(
+              'nk-tab-plugin no-drag flex shrink-0 items-stretch rounded-t-md border-x border-t border-edge transition-colors duration-fast ease-standard',
+              isActive ? 'nk-tab-active' : 'nk-tab-inactive',
+            )}
+            data-plugin-id={pluginId}
+            data-selected={isActive ? 'true' : 'false'}
+          >
+            <button
+              type="button"
+              className={cn(
+                'flex max-w-48 items-center gap-1.5 px-3 text-sm',
+                isActive ? 'text-ink' : 'text-ink-secondary',
+              )}
+              onClick={() => onSelectTab({ kind: 'plugin', pluginId })}
+            >
+              <Icon.plugin size={12} aria-hidden className="shrink-0" />
+              <span className="truncate">{plugin.name}</span>
+            </button>
+            <button
+              type="button"
+              className="flex items-center px-2 text-ink-muted hover:text-ink"
+              aria-label={`Close ${plugin.name}`}
+              onClick={() => onClosePlugin?.(pluginId)}
+            >
+              <Icon.close size={12} aria-hidden />
+            </button>
+          </div>
+        )
+      })}
+      {plugins
+        .filter((plugin) => !openPlugins.includes(plugin.id))
+        .map((plugin) => (
+          <button
+            key={`open-plugin:${plugin.id}`}
+            type="button"
+            className="nk-tab-plugin-open no-drag flex shrink-0 items-center gap-1.5 rounded-t-md px-2 text-xs text-ink-muted hover:text-ink transition-colors duration-fast ease-standard"
+            data-plugin-id={plugin.id}
+            title={`Open ${plugin.name}`}
+            onClick={() => onOpenPlugin?.(plugin.id)}
+          >
+            <Icon.plugin size={12} aria-hidden className="shrink-0" />
+            <span className="whitespace-nowrap">Open {plugin.name}</span>
+          </button>
+        ))}
       <div className="flex-1" />
       <button
         type="button"
