@@ -9,7 +9,7 @@ This file is the behavioral contract for the feature. Agents implement from it. 
 
 The [session label contract](../session-labels/spec.md) owns left-navigation labels and WSL project badges. This document's compact shell codes remain part of stored chat names and shell selection, while navigation hides those prefixes.
 
-The user chooses the shell new terminals use, per project. Out of the box the app detects the shells actually installed on the machine (Windows PowerShell, PowerShell 7, cmd, WSL distributions, Git Bash) and offers them in a per-project setting; the default stays the platform default shell (unchanged behavior).
+The user chooses the shell new terminals use, per project. The app offers detected shells such as Windows PowerShell, PowerShell 7, cmd and WSL distributions. The default stays the platform default shell. The built-in Git Bash option is available only in projects with an existing Git Bash selection.
 
 ### Agent profiles with a Local project's WSL shell (NEKODE-95)
 
@@ -74,6 +74,7 @@ User decisions 2026-10-04 (chat, plan review):
 9. `projects:remove` deletes `project.shell:<projectId>` together with the existing handoff-dir cleanup.
 10. The Shell tab starts with a read-only `Environment` group, visible before and during detection, with two lines: `Location` and `Runs in` ([project environment clarity](../project-environment-clarity/spec.md) Behaviour 9-11). It reads only the stored project path, the saved shell choice and the detection list the tab already loads; it never probes, adds no IPC channel and shows no new error. The lines are: `Local folder on this computer` with `Terminals and agents run on this computer.`; a Local project with a `WSL: <distribution>` shell with `Terminals and agents run in WSL: <distribution>. Files stay in the Windows folder.`; `WSL project: <distribution>, <linuxPath>` with `Terminals and agents run in <distribution>.`; `SSH project: [user@]host[:port], <path>` with `Terminals and agents run on that host.` plus `Read-only files and Git. Not available: Actions, Kanban Start and Resume, task progress, handoff files, opening files in other apps.` A Local project's `Runs in` line follows the shell new terminals will actually use, so a `wsl:<distribution>` choice the detection list does not contain reads as a host shell; while detection runs it shows the default-shell line, and it updates after the choice is saved. A project without a path, or a stored path the parsers reject, shows no group.
 11. For an SSH project the tab shows the single `Default (remote login shell)` entry from the non-probing list and hides `Add a shell by absolute path`, because that action always fails there. The tab decides this from the stored project path, not from an `unsupported` error, and shows no error banner. Other environments keep their current controls.
+12. The Shell tab shows the detected `gitbash` entry only when `gitbash` is the project's saved choice. Saving a different shell removes the built-in Git Bash entry from that project's picker. Existing `gitbash` selections resolve under the same rules as other detected choices.
 
 ## Business rules
 

@@ -98,6 +98,7 @@ describe('ShellTab', () => {
     )
     resolveDetect([
       { id: 'default', label: 'PowerShell' },
+      { id: 'gitbash', label: 'Git Bash' },
       { id: 'wsl:Ubuntu-24.04', label: 'WSL: Ubuntu-24.04' },
     ])
     await waitFor(() => expect(screen.getByTestId(TEST_ID.settingsShellSelect)).toBeTruthy())
@@ -106,6 +107,33 @@ describe('ShellTab', () => {
       'default',
       'wsl:Ubuntu-24.04',
     ])
+  })
+
+  it('shows Git Bash for a project that already uses it until a different shell is saved', async () => {
+    const set = vi.fn().mockResolvedValue(undefined)
+    render(
+      <ShellTab
+        app={appMock({
+          detect: vi.fn().mockResolvedValue([
+            { id: 'default', label: 'PowerShell' },
+            { id: 'gitbash', label: 'Git Bash' },
+          ]),
+          get: vi.fn().mockResolvedValue('gitbash'),
+          set,
+        })}
+        projectId="p1"
+      />,
+    )
+    const select = (await screen.findByTestId(TEST_ID.settingsShellSelect)) as HTMLSelectElement
+    expect(select.value).toBe('gitbash')
+
+    fireEvent.change(select, { target: { value: 'default' } })
+    expect(screen.getByRole('option', { name: 'Git Bash' })).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsShellSave))
+    await screen.findByTestId(TEST_ID.settingsShellSaved)
+
+    expect(set).toHaveBeenCalledWith('project.shell:p1', '')
+    expect(screen.queryByRole('option', { name: 'Git Bash' })).toBeNull()
   })
 
   it('saves a non-default choice under the project shell key', async () => {
