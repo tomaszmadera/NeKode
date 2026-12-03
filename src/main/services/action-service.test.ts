@@ -459,6 +459,121 @@ describe('ActionService', () => {
     }
   })
 
+  it('executes modal by returning a fresh auxiliary session descriptor without a chat, tab, or PTY', () => {
+    const { db, service, startBackground, createChat, createTerminal, createBottomTabId } = setup()
+    try {
+      const action = service.create({
+        scope: 'project',
+        projectId: 'p1',
+        title: 'Release',
+        icon: null,
+        group: null,
+        command: 'pnpm release',
+        cwd: hostPath('D:/code/demo/app'),
+        runMode: 'modal',
+        confirm: false,
+        sortOrder: 0,
+      })
+      const result = service.execute(action.id, 'p1', false)
+      expect(result).toEqual({
+        status: 'success',
+        exitCode: null,
+        completedAt: expect.any(String),
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:test-tab',
+          title: 'Release',
+          command: 'pnpm release',
+          cwd: hostPath('D:/code/demo/app'),
+        },
+      })
+      expect(result.bottomTabId).toBeUndefined()
+      expect(createBottomTabId).toHaveBeenCalledWith('p1')
+      expect(startBackground).not.toHaveBeenCalled()
+      expect(createChat).not.toHaveBeenCalled()
+      expect(createTerminal).not.toHaveBeenCalled()
+      expect(service.status(action.id)).toMatchObject({ status: 'success', exitCode: null })
+
+      // No configured cwd falls back to the active project path; each run allocates a fresh id.
+      const rooted = service.create({
+        scope: 'global',
+        projectId: null,
+        title: 'Inspect',
+        icon: null,
+        group: null,
+        command: 'git status',
+        cwd: null,
+        runMode: 'modal',
+        confirm: true,
+        sortOrder: 1,
+      })
+      expect(() => service.execute(rooted.id, 'p1', false)).toThrow(/requires confirmation/)
+      expect(service.execute(rooted.id, 'p1', true).modalTerminal).toEqual({
+        id: 'bottom:p1:test-tab',
+        title: 'Inspect',
+        command: 'git status',
+        cwd: 'D:/code/demo',
+      })
+      expect(createBottomTabId).toHaveBeenCalledTimes(2)
+      expect(createChat).not.toHaveBeenCalled()
+      expect(createTerminal).not.toHaveBeenCalled()
+    } finally {
+      db.close()
+    }
+  })
+
+  it('modal requires an active project and fails on a missing directory without a modal descriptor', () => {
+    const { db, service, createChat, createTerminal, createBottomTabId } = setup()
+    try {
+      const global = service.create({
+        scope: 'global',
+        projectId: null,
+        title: 'Global modal',
+        icon: null,
+        group: null,
+        command: 'pnpm test',
+        cwd: hostPath('D:/code/anywhere'),
+        runMode: 'modal',
+        confirm: false,
+        sortOrder: 0,
+      })
+      expect(() => service.execute(global.id, null, false)).toThrow(
+        /Select a project to open a terminal\./,
+      )
+      expect(createChat).not.toHaveBeenCalled()
+      expect(createTerminal).not.toHaveBeenCalled()
+      expect(createBottomTabId).not.toHaveBeenCalled()
+
+      const missingAction = service.create({
+        scope: 'project',
+        projectId: 'p1',
+        title: 'Missing dir',
+        icon: null,
+        group: null,
+        command: 'pnpm test',
+        cwd: hostPath('D:/code/missing'),
+        runMode: 'modal',
+        confirm: false,
+        sortOrder: 1,
+      })
+      const missing = new ActionService({
+        db,
+        startBackground: vi.fn(),
+        createChat,
+        createTerminal,
+        createBottomTabId,
+        isDirectory: (path) => path !== hostPath('D:/code/missing'),
+      })
+      const result = missing.execute(missingAction.id, 'p1', false)
+      expect(result.status).toBe('failed')
+      expect(result.error).toContain(hostPath('D:/code/missing'))
+      expect(result.modalTerminal).toBeUndefined()
+      expect(createBottomTabId).not.toHaveBeenCalled()
+    } finally {
+      db.close()
+    }
+  })
+
   it('creates a chat for new-terminal mode and does not spawn the PTY', () => {
     const { db, service, createChat, createTerminal } = setup()
     try {

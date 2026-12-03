@@ -28,6 +28,7 @@ export function ActionTerminalDialog({
   const titleId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const terminalHostRef = useRef<HTMLDivElement>(null)
   const cancelSubmitRef = useRef<(() => void) | undefined>(undefined)
   const deliveryRef = useRef<'pending' | 'submitted' | 'ended'>('pending')
   const closingRef = useRef(false)
@@ -38,11 +39,13 @@ export function ActionTerminalDialog({
   useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
+    closingRef.current = false
     const opener = document.activeElement
-    dialog.showModal()
+    if (!dialog.open) dialog.showModal()
     return () => {
+      closingRef.current = true
       cancelSubmitRef.current?.()
-      dialog.close()
+      if (dialog.open) dialog.close()
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
     }
   }, [])
@@ -71,6 +74,9 @@ export function ActionTerminalDialog({
       closingRef.current = false
       setClosing(false)
       setError(parseAppErrorPayload(failure)?.message ?? 'Could not close the terminal.')
+      if (dialogRef.current && !dialogRef.current.open && dialogRef.current.isConnected) {
+        dialogRef.current.showModal()
+      }
       return
     }
     onClose()
@@ -79,14 +85,31 @@ export function ActionTerminalDialog({
   return (
     <dialog
       ref={dialogRef}
+      closedby="none"
       aria-modal="true"
       aria-labelledby={titleId}
       className="m-auto h-[min(26rem,85vh)] w-[min(48rem,94vw)] overflow-visible rounded-lg border border-edge bg-panel p-0 text-ink shadow-xl backdrop:bg-black/70"
       onCancel={(event) => event.preventDefault()}
+      onClose={(event) => {
+        if (!closingRef.current && !event.currentTarget.open) void closeTerminal()
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key === 'Escape' &&
+          !(event.target instanceof Node && terminalHostRef.current?.contains(event.target))
+        ) {
+          event.preventDefault()
+        }
+      }}
       onKeyDownCapture={(event) => {
         // Keep Tab available to the shell for completion. Shift+Tab moves
-        // from the terminal input to the dialog's close button.
-        if (event.key === 'Tab' && event.shiftKey && event.target instanceof HTMLTextAreaElement) {
+        // from the terminal surface to the dialog's close button.
+        if (
+          event.key === 'Tab' &&
+          event.shiftKey &&
+          event.target instanceof Node &&
+          terminalHostRef.current?.contains(event.target)
+        ) {
           event.preventDefault()
           event.stopPropagation()
           closeRef.current?.focus()
@@ -109,7 +132,7 @@ export function ActionTerminalDialog({
             <Icon.close size={16} aria-hidden />
           </button>
         </header>
-        <div className="relative min-h-0 flex-1">
+        <div ref={terminalHostRef} className="relative min-h-0 flex-1">
           <ChatTerminal
             app={app}
             chatId={session.id}

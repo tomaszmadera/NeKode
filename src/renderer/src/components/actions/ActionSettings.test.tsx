@@ -83,34 +83,37 @@ describe('PowerShell action option', () => {
     expect(screen.getByLabelText(PS_LABEL).getAttribute('aria-checked') === 'true').toBe(false)
   })
 
-  it.each([['background'], ['new-terminal'], ['bottom-terminal'], ['current-terminal']] as const)(
-    'passes the %s runMode through to the save payload',
-    async (runMode) => {
-      const create = vi.fn().mockResolvedValue({})
-      const app = {
-        ...shellAppMock(),
-        actions: { create, update: vi.fn().mockResolvedValue({}) },
-      } as unknown as AppApi
-      render(
-        <ActionSettings
-          app={app}
-          actions={[] as ActionControl[]}
-          projectId={null}
-          projectPath={null}
-          onRefresh={vi.fn().mockResolvedValue(undefined)}
-          onClose={vi.fn()}
-        />,
-      )
-      fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
-      fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Example' } })
-      fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
-      fireEvent.change(screen.getByLabelText('Run in'), { target: { value: runMode } })
-      fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
-      await waitFor(() => expect(create).toHaveBeenCalledOnce())
-      expect((create.mock.calls[0][0] as ActionInput).runMode).toBe(runMode)
-    },
-  )
+  it.each([
+    ['background'],
+    ['new-terminal'],
+    ['bottom-terminal'],
+    ['current-terminal'],
+    ['modal'],
+  ] as const)('passes the %s runMode through to the save payload', async (runMode) => {
+    const create = vi.fn().mockResolvedValue({})
+    const app = {
+      ...shellAppMock(),
+      actions: { create, update: vi.fn().mockResolvedValue({}) },
+    } as unknown as AppApi
+    render(
+      <ActionSettings
+        app={app}
+        actions={[] as ActionControl[]}
+        projectId={null}
+        projectPath={null}
+        onRefresh={vi.fn().mockResolvedValue(undefined)}
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
+    fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Example' } })
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
+    fireEvent.change(screen.getByLabelText('Run in'), { target: { value: runMode } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
+    await waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect((create.mock.calls[0][0] as ActionInput).runMode).toBe(runMode)
+  })
 })
 
 describe('Kanban tab shell', () => {
@@ -782,5 +785,17 @@ describe('Action group field', () => {
     expect(screen.getByText(/Current terminal · global/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect((screen.getByLabelText('Run in') as HTMLSelectElement).value).toBe('current-terminal')
+  })
+
+  it('shows the modal mode in the list and round-trips it into the edit form', () => {
+    const app = {
+      ...shellAppMock(),
+      actions: { create: vi.fn(), update: vi.fn() },
+    } as unknown as AppApi
+    renderSettings(app, [{ ...existing, runMode: 'modal' }])
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
+    expect(screen.getByText(/Modal · global/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect((screen.getByLabelText('Run in') as HTMLSelectElement).value).toBe('modal')
   })
 })

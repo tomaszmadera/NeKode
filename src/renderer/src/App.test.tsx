@@ -19,6 +19,7 @@ import {
 } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, TEST_ID, testIdFor } from './App'
 import { pluginInfo } from './components/plugins/plugin-test-fixtures'
@@ -2038,6 +2039,407 @@ describe('action row and settings', () => {
     expect(bottomRegion().style.display).toBe('none')
     expect(app.terminals.shellName).not.toHaveBeenCalled()
     expect(bottomCreateIds(app)).toEqual([])
+  })
+
+  it('runs a modal action after confirmation and readiness, preserves workspace, restores focus, and starts fresh on reopen', async () => {
+    const action = {
+      ...buildAction,
+      runMode: 'modal' as const,
+      confirm: true,
+      title: 'Inspect',
+      command: 'pnpm check',
+      cwd: 'D:/code/demo/app',
+    }
+    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.execute)
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:00:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-1',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:01:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-2',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+    await renderSelectedChat()
+    let finishSpawn: ((id: string) => void) | undefined
+    vi.mocked(app.terminals.create).mockImplementation((id) =>
+      id === 'bottom:p1:modal-1'
+        ? new Promise<string>((resolve) => {
+            finishSpawn = resolve
+          })
+        : Promise.resolve(id),
+    )
+
+    const invoker = screen.getByRole('button', { name: 'Inspect' })
+    invoker.focus()
+    fireEvent.click(invoker)
+    expect(screen.getByRole('dialog', { name: 'Run Inspect?' })).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    expect(app.actions.execute).not.toHaveBeenCalled()
+    expect(bottomCreateIds(app)).toEqual([])
+    expect(document.activeElement).toBe(invoker)
+
+    fireEvent.click(invoker)
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    await waitFor(() => expect(app.actions.execute).toHaveBeenCalledWith('a1', 'p1', true))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Inspect' })
+    expect(app.chats.create).not.toHaveBeenCalled()
+    expect(bottomRegion().style.display).toBe('none')
+    expect(screen.getByTestId(testIdFor.chatRow('t1')).getAttribute('data-selected')).toBe('true')
+    expect(app.terminals.create).toHaveBeenCalledWith('bottom:p1:modal-1', 'D:/code/demo/app')
+    // Wait for readiness: nothing is written before terminals.create resolves.
+    expect(vi.mocked(app.terminals.write).mock.calls).toEqual([])
+
+    const modalXterm = mockTerminalInstances.at(-1)
+    expect(modalXterm?.focus).toHaveBeenCalled()
+    expect(document.activeElement).toBe(modalXterm?.textarea)
+
+    // Cancel (Escape) and backdrop click keep the modal open.
+    const cancelEvent = new Event('cancel', { cancelable: true })
+    dialog.dispatchEvent(cancelEvent)
+    expect(cancelEvent.defaultPrevented).toBe(true)
+    fireEvent.mouseDown(dialog)
+    fireEvent.click(dialog)
+    expect(screen.getByRole('dialog', { name: 'Inspect' })).toBeTruthy()
+
+    // Shift+Tab from the terminal moves keyboard focus to the close control.
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close terminal' })
+    fireEvent.keyDown(modalXterm?.textarea as HTMLTextAreaElement, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(closeBtn)
+
+    await act(async () => {
+      finishSpawn?.('bottom:p1:modal-1')
+    })
+    await waitFor(() =>
+      expect(vi.mocked(app.terminals.write).mock.calls).toEqual([
+        ['bottom:p1:modal-1', 'pnpm check'],
+        ['bottom:p1:modal-1', '\r'],
+      ]),
+    )
+    const subscribedAt = vi.mocked(app.terminals.onData).mock.invocationCallOrder[
+      vi.mocked(app.terminals.onData).mock.calls.findIndex(([id]) => id === 'bottom:p1:modal-1')
+    ]
+    const wroteAt = vi.mocked(app.terminals.write).mock.invocationCallOrder[
+      vi.mocked(app.terminals.write).mock.calls.findIndex(([id]) => id === 'bottom:p1:modal-1')
+    ]
+    expect(subscribedAt).toBeLessThan(wroteAt)
+
+    fireEvent.click(closeBtn)
+    await waitFor(() => expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-1'))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+    expect(document.activeElement).toBe(invoker)
+
+    // Reopening creates a fresh session.
+    fireEvent.click(invoker)
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    await screen.findByRole('dialog', { name: 'Inspect' })
+    await waitFor(() =>
+      expect(app.terminals.create).toHaveBeenCalledWith('bottom:p1:modal-2', 'D:/code/demo/app'),
+    )
+  })
+
+  it('closing a modal during pending startup terminates the session and writes nothing when create resolves late', async () => {
+    const action = {
+      ...buildAction,
+      runMode: 'modal' as const,
+      title: 'Inspect',
+      command: 'pnpm check',
+      cwd: 'D:/code/demo/app',
+    }
+    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.execute).mockResolvedValue({
+      status: 'success',
+      exitCode: null,
+      completedAt: '2026-12-03T18:00:00Z',
+      error: null,
+      modalTerminal: {
+        id: 'bottom:p1:modal-race',
+        title: 'Inspect',
+        command: 'pnpm check',
+        cwd: 'D:/code/demo/app',
+      },
+    })
+    await renderSelectedChat()
+    let finishSpawn: ((id: string) => void) | undefined
+    vi.mocked(app.terminals.create).mockImplementation((id) =>
+      id === 'bottom:p1:modal-race'
+        ? new Promise<string>((resolve) => {
+            finishSpawn = resolve
+          })
+        : Promise.resolve(id),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Inspect' })
+    expect(app.terminals.create).toHaveBeenCalledWith('bottom:p1:modal-race', 'D:/code/demo/app')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close terminal' }))
+    await waitFor(() =>
+      expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-race'),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+
+    await act(async () => {
+      finishSpawn?.('bottom:p1:modal-race')
+    })
+    expect(vi.mocked(app.terminals.write).mock.calls).toEqual([])
+  })
+
+  it('surfaces first-write and second-write failures and keeps modal output after shell exit', async () => {
+    const action = {
+      ...buildAction,
+      runMode: 'modal' as const,
+      title: 'Inspect',
+      command: 'pnpm check',
+      cwd: 'D:/code/demo/app',
+    }
+    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.execute)
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:00:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-w1',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:01:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-w2',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:02:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-exit',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+    let modalExitListener: ((code: number) => void) | undefined
+    vi.mocked(app.terminals.onExit).mockImplementation((id, listener) => {
+      if (id === 'bottom:p1:modal-exit') modalExitListener = listener
+      return () => undefined
+    })
+    await renderSelectedChat()
+
+    // 1. First write failure: cancels delayed CR and shows alert inside dialog.
+    window.NEKODE_PROMPT_SUBMIT_GAP_MS = 50
+    try {
+      vi.mocked(app.terminals.write).mockRejectedValueOnce({
+        nekodeAppError: true,
+        code: 'conflict',
+        message: 'First write failed.',
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+      const firstDialog = await screen.findByRole('dialog', { name: 'Inspect' })
+      expect((await within(firstDialog).findByRole('alert')).textContent).toBe(
+        'First write failed.',
+      )
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      expect(
+        vi.mocked(app.terminals.write).mock.calls.filter(([id]) => id === 'bottom:p1:modal-w1'),
+      ).toEqual([['bottom:p1:modal-w1', 'pnpm check']])
+      fireEvent.click(within(firstDialog).getByRole('button', { name: 'Close terminal' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+    } finally {
+      window.NEKODE_PROMPT_SUBMIT_GAP_MS = 0
+    }
+
+    // 2. Second write (CR) failure: shows alert inside dialog.
+    vi.mocked(app.terminals.write).mockResolvedValueOnce(undefined).mockRejectedValueOnce({
+      nekodeAppError: true,
+      code: 'conflict',
+      message: 'Second write failed.',
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+    const secondDialog = await screen.findByRole('dialog', { name: 'Inspect' })
+    expect((await within(secondDialog).findByRole('alert')).textContent).toBe(
+      'Second write failed.',
+    )
+    fireEvent.click(within(secondDialog).getByRole('button', { name: 'Close terminal' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+
+    // 3. Shell exits first: dialog stays visible with exit status until closed.
+    vi.mocked(app.terminals.write).mockResolvedValue(undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+    const exitDialog = await screen.findByRole('dialog', { name: 'Inspect' })
+    await waitFor(() => expect(modalExitListener).toBeDefined())
+    act(() => {
+      modalExitListener?.(0)
+    })
+    expect((await within(exitDialog).findByRole('status')).textContent).toBe('Terminal exited (0).')
+    fireEvent.click(within(exitDialog).getByRole('button', { name: 'Close terminal' }))
+    await waitFor(() =>
+      expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-exit'),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+  })
+
+  it('prevents native Escape dismissal outside the terminal and cleans up if the dialog closes unexpectedly', async () => {
+    const action = {
+      ...buildAction,
+      runMode: 'modal' as const,
+      title: 'Inspect',
+      command: 'pnpm check',
+      cwd: 'D:/code/demo/app',
+    }
+    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.execute)
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:00:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-native-1',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        exitCode: null,
+        completedAt: '2026-12-03T18:01:00Z',
+        error: null,
+        modalTerminal: {
+          id: 'bottom:p1:modal-native-2',
+          title: 'Inspect',
+          command: 'pnpm check',
+          cwd: 'D:/code/demo/app',
+        },
+      })
+    await renderSelectedChat()
+
+    const invoker = screen.getByRole('button', { name: 'Inspect' })
+    fireEvent.click(invoker)
+    const dialog = (await screen.findByRole('dialog', { name: 'Inspect' })) as HTMLDialogElement
+    expect(dialog.getAttribute('closedby')).toBe('none')
+
+    // Escape while focus is on the close control must not trigger native dismissal.
+    const closeBtn = within(dialog).getByRole('button', { name: 'Close terminal' })
+    closeBtn.focus()
+    const escapeEvent = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    closeBtn.dispatchEvent(escapeEvent)
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Inspect' })).toBeTruthy()
+
+    // Even if the native dialog closes unexpectedly, terminate the PTY and clear
+    // modalTerminal so subsequent modal actions stay unblocked.
+    dialog.close()
+    dialog.dispatchEvent(new Event('close'))
+    await waitFor(() =>
+      expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-native-1'),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
+
+    fireEvent.click(invoker)
+    await screen.findByRole('dialog', { name: 'Inspect' })
+    await waitFor(() =>
+      expect(app.terminals.create).toHaveBeenCalledWith(
+        'bottom:p1:modal-native-2',
+        'D:/code/demo/app',
+      ),
+    )
+  })
+
+  it('submits, ignores stale open-dialog close events, and closes normally under React.StrictMode', async () => {
+    const action = {
+      ...buildAction,
+      runMode: 'modal' as const,
+      title: 'Inspect',
+      command: 'pnpm check',
+      cwd: 'D:/code/demo/app',
+    }
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    vi.mocked(app.chats.list).mockResolvedValue([chatOne])
+    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === APP_STATE_KEY.selectedProjectId
+        ? 'p1'
+        : key === APP_STATE_KEY.selectedChatId
+          ? 't1'
+          : null,
+    )
+    vi.mocked(app.actions.execute).mockResolvedValue({
+      status: 'success',
+      exitCode: null,
+      completedAt: '2026-12-03T18:00:00Z',
+      error: null,
+      modalTerminal: {
+        id: 'bottom:p1:modal-strict',
+        title: 'Inspect',
+        command: 'pnpm check',
+        cwd: 'D:/code/demo/app',
+      },
+    })
+    render(
+      <StrictMode>
+        <App app={app} />
+      </StrictMode>,
+    )
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', projectA.path))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+    const dialog = (await screen.findByRole('dialog', { name: 'Inspect' })) as HTMLDialogElement
+    await waitFor(() =>
+      expect(
+        vi.mocked(app.terminals.write).mock.calls.filter(([id]) => id === 'bottom:p1:modal-strict'),
+      ).toEqual([
+        ['bottom:p1:modal-strict', 'pnpm check'],
+        ['bottom:p1:modal-strict', '\r'],
+      ]),
+    )
+
+    // A stale async close event queued by StrictMode's cleanup dialog.close()
+    // arrives while the reopened dialog is open and must not terminate it.
+    expect(dialog.open).toBe(true)
+    dialog.dispatchEvent(new Event('close'))
+    expect(app.terminals.terminate).not.toHaveBeenCalledWith('bottom:p1:modal-strict')
+    expect(screen.getByRole('dialog', { name: 'Inspect' })).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close terminal' }))
+    await waitFor(() =>
+      expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-strict'),
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Inspect' })).toBeNull())
   })
 
   it('keeps global actions and swaps project actions with the active project', async () => {

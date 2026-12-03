@@ -711,6 +711,10 @@ describe('ipc payload validation', () => {
       'a1',
       currentInput,
     ])
+    // The modal mode is valid too (center-layout-tabs-actions spec Behaviour 23).
+    const modalInput = { ...input, runMode: 'modal' }
+    expect(channels.get('actions:create')?.parse([modalInput])).toEqual([modalInput])
+    expect(channels.get('actions:update')?.parse(['a1', modalInput])).toEqual(['a1', modalInput])
     // …and still rejects an unknown mode.
     expect(() =>
       channels.get('actions:create')?.parse([{ ...input, runMode: 'detached' }]),
