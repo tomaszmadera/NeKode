@@ -56,6 +56,9 @@ When you edit a command with this prefix, the checkbox is selected automatically
 - Run In = **Current terminal** writes the command plus Enter into the active
   chat's live terminal. It creates no new terminal and ignores Working Dir. The
   button is disabled while no chat terminal is running.
+- **Modal** opens an interactive project terminal and runs the command in
+  Working Dir, which defaults to the project root. Close the dialog to stop
+  the session. Press Shift+Tab from the terminal to focus its close button.
 - Run In = **Background**: `start.ps1` starts `pnpm run dev` in the background
   (logs in `tmp\logs\`) and exits after about 3 s, so the button shows
   running → success while the app keeps running.

@@ -98,7 +98,7 @@ interface ChatTerminalProps {
    * panel when this was its last tab (spec Behaviour 9, NEKODE-19); chat
    * terminals ignore the flag.
    */
-  onClose: (options?: { viaShortcut?: boolean }) => void
+  onClose?: (options?: { viaShortcut?: boolean }) => void
   /** Spawn failure (e.g. project directory missing): typed error state. */
   onSpawnError: (message: string) => void
   /**
@@ -634,7 +634,7 @@ export function ChatTerminal({
           cursorLine: visibleLine(),
           bufferType: terminal.buffer.active.type,
         })
-        if (action === 'eof') {
+        if (action === 'eof' && onCloseRef.current !== undefined) {
           onCloseRef.current({ viaShortcut: true })
           return false
         }

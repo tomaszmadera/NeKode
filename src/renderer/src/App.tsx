@@ -1,3 +1,4 @@
+import type { ModalTerminalSession } from '@shared/contracts/actions-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -42,6 +43,7 @@ import {
   retainPluginTabs,
   type TabId,
 } from './components/tabs/tabs-session'
+import { ActionTerminalDialog } from './components/terminal/ActionTerminalDialog'
 import { BottomPanel } from './components/terminal/BottomPanel'
 import { allBottomTabs } from './components/terminal/bottom-tabs'
 import { UsageToolbar } from './components/usage/UsageToolbar'
@@ -103,6 +105,7 @@ function AppContent({
   const usage = useUsageQuota(app)
   const plugins = usePlugins(app.plugins)
   const appSettings = useAppSettingsDialog()
+  const [modalTerminal, setModalTerminal] = useState<ModalTerminalSession | null>(null)
   const settingsStore = useSettingsStoreApi()
   const settings = useSettingsStore(
     useShallow((state) => ({
@@ -545,6 +548,7 @@ function AppContent({
               onConfigureAgents={projectSettings.openAgentsSettings}
               onNewTerminal={selection.handleNewTerminalAction}
               onBottomTerminal={bottom.handleBottomTerminalAction}
+              onModalTerminal={(session) => setModalTerminal((current) => current ?? session)}
               onPromptCommand={terminals.handlePromptCommand}
               handoffInstruction={settings.handoffInstruction}
               continueInstruction={settings.continueInstruction}
@@ -743,6 +747,17 @@ function AppContent({
           app={app}
           onAdded={lifecycle.handleProjectAdded}
           onClose={lifecycle.closeAddProject}
+        />
+      ) : null}
+      {modalTerminal !== null ? (
+        <ActionTerminalDialog
+          key={modalTerminal.id}
+          app={app}
+          session={modalTerminal}
+          terminalFontSize={settings.terminalFontSize}
+          terminalFontFamilies={settings.terminalFontFamilies}
+          terminalCtrlVPaste={settings.terminalCtrlVPaste}
+          onClose={() => setModalTerminal(null)}
         />
       ) : null}
       <BottomPanel

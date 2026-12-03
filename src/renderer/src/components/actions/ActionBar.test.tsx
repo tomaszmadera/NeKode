@@ -651,20 +651,37 @@ describe('current-terminal action delivery', () => {
   it('honors the confirmation flag before delivering', async () => {
     const app = makeAppMock()
     vi.mocked(app.actions.execute).mockResolvedValue(delivery())
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      render(bar(app, { actions: [{ ...currentAction, confirm: true }] }))
-      fireEvent.click(screen.getByTestId(testIdFor.actionButton('action-current')))
-      expect(confirm).toHaveBeenCalledWith('Run Lint here?')
-      expect(app.actions.execute).not.toHaveBeenCalled()
-      expect(app.terminals.write).not.toHaveBeenCalled()
+    render(bar(app, { actions: [{ ...currentAction, confirm: true }] }))
+    const action = screen.getByTestId(testIdFor.actionButton('action-current'))
+    action.focus()
+    fireEvent.click(action)
+    expect(screen.getByRole('dialog', { name: 'Run Lint here?' })).toBeTruthy()
+    expect(app.actions.execute).not.toHaveBeenCalled()
 
-      confirm.mockReturnValue(true)
-      fireEvent.click(screen.getByTestId(testIdFor.actionButton('action-current')))
-      await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', 'pnpm lint'))
-    } finally {
-      confirm.mockRestore()
-    }
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(action)
+    expect(app.actions.execute).not.toHaveBeenCalled()
+    expect(app.terminals.write).not.toHaveBeenCalled()
+
+    fireEvent.click(action)
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(app.actions.execute).toHaveBeenCalledExactlyOnceWith('action-current', 'p1', true)
+    await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', 'pnpm lint'))
+  })
+
+  it('dismisses confirmation if the terminal that would receive the action changes', () => {
+    const app = makeAppMock()
+    const actions = [{ ...currentAction, confirm: true }]
+    const { rerender } = render(bar(app, { actions }))
+
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('action-current')))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    rerender(bar(app, { actions, activeChatId: 'c2' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(app.actions.execute).not.toHaveBeenCalled()
+    expect(app.terminals.write).not.toHaveBeenCalled()
   })
 
   it('cancels the pending submit when the row unmounts', async () => {
@@ -816,18 +833,23 @@ describe('action groups', () => {
 
   it('asks before running a confirmed member and runs nothing on cancel', () => {
     const app = makeAppMock()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderBar(app, [
       groupedAction('a1', 'Deploy', 'Ops', 0, { confirm: true }),
       groupedAction('a2', 'Restart', 'Ops', 1),
     ])
 
-    fireEvent.click(screen.getByTestId(testIdFor.actionGroup('Ops')))
-    fireEvent.click(screen.getByTestId(testIdFor.actionButton('a1')))
+    const group = screen.getByTestId(testIdFor.actionGroup('Ops'))
+    fireEvent.click(group)
+    const member = screen.getByTestId(testIdFor.actionButton('a1'))
+    member.focus()
+    fireEvent.click(member)
 
-    expect(confirm).toHaveBeenCalledWith('Run Deploy?')
+    expect(screen.getByRole('dialog', { name: 'Run Deploy?' })).toBeTruthy()
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Run' }), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(group)
     expect(app.actions.execute).not.toHaveBeenCalled()
-    confirm.mockRestore()
   })
 
   it('marks the trigger active while a member runs and disables only that member', async () => {

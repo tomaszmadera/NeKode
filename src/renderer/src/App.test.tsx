@@ -1723,24 +1723,21 @@ describe('action row and settings', () => {
 
   it('asks before a confirmation action and does not execute on cancel', async () => {
     vi.mocked(app.actions.list).mockResolvedValue([{ ...buildAction, confirm: true }])
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      await renderSelectedChat()
-      fireEvent.click(screen.getByRole('button', { name: 'Build' }))
-      expect(confirm).toHaveBeenCalledWith('Run Build?')
-      expect(app.actions.execute).not.toHaveBeenCalled()
-      confirm.mockReturnValue(true)
-      vi.mocked(app.actions.execute).mockResolvedValue({
-        status: 'success',
-        exitCode: 0,
-        completedAt: '2026-09-27T15:00:00Z',
-        error: null,
-      })
-      fireEvent.click(screen.getByRole('button', { name: 'Build' }))
-      await waitFor(() => expect(app.actions.execute).toHaveBeenCalledWith('a1', 'p1', true))
-    } finally {
-      confirm.mockRestore()
-    }
+    await renderSelectedChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    expect(screen.getByRole('dialog', { name: 'Run Build?' })).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    expect(app.actions.execute).not.toHaveBeenCalled()
+
+    vi.mocked(app.actions.execute).mockResolvedValue({
+      status: 'success',
+      exitCode: 0,
+      completedAt: '2026-09-27T15:00:00Z',
+      error: null,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    await waitFor(() => expect(app.actions.execute).toHaveBeenCalledWith('a1', 'p1', true))
   })
 
   it('delivers a new-terminal command once after the chat view is ready, with configured cwd', async () => {
@@ -2033,18 +2030,14 @@ describe('action row and settings', () => {
       command: 'pnpm test',
     }
     vi.mocked(app.actions.list).mockResolvedValue([action])
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      await renderSelectedChat()
-      fireEvent.click(screen.getByRole('button', { name: 'Build' }))
-      expect(confirm).toHaveBeenCalledWith('Run Build?')
-      expect(app.actions.execute).not.toHaveBeenCalled()
-      expect(bottomRegion().style.display).toBe('none')
-      expect(app.terminals.shellName).not.toHaveBeenCalled()
-      expect(bottomCreateIds(app)).toEqual([])
-    } finally {
-      confirm.mockRestore()
-    }
+    await renderSelectedChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    expect(screen.getByRole('dialog', { name: 'Run Build?' })).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    expect(app.actions.execute).not.toHaveBeenCalled()
+    expect(bottomRegion().style.display).toBe('none')
+    expect(app.terminals.shellName).not.toHaveBeenCalled()
+    expect(bottomCreateIds(app)).toEqual([])
   })
 
   it('keeps global actions and swaps project actions with the active project', async () => {
@@ -2168,6 +2161,7 @@ describe('action row and settings', () => {
       'new-terminal',
       'bottom-terminal',
       'current-terminal',
+      'modal',
     ])
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Tests' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm test' } })

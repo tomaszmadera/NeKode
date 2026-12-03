@@ -7,6 +7,13 @@ export interface ActionControl extends ActionInput {
   id: string
 }
 
+export interface ModalTerminalSession {
+  id: string
+  title: string
+  command: string
+  cwd: string
+}
+
 export interface ActionExecution {
   status: 'idle' | 'running' | 'success' | 'failed'
   exitCode: number | null
@@ -32,4 +39,6 @@ export interface ActionExecution {
    * acceptance; the exit code is null and nothing is tracked afterwards.
    */
   activeTerminal?: boolean
+  /** One fresh auxiliary terminal owned by the action dialog. */
+  modalTerminal?: ModalTerminalSession
 }

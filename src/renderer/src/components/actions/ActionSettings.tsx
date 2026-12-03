@@ -99,6 +99,14 @@ const TAB_TEST_ID: Record<SettingsTabId, string> = {
 
 const POWERSHELL_PREFIX = 'powershell -NoProfile -ExecutionPolicy Bypass -File '
 
+const RUN_MODE_LABELS: Record<ActionInput['runMode'], string> = {
+  background: 'Background',
+  'new-terminal': 'New terminal',
+  'bottom-terminal': 'Bottom terminal',
+  'current-terminal': 'Current terminal',
+  modal: 'Modal',
+}
+
 function powerShellCommand(command: string): string {
   return POWERSHELL_PREFIX + command
 }
@@ -357,14 +365,7 @@ export function ActionSettings({
                     {visible.map((action, index) => {
                       const decoded = actionCommand(action.command)
                       const Glyph = actionIconGlyph(action.icon)
-                      const mode =
-                        action.runMode === 'background'
-                          ? 'Background'
-                          : action.runMode === 'bottom-terminal'
-                            ? 'Bottom terminal'
-                            : action.runMode === 'current-terminal'
-                              ? 'Current terminal'
-                              : 'New terminal'
+                      const mode = RUN_MODE_LABELS[action.runMode]
                       return (
                         <li
                           key={action.id}
@@ -583,7 +584,7 @@ export function ActionSettings({
                   <FieldRow
                     label="Run in"
                     htmlFor="settings-action-run"
-                    description="Background, a new terminal, the bottom terminal, or the current terminal."
+                    description="Where the command runs."
                     divided
                   >
                     <SettingsSelect
@@ -593,10 +594,11 @@ export function ActionSettings({
                         setForm({ ...form, runMode: value as ActionInput['runMode'] })
                       }
                     >
-                      <option value="background">Background</option>
-                      <option value="new-terminal">New terminal</option>
-                      <option value="bottom-terminal">Bottom terminal</option>
-                      <option value="current-terminal">Current terminal</option>
+                      {Object.entries(RUN_MODE_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
                     </SettingsSelect>
                   </FieldRow>
                   <SettingsSwitch

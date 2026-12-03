@@ -1,3 +1,4 @@
+import type { ModalTerminalSession } from '@shared/contracts/actions-contract'
 import type {
   ActionControl,
   ActionExecution,
@@ -8,6 +9,7 @@ import type {
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
 import { writeSubmitLine } from '../../lib/pty-submit'
@@ -16,6 +18,7 @@ import { MarkdownViewToggle } from '../files/MarkdownViewToggle'
 import type { MarkdownViewMode } from '../files/markdown-path'
 import { KanbanSearch } from '../kanban/KanbanSearch'
 import type { KanbanSortBy, KanbanToolbarControls } from '../kanban/kanban-board-logic'
+import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { NewChatAgentMenu } from '../layout/LeftNavigation'
 import { TaskProgressButton } from '../task-progress/TaskProgressButton'
 import { ActionContextMenu } from './ActionContextMenu'
@@ -36,6 +39,7 @@ interface ActionBarProps {
   onNewTerminal: (execution: ActionExecution) => void
   /** Bottom-terminal delivery: opens the panel and adds a new bottom tab. */
   onBottomTerminal: (execution: ActionExecution, projectId: string) => void
+  onModalTerminal?: (session: ModalTerminalSession) => void
   /**
    * Handoff/Resume delivery (spec handoff-resume-flow Behaviour 3): the host
    * pastes the command into the active console, or sends it straight to the
@@ -138,6 +142,7 @@ export function ActionBar({
   onConfigureAgents,
   onNewTerminal,
   onBottomTerminal,
+  onModalTerminal,
   onPromptCommand,
   handoffInstruction,
   continueInstruction,
@@ -176,6 +181,12 @@ export function ActionBar({
     projectId: string | null
     x: number
     y: number
+    trigger: HTMLButtonElement
+  } | null>(null)
+  const [confirmation, setConfirmation] = useState<{
+    action: ActionControl
+    projectId: string | null
+    chatId: string | null
   } | null>(null)
   // A status read is stamped with the run epoch. execute() bumps it first, so
   // an earlier read (mount hydration included) cannot overwrite that run.
@@ -346,11 +357,30 @@ export function ActionBar({
   const unavailable = (action: ActionControl): boolean =>
     action.runMode === 'current-terminal' && terminalUnavailable
 
+  // An in-app confirmation can outlive its originating project, action or PTY.
+  if (
+    confirmation !== null &&
+    (confirmation.projectId !== projectId ||
+      !visible.includes(confirmation.action) ||
+      (confirmation.action.runMode === 'current-terminal' &&
+        (confirmation.chatId !== activeChatId || terminalUnavailable)))
+  ) {
+    setConfirmation(null)
+  }
+
+  function requestExecution(action: ActionControl): void {
+    if (executeLockRef.current.has(action.id)) return
+    if (action.confirm) {
+      setConfirmation({ action, projectId, chatId: activeChatId })
+      return
+    }
+    void execute(action)
+  }
+
   async function execute(action: ActionControl): Promise<void> {
     if (executeLockRef.current.has(action.id)) return
-    // Confirmation (spec Behaviour 16): the modal runs before the IPC call, so
-    // a cancel sends nothing, creates no tab, and changes no panel state.
-    if (action.confirm && !window.confirm(`Run ${action.title}?`)) return
+    // The menu item unmounts before an auxiliary dialog can restore focus.
+    if (action.runMode === 'modal') groupMenu?.trigger.focus()
     const targetChatId = activeChatId
     executeLockRef.current.add(action.id)
     const epoch = epochOf(runEpochRef.current, action.id) + 1
@@ -363,6 +393,7 @@ export function ActionBar({
       if (state.bottomTabId !== undefined && projectId !== null) {
         onBottomTerminal(state, projectId)
       }
+      if (state.modalTerminal !== undefined) onModalTerminal?.(state.modalTerminal)
       if (state.activeTerminal) {
         if (targetChatId === null || state.terminalCommand === undefined) {
           onError('Open a terminal to run this action.')
@@ -414,9 +445,7 @@ export function ActionBar({
             isRunning && 'active text-info',
             status === 'failed' && 'text-error',
           )}
-          onClick={() => {
-            void execute(action)
-          }}
+          onClick={() => requestExecution(action)}
           onContextMenu={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -456,7 +485,13 @@ export function ActionBar({
               return
             }
             const rect = event.currentTarget.getBoundingClientRect()
-            setGroupMenu({ name: entry.name, projectId, x: rect.left, y: rect.bottom })
+            setGroupMenu({
+              name: entry.name,
+              projectId,
+              x: rect.left,
+              y: rect.bottom,
+              trigger: event.currentTarget,
+            })
           }}
         >
           {entry.name}
@@ -692,8 +727,9 @@ export function ActionBar({
           statusOf={(id) => states[id]?.status ?? 'idle'}
           disabledOf={unavailable}
           onSelect={(action) => {
+            if (action.confirm) groupMenu?.trigger.focus()
             setGroupMenu(null)
-            void execute(action)
+            requestExecution(action)
           }}
           onCopy={(action, x, y) => {
             setGroupMenu(null)
@@ -702,6 +738,21 @@ export function ActionBar({
           onClose={() => setGroupMenu(null)}
         />
       ) : null}
+      {confirmation !== null
+        ? createPortal(
+            <ConfirmDialog
+              title={`Run ${confirmation.action.title}?`}
+              body={confirmation.action.command}
+              confirmLabel="Run"
+              onCancel={() => setConfirmation(null)}
+              onConfirm={() => {
+                setConfirmation(null)
+                void execute(confirmation.action)
+              }}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   )
 }

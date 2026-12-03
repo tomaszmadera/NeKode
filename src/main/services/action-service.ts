@@ -18,7 +18,7 @@ interface ActionRow {
   group_name: string | null
   command: string
   cwd: string | null
-  run_mode: 'background' | 'new-terminal' | 'bottom-terminal' | 'current-terminal'
+  run_mode: ActionInput['runMode']
   confirm: number
   sort_order: number
 }
@@ -366,26 +366,23 @@ export class ActionService {
       this.#status.set(id, success)
       return success
     }
-    if (action.runMode === 'bottom-terminal') {
-      // Same project rule as new-terminal (spec Behaviour 16).
+    if (action.runMode === 'bottom-terminal' || action.runMode === 'modal') {
       if (projectId === null) {
         throw new AppError('validation', 'Select a project to open a terminal.', 'actions:execute')
       }
       this.#invalidateRun(id)
       this.#stopChild(id)
-      // Delivery success with a null exit code: nothing here spawns a PTY or
-      // creates a chat. The renderer opens the panel, adds a new bottom tab
-      // for the fresh id, and writes the command plus CR once that tab's
-      // terminal is subscribed (spec Behaviour 16, 18). The shell command's
-      // later exit is never tracked.
+      // Both views use a project-scoped auxiliary PTY. The renderer creates
+      // the session after subscribing and owns initial command delivery.
+      const sessionId = (this.#deps.createBottomTabId ?? createBottomTabId)(projectId)
       const success: ActionExecution = {
         status: 'success',
         exitCode: null,
         completedAt: new Date().toISOString(),
         error: null,
-        bottomTabId: (this.#deps.createBottomTabId ?? createBottomTabId)(projectId),
-        terminalCommand: action.command,
-        terminalCwd: cwd,
+        ...(action.runMode === 'modal'
+          ? { modalTerminal: { id: sessionId, title: action.title, command: action.command, cwd } }
+          : { bottomTabId: sessionId, terminalCommand: action.command, terminalCwd: cwd }),
       }
       this.#status.set(id, success)
       return success
