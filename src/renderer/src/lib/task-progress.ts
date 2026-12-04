@@ -5,6 +5,13 @@ import type {
   TaskProgressSnapshot,
 } from '@shared/ipc-contract'
 
+export interface SessionTaskProgressWithDetails extends SessionTaskProgress {
+  details: Pick<
+    TaskProgressItem,
+    'id' | 'state' | 'phases' | 'currentStepId' | 'nextAction' | 'blockers'
+  >
+}
+
 function matchTask(tasks: TaskProgressItem[], candidate: string): TaskProgressItem | undefined {
   const token = candidate.toLowerCase()
   return tasks
@@ -26,7 +33,7 @@ function matchTask(tasks: TaskProgressItem[], candidate: string): TaskProgressIt
 export function sessionTaskProgress(
   chat: ChatInfo,
   snapshot: TaskProgressSnapshot | null | undefined,
-): SessionTaskProgress | undefined {
+): SessionTaskProgressWithDetails | undefined {
   if (snapshot == null || snapshot.projectId !== chat.projectId) return undefined
   const name = chat.name.replace(/^\[[^\]]+\](?:\s+|$)/, '')
   const token = name.match(/(?:^|[^a-zA-Z0-9])([A-Za-z]+-\d+)(?=[^a-zA-Z0-9]|$)/)?.[1]
@@ -61,5 +68,13 @@ export function sessionTaskProgress(
     ariaLabel: stale ? `Out of date: ${staleReason}. ${description}` : description,
     stale,
     staleReason,
+    details: {
+      id: task.id,
+      state: task.state,
+      phases: task.phases,
+      currentStepId: task.state === 'completed' ? null : (steps[current]?.id ?? null),
+      nextAction: task.nextAction,
+      blockers: task.blockers,
+    },
   }
 }

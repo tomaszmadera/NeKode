@@ -3,11 +3,13 @@
 Status: Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192).
 Path: `docs/features/task-progress-adapters/spec.md`.
 
+Reguły 26-30 opisują panel aktywnej sesji, a reguły 31-37 opisują listę zadań projektu (NEKODE-82).
+
 Ten plik jest kontraktem zachowania funkcji. Agenci implementują na jego podstawie. Nie zapisuj tu postępu wykonania, list plików ani historii architektury.
 
 ## Goal
 
-Pokazać postęp zadań agentów w projekcie (licznik kroków przy czacie w lewej nawigacji i pasek segmentów w wierszu akcji) na podstawie danych z adaptera, którego użytkownik świadomie wybrał w ustawieniach projektu. Rdzeń NeKode nie zna formatu work record; interpretację posiada adapter. Dowolny zewnętrzny harness albo własny format plików podłącza się wyłącznie adapterem. Dane mają być aktualne podczas pracy agenta, a błąd lub stare dane muszą być odróżnialne od braku zadań.
+Pokazać postęp zadań agentów w projekcie na podstawie danych z adaptera, którego użytkownik świadomie wybrał w ustawieniach projektu. Użytkownik może przejrzeć postęp aktywnej sesji lub wybrać dowolne zadanie ze snapshotu projektu. Adapter interpretuje format work record, a NeKode wyświetla znormalizowane dane. Dowolny zewnętrzny harness albo własny format plików podłącza się wyłącznie adapterem. Widok odróżnia błąd, nieaktualne dane i brak zadań.
 
 ## Related requirements
 
@@ -25,13 +27,16 @@ Pokazać postęp zadań agentów w projekcie (licznik kroków przy czacie w lewe
 - Usługa w procesie głównym: odczyt snapshotu, walidacja modelu, stany błędów, znacznik nieaktualności, obserwacja plików, odpytywanie zapasowe, sprzątanie.
 - Znormalizowany model postępu w kontrakcie IPC i zdarzenie aktualizacji dla renderera.
 - Dopasowanie czatu do zadania i zasilenie istniejących wskaźników nowym modelem.
+- Rozwinięcie kroków zadania powiązanego z aktywną sesją w wierszu akcji (NEKODE-82, etap 1).
+- Lista rekordów postępu projektu i wybór szczegółów zadania z zakładki projektu (NEKODE-82, etap 2).
 - Usunięcie `TaskRecordService` (parser `task.md`) oraz pola `task` z `ChatInfo`.
 - Dokumentacja protokołu dla autorów adapterów, z ogólną komendą instalacji zewnętrznego adaptera, oraz przykładowy adapter protokołu w `adapters/` (nie jest dostarczany z aplikacją).
 
 ## Non-goals
 
 - Biblioteka szablonów adapterów i tworzenie nowych szablonów w UI. Wybór adaptera nie jest wyborem szablonu.
-- Finalny widok graficzny postępu, rozwijany panel `TaskProgressButton`, zmiana wyglądu wskaźników poza znacznikiem nieaktualności.
+- Checkpointy i historia pomiarów należą do etapu 3 NEKODE-82.
+- Lista rekordów postępu służy wyłącznie do podglądu. Kontrakt [Project home](../project-home/spec.md) opisuje listę work items, ich edycję i uruchamianie pracy.
 - Zapis do rekordów zadań, sterowanie workflow, telemetria, model aktywności procesu, stan sesji (NEKODE-4).
 - Ustawienie globalne w App Settings i dziedziczenie konfiguracji między projektami. Kopiowanie jest jednorazowe.
 - Wybór, nadpisanie lub przeglądanie katalogu adapterów oraz pola konfiguracji wybierające katalog (decyzja użytkownika 2026-10-23).
@@ -91,6 +96,24 @@ Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie
 24. Licznik w lewej nawigacji i `TaskProgressButton` zachowują obecny wygląd i etykiety dostępności. Krok bieżący to krok o `currentStepId`, a bez niego pierwszy nieukończony; zadanie `completed` pokazuje ostatni krok. Nazwa kroku to `currentLabel` zadania, jeśli jest, w przeciwnym razie etykieta kroku. `corrections` daje dopisek ` · fix:N`.
 25. Nieaktualny snapshot wyświetla wskaźniki przygaszone, a etykieta dostępności i podpowiedź zaczynają się od `Out of date:` z komunikatem błędu. Zadanie z `recordState` innym niż `valid` nie pokazuje wskaźnika postępu; jego błędy są widoczne w stanie odczytu w zakładce ustawień.
 
+### Rozwinięcie kroków aktywnej sesji
+
+26. Przycisk postępu w wierszu akcji otwiera niemodalny panel zakotwiczony pod przyciskiem. Gdy przestrzeń poniżej jest za mała na czytelny widok, a powyżej jest jej więcej, panel przechodzi nad przycisk. Wraca pod przycisk, gdy poniżej znów jest dość miejsca. Panel mieści się w obrębie okna także przy wąskim wierszu akcji i ma przewijaną treść dla długich planów. Używa typografii i kolorów bieżącego motywu NeKode. Nagłówek podaje ref lub id zadania, tytuł, jeśli jest dostępny, oraz stan `Active`, `Blocked` lub `Completed`.
+27. Kroki są pogrupowane w fazy i wyświetlane w kolejności ze snapshotu. Panel pomija fazy bez kroków. Każdy krok ma czytelny stan `Done` albo `Pending` według własnego `done`. Osobne wyróżnienie `Current` wskazuje `currentStepId`, a bez niego pierwszy nieukończony krok. Zadanie `completed` i zadanie bez wskazanego kroku, którego wszystkie kroki są ukończone, nie mają oznaczenia `Current` w panelu. Etykiety są dostępne także bez rozróżniania kolorów.
+28. Panel pokazuje `Next action` i `Blockers`, gdy snapshot zawiera te wartości. W nieaktualnym snapshocie zachowuje ostatnie poprawne szczegóły i wyświetla `Out of date` z przyczyną. Otwarty panel aktualizuje się po odczycie kolejnego snapshotu dla tego samego zadania. Brak adaptera, poprawnego dopasowanego rekordu lub co najmniej jednego kroku ukrywa przycisk i panel.
+29. Kliknięcie przycisku ponownie, kliknięcie poza panelem, `Escape`, zmiana aktywnej sesji lub dopasowanego zadania zamykają panel. Przy otwarciu klawiaturą użytkownik może przejść przez `Tab` z przycisku do przewijanej treści i dalej do elementów aplikacji. `Escape` zwraca fokus do przycisku, jeśli jest nadal dostępny. `aria-expanded` opisuje stan widoczności panelu, a `aria-controls` wiąże przycisk z widoczną treścią.
+30. Panel korzysta z tego samego dopasowania, co wskaźnik zwarty, i z faz, kroków oraz pól opcjonalnych obecnego snapshotu. Tożsamość w obrębie sesji pozostaje oparta na `task.id`. Przeniesienie rekordu do archiwum zachowuje stan zadania ze snapshotu. Renderer wyświetla etykiety, blokery i następną akcję jako tekst. Otwieranie panelu nie wywołuje dodatkowego odczytu ani zapisu. Protokół adapterów, kanały IPC i zapisane ustawienia nie zmieniają się.
+
+### Lista zadań projektu
+
+31. Przycisk `Task progress` w wierszu akcji zakładki nazwanej projektem otwiera niemodalny panel z listą rekordów postępu tego projektu. Przycisk jest dostępny bez aktywnej sesji i bez powiązania `Work items`. Lista pochodzi z bieżącego `TaskProgressSnapshot` projektu i odświeża się według reguł 15-22. Otwarcie nie uruchamia dodatkowego odczytu rekordów, zapisu ani sesji.
+32. Wiersz listy pokazuje `ref` lub `id`, tytuł, jeśli jest dostępny, oraz stan tekstowy. Domyślnie lista pokazuje poprawne rekordy `active` i `blocked`. Przełącznik `Show completed` dołącza poprawne rekordy `completed`. Filtr opiera się na `state`, więc rekord `archived` w stanie `active` lub `blocked` jest nadal widoczny domyślnie. Rekordy niepoprawne i nieobsługiwane pozostają widoczne jako diagnostyka także przy wyłączonym `Show completed`.
+33. Otwarcie panelu pokazuje listę bez wybranego zadania. Wybór poprawnego rekordu pokazuje jego nagłówek, fazy, stany kroków oraz dostępne blokery i następną akcję w formie opisanej dla panelu sesji. Faza zawierająca bieżący krok ma tekstowe wyróżnienie. Zadanie bez zapisanych kroków pokazuje `No steps recorded` i dostępne pola zadania. Jeżeli widok podaje liczbę kroków, opisuje ją jako postęp checklisty. Wybór rekordu `invalid` lub `unsupported` pokazuje stan rekordu i przekazane `errors` jako tekst. Jeśli adapter nie przekazał opisu, widok informuje odpowiednio o niepoprawnym rekordzie lub nieobsługiwanym formacie.
+34. Widok odróżnia oczekiwanie na odczyt powiązania lub pierwszy snapshot, brak skonfigurowanego adaptera, poprawny pusty snapshot i brak rekordów pasujących do filtra. Przy braku powiązania pokazuje skrót do `Step progress` w Project Settings tego projektu. Nieudany odczyt powiązania lub snapshotu bez wcześniejszego udanego odczytu pokazuje komunikat błędu. `environment_unsupported` i `unsupported_source` wskazują odpowiednio na brak obsługi środowiska lub źródła.
+35. Jeśli istnieje ostatni poprawny snapshot, błąd odczytu zachowuje jego listę i szczegóły. Widok pokazuje przyczynę błędu, a dla `status: "stale"` oznacza zachowane dane jako `Out of date`. `receivedAt: null` oznacza, że nie ma wcześniejszego poprawnego odczytu. Poprawny snapshot po błędzie aktualizuje listę i usuwa komunikat.
+36. Wybór jest związany z projektem i `task.id`. Odświeżenie, zmiana stanu lub przeniesienie rekordu do archiwum zachowują otwarte szczegóły tego samego rekordu, także gdy po zakończeniu wiersz znika przez filtr. Potwierdzone zniknięcie rekordu według reguły 20 usuwa wybór i pokazuje komunikat. Zmiana powiązania postępu czyści poprzedni wybór i dane. Zmiana projektu lub wyjście z jego zakładki zamyka panel.
+37. Przycisk, przełącznik i wiersze zadań są dostępne z klawiatury. Panel zachowuje tekstowe stany i przewijaną treść w wąskim oknie. `Escape`, jawna kontrolka zamknięcia i ponowna aktywacja przycisku zamykają panel. Przy zamknięciu klawiaturą fokus wraca do przycisku, jeśli jest dostępny.
+
 ## Business rules
 
 - Tożsamość zadania to para (id projektu, `task.id`). Przeniesienie rekordu do archiwum zmienia `location` i `path`, a tożsamość zostaje. To samo `task.id` w dwóch projektach to dwa różne zadania.
@@ -149,7 +172,7 @@ Brak kontroli dostępu. Adapter uruchamia się tylko po świadomym wyborze użyt
 
 ### Model w renderer
 
-`TaskProgressSnapshot { projectId, adapterId, status: "ok" | "stale", tasks: TaskProgressItem[], receivedAt, error?: { code, message } }`. `TaskProgressItem` odpowiada zadaniu ze snapshotu po walidacji. `SessionTaskProgress` jest wyliczany z `TaskProgressItem` po stronie renderera do zasilenia istniejących komponentów.
+`TaskProgressSnapshot { projectId, adapterId, status: "ok" | "stale", tasks: TaskProgressItem[], receivedAt: string | null, error?: { code, message } }`. `TaskProgressItem` odpowiada zadaniu ze snapshotu po walidacji. `SessionTaskProgress` jest wyliczany z `TaskProgressItem` po stronie renderera do zasilenia istniejących komponentów.
 
 ### IPC
 
@@ -212,7 +235,34 @@ Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing
 12. Lokalny work record zasila Resume i Step progress; niepoprawny blok ukrywa tylko wskaźnik, a Test wyjaśnia powód.
 13. Zakładka nie ma kontrolek tworzenia szablonów; oba adaptery są pakowane i obsługują tylko local.
 
+### Panel aktywnej sesji (NEKODE-82, etap 1)
+
+- Kliknięcie i aktywacja klawiaturą przycisku postępu pokazują fazy, rzeczywiste stany kroków oraz dostępne informacje o dalszej pracy. Drugie kliknięcie, kliknięcie poza panelem i `Escape` zamykają go.
+- Panel odróżnia nieaktualny snapshot od bieżącego. Odświeżenie danych tego samego zadania od razu aktualizuje treść. Zmiana sesji lub dopasowanego zadania zamyka panel.
+- Długi plan w wąskim oknie mieści się w przewijanym panelu, a aplikacja zachowuje dostęp do terminala.
+
+### Lista zadań projektu (NEKODE-82, etap 2)
+
+- Z zakładki projektu bez aktywnej sesji można otworzyć listę, wybrać kolejno różne rekordy i zobaczyć ich rzeczywiste fazy, kroki, stan, blokery i następną akcję.
+- Poprawne zadania zakończone pojawiają się po włączeniu `Show completed`. Rekord zarchiwizowany z niezakończonym stanem pozostaje na liście domyślnej. Błędne i nieobsługiwane rekordy pokazują przyczynę problemu.
+- Pusty wynik, brak powiązania, oczekiwanie, błąd odczytu i zachowany nieaktualny snapshot są odróżnialne. Zmiana projektu nie pokazuje jego poprzednich danych.
+- Odświeżenie tego samego zadania zachowuje wybór i aktualizuje treść. Wybór działa z klawiatury, a `Escape` zamyka panel i przywraca fokus.
+
 ## Required tests
+
+### Panel aktywnej sesji (NEKODE-82, etap 1)
+
+- Test w rendererze otwiera panel z wiersza akcji na podstawie snapshotu z wieloma fazami i sprawdza widoczną treść. Dane testowe zawierają nieukończony krok przed bieżącym oraz ukończony krok po nim, żeby odróżnić statusy ze snapshotu od statusów wyliczonych z pozycji. Test obejmuje również stan zadania, następną akcję i blokery.
+- Test interakcji sprawdza klawiaturę, `aria-expanded`, domknięcie i powrót fokusu po `Escape`. Test zmiany snapshotu i sesji sprawdza odświeżenie otwartej treści, przyczynę nieaktualności i brak przecieku szczegółów między sesjami.
+- Próba w aplikacji potwierdza, że panel otwiera się pod przyciskiem, mieści się przy prawej krawędzi wąskiego okna, pokazuje szczegóły z rzeczywistego odczytu adaptera i pozwala wrócić do terminala. W niskim oknie sprawdza przewijanie panelu nad przyciskiem oraz powrót pod przycisk po powiększeniu okna. Dowodem jest polecenie, wynik i widok panelu.
+
+### Lista zadań projektu (NEKODE-82, etap 2)
+
+- Testy renderera przechodzą przez wejście z zakładki projektu. Sprawdzają domyślną listę i filtr, wybór różnych rekordów, stany kroków ze snapshotu, poprawny rekord bez kroków, diagnostykę rekordów oraz rozróżnienie stanów odczytu z reguł 34-35.
+- Test odświeżania pokrywa zmianę stanu i archiwizację bez utraty wybranych szczegółów, potwierdzone zniknięcie rekordu, czyszczenie po zmianie adaptera oraz izolację projektów z tym samym `task.id`. Test klawiatury sprawdza wejście, wybór i powrót fokusu po `Escape`.
+- Próba w Electronie otwiera listę w projekcie bez sesji, wybiera rekordy wbudowanego adaptera, pokazuje filtr i zmianę treści po zapisaniu work recordu. Dowodem jest polecenie, wynik i widok listy ze szczegółami.
+
+### Adaptery i wskaźniki zwarte
 
 - Manifest: poprawny, zły `kind`, zła wersja, duplikat id, brak katalogu, nieznany typ pola (w tym `directory`), `environments`.
 - Host: sukces, `ok:false` z każdym kodem, zły kod wyjścia, niepoprawny JSON, dwa obiekty JSON, przekroczenie 10 MB, timeout z zabiciem drzewa, błąd uruchomienia.

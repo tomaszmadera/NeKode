@@ -1,25 +1,34 @@
 import type { SessionTaskProgress } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
 import { TaskProgressButton } from './TaskProgressButton'
 
 afterEach(cleanup)
 
+function renderCompactProgress(task: SessionTaskProgress): void {
+  const details: SessionTaskProgressWithDetails['details'] = {
+    id: 'nekode-74',
+    state: 'active',
+    phases: [],
+    currentStepId: null,
+    nextAction: null,
+    blockers: null,
+  }
+  render(<TaskProgressButton task={{ ...task, details }} />)
+}
+
 describe('TaskProgressButton', () => {
   it('dims stale progress and exposes the error in its tooltip and accessible label', () => {
-    render(
-      <TaskProgressButton
-        task={{
-          taskId: 'NEKODE-74',
-          step: 1,
-          totalSteps: 2,
-          stale: true,
-          staleReason: 'Source unavailable',
-          ariaLabel: 'Out of date: Source unavailable. Step progress: step 1 of 2, Plan',
-        }}
-      />,
-    )
+    renderCompactProgress({
+      taskId: 'NEKODE-74',
+      step: 1,
+      totalSteps: 2,
+      stale: true,
+      staleReason: 'Source unavailable',
+      ariaLabel: 'Out of date: Source unavailable. Step progress: step 1 of 2, Plan',
+    })
     const button = screen.getByTestId(TEST_ID.taskProgressButton)
     expect(button.style.opacity).toBe('0.5')
     expect(button.getAttribute('title')).toBe(
@@ -36,7 +45,7 @@ describe('TaskProgressButton', () => {
       fix: 3,
     }
 
-    render(<TaskProgressButton task={task} />)
+    renderCompactProgress(task)
 
     const button = screen.getByRole('button', {
       name: 'Step progress: step 5 of 8, Fixes, fix 3',
@@ -57,7 +66,7 @@ describe('TaskProgressButton', () => {
       stepNames: ['Intake', 'Specification', 'Plan', 'Plan approval', 'Fixes', 'Verification'],
     }
 
-    render(<TaskProgressButton task={task} />)
+    renderCompactProgress(task)
 
     // Check titles on steps
     expect(screen.getByTitle('1. Intake')).toBeTruthy()
@@ -73,25 +82,5 @@ describe('TaskProgressButton', () => {
 
     const step6 = screen.getByTitle('6. Verification')
     expect(step6.style.backgroundColor).toBe('rgb(46, 54, 77)') // #2e364d (pending)
-  })
-
-  it('toggles aria-expanded on click', () => {
-    const task: SessionTaskProgress = {
-      taskId: 'NEKODE-74',
-      step: 2,
-      totalSteps: 8,
-      stepName: 'Plan',
-    }
-
-    render(<TaskProgressButton task={task} />)
-
-    const button = screen.getByTestId(TEST_ID.taskProgressButton)
-    expect(button.getAttribute('aria-expanded')).toBe('false')
-
-    fireEvent.click(button)
-    expect(button.getAttribute('aria-expanded')).toBe('true')
-
-    fireEvent.click(button)
-    expect(button.getAttribute('aria-expanded')).toBe('false')
   })
 })

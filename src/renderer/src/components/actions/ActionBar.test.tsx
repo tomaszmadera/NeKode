@@ -2,10 +2,11 @@ import {
   DEFAULT_CONTINUE_INSTRUCTION,
   DEFAULT_HANDOFF_INSTRUCTION,
 } from '@shared/contracts/action-instructions-contract'
-import type { ActionControl, AppApi } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ActionControl, AppApi, ChatInfo, TaskProgressSnapshot } from '@shared/ipc-contract'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { sessionTaskProgress } from '../../lib/task-progress'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
 import { ActionBar } from './ActionBar'
@@ -39,6 +40,72 @@ const customAction: ActionControl = {
   runMode: 'background',
   confirm: false,
   sortOrder: 0,
+}
+
+const progressChat: ChatInfo = { id: 'c1', projectId: 'p1', name: '[PS7] NEKODE-82' }
+const progressSnapshot: TaskProgressSnapshot = {
+  projectId: 'p1',
+  adapterId: 'example',
+  status: 'ok',
+  receivedAt: null,
+  tasks: [
+    {
+      id: 'nekode-82-panel',
+      ref: 'NEKODE-82',
+      title: 'Active session panel',
+      state: 'blocked',
+      location: 'archived',
+      recordState: 'valid',
+      errors: [],
+      activity: null,
+      phases: [
+        { name: 'Intake', steps: [{ id: 'inspect', label: 'Inspect the record', done: false }] },
+        { name: 'Empty phase', steps: [] },
+        {
+          name: 'Delivery',
+          steps: [
+            { id: 'verify', label: 'Verify in Electron', done: false },
+            { id: 'document', label: 'Document the panel', done: true },
+          ],
+        },
+      ],
+      currentStepId: 'verify',
+      currentLabel: 'Verify',
+      corrections: 3,
+      reviews: 0,
+      nextAction: 'Run the local smoke test.',
+      blockers: '<b>Terminal fixture missing.</b>',
+      createdAt: null,
+      updatedAt: null,
+      completedAt: null,
+      checkpoints: [],
+      path: null,
+    },
+  ],
+}
+
+function progressActionBar(
+  chat = progressChat,
+  snapshot: TaskProgressSnapshot | null = progressSnapshot,
+): React.JSX.Element {
+  return (
+    <ActionBar
+      app={makeAppMock()}
+      actions={[]}
+      projectId={chat.projectId}
+      activeChatId={chat.id}
+      chatIsLive
+      onNewTerminal={vi.fn()}
+      onBottomTerminal={vi.fn()}
+      onPromptCommand={vi.fn()}
+      handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+      continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+      onResume={vi.fn()}
+      onError={vi.fn()}
+      markdownView={null}
+      task={sessionTaskProgress(chat, snapshot)}
+    />
+  )
 }
 
 describe('ActionBar', () => {
@@ -213,39 +280,136 @@ describe('ActionBar', () => {
     expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('disabled', true)
   })
 
-  it('renders TaskProgressButton with exact aria-label when task is present in session mode', async () => {
-    const app = makeAppMock()
-    render(
-      <ActionBar
-        app={app}
-        actions={[]}
-        projectId="p1"
-        activeChatId="c1"
-        chatIsLive={true}
-        onNewTerminal={vi.fn()}
-        onBottomTerminal={vi.fn()}
-        onPromptCommand={vi.fn()}
-        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
-        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
-        onResume={vi.fn()}
-        onError={vi.fn()}
-        markdownView={null}
-        isKanban={false}
-        task={{
-          taskId: 'NEKODE-74',
-          step: 5,
-          totalSteps: 8,
-          stepName: 'Fixes',
-          fix: 3,
-        }}
-      />,
-    )
+  it('discloses the matched task phases and the individual snapshot step states', () => {
+    render(progressActionBar())
 
-    const progressBtn = screen.getByRole('button', {
-      name: 'Step progress: step 5 of 8, Fixes, fix 3',
+    const button = screen.getByRole('button', {
+      name: 'Step progress: step 2 of 3, Verify, fix 3',
     })
-    expect(progressBtn).toBeTruthy()
-    expect(progressBtn.getAttribute('aria-label')).toBe('Step progress: step 5 of 8, Fixes, fix 3')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(button)
+
+    const panel = screen.getByRole('region', { name: /NEKODE-82.*Active session panel/ })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(button.getAttribute('aria-controls')).toBe(panel.id)
+    expect(within(panel).getByText('Blocked')).toBeTruthy()
+    expect(within(panel).getByText('Next action')).toBeTruthy()
+    expect(within(panel).getByText('Run the local smoke test.')).toBeTruthy()
+    expect(within(panel).getByText('Blockers')).toBeTruthy()
+    expect(within(panel).getByText('<b>Terminal fixture missing.</b>')).toBeTruthy()
+    expect(
+      within(panel)
+        .getAllByRole('heading', { level: 3 })
+        .map((node) => node.textContent),
+    ).toEqual(['Intake', 'Delivery'])
+
+    const [intake, current, documented] = within(panel).getAllByRole('listitem')
+    expect(within(intake).getByText('Inspect the record')).toBeTruthy()
+    expect(within(intake).getByText('Pending')).toBeTruthy()
+    expect(within(current).getByText('Verify in Electron')).toBeTruthy()
+    expect(within(current).getByText('Pending')).toBeTruthy()
+    expect(within(current).getByText('Current')).toBeTruthy()
+    expect(within(documented).getByText('Document the panel')).toBeTruthy()
+    expect(within(documented).getByText('Done')).toBeTruthy()
+
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('returns keyboard focus to the trigger on Escape and permits outside clicks', () => {
+    render(progressActionBar())
+    const button = screen.getByTestId(TEST_ID.taskProgressButton)
+    button.focus()
+    fireEvent.click(button)
+
+    const panel = screen.getByRole('region', { name: /NEKODE-82/ })
+    expect(panel.tabIndex).toBe(0)
+    panel.focus()
+    expect(document.activeElement).toBe(panel)
+    fireEvent.keyDown(panel, { key: 'Escape' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(document.activeElement).toBe(button)
+
+    fireEvent.click(button)
+    expect(screen.getByRole('region', { name: /NEKODE-82/ })).toBeTruthy()
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    stop.focus()
+    fireEvent.click(stop)
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(document.activeElement).toBe(stop)
+  })
+
+  it('refreshes open details for the same task and closes them on a new session or task', () => {
+    const { rerender } = render(progressActionBar())
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    expect(screen.getByRole('region', { name: /NEKODE-82/ })).toBeTruthy()
+
+    const staleSnapshot: TaskProgressSnapshot = {
+      ...progressSnapshot,
+      status: 'stale',
+      error: { code: 'runtime', message: 'Source unavailable' },
+    }
+    rerender(progressActionBar(progressChat, staleSnapshot))
+    const stale = screen.getByRole('region', { name: /NEKODE-82/ })
+    expect(within(stale).getByText('Out of date')).toBeTruthy()
+    expect(within(stale).getByText('Source unavailable')).toBeTruthy()
+    expect(within(stale).getByText('Run the local smoke test.')).toBeTruthy()
+
+    const completedSnapshot: TaskProgressSnapshot = {
+      ...progressSnapshot,
+      tasks: [
+        {
+          ...progressSnapshot.tasks[0],
+          state: 'completed',
+          phases: [
+            {
+              name: 'Intake',
+              steps: [{ id: 'inspect', label: 'Inspect the record', done: true }],
+            },
+            ...progressSnapshot.tasks[0].phases.slice(1),
+          ],
+          nextAction: null,
+          blockers: null,
+        },
+      ],
+    }
+    rerender(progressActionBar(progressChat, completedSnapshot))
+    const completed = screen.getByRole('region', { name: /NEKODE-82/ })
+    expect(within(completed).getByText('Completed')).toBeTruthy()
+    const [intake] = within(completed).getAllByRole('listitem')
+    expect(within(intake).getByText('Inspect the record')).toBeTruthy()
+    expect(within(intake).getByText('Done')).toBeTruthy()
+    expect(within(completed).queryByText('Current')).toBeNull()
+    expect(within(completed).queryByText('Out of date')).toBeNull()
+    expect(within(completed).queryByText('Next action')).toBeNull()
+    expect(within(completed).queryByText('Blockers')).toBeNull()
+
+    const nextChat = { ...progressChat, id: 'c2' }
+    rerender(progressActionBar(nextChat, completedSnapshot))
+    expect(screen.getByTestId(TEST_ID.taskProgressButton).getAttribute('aria-expanded')).toBe(
+      'false',
+    )
+    expect(screen.queryByRole('region')).toBeNull()
+
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    expect(screen.getByRole('region', { name: /NEKODE-82.*Active session panel/ })).toBeTruthy()
+    const nextSnapshot: TaskProgressSnapshot = {
+      ...progressSnapshot,
+      tasks: [{ ...progressSnapshot.tasks[0], id: 'different-id', title: 'Different task' }],
+    }
+    rerender(progressActionBar(nextChat, nextSnapshot))
+    expect(screen.getByTestId(TEST_ID.taskProgressButton).getAttribute('aria-expanded')).toBe(
+      'false',
+    )
+    expect(screen.queryByRole('region')).toBeNull()
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    expect(screen.getByRole('region', { name: /NEKODE-82.*Different task/ })).toBeTruthy()
+
+    rerender(progressActionBar(nextChat, null))
+    expect(screen.queryByTestId(TEST_ID.taskProgressButton)).toBeNull()
+    expect(screen.queryByRole('region')).toBeNull()
   })
 
   it('does not render TaskProgressButton when task is undefined', async () => {

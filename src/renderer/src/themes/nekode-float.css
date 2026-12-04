@@ -298,19 +298,19 @@
   background-color: transparent;
 }
 
-/* Terminal layout in NeKode Float: outer padding, styled fit host and comfortable text inset */
-[data-theme="nekode-float"] .nk-terminal-inset {
+/* Float cards belong to workspace terminals. The action dialog provides its own frame. */
+[data-theme="nekode-float"] .nk-terminal-inset:not(:where(.nk-action-terminal-dialog *)) {
   padding: 0 16px 16px;
 }
 
-[data-theme="nekode-float"] .terminal-fit-host {
+[data-theme="nekode-float"] .terminal-fit-host:not(:where(.nk-action-terminal-dialog *)) {
   border-radius: 12px;
   border: 1px solid #25272f;
   background: linear-gradient(180deg, #141519 0%, #0d0e11 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
-[data-theme="nekode-float"] .terminal-fit-host > .xterm {
+[data-theme="nekode-float"] .terminal-fit-host:not(:where(.nk-action-terminal-dialog *)) > .xterm {
   box-sizing: border-box;
   padding: 12px 16px;
 }

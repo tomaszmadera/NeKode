@@ -88,7 +88,7 @@ export function ActionTerminalDialog({
       closedby="none"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="m-auto h-[min(26rem,85vh)] w-[min(48rem,94vw)] overflow-visible rounded-lg border border-edge bg-panel p-0 text-ink shadow-xl backdrop:bg-black/70"
+      className="nk-action-terminal-dialog m-auto h-[min(20rem,85vh)] w-[min(48rem,94vw)] overflow-visible rounded-lg border border-edge bg-panel p-0 text-ink shadow-xl backdrop:bg-black/70"
       onCancel={(event) => event.preventDefault()}
       onClose={(event) => {
         if (!closingRef.current && !event.currentTarget.open) void closeTerminal()
@@ -116,7 +116,7 @@ export function ActionTerminalDialog({
         }
       }}
     >
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col overflow-hidden rounded-[inherit]">
         <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-edge px-3">
           <h2 id={titleId} className="truncate text-sm font-medium">
             {session.title}
@@ -132,7 +132,7 @@ export function ActionTerminalDialog({
             <Icon.close size={16} aria-hidden />
           </button>
         </header>
-        <div ref={terminalHostRef} className="relative min-h-0 flex-1">
+        <div ref={terminalHostRef} className="relative min-h-0 flex-1 bg-terminal">
           <ChatTerminal
             app={app}
             chatId={session.id}

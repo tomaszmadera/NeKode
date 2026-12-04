@@ -111,13 +111,22 @@ describe('normalized session task progress', () => {
       ariaLabel: 'Step progress: step 1 of 3, Fixes, fix 3',
       stepNames: ['Plan', 'Implement', 'Verify'],
     })
-    expect(progress([task()])?.step).toBe(2)
+    expect(progress([task()])).toMatchObject({ step: 2, details: { currentStepId: 'two' } })
     expect(progress([task({ state: 'completed', currentStepId: 'one' })])?.step).toBe(3)
+  })
+
+  it('omits the panel current step when all steps are done and no explicit current step exists', () => {
+    expect(
+      progress([
+        task({ phases: [{ name: 'Work', steps: [{ id: 'one', label: 'Plan', done: true }] }] }),
+      ]),
+    ).toMatchObject({ step: 1, totalSteps: 1, details: { currentStepId: null } })
   })
 
   it('hides invalid records and data from other projects or absent bindings', () => {
     expect(progress([task({ recordState: 'invalid' })])).toBeUndefined()
     expect(progress([task({ recordState: 'unsupported' })])).toBeUndefined()
+    expect(progress([task({ phases: [{ name: 'Empty', steps: [] }] })])).toBeUndefined()
     expect(progress([task()], {}, { projectId: 'p2' })).toBeUndefined()
     expect(
       sessionTaskProgress({ id: 'c', projectId: 'p', name: 'NEKODE-74' }, null),

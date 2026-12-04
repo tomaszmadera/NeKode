@@ -1,0 +1,6 @@
+/* Fixed positioning escapes the action row's overflow and keeps the panel
+ * next to its trigger in the keyboard tab order. */
+.task-progress-panel {
+  width: min(24rem, calc(100vw - 16px));
+  max-height: min(60vh, var(--task-progress-available-height));
+}

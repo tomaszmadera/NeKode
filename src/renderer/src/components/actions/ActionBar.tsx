@@ -4,7 +4,6 @@ import type {
   ActionExecution,
   AgentProfilesDocument,
   AppApi,
-  SessionTaskProgress,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
@@ -13,6 +12,7 @@ import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
 import { writeSubmitLine } from '../../lib/pty-submit'
+import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { MarkdownViewToggle } from '../files/MarkdownViewToggle'
 import type { MarkdownViewMode } from '../files/markdown-path'
@@ -64,7 +64,7 @@ interface ActionBarProps {
   /**
    * Optional normalized adapter progress for the active session.
    */
-  task?: SessionTaskProgress
+  task?: SessionTaskProgressWithDetails
   /**
    * Kanban view: suppresses fixed actions (handoff, resume, stop, continue)
    * and renders Kanban controls on the left.
@@ -704,7 +704,12 @@ export function ActionBar({
       {/* Right side: custom actions are always right-aligned across all tabs,
           followed by Markdown Code | Preview if active. */}
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {!isKanban && task !== undefined ? <TaskProgressButton task={task} /> : null}
+        {!isKanban && task !== undefined ? (
+          <TaskProgressButton
+            key={JSON.stringify([projectId, activeChatId, task.details.id])}
+            task={task}
+          />
+        ) : null}
         {entries.map(renderEntry)}
         {markdownView !== null ? (
           <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />

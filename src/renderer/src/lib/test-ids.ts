@@ -138,6 +138,7 @@ export const TEST_ID = {
   chatStatusDot: 'chat-status-dot',
   chatTaskProgress: 'chat-task-progress',
   taskProgressButton: 'task-progress-button',
+  taskProgressPanel: 'task-progress-panel',
   chatTime: 'chat-time',
   /** Modal confirmation dialog for destructive actions (e.g. close chat). */
   confirmDialog: 'confirm-dialog',
