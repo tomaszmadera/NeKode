@@ -168,6 +168,20 @@ stdin, then reads stdout to EOF and expects exactly one JSON object.
       "updatedAt": "2026-10-23T09:27:37Z",
       "completedAt": "2026-10-23T09:27:37Z",
       "checkpoints": [{ "stepId": "Phase 0.1", "completedAt": "2026-10-23T09:14:57Z" }],
+      "timing": {
+        "entries": [
+          {
+            "element": "implement",
+            "kind": "work",
+            "startedAt": "2026-10-23T09:14:57Z",
+            "endedAt": "2026-10-23T09:22:47Z",
+            "durationSeconds": 470
+          }
+        ],
+        "workSeconds": 470,
+        "waitSeconds": null,
+        "elapsedSeconds": 808
+      },
       "path": ".agents/tasks/archive/nekode-101-palette-tokens/task.md"
     }
   ]
@@ -183,7 +197,11 @@ stdin, then reads stdout to EOF and expects exactly one JSON object.
   (`working | waiting | idle`), `currentStepId` (must name an existing step),
   `currentLabel` (up to 40 characters), `corrections` and `reviews`
   (non-negative numbers), `nextAction`, `blockers` (`null` means none), ISO 8601
-  UTC timestamps, `checkpoints`, and `path` (relative, informational).
+  UTC timestamps, `checkpoints`, `timing` (`{ entries, workSeconds, waitSeconds,
+  elapsedSeconds } | null`, defaults to `null`; each entry has non-empty
+  `element`, `kind` of `"work" | "wait"`, ISO 8601 UTC `startedAt` and `endedAt`
+  or `null`, and non-negative integer `durationSeconds` or `null`), and `path`
+  (relative, informational).
 - `archived` with `state: "active"` or `"blocked"` means a record archived while
   closing, not a finished task. Only `state: "completed"` is finished.
 - `watch[]`: at most 8 directories relative to `project.root`, without `..` or

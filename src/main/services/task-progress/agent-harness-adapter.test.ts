@@ -76,10 +76,14 @@ function source(tasks: unknown[] = [task()]) {
 function request(action: 'test' | 'snapshot' = 'snapshot'): TaskProgressRequest {
   return { protocolVersion: 1, action, config: {}, project: { root, environment: 'local' } }
 }
-function producer(payload: unknown) {
+function producer(payload: unknown, expectedPaths?: string[]) {
+  const pathCheck =
+    expectedPaths === undefined
+      ? `assert sys.argv[1] == '--json' and len(sys.argv) >= 3`
+      : `assert sys.argv[1:] == ['--json', *${JSON.stringify(expectedPaths)}], sys.argv[1:]`
   write(
     '.agents/scripts/task-status',
-    `import json, os, sys\nassert sys.argv[1:] == ['--json']\nassert os.path.isfile('.agents/scripts/task-status')\nprint(${JSON.stringify(JSON.stringify(payload))})\n`,
+    `import json, os, sys\n${pathCheck}\nassert os.path.isfile('.agents/scripts/task-status')\nprint(${JSON.stringify(JSON.stringify(payload))})\n`,
   )
 }
 async function invoke(action: 'test' | 'snapshot' = 'snapshot', directory = ADAPTER_DIR) {
@@ -110,10 +114,159 @@ describe('Agent Harness schema 2 mapping', () => {
       corrections: 0,
       reviews: 0,
       updatedAt: statSync(file).mtime.toISOString(),
+      createdAt: null,
+      completedAt: null,
       checkpoints: [{ stepId: 'Phase 2.1', completedAt: '2026-01-01T00:30:00Z' }],
+      timing: null,
       path: task().path,
     })
     expect(validateTaskProgressSnapshot(mapped, 'fixture', root).tasks).toHaveLength(1)
+  })
+  it('maps createdAt, completedAt, reviews, corrections, and timing with null sums when no closed interval of that kind exists', () => {
+    write(task().path)
+    const mapped = adapterModule().mapSnapshot(
+      source([
+        task({
+          timing: {
+            created: '2026-01-01T00:00:00Z',
+            completed: '2026-01-01T01:00:00Z',
+            checkpoints: [{ step: 'Phase 2.1', phase: 2, completed: '2026-01-01T00:30:00Z' }],
+            entries: [
+              {
+                element: 'implement:1',
+                kind: 'work',
+                started: '2026-01-01T00:05:00Z',
+                ended: '2026-01-01T00:25:00Z',
+                duration_seconds: 1200,
+              },
+              {
+                element: 'review:1',
+                kind: 'work',
+                started: '2026-01-01T00:25:00Z',
+                ended: '2026-01-01T00:30:00Z',
+                duration_seconds: 300,
+              },
+              {
+                element: 'correction:1',
+                kind: 'work',
+                started: '2026-01-01T00:30:00Z',
+                ended: '2026-01-01T00:35:00Z',
+                duration_seconds: 300,
+              },
+              {
+                element: 'review',
+                kind: 'work',
+                started: '2026-01-01T00:35:00Z',
+                ended: '2026-01-01T00:40:00Z',
+                duration_seconds: 300,
+              },
+              {
+                element: 'correction',
+                kind: 'work',
+                started: '2026-01-01T00:40:00Z',
+                ended: '2026-01-01T00:45:00Z',
+                duration_seconds: 300,
+              },
+              {
+                element: 'blocked',
+                kind: 'wait',
+                started: '2026-01-01T00:45:00Z',
+                ended: null,
+                duration_seconds: null,
+              },
+            ],
+            total_work_seconds: 2400,
+            total_wait_seconds: 0,
+            total_elapsed_seconds: 3600,
+          },
+        }),
+      ]),
+      root,
+    )
+    expect(validateTaskProgressSnapshot(mapped, 'fixture', root).tasks[0]).toMatchObject({
+      createdAt: '2026-01-01T00:00:00Z',
+      completedAt: '2026-01-01T01:00:00Z',
+      reviews: 2,
+      corrections: 2,
+      timing: {
+        entries: [
+          {
+            element: 'implement:1',
+            kind: 'work',
+            startedAt: '2026-01-01T00:05:00Z',
+            endedAt: '2026-01-01T00:25:00Z',
+            durationSeconds: 1200,
+          },
+          {
+            element: 'review:1',
+            kind: 'work',
+            startedAt: '2026-01-01T00:25:00Z',
+            endedAt: '2026-01-01T00:30:00Z',
+            durationSeconds: 300,
+          },
+          {
+            element: 'correction:1',
+            kind: 'work',
+            startedAt: '2026-01-01T00:30:00Z',
+            endedAt: '2026-01-01T00:35:00Z',
+            durationSeconds: 300,
+          },
+          {
+            element: 'review',
+            kind: 'work',
+            startedAt: '2026-01-01T00:35:00Z',
+            endedAt: '2026-01-01T00:40:00Z',
+            durationSeconds: 300,
+          },
+          {
+            element: 'correction',
+            kind: 'work',
+            startedAt: '2026-01-01T00:40:00Z',
+            endedAt: '2026-01-01T00:45:00Z',
+            durationSeconds: 300,
+          },
+          {
+            element: 'blocked',
+            kind: 'wait',
+            startedAt: '2026-01-01T00:45:00Z',
+            endedAt: null,
+            durationSeconds: null,
+          },
+        ],
+        workSeconds: 2400,
+        waitSeconds: null,
+        elapsedSeconds: 3600,
+      },
+    })
+  })
+  it('maps workSeconds and waitSeconds to null when task-status reports 0 without closed intervals', () => {
+    write(task().path)
+    const mapped = adapterModule().mapSnapshot(
+      source([
+        task({
+          timing: {
+            created: '2026-01-01T00:00:00Z',
+            completed: null,
+            checkpoints: [],
+            entries: [],
+            total_work_seconds: 0,
+            total_wait_seconds: 0,
+            total_elapsed_seconds: 180,
+          },
+        }),
+      ]),
+      root,
+    )
+    expect(validateTaskProgressSnapshot(mapped, 'fixture', root).tasks[0]).toMatchObject({
+      createdAt: '2026-01-01T00:00:00Z',
+      completedAt: null,
+      timing: {
+        entries: [],
+        workSeconds: null,
+        waitSeconds: null,
+        elapsedSeconds: 180,
+      },
+    })
   })
   it('preserves invalid and unsupported records, including identity-only producer fields', () => {
     write(task().path)
@@ -201,6 +354,80 @@ describe('Agent Harness schema 2 mapping', () => {
       source([task({ timing: { checkpoints: [{ step: 'Phase 2.1', completed: 'bad' }] } })]),
       'protocol',
     ],
+    [
+      'bad timing kind',
+      source([
+        task({
+          timing: {
+            checkpoints: [],
+            entries: [
+              {
+                element: 'implement',
+                kind: 'pause',
+                started: '2026-01-01T00:05:00Z',
+                ended: null,
+                duration_seconds: null,
+              },
+            ],
+          },
+        }),
+      ]),
+      'protocol',
+    ],
+    [
+      'timing ended without started',
+      source([
+        task({
+          timing: {
+            checkpoints: [],
+            entries: [
+              {
+                element: 'implement',
+                kind: 'work',
+                started: null,
+                ended: '2026-01-01T00:05:00Z',
+                duration_seconds: null,
+              },
+            ],
+          },
+        }),
+      ]),
+      'protocol',
+    ],
+    [
+      'timing duration without ended',
+      source([
+        task({
+          timing: {
+            checkpoints: [],
+            entries: [
+              {
+                element: 'implement',
+                kind: 'work',
+                started: '2026-01-01T00:05:00Z',
+                ended: null,
+                duration_seconds: 10,
+              },
+            ],
+          },
+        }),
+      ]),
+      'protocol',
+    ],
+    [
+      'negative total_work_seconds',
+      source([
+        task({
+          timing: {
+            created: '2026-01-01T00:00:00Z',
+            checkpoints: [],
+            entries: [],
+            total_work_seconds: -1,
+          },
+        }),
+      ]),
+      'protocol',
+    ],
     ['outside path', source([task({ path: '../outside/task.md' })]), 'protocol'],
     ['absolute path', source([task({ path: 'C:/outside/task.md' })]), 'protocol'],
   ])('rejects %s with a typed error', (_name, payload, code) => {
@@ -245,6 +472,7 @@ describe('bundled Agent Harness process adapter', () => {
         ['demo-live', 'active', false],
         ['demo-archived', 'blocked', true],
         ['demo-completed', 'completed', false],
+        ['demo-archived-completed', 'completed', true],
       ] as const) {
         const completed = status === 'completed'
         write(
@@ -282,6 +510,7 @@ Informational result with no final check.
 ## Timing
 | Element | Kind | Started | Ended |
 |---|---|---|---|
+${completed ? '| implement | work | 2026-01-01T00:05:00Z | 2026-01-01T00:25:00Z |\n| review | work | 2026-01-01T00:25:00Z | 2026-01-01T00:35:00Z |\n| correction | work | 2026-01-01T00:35:00Z | 2026-01-01T00:45:00Z |\n' : status === 'active' ? '| implement | work | 2026-01-01T00:05:00Z |  |\n' : ''}
 ## Checkpoints
 | Step | Completed |
 |---|---|
@@ -320,7 +549,23 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
             state: 'active',
             location: 'live',
             recordState: 'valid',
+            activity: 'working',
             currentStepId: 'Phase 0.1',
+            createdAt: '2026-01-01T00:00:00Z',
+            completedAt: null,
+            timing: expect.objectContaining({
+              entries: [
+                {
+                  element: 'implement',
+                  kind: 'work',
+                  startedAt: '2026-01-01T00:05:00Z',
+                  endedAt: null,
+                  durationSeconds: null,
+                },
+              ],
+              workSeconds: null,
+              waitSeconds: null,
+            }),
           }),
           expect.objectContaining({
             id: 'demo-archived',
@@ -328,6 +573,11 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
             location: 'archived',
             recordState: 'valid',
             blockers: 'Await approval',
+            timing: expect.objectContaining({
+              entries: [],
+              workSeconds: null,
+              waitSeconds: null,
+            }),
           }),
           expect.objectContaining({
             id: 'demo-completed',
@@ -336,6 +586,26 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
             recordState: 'valid',
             currentStepId: null,
             nextAction: null,
+            createdAt: '2026-01-01T00:00:00Z',
+            completedAt: '2026-01-01T01:00:00Z',
+            reviews: 1,
+            corrections: 1,
+            checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-01-01T00:30:00Z' }],
+            timing: expect.objectContaining({
+              workSeconds: 2400,
+              waitSeconds: null,
+              elapsedSeconds: 3600,
+            }),
+          }),
+          expect.objectContaining({
+            id: 'demo-archived-completed',
+            state: 'completed',
+            location: 'archived',
+            recordState: 'valid',
+            createdAt: '2026-01-01T00:00:00Z',
+            completedAt: '2026-01-01T01:00:00Z',
+            reviews: 1,
+            corrections: 1,
             checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-01-01T00:30:00Z' }],
           }),
           expect.objectContaining({
@@ -344,6 +614,7 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
             recordState: 'unsupported',
             phases: [],
             currentStepId: null,
+            timing: null,
             errors: [expect.stringContaining('unsupported task record schema_version')],
           }),
           expect.objectContaining({
@@ -353,7 +624,7 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
           }),
         ]),
       )
-      expect(await invoke('test')).toEqual({ summary: '5 task records, 1 completed' })
+      expect(await invoke('test')).toEqual({ summary: '6 task records, 2 completed' })
       expect(files()).toEqual(before)
       for (const [relative, content] of bytes)
         expect(readFileSync(join(root, relative))).toEqual(content)
@@ -377,7 +648,11 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
       }),
     ]
     for (const entry of tasks) write(entry.path)
-    producer(source(tasks))
+    producer(source(tasks), [
+      '.agents/tasks/demo-completed/task.md',
+      '.agents/tasks/demo-live/task.md',
+      '.agents/tasks/archive/demo-archived/task.md',
+    ])
     const packaged = join(root, 'resources/task-progress-adapters/task-progress-agent-harness')
     mkdirSync(packaged, { recursive: true })
     for (const name of ['adapter.json', 'adapter.cjs'])
@@ -427,11 +702,81 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
       '7',
     ],
   ])('reports %s through the host with producer detail', async (_name, script, code, message) => {
+    write(task().path)
     write('.agents/scripts/task-status', script)
     await expect(invoke()).rejects.toMatchObject({
       code,
       message: expect.stringContaining(message),
     })
+  })
+  it('returns an empty snapshot without executing Python when no task records exist', () => {
+    write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
+    const spy = vi.spyOn(childProcess, 'spawnSync')
+    const snapshot = validateTaskProgressSnapshot(
+      adapterModule().handle(request()),
+      'fixture',
+      root,
+    )
+    expect(snapshot.tasks).toEqual([])
+    expect(snapshot.watch).toEqual([{ path: '.agents/tasks', recursive: true }])
+    expect(adapterModule().handle(request('test'))).toEqual({
+      summary: '0 task records, 0 completed',
+    })
+    expect(spy).not.toHaveBeenCalled()
+  })
+  it('excludes symlink and junction task directories during discovery without invoking Python', () => {
+    write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
+    const outside = mkdtempSync(join(tmpdir(), 'nekode-harness-link-'))
+    try {
+      writeFileSync(join(outside, 'task.md'), 'outside')
+      mkdirSync(join(root, '.agents/tasks/archive'), { recursive: true })
+      symlinkSync(outside, join(root, '.agents/tasks/linked-live'), 'junction')
+      symlinkSync(outside, join(root, '.agents/tasks/archive/linked-archived'), 'junction')
+      const spy = vi.spyOn(childProcess, 'spawnSync')
+      const snapshot = validateTaskProgressSnapshot(
+        adapterModule().handle(request()),
+        'fixture',
+        root,
+      )
+      expect(snapshot.tasks).toEqual([])
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+  it('excludes a symbolic link named task.md during discovery', () => {
+    write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
+    const file = write('.agents/tasks/demo-sym/task.md')
+    const fs = require('node:fs') as typeof import('node:fs')
+    const original = fs.lstatSync
+    vi.spyOn(fs, 'lstatSync').mockImplementation(((target: Parameters<typeof fs.lstatSync>[0]) => {
+      if (target === file) return { isSymbolicLink: () => true }
+      return original(target)
+    }) as typeof fs.lstatSync)
+    const spy = vi.spyOn(childProcess, 'spawnSync')
+    const snapshot = validateTaskProgressSnapshot(
+      adapterModule().handle(request()),
+      'fixture',
+      root,
+    )
+    expect(snapshot.tasks).toEqual([])
+    expect(spy).not.toHaveBeenCalled()
+  })
+  it('returns a typed runtime error when discovered task paths exceed the OS command-line limit', () => {
+    write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
+    for (let i = 0; i < 600; i++) {
+      write(
+        `.agents/tasks/archive/task-record-long-identifier-${String(i).padStart(4, '0')}/task.md`,
+      )
+    }
+    const spy = vi.spyOn(childProcess, 'spawnSync')
+    expect(() => adapterModule().handle(request())).toThrow(
+      expect.objectContaining({
+        code: 'runtime',
+        message: expect.stringContaining('command-line'),
+      }),
+    )
+    expect(spy).not.toHaveBeenCalled()
   })
   it('returns an actionable missing script error', async () => {
     await expect(invoke()).rejects.toMatchObject({
@@ -440,6 +785,7 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
     })
   })
   it('returns an actionable missing Python error without trying a replacement', () => {
+    write(task().path)
     producer(source([]))
     const spy = vi.spyOn(childProcess, 'spawnSync').mockReturnValue({
       pid: 0,
@@ -459,7 +805,7 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
     expect(spy).toHaveBeenCalledTimes(1)
     expect(spy).toHaveBeenCalledWith(
       'python',
-      ['.agents/scripts/task-status', '--json'],
+      ['.agents/scripts/task-status', '--json', '.agents/tasks/demo-live/task.md'],
       expect.objectContaining({
         cwd: root,
         shell: false,

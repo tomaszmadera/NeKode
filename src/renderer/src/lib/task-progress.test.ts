@@ -91,14 +91,34 @@ describe('normalized session task progress', () => {
   })
 
   it('uses explicit current step and label, counts corrections, and keeps archived active tasks active', () => {
+    const timing = {
+      entries: [
+        {
+          element: 'implement:1',
+          kind: 'work' as const,
+          startedAt: '2026-10-23T09:00:00Z',
+          endedAt: null,
+          durationSeconds: null,
+        },
+      ],
+      workSeconds: null,
+      waitSeconds: null,
+      elapsedSeconds: 600,
+    }
     expect(
       progress([
         task({
           location: 'archived',
+          activity: 'working',
           currentStepId: 'one',
           currentLabel: 'Fixes',
           corrections: 3,
           reviews: 2,
+          createdAt: '2026-10-23T08:50:00Z',
+          updatedAt: '2026-10-23T09:00:00Z',
+          completedAt: null,
+          checkpoints: [{ stepId: 'one', completedAt: '2026-10-23T08:55:00Z' }],
+          timing,
         }),
       ]),
     ).toMatchObject({
@@ -110,6 +130,17 @@ describe('normalized session task progress', () => {
       review: 2,
       ariaLabel: 'Step progress: step 1 of 3, Fixes, fix 3',
       stepNames: ['Plan', 'Implement', 'Verify'],
+      details: {
+        location: 'archived',
+        activity: 'working',
+        createdAt: '2026-10-23T08:50:00Z',
+        updatedAt: '2026-10-23T09:00:00Z',
+        completedAt: null,
+        checkpoints: [{ stepId: 'one', completedAt: '2026-10-23T08:55:00Z' }],
+        timing,
+        reviews: 2,
+        corrections: 3,
+      },
     })
     expect(progress([task()])).toMatchObject({ step: 2, details: { currentStepId: 'two' } })
     expect(progress([task({ state: 'completed', currentStepId: 'one' })])?.step).toBe(3)

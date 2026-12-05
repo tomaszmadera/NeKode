@@ -7,6 +7,8 @@ import type {
   TaskProgressPhase,
   TaskProgressRecordState,
   TaskProgressTaskState,
+  TaskProgressTiming,
+  TaskProgressTimingKind,
 } from '@shared/ipc-contract'
 import { TaskProgressAdapterError } from './adapter-host'
 
@@ -25,6 +27,7 @@ const STATES: readonly TaskProgressTaskState[] = ['active', 'blocked', 'complete
 const LOCATIONS: readonly TaskProgressLocation[] = ['live', 'archived']
 const RECORD_STATES: readonly TaskProgressRecordState[] = ['valid', 'invalid', 'unsupported']
 const ACTIVITIES: readonly TaskProgressActivity[] = ['working', 'waiting', 'idle']
+const TIMING_KINDS: readonly TaskProgressTimingKind[] = ['work', 'wait']
 /** ISO 8601 in UTC (`Z`), optional fraction of a second. */
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 
@@ -69,6 +72,59 @@ function optionalCount(value: unknown, field: string, fail: Fail): number {
     fail(`${field} must be a non-negative integer`)
   }
   return value as number
+}
+
+function optionalSeconds(value: unknown, field: string, fail: Fail): number | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    fail(`${field} must be a non-negative integer or null`)
+  }
+  return value as number
+}
+
+function parseTiming(value: unknown, field: string, fail: Fail): TaskProgressTiming | null {
+  if (value === undefined || value === null) return null
+  if (!isRecord(value)) fail(`${field} must be an object or null`)
+  const record = value as Record<string, unknown>
+  if (!Array.isArray(record.entries)) fail(`${field}.entries must be an array`)
+  const entries = (record.entries as unknown[]).map((entry, index) => {
+    const entryField = `${field}.entries[${index}]`
+    if (!isRecord(entry)) fail(`${entryField} must be an object`)
+    const e = entry as Record<string, unknown>
+    if (typeof e.element !== 'string' || e.element.trim().length === 0) {
+      fail(`${entryField}.element must be a non-empty string`)
+    }
+    const kind = oneOf(e.kind, TIMING_KINDS, `${entryField}.kind`, fail)
+    const startedAt = optionalTimestamp(e.startedAt, `${entryField}.startedAt`, fail)
+    const endedAt = optionalTimestamp(e.endedAt, `${entryField}.endedAt`, fail)
+    const durationSeconds = optionalSeconds(
+      e.durationSeconds,
+      `${entryField}.durationSeconds`,
+      fail,
+    )
+    if (endedAt !== null && startedAt === null) {
+      fail(`${entryField}.endedAt requires startedAt`)
+    }
+    if (durationSeconds !== null && (startedAt === null || endedAt === null)) {
+      fail(`${entryField}.durationSeconds requires both startedAt and endedAt`)
+    }
+    if (startedAt !== null && endedAt !== null && Date.parse(endedAt) < Date.parse(startedAt)) {
+      fail(`${entryField}.endedAt must not be earlier than startedAt`)
+    }
+    return {
+      element: e.element as string,
+      kind,
+      startedAt,
+      endedAt,
+      durationSeconds,
+    }
+  })
+  return {
+    entries,
+    workSeconds: optionalSeconds(record.workSeconds, `${field}.workSeconds`, fail),
+    waitSeconds: optionalSeconds(record.waitSeconds, `${field}.waitSeconds`, fail),
+    elapsedSeconds: optionalSeconds(record.elapsedSeconds, `${field}.elapsedSeconds`, fail),
+  }
 }
 
 function oneOf<T extends string>(
@@ -214,6 +270,7 @@ function parseTask(value: unknown, index: number, fail: Fail): TaskProgressItem 
       return { stepId: checkpoint.stepId as string, completedAt: checkpoint.completedAt as string }
     })
   }
+  const timing = parseTiming(raw.timing, `${at}.timing`, fail)
   const path = optionalText(raw.path, `${at}.path`, fail)
   if (path !== null && !isContainedRelative(path)) {
     fail(`${at}.path must be a relative path`)
@@ -238,6 +295,7 @@ function parseTask(value: unknown, index: number, fail: Fail): TaskProgressItem 
     updatedAt: optionalTimestamp(raw.updatedAt, `${at}.updatedAt`, fail),
     completedAt: optionalTimestamp(raw.completedAt, `${at}.completedAt`, fail),
     checkpoints,
+    timing,
     path,
   }
 }

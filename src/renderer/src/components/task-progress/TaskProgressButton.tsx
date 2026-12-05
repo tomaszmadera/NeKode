@@ -1,7 +1,12 @@
 import type React from 'react'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
-import { TaskProgressDetails, TaskProgressStatus, TaskProgressTitle } from './TaskProgressDetails'
+import {
+  TaskProgressArchivedBadge,
+  TaskProgressDetails,
+  TaskProgressStatus,
+  TaskProgressTitle,
+} from './TaskProgressDetails'
 import { useTaskProgressPanel } from './useTaskProgressPanel'
 import './TaskProgressButton.css'
 
@@ -29,7 +34,20 @@ export function TaskProgressButton({
     isCurrent: i === current,
   }))
 
-  const { currentStepId, phases, state, nextAction, blockers } = task.details
+  const {
+    currentStepId,
+    phases,
+    state,
+    location,
+    activity,
+    nextAction,
+    blockers,
+    createdAt,
+    updatedAt,
+    completedAt,
+    checkpoints,
+    timing,
+  } = task.details
   return (
     <>
       <button
@@ -95,7 +113,10 @@ export function TaskProgressButton({
             <h2 id={headingId} className="min-w-0 [overflow-wrap:anywhere]">
               <TaskProgressTitle identifier={task.taskId} title={task.taskTitle} />
             </h2>
-            <TaskProgressStatus state={state} />
+            <div className="flex shrink-0 items-center gap-1.5">
+              {location === 'archived' ? <TaskProgressArchivedBadge /> : null}
+              <TaskProgressStatus state={state} />
+            </div>
           </header>
           {task.stale ? (
             <div className="border-b border-divider bg-highlight px-4 py-2 text-xs">
@@ -108,6 +129,12 @@ export function TaskProgressButton({
             currentStepId={currentStepId}
             nextAction={nextAction}
             blockers={blockers}
+            activity={activity}
+            createdAt={createdAt}
+            updatedAt={updatedAt}
+            completedAt={completedAt}
+            checkpoints={checkpoints}
+            timing={timing}
             phaseHeading="h3"
           />
         </section>

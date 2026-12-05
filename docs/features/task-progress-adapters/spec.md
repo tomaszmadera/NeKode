@@ -3,7 +3,7 @@
 Status: Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192).
 Path: `docs/features/task-progress-adapters/spec.md`.
 
-Reguły 26-30 opisują panel aktywnej sesji, a reguły 31-37 opisują listę zadań projektu (NEKODE-82).
+Reguły 26-30 opisują panel aktywnej sesji, reguły 31-37 opisują listę zadań projektu, a reguły 38-44 opisują checkpointy i dostępne pomiary (NEKODE-82).
 
 Ten plik jest kontraktem zachowania funkcji. Agenci implementują na jego podstawie. Nie zapisuj tu postępu wykonania, list plików ani historii architektury.
 
@@ -29,13 +29,14 @@ Pokazać postęp zadań agentów w projekcie na podstawie danych z adaptera, kt�
 - Dopasowanie czatu do zadania i zasilenie istniejących wskaźników nowym modelem.
 - Rozwinięcie kroków zadania powiązanego z aktywną sesją w wierszu akcji (NEKODE-82, etap 1).
 - Lista rekordów postępu projektu i wybór szczegółów zadania z zakładki projektu (NEKODE-82, etap 2).
+- Checkpointy, dostępne pomiary czasu, wskazówka aktywności z rekordu oraz zachowanie zarchiwizowanych zakończonych rekordów w adapterze `Agent Harness` (NEKODE-82, etap 3).
 - Usunięcie `TaskRecordService` (parser `task.md`) oraz pola `task` z `ChatInfo`.
 - Dokumentacja protokołu dla autorów adapterów, z ogólną komendą instalacji zewnętrznego adaptera, oraz przykładowy adapter protokołu w `adapters/` (nie jest dostarczany z aplikacją).
 
 ## Non-goals
 
 - Biblioteka szablonów adapterów i tworzenie nowych szablonów w UI. Wybór adaptera nie jest wyborem szablonu.
-- Checkpointy i historia pomiarów należą do etapu 3 NEKODE-82.
+- Brak dokładnego procentu nakładu pracy, ETA, nowej telemetrii ani potwierdzenia działania żywego procesu w widoku postępu (`activity` to wyłącznie wskazówka z rekordu; aktywność sesji należy do NEKODE-4).
 - Lista rekordów postępu służy wyłącznie do podglądu. Kontrakt [Project home](../project-home/spec.md) opisuje listę work items, ich edycję i uruchamianie pracy.
 - Zapis do rekordów zadań, sterowanie workflow, telemetria, model aktywności procesu, stan sesji (NEKODE-4).
 - Ustawienie globalne w App Settings i dziedziczenie konfiguracji między projektami. Kopiowanie jest jednorazowe.
@@ -64,7 +65,7 @@ W checkoutcie są w `<appPath>/adapters/<name>`; `electron-builder.yml` kopiuje 
 
 `NeKode work record` skanuje rekurencyjnie literalne `progress.md` w `work/` i `work-completed/`, bez symlinków i junctions. Pełny ref to nazwa bezpośredniego katalogu nadrzędnego. Jeden aktywny work record wygrywa ze zarchiwizowanym duplikatem; Test liczy pominięte duplikaty. Brak katalogów daje pusty snapshot, nie błąd. Odczytuje wyłącznie blok `nekode-state`; brak bloku, niepoprawny blok lub nieobsługiwana wersja pozostają widoczne jako błędy rekordu bez wskaźnika. Istniejące pliki bez bloku nadal działają w Resume. [Lokalny workflow](../local-task-workflow/spec.md#work-record-state-block) dokumentuje blok, a [kontrakt work record progress](../work-record-progress/spec.md) posiada pełną walidację i mapowanie.
 
-`Agent Harness` wykonuje bez powłoki `python .agents/scripts/task-status --json` w katalogu projektu, wymaga `schema_version: 2` oraz tablicy `tasks` i mapuje zewnętrzny format na snapshot. Nie parsuje `.agents/tasks` samodzielnie. Brak Python, skryptu lub błąd komendy daje typowany błąd runtime; wadliwy JSON, duplikaty lub wadliwe rekordy dają błąd protokołu, nieobsługiwana wersja daje `unsupported_source`. Nie ma fallbacku. Snapshot zachowuje rekordy zakończone, a archiwalny niezakończony rekord pozostaje active lub blocked. Obserwuje rekurencyjnie `.agents/tasks`; lokalny adapter obserwuje istniejące `work/` oraz `work-completed/`. Test zwraca krótki opis liczby odczytanych rekordów i problemów.
+`Agent Harness` odkrywa w katalogu projektu ścieżki regularnych plików `.agents/tasks/*/task.md` oraz `.agents/tasks/archive/*/task.md` (bez parsowania ich treści i bez podążania za symlinkami ani junctions) i przekazuje je bez powłoki do `python .agents/scripts/task-status --json <paths...>`. Brak obu katalogów lub brak plików `task.md` daje pusty snapshot bez uruchamiania Pythona. Wymaga `schema_version: 2` oraz tablicy `tasks` i mapuje zewnętrzny format na snapshot, w tym `createdAt`, `completedAt`, `reviews`, `corrections`, `checkpoints` oraz opcjonalne `timing`. Nie parsuje `.agents/tasks` samodzielnie. Brak Python, skryptu lub błąd komendy daje typowany błąd runtime; wadliwy JSON, duplikaty lub wadliwe rekordy dają błąd protokołu, nieobsługiwana wersja daje `unsupported_source`. Nie ma fallbacku. Snapshot zachowuje zakończone rekordy z archiwum, a archiwalny niezakończony rekord pozostaje `active` lub `blocked` z `location: "archived"`. Obserwuje rekurencyjnie `.agents/tasks`; lokalny adapter obserwuje istniejące `work/` oraz `work-completed/`. Test zwraca krótki opis liczby odczytanych rekordów i problemów.
 
 Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie instalują workflow i nie wykonują przejść lifecycle. Rdzeń waliduje wyłącznie snapshot. Scheduler, dopasowanie, pauza, nieaktualność, zewnętrzny protokół v1, kanały IPC i zapisane klucze pozostają bez zmian.
 
@@ -114,6 +115,19 @@ Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie
 36. Wybór jest związany z projektem i `task.id`. Odświeżenie, zmiana stanu lub przeniesienie rekordu do archiwum zachowują otwarte szczegóły tego samego rekordu, także gdy po zakończeniu wiersz znika przez filtr. Potwierdzone zniknięcie rekordu według reguły 20 usuwa wybór i pokazuje komunikat. Zmiana powiązania postępu czyści poprzedni wybór i dane. Zmiana projektu lub wyjście z jego zakładki zamyka panel.
 37. Przycisk, przełącznik i wiersze zadań są dostępne z klawiatury. Panel zachowuje tekstowe stany i przewijaną treść w wąskim oknie. `Escape`, jawna kontrolka zamknięcia i ponowna aktywacja przycisku zamykają panel. Przy zamknięciu klawiaturą fokus wraca do przycisku, jeśli jest dostępny.
 
+### Checkpointy i dostępne pomiary
+
+38. Wspólny widok szczegółów zadania (używany w panelu aktywnej sesji i w panelu listy zadań projektu) pokazuje postęp checklisty jako liczbę ukończonych kroków (`Checklist progress: X/Y`, bez procentu nakładu pracy i bez ETA), gdy zadanie ma co najmniej jeden krok. Dostępne znaczniki czasu zadania (`Created`, `Updated`, `Completed`) oraz oznaczenie archiwum (`Archived` dla `location: "archived"`) są wyświetlane na podstawie snapshotu bez zgadywania brakujących dat.
+39. Dla każdego kroku z dopasowanym wpisem w `checkpoints` (`stepId`) widok pokazuje czas ukończenia checkpointu obok stanu kroku (z pełnym znacznikiem ISO 8601 UTC w opisie dostępnym lub podpowiedzi). Krok oznaczony `Done` bez wpisu w `checkpoints` zachowuje stan `Done` bez zmyślonego czasu i pokazuje tekstowe oznaczenie braku checkpointu (`No checkpoint`), gdy zadanie ma niepełne checkpointy (część ukończonych kroków ma checkpoint albo zadanie ma inne pomiary `timing`). Wpisy `checkpoints`, których `stepId` nie odpowiada żadnemu krokowi z `phases`, są pokazywane osobno w sekcji pomiarów zamiast znikać.
+40. Pole `activity` ze snapshotu (`working`, `waiting`, `idle`) jest wyświetlane z jawnym opisem, że pochodzi z rekordu zadania (`Record activity` / `from record`), nigdy jako potwierdzenie działania procesu terminala ani osobny status zadania. Gdy `activity` ma wartość `null`, widok nie wyświetla zmyślonej aktywności.
+41. Protokół snapshotu v1 zyskuje opcjonalne pole `timing` w `TaskProgressItem`: `{ entries: [{ element, kind: "work" | "wait", startedAt, endedAt, durationSeconds }], workSeconds, waitSeconds, elapsedSeconds } | null`. Brak pola lub `null` jest poprawny i normalizowany do `null` dla pełnej kompatybilności wstecznej z `NeKode work record` i zewnętrznymi adapterami v1. Walidator sprawdza niepusty `element`, `kind` z `work | wait`, poprawne znaczniki ISO 8601 UTC lub `null` dla `startedAt` i `endedAt`, nieujemną liczbę całkowitą lub `null` dla `durationSeconds` oraz sum `workSeconds`, `waitSeconds`, `elapsedSeconds`, a także odrzuca wpis z `endedAt` bez `startedAt` oraz wpis z `durationSeconds` przy braku `startedAt` lub `endedAt`.
+42. Sekcja pomiarów w szczegółach zadania rozróżnia tekstowo trzy stany (bez polegania wyłącznie na kolorze):
+   - zakończony pomiar (`startedAt`, `endedAt` i `durationSeconds` obecne): pokazuje nazwę elementu, rodzaj (`Work` lub `Wait`) oraz zmierzony czas trwania;
+   - trwający przedział (`startedAt` obecny, `endedAt` równe `null`): pokazuje nazwę elementu, rodzaj (`Work` lub `Wait`), etykietę `Ongoing` oraz czas rozpoczęcia, bez wyliczania zakończonego czasu trwania;
+   - brak pomiaru (`timing` równe `null`, pusta lista `entries` albo wpis bez czasów): pokazuje jawny tekst `No timing measurements recorded` (lub `Not measured` dla niepełnego wpisu/sumy) zamiast przedstawiać brak danych jako `0s`.
+43. Adapter `Agent Harness` (zmieniając regułę 32 w `docs/features/work-record-progress/spec.md`) mapuje z `task-status --json`: `createdAt` z `timing.created`, `completedAt` z `timing.completed`, `reviews` jako liczbę wpisów `timing.entries` o `element` równym `review` lub zaczynającym się od `review:`, `corrections` jako liczbę wpisów `timing.entries` o `element` równym `correction` lub zaczynającym się od `correction:`, oraz `timing` z `timing.entries` i sum. Gdy brak zamkniętego wpisu rodzaju `work` lub `wait`, odpowiadająca suma (`workSeconds` / `waitSeconds`) ma wartość `null` zamiast `0`. Gdy brak wpisów `entries` i brak `created`/`completed`, `timing` ma wartość `null`. Adapter przekazuje odkryte ścieżki `.agents/tasks/*/task.md` i `.agents/tasks/archive/*/task.md` do `python .agents/scripts/task-status --json`, zachowując zakończone zarchiwizowane rekordy w snapshocie.
+44. Widok nie zakłada szkieletu faz `development`: poprawnie wyświetla dowolne nazwy faz i kroków z `feature`, `refactor`, `analysis`, `debug`, `review`, starszych schematów z niepełnymi lub brakującymi pomiarami, rekordów wznowionych (`reopened`), zarchiwizowanych niezakończonych (`location: "archived"`, `state: "active" | "blocked"`), zakończonych i zarchiwizowanych oraz rekordów `invalid` i `unsupported`.
+
 ## Business rules
 
 - Tożsamość zadania to para (id projektu, `task.id`). Przeniesienie rekordu do archiwum zmienia `location` i `path`, a tożsamość zostaje. To samo `task.id` w dwóch projektach to dwa różne zadania.
@@ -159,6 +173,20 @@ Brak kontroli dostępu. Adapter uruchamia się tylko po świadomym wyborze użyt
       "updatedAt": "2026-10-23T09:27:37Z",
       "completedAt": "2026-10-23T09:27:37Z",
       "checkpoints": [{ "stepId": "Phase 0.1", "completedAt": "2026-10-23T09:14:57Z" }],
+      "timing": {
+        "entries": [
+          {
+            "element": "implement",
+            "kind": "work",
+            "startedAt": "2026-10-23T09:14:57Z",
+            "endedAt": "2026-10-23T09:22:47Z",
+            "durationSeconds": 470
+          }
+        ],
+        "workSeconds": 470,
+        "waitSeconds": null,
+        "elapsedSeconds": 808
+      },
       "path": ".agents/tasks/archive/nekode-101-palette-tokens/task.md"
     }
   ]
@@ -166,7 +194,7 @@ Brak kontroli dostępu. Adapter uruchamia się tylko po świadomym wyborze użyt
 ```
 
 - Wymagane: `id` (1-120 znaków), `state` (`active | blocked | completed`), `location` (`live | archived`), `recordState` (`valid | invalid | unsupported`), `phases` (może być puste przy `recordState` innym niż `valid`).
-- Opcjonalne: `ref`, `title`, `errors` (lista tekstów), `activity` (`working | waiting | idle`), `currentStepId` (musi wskazywać istniejący krok), `currentLabel` (do 40 znaków), `corrections`, `reviews` (liczby nieujemne), `nextAction`, `blockers` (tekst, `null` oznacza brak), znaczniki czasu ISO 8601 UTC, `checkpoints`, `path` (względna, tylko informacyjna).
+- Opcjonalne: `ref`, `title`, `errors` (lista tekstów), `activity` (`working | waiting | idle`), `currentStepId` (musi wskazywać istniejący krok), `currentLabel` (do 40 znaków), `corrections`, `reviews` (liczby nieujemne), `nextAction`, `blockers` (tekst, `null` oznacza brak), znaczniki czasu ISO 8601 UTC (`createdAt`, `updatedAt`, `completedAt`), `checkpoints`, `timing` (`{ entries, workSeconds, waitSeconds, elapsedSeconds } | null`, domyślnie `null`), `path` (względna, tylko informacyjna).
 - `watch[].path` jest względna, bez `..` i bez ścieżek bezwzględnych; ścieżka wychodząca poza `project.root` unieważnia snapshot. Najwyżej 8 wpisów.
 - Nieznane pola są ignorowane. Brak wymaganego pola, zły typ albo niespójność (`currentStepId` bez kroku) unieważnia snapshot jako błąd protokołu.
 
@@ -213,7 +241,7 @@ cp -r <path-to-adapter> ~/.config/nekode/task-progress-adapters/<adapter-name>
 - Dwa czaty dopasowane do tego samego zadania pokazują ten sam postęp.
 - Zmiana nazwy katalogu zadania przy tym samym `id`: to samo zadanie.
 - Usunięcie projektu w trakcie odczytu: wynik odrzucony, proces zabity, brak zdarzenia dla usuniętego projektu.
-- Snapshot z setkami zadań lub ścieżkami z Unicode i spacjami: obsługiwane do limitu 10 MB.
+- Snapshot z setkami zadań lub ścieżkami z Unicode i spacjami: obsługiwane do limitu 10 MB. W adapterze `Agent Harness` przekazywanie jawnych ścieżek w argv podlega limitowi długości linii poleceń systemu operacyjnego (na Windows około 32 KB); przekroczenie limitu kończy się jawnym typowanym błędem `runtime` zamiast cichego obcięcia listy.
 
 ## Errors
 
@@ -248,6 +276,13 @@ Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing
 - Pusty wynik, brak powiązania, oczekiwanie, błąd odczytu i zachowany nieaktualny snapshot są odróżnialne. Zmiana projektu nie pokazuje jego poprzednich danych.
 - Odświeżenie tego samego zadania zachowuje wybór i aktualizuje treść. Wybór działa z klawiatury, a `Escape` zamyka panel i przywraca fokus.
 
+### Checkpointy i dostępne pomiary (NEKODE-82, etap 3)
+
+- Panel aktywnej sesji i panel listy zadań projektu pokazują postęp checklisty (`X/Y`, bez procentu nakładu pracy i bez ETA), dostępne checkpointy przy krokach, wskazówkę `activity` opisaną jako pochodzącą z rekordu oraz dostępne pomiary `timing` z wyraźnym rozróżnieniem zakończonego pomiaru, trwającego przedziału (`Ongoing`) i braku pomiaru.
+- Adapter `Agent Harness` zachowuje w snapshocie zakończone zarchiwizowane rekordy oraz mapuje `createdAt`, `completedAt`, `reviews`, `corrections` i `timing`, a `NeKode work record` i zewnętrzne adaptery bez `timing` dalej przechodzą walidację i pokazują jawny brak pomiarów.
+- Pełny przebieg rzeczywistego zadania w aplikacji (aktywna praca -> blokada -> wznowienie -> zakończenie -> archiwizacja) zachowuje tożsamość i kontekst widoku, a widok poprawnie obsługuje różne `intent` (`development`, `analysis`, `debug`, `review`), niepełne pomiary, rekordy `reopened`, `archived-active`, `invalid` i `unsupported`.
+- Raport odbioru integracji w rekordzie zadania zawiera użyte polecenie, wynik, zrzut widoku, wersję harnessu z próby, stwierdzone ograniczenia oraz propozycję kolejnego kroku na podstawie wyniku i bieżącego backlogu (bez rozpoczynania nowej pracy).
+
 ## Required tests
 
 ### Panel aktywnej sesji (NEKODE-82, etap 1)
@@ -261,6 +296,13 @@ Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing
 - Testy renderera przechodzą przez wejście z zakładki projektu. Sprawdzają domyślną listę i filtr, wybór różnych rekordów, stany kroków ze snapshotu, poprawny rekord bez kroków, diagnostykę rekordów oraz rozróżnienie stanów odczytu z reguł 34-35.
 - Test odświeżania pokrywa zmianę stanu i archiwizację bez utraty wybranych szczegółów, potwierdzone zniknięcie rekordu, czyszczenie po zmianie adaptera oraz izolację projektów z tym samym `task.id`. Test klawiatury sprawdza wejście, wybór i powrót fokusu po `Escape`.
 - Próba w Electronie otwiera listę w projekcie bez sesji, wybiera rekordy wbudowanego adaptera, pokazuje filtr i zmianę treści po zapisaniu work recordu. Dowodem jest polecenie, wynik i widok listy ze szczegółami.
+
+### Checkpointy i dostępne pomiary (NEKODE-82, etap 3)
+
+- Walidacja snapshotu (`snapshot.test.ts`): poprawne `timing` z wpisami zamkniętymi i otwartym przedziałem (`endedAt: null`, `durationSeconds: null`), brak `timing` lub `timing: null`, odrzucenie `endedAt` bez `startedAt`, ujemnych sekund, `durationSeconds` bez obu granic oraz złych znaczników UTC.
+- Adapter `Agent Harness`: mapowanie `createdAt`, `completedAt`, `reviews`, `corrections`, `checkpoints` i `timing` (w tym `workSeconds: null` / `waitSeconds: null` przy braku zamkniętych wpisów danego rodzaju oraz otwarty przedział `endedAt: null`), odkrywanie rekordów z `.agents/tasks/` i `.agents/tasks/archive/` bez parsowania treści, pusty snapshot przy braku rekordów, odrzucenie symlinków/junctions oraz regresja `NeKode work record` (brak `timing`).
+- Renderer (panel aktywnej sesji i panel listy zadań projektu): postęp checklisty `X/Y`, checkpointy dopasowane do kroków i niezmapowane, częściowe checkpointy (krok `Done` z `No checkpoint`), rozróżnienie zakończonych pomiarów, trwającego przedziału (`Ongoing` z czasem startu) i braku pomiarów (`No timing measurements recorded`), wskazówka `activity` z opisem pochodzenia z rekordu, obsługa nie-development `intent` (`analysis`/`debug`/`review`), `archived-active`, `reopened`, `invalid` i `unsupported`, bez polegania wyłącznie na kolorze.
+- Próba integracyjna w Electronie z wbudowanym adapterem `Agent Harness` na rzeczywistym projekcie fixture z `task-status`: przejście jednego zadania przez aktywną pracę (z otwartym przedziałem) -> blokadę (`blocked`) -> wznowienie -> zakończenie i archiwizację bez utraty tożsamości i wybranego widoku, wraz z rekordem nie-development (`analysis`/`debug`), rekordem z niepełnymi pomiarami, `archived-active` oraz rekordem `invalid`/`unsupported`. Dowodem jest polecenie, kod wyjścia, wersja harnessu i zrzut widoku.
 
 ### Adaptery i wskaźniki zwarte
 

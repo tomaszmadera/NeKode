@@ -104,6 +104,7 @@ describe('validateTaskProgressSnapshot', () => {
           updatedAt: null,
           completedAt: null,
           checkpoints: [],
+          timing: null,
           path: null,
         },
       ],
@@ -128,6 +129,29 @@ describe('validateTaskProgressSnapshot', () => {
       updatedAt: '2026-10-23T09:27:37.123Z',
       completedAt: '2026-10-23T09:27:37Z',
       checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-10-23T09:14:57Z', extra: 1 }],
+      timing: {
+        entries: [
+          {
+            element: 'implement:1',
+            kind: 'work',
+            startedAt: '2026-10-23T09:14:57Z',
+            endedAt: '2026-10-23T09:22:47Z',
+            durationSeconds: 470,
+            extraEntry: true,
+          },
+          {
+            element: 'review:1',
+            kind: 'work',
+            startedAt: '2026-10-23T09:22:47Z',
+            endedAt: null,
+            durationSeconds: null,
+          },
+        ],
+        workSeconds: 470,
+        waitSeconds: null,
+        elapsedSeconds: 808,
+        extraTiming: 'ignored',
+      },
       path: '.agents/tasks/archive/nekode-101 zadanie/task.md',
       futureField: { nested: true },
     })
@@ -144,8 +168,31 @@ describe('validateTaskProgressSnapshot', () => {
       nextAction: 'Close',
       updatedAt: '2026-10-23T09:27:37.123Z',
       checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-10-23T09:14:57Z' }],
+      timing: {
+        entries: [
+          {
+            element: 'implement:1',
+            kind: 'work',
+            startedAt: '2026-10-23T09:14:57Z',
+            endedAt: '2026-10-23T09:22:47Z',
+            durationSeconds: 470,
+          },
+          {
+            element: 'review:1',
+            kind: 'work',
+            startedAt: '2026-10-23T09:22:47Z',
+            endedAt: null,
+            durationSeconds: null,
+          },
+        ],
+        workSeconds: 470,
+        waitSeconds: null,
+        elapsedSeconds: 808,
+      },
       path: '.agents/tasks/archive/nekode-101 zadanie/task.md',
     })
+    expect(result.tasks[0].timing).not.toHaveProperty('extraTiming')
+    expect(result.tasks[0].timing?.entries[0]).not.toHaveProperty('extraEntry')
     expect(result.tasks[0]).not.toHaveProperty('futureField')
     expect(result).not.toHaveProperty('extra')
   })
@@ -214,6 +261,193 @@ describe('validateTaskProgressSnapshot', () => {
     ['a non-ISO updatedAt', { updatedAt: 'yesterday' }],
     ['a checkpoint without completedAt', { checkpoints: [{ stepId: 'Phase 0.1' }] }],
     ['an absolute path', { path: 'C:/repo/task.md' }],
+  ])('rejects a task with %s', (_name, overrides) => {
+    rejection(snapshot({ tasks: [task(overrides)] }))
+  })
+
+  it('normalizes explicit timing: null and accepts unmeasured timing entries', () => {
+    expect(
+      validateTaskProgressSnapshot(snapshot({ tasks: [task({ timing: null })] }), LABEL).tasks[0]
+        .timing,
+    ).toBeNull()
+    expect(
+      validateTaskProgressSnapshot(
+        snapshot({
+          tasks: [
+            task({
+              timing: {
+                entries: [
+                  {
+                    element: 'approval',
+                    kind: 'wait',
+                    startedAt: null,
+                    endedAt: null,
+                    durationSeconds: null,
+                  },
+                ],
+                workSeconds: null,
+                waitSeconds: null,
+                elapsedSeconds: 0,
+              },
+            }),
+          ],
+        }),
+        LABEL,
+      ).tasks[0].timing,
+    ).toEqual({
+      entries: [
+        {
+          element: 'approval',
+          kind: 'wait',
+          startedAt: null,
+          endedAt: null,
+          durationSeconds: null,
+        },
+      ],
+      workSeconds: null,
+      waitSeconds: null,
+      elapsedSeconds: 0,
+    })
+  })
+
+  it.each([
+    ['a non-object timing', { timing: 'bad' }],
+    ['timing without entries array', { timing: { entries: null } }],
+    ['a timing entry that is not an object', { timing: { entries: ['bad'] } }],
+    [
+      'a timing entry with blank element',
+      {
+        timing: {
+          entries: [
+            { element: '  ', kind: 'work', startedAt: null, endedAt: null, durationSeconds: null },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with invalid kind',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'pause',
+              startedAt: null,
+              endedAt: null,
+              durationSeconds: null,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with endedAt without startedAt',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: null,
+              endedAt: '2026-10-23T09:22:47Z',
+              durationSeconds: null,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with durationSeconds when endedAt is null',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: '2026-10-23T09:14:57Z',
+              endedAt: null,
+              durationSeconds: 10,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with durationSeconds when both bounds are null',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: null,
+              endedAt: null,
+              durationSeconds: 10,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with endedAt earlier than startedAt',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: '2026-10-23T09:22:47Z',
+              endedAt: '2026-10-23T09:14:57Z',
+              durationSeconds: 0,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with negative durationSeconds',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: '2026-10-23T09:14:57Z',
+              endedAt: '2026-10-23T09:22:47Z',
+              durationSeconds: -1,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'a timing entry with non-UTC startedAt',
+      {
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: '2026-10-23T09:14:57+02:00',
+              endedAt: null,
+              durationSeconds: null,
+            },
+          ],
+        },
+      },
+    ],
+    [
+      'negative workSeconds',
+      { timing: { entries: [], workSeconds: -5, waitSeconds: null, elapsedSeconds: null } },
+    ],
+    [
+      'fractional waitSeconds',
+      { timing: { entries: [], workSeconds: null, waitSeconds: 1.5, elapsedSeconds: null } },
+    ],
+    [
+      'negative elapsedSeconds',
+      { timing: { entries: [], workSeconds: null, waitSeconds: null, elapsedSeconds: -1 } },
+    ],
   ])('rejects a task with %s', (_name, overrides) => {
     rejection(snapshot({ tasks: [task(overrides)] }))
   })

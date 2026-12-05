@@ -163,10 +163,11 @@ describe('NeKode work record process adapter', () => {
         phases: STATE.phases,
         currentStepId: '1.2',
         nextAction: STATE.nextAction,
+        timing: null,
         path: 'work/nested/T-1/progress.md',
         updatedAt: STATE.updatedAt,
       },
-      { id: 'T-2', location: 'archived', state: 'completed' },
+      { id: 'T-2', location: 'archived', state: 'completed', timing: null },
     ])
   })
   it('keeps live over archived duplicates and reports invalid records in Test', async () => {

@@ -2965,6 +2965,113 @@ describe('project and chat data flow', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('shows non-development phases, reopened checkpoints, archived-active, and timing states in the project panel', async () => {
+    const snapshot = progressSnapshot('p1')
+    const base = snapshot.tasks[0]
+    snapshot.adapterId = 'agent-harness'
+    snapshot.receivedAt = '2026-12-05T01:00:00Z'
+    snapshot.tasks = [
+      {
+        ...base,
+        id: 'debug-reopened',
+        ref: 'NEKODE-90',
+        title: 'Investigate PTY race',
+        state: 'active',
+        location: 'archived',
+        activity: 'waiting',
+        phases: [
+          {
+            name: 'Investigation',
+            steps: [{ id: 'Phase 0.1', label: 'Reproduce failure', done: true }],
+          },
+          {
+            name: 'Root cause',
+            steps: [{ id: 'Phase 1.1', label: 'Verify reopened fix', done: false }],
+          },
+        ],
+        currentStepId: 'Phase 1.1',
+        createdAt: '2026-12-05T00:00:00Z',
+        updatedAt: '2026-12-05T00:50:00Z',
+        completedAt: null,
+        checkpoints: [
+          { stepId: 'Phase 0.1', completedAt: '2026-12-05T00:10:00Z' },
+          { stepId: 'Phase 1.1', completedAt: '2026-12-05T00:20:00Z' },
+        ],
+        timing: {
+          entries: [
+            {
+              element: 'implement',
+              kind: 'work',
+              startedAt: '2026-12-05T00:10:00Z',
+              endedAt: '2026-12-05T00:25:00Z',
+              durationSeconds: 900,
+            },
+            {
+              element: 'blocked',
+              kind: 'wait',
+              startedAt: '2026-12-05T00:30:00Z',
+              endedAt: null,
+              durationSeconds: null,
+            },
+          ],
+          workSeconds: 900,
+          waitSeconds: null,
+          elapsedSeconds: 3000,
+        },
+      },
+      {
+        ...base,
+        id: 'analysis-done',
+        ref: 'NEKODE-91',
+        title: 'Architecture audit',
+        state: 'completed',
+        location: 'archived',
+        activity: 'idle',
+        phases: [
+          {
+            name: 'Findings',
+            steps: [{ id: 'Phase 0.1', label: 'Summarize findings', done: true }],
+          },
+        ],
+        currentStepId: null,
+        createdAt: '2026-12-04T10:00:00Z',
+        updatedAt: '2026-12-04T11:00:00Z',
+        completedAt: '2026-12-04T11:00:00Z',
+        checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-12-04T10:55:00Z' }],
+        timing: null,
+      },
+    ]
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({
+      adapterId: 'agent-harness',
+      config: {},
+    })
+    vi.mocked(app.taskProgress.get).mockResolvedValue(snapshot)
+    const { trigger, panel } = await renderProjectProgress()
+    await waitFor(() => expect(app.taskProgress.get).toHaveBeenCalledWith('p1'))
+    fireEvent.click(trigger)
+
+    fireEvent.click(
+      await panel().findByRole('button', { name: /NEKODE-90 Investigate PTY race Active/ }),
+    )
+    expect(panel().getByText('Archived')).toBeTruthy()
+    expect(panel().getByText('Checklist progress: 1/2')).toBeTruthy()
+    expect(panel().getByText('Waiting (from record)')).toBeTruthy()
+    expect(panel().getByRole('heading', { name: 'Investigation' })).toBeTruthy()
+    expect(panel().getByRole('heading', { name: 'Root cause Current phase' })).toBeTruthy()
+    const reopenedStep = panel().getByText('Verify reopened fix').closest('li')
+    expect(reopenedStep?.textContent).toContain('Pending')
+    expect(reopenedStep?.querySelector('time[datetime="2026-12-05T00:20:00Z"]')).toBeTruthy()
+    expect(panel().getByText('Ongoing')).toBeTruthy()
+    expect(panel().getByText('Not measured')).toBeTruthy()
+
+    fireEvent.click(panel().getByRole('checkbox', { name: 'Show completed' }))
+    fireEvent.click(panel().getByRole('button', { name: /NEKODE-91 Architecture audit Completed/ }))
+    expect(panel().getByText('Checklist progress: 1/1')).toBeTruthy()
+    expect(panel().getByText('Idle (from record)')).toBeTruthy()
+    expect(panel().getByText('No timing measurements recorded')).toBeTruthy()
+    expect(panel().getByText('Completed', { selector: 'dt' })).toBeTruthy()
+  })
+
   it('keeps the selected project task through refresh and archive, then clears it on deletion, rebind or project switch', async () => {
     const first = progressSnapshot('p1')
     first.receivedAt = '2026-12-05T00:00:00Z'

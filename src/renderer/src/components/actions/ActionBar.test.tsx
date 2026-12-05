@@ -293,6 +293,11 @@ describe('ActionBar', () => {
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(button.getAttribute('aria-controls')).toBe(panel.id)
     expect(within(panel).getByText('Blocked')).toBeTruthy()
+    expect(within(panel).getByText('Archived')).toBeTruthy()
+    expect(within(panel).getByText('Checklist progress: 1/3')).toBeTruthy()
+    expect(within(panel).getByText('No timing measurements recorded')).toBeTruthy()
+    expect(within(panel).queryByText(/Record activity/i)).toBeNull()
+    expect(within(panel).queryByText('No checkpoint')).toBeNull()
     expect(within(panel).getByText('Next action')).toBeTruthy()
     expect(within(panel).getByText('Run the local smoke test.')).toBeTruthy()
     expect(within(panel).getByText('Blockers')).toBeTruthy()
@@ -410,6 +415,109 @@ describe('ActionBar', () => {
     rerender(progressActionBar(nextChat, null))
     expect(screen.queryByTestId(TEST_ID.taskProgressButton)).toBeNull()
     expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('displays checkpoints, partial missing checkpoints, unmapped checkpoints, record activity, timestamps, and timing states', () => {
+    const measuredSnapshot: TaskProgressSnapshot = {
+      ...progressSnapshot,
+      tasks: [
+        {
+          ...progressSnapshot.tasks[0],
+          location: 'live',
+          state: 'active',
+          activity: 'working',
+          phases: [
+            {
+              name: 'Intake',
+              steps: [
+                { id: 'Phase 0.1', label: 'Inspect repository', done: true },
+                { id: 'Phase 0.2', label: 'Legacy step without checkpoint', done: true },
+              ],
+            },
+            {
+              name: 'Delivery',
+              steps: [{ id: 'Phase 1.1', label: 'Ship measurement UI', done: false }],
+            },
+          ],
+          currentStepId: 'Phase 1.1',
+          currentLabel: 'Ship UI',
+          createdAt: '2026-10-23T09:00:00Z',
+          updatedAt: '2026-10-23T09:25:00Z',
+          completedAt: null,
+          checkpoints: [
+            { stepId: 'Phase 0.1', completedAt: '2026-10-23T09:10:05Z' },
+            { stepId: 'Phase 9.9', completedAt: '2026-10-23T09:12:00Z' },
+          ],
+          timing: {
+            entries: [
+              {
+                element: 'implement:1',
+                kind: 'work',
+                startedAt: '2026-10-23T09:10:05Z',
+                endedAt: '2026-10-23T09:17:55Z',
+                durationSeconds: 470,
+              },
+              {
+                element: 'blocked',
+                kind: 'wait',
+                startedAt: '2026-10-23T09:18:00Z',
+                endedAt: null,
+                durationSeconds: null,
+              },
+              {
+                element: 'approval',
+                kind: 'wait',
+                startedAt: null,
+                endedAt: null,
+                durationSeconds: null,
+              },
+            ],
+            workSeconds: 470,
+            waitSeconds: null,
+            elapsedSeconds: 1500,
+          },
+        },
+      ],
+    }
+
+    render(progressActionBar(progressChat, measuredSnapshot))
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+
+    const panel = screen.getByRole('region', { name: /NEKODE-82/ })
+    expect(within(panel).getByText('Checklist progress: 2/3')).toBeTruthy()
+    expect(panel.textContent).not.toContain('%')
+    expect(panel.textContent).not.toMatch(/\bETA\b/i)
+    expect(within(panel).queryByText('Archived')).toBeNull()
+    expect(within(panel).getByText('Record activity')).toBeTruthy()
+    expect(within(panel).getByText('Working (from record)')).toBeTruthy()
+    expect(within(panel).getByText('Created')).toBeTruthy()
+    expect(within(panel).getByText('Updated')).toBeTruthy()
+    expect(within(panel).queryByText('Completed')).toBeNull()
+
+    const [step1, step2, step3] = within(panel).getAllByRole('listitem')
+    expect(within(step1).getByText('Done')).toBeTruthy()
+    const cpTime = step1.querySelector('time[datetime="2026-10-23T09:10:05Z"]')
+    expect(cpTime).toBeTruthy()
+    expect(cpTime?.getAttribute('title')).toBe('2026-10-23T09:10:05Z')
+
+    expect(within(step2).getByText('Done')).toBeTruthy()
+    expect(within(step2).getByText('No checkpoint')).toBeTruthy()
+
+    expect(within(step3).getByText('Pending')).toBeTruthy()
+    expect(within(step3).getByText('Current')).toBeTruthy()
+    expect(within(step3).queryByText('No checkpoint')).toBeNull()
+
+    expect(within(panel).getByText('Phase 9.9')).toBeTruthy()
+    expect(panel.querySelector('time[datetime="2026-10-23T09:12:00Z"]')).toBeTruthy()
+
+    expect(within(panel).getByText('implement:1')).toBeTruthy()
+    expect(within(panel).getAllByText('7m 50s').length).toBeGreaterThanOrEqual(1)
+    expect(within(panel).getByText('blocked')).toBeTruthy()
+    expect(within(panel).getByText('Ongoing')).toBeTruthy()
+    expect(panel.querySelector('time[datetime="2026-10-23T09:18:00Z"]')).toBeTruthy()
+    expect(within(panel).getByText('approval')).toBeTruthy()
+    expect(within(panel).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2)
+    expect(within(panel).queryByText('0s')).toBeNull()
   })
 
   it('does not render TaskProgressButton when task is undefined', async () => {

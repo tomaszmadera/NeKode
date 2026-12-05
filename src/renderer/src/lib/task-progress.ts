@@ -8,7 +8,21 @@ import type {
 export interface SessionTaskProgressWithDetails extends SessionTaskProgress {
   details: Pick<
     TaskProgressItem,
-    'id' | 'state' | 'phases' | 'currentStepId' | 'nextAction' | 'blockers'
+    | 'id'
+    | 'state'
+    | 'location'
+    | 'activity'
+    | 'phases'
+    | 'currentStepId'
+    | 'nextAction'
+    | 'blockers'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'completedAt'
+    | 'checkpoints'
+    | 'timing'
+    | 'reviews'
+    | 'corrections'
   >
 }
 
@@ -71,10 +85,19 @@ export function sessionTaskProgress(
     details: {
       id: task.id,
       state: task.state,
+      location: task.location,
+      activity: task.activity,
       phases: task.phases,
       currentStepId: task.state === 'completed' ? null : (steps[current]?.id ?? null),
       nextAction: task.nextAction,
       blockers: task.blockers,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      completedAt: task.completedAt,
+      checkpoints: task.checkpoints,
+      timing: task.timing ?? null,
+      reviews: task.reviews,
+      corrections: task.corrections,
     },
   }
 }

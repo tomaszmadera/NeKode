@@ -11,10 +11,19 @@ function renderCompactProgress(task: SessionTaskProgress): void {
   const details: SessionTaskProgressWithDetails['details'] = {
     id: 'nekode-74',
     state: 'active',
+    location: 'live',
+    activity: null,
     phases: [],
     currentStepId: null,
     nextAction: null,
     blockers: null,
+    createdAt: null,
+    updatedAt: null,
+    completedAt: null,
+    checkpoints: [],
+    timing: null,
+    reviews: 0,
+    corrections: 0,
   }
   render(<TaskProgressButton task={{ ...task, details }} />)
 }

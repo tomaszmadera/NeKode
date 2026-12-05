@@ -9,7 +9,12 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../../lib/app-error-message'
 import { Icon } from '../../lib/icons'
 import { useChatStore } from '../../stores/useChatStore'
-import { TaskProgressDetails, TaskProgressStatus, TaskProgressTitle } from './TaskProgressDetails'
+import {
+  TaskProgressArchivedBadge,
+  TaskProgressDetails,
+  TaskProgressStatus,
+  TaskProgressTitle,
+} from './TaskProgressDetails'
 import { useTaskProgressPanel } from './useTaskProgressPanel'
 import './TaskProgressButton.css'
 
@@ -59,7 +64,10 @@ function RecordDetails({ task }: { task: TaskProgressItem }): React.JSX.Element 
         <h3 className="min-w-0 [overflow-wrap:anywhere]">
           <TaskProgressTitle identifier={task.ref ?? task.id} title={task.title} />
         </h3>
-        <TaskProgressStatus state={task.state} />
+        <div className="flex shrink-0 items-center gap-1.5">
+          {task.location === 'archived' ? <TaskProgressArchivedBadge /> : null}
+          <TaskProgressStatus state={task.state} />
+        </div>
       </header>
       {diagnostic ? (
         <div className="space-y-1 px-4 py-3">
@@ -78,6 +86,12 @@ function RecordDetails({ task }: { task: TaskProgressItem }): React.JSX.Element 
           currentStepId={currentStep(task)}
           blockers={task.blockers}
           nextAction={task.nextAction}
+          activity={task.activity}
+          createdAt={task.createdAt}
+          updatedAt={task.updatedAt}
+          completedAt={task.completedAt}
+          checkpoints={task.checkpoints}
+          timing={task.timing}
           phaseHeading="h4"
           showCurrentPhase
         />

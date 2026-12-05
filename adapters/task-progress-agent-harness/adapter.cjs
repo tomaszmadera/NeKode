@@ -5,6 +5,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const SCRIPT = '.agents/scripts/task-status'
+const TASKS_ROOT = '.agents/tasks'
+const MAX_COMMAND_LINE_CHARS = 30_000
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 class AdapterFailure extends Error {
   constructor(code, message) {
@@ -25,6 +27,196 @@ function text(value, field, noneIsNull = true) {
 function choice(value, choices, field) {
   if (!choices.includes(value)) malformed(`${field} must be ${choices.join('|')}`)
   return value
+}
+function optionalTimestamp(value, field) {
+  if (value === undefined || value === null || value === '' || value === 'none') return null
+  if (typeof value !== 'string' || !ISO_UTC.test(value) || Number.isNaN(Date.parse(value))) {
+    malformed(`${field} must be an ISO 8601 UTC timestamp`)
+  }
+  return value
+}
+function optionalSeconds(value, field) {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    malformed(`${field} must be a non-negative integer or null`)
+  }
+  return value
+}
+function readFailure(error, relative) {
+  const code = ['ENOENT', 'ENOTDIR', 'EBUSY'].includes(error.code) ? 'transient' : 'config'
+  return new AdapterFailure(code, `Cannot read ${relative}: ${error.message}`)
+}
+function statIfPresent(absolute, relative) {
+  try {
+    return fs.lstatSync(absolute)
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw readFailure(error, relative)
+  }
+}
+function isContainedRealPath(absolute, relative, realRoot) {
+  let real
+  try {
+    real = fs.realpathSync(absolute)
+  } catch (error) {
+    throw readFailure(error, relative)
+  }
+  const rel = path.relative(realRoot, real)
+  return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`)
+}
+function discoverTaskRecordPaths(root) {
+  let realRoot
+  try {
+    realRoot = fs.realpathSync(root)
+  } catch (error) {
+    throw new AdapterFailure('config', `Cannot read project directory: ${error.message}`)
+  }
+  const agentsAbs = path.join(root, '.agents')
+  const agentsStat = statIfPresent(agentsAbs, '.agents')
+  if (
+    !agentsStat ||
+    agentsStat.isSymbolicLink() ||
+    !agentsStat.isDirectory() ||
+    !isContainedRealPath(agentsAbs, '.agents', realRoot)
+  ) {
+    return []
+  }
+  const tasksAbs = path.join(root, TASKS_ROOT)
+  const tasksStat = statIfPresent(tasksAbs, TASKS_ROOT)
+  if (
+    !tasksStat ||
+    tasksStat.isSymbolicLink() ||
+    !tasksStat.isDirectory() ||
+    !isContainedRealPath(tasksAbs, TASKS_ROOT, realRoot)
+  ) {
+    return []
+  }
+  const found = []
+  function collect(parentRel, skipArchive) {
+    let entries
+    try {
+      entries = fs.readdirSync(path.join(root, parentRel), { withFileTypes: true })
+    } catch (error) {
+      throw readFailure(error, parentRel)
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    for (const entry of entries) {
+      if (skipArchive && entry.name === 'archive') continue
+      const dirRel = `${parentRel}/${entry.name}`
+      const dirAbs = path.join(root, dirRel)
+      const dirStat = statIfPresent(dirAbs, dirRel)
+      if (
+        !dirStat ||
+        dirStat.isSymbolicLink() ||
+        !dirStat.isDirectory() ||
+        !isContainedRealPath(dirAbs, dirRel, realRoot)
+      ) {
+        continue
+      }
+      const fileRel = `${dirRel}/task.md`
+      const fileAbs = path.join(root, fileRel)
+      const fileStat = statIfPresent(fileAbs, fileRel)
+      if (
+        !fileStat ||
+        fileStat.isSymbolicLink() ||
+        !fileStat.isFile() ||
+        !isContainedRealPath(fileAbs, fileRel, realRoot)
+      ) {
+        continue
+      }
+      found.push(fileRel)
+    }
+  }
+  collect(TASKS_ROOT, true)
+  const archiveRel = `${TASKS_ROOT}/archive`
+  const archiveAbs = path.join(root, archiveRel)
+  const archiveStat = statIfPresent(archiveAbs, archiveRel)
+  if (
+    archiveStat &&
+    !archiveStat.isSymbolicLink() &&
+    archiveStat.isDirectory() &&
+    isContainedRealPath(archiveAbs, archiveRel, realRoot)
+  ) {
+    collect(archiveRel, false)
+  }
+  return found
+}
+function mapTiming(rawTiming, taskId, strict) {
+  const parse = () => {
+    const createdAt = optionalTimestamp(rawTiming.created, `${taskId}.timing.created`)
+    const completedAt = optionalTimestamp(rawTiming.completed, `${taskId}.timing.completed`)
+    const rawEntries = rawTiming.entries === undefined ? [] : rawTiming.entries
+    if (!Array.isArray(rawEntries)) malformed(`${taskId}.timing.entries must be an array`)
+    const entries = rawEntries.map((entry, index) => {
+      const at = `${taskId}.timing.entries[${index}]`
+      if (!object(entry) || !nonblank(entry.element)) {
+        malformed(`${at}.element must be a non-empty string`)
+      }
+      const kind = choice(entry.kind, ['work', 'wait'], `${at}.kind`)
+      const startedAt = optionalTimestamp(entry.started, `${at}.started`)
+      const endedAt = optionalTimestamp(entry.ended, `${at}.ended`)
+      const durationSeconds = optionalSeconds(entry.duration_seconds, `${at}.duration_seconds`)
+      if (endedAt !== null && startedAt === null) {
+        malformed(`${at}.ended requires started`)
+      }
+      if (durationSeconds !== null && (startedAt === null || endedAt === null)) {
+        malformed(`${at}.duration_seconds requires both started and ended`)
+      }
+      if (startedAt !== null && endedAt !== null && Date.parse(endedAt) < Date.parse(startedAt)) {
+        malformed(`${at}.ended must not be earlier than started`)
+      }
+      return {
+        element: entry.element,
+        kind,
+        startedAt,
+        endedAt,
+        durationSeconds,
+      }
+    })
+    const reviews = entries.filter(
+      (entry) => entry.element === 'review' || entry.element.startsWith('review:'),
+    ).length
+    const corrections = entries.filter(
+      (entry) => entry.element === 'correction' || entry.element.startsWith('correction:'),
+    ).length
+    const rawWorkSeconds = optionalSeconds(
+      rawTiming.total_work_seconds,
+      `${taskId}.timing.total_work_seconds`,
+    )
+    const rawWaitSeconds = optionalSeconds(
+      rawTiming.total_wait_seconds,
+      `${taskId}.timing.total_wait_seconds`,
+    )
+    const rawElapsedSeconds = optionalSeconds(
+      rawTiming.total_elapsed_seconds,
+      `${taskId}.timing.total_elapsed_seconds`,
+    )
+    const hasClosedWork = entries.some(
+      (entry) => entry.kind === 'work' && entry.durationSeconds !== null,
+    )
+    const hasClosedWait = entries.some(
+      (entry) => entry.kind === 'wait' && entry.durationSeconds !== null,
+    )
+    const timing =
+      entries.length === 0 && createdAt === null && completedAt === null
+        ? null
+        : {
+            entries,
+            workSeconds: hasClosedWork ? rawWorkSeconds : null,
+            waitSeconds: hasClosedWait ? rawWaitSeconds : null,
+            elapsedSeconds: rawElapsedSeconds,
+          }
+    return { createdAt, completedAt, reviews, corrections, timing }
+  }
+  if (strict) return parse()
+  try {
+    return parse()
+  } catch (error) {
+    if (error instanceof AdapterFailure && error.code === 'protocol') {
+      return { createdAt: null, completedAt: null, reviews: 0, corrections: 0, timing: null }
+    }
+    throw error
+  }
 }
 function relativePath(value) {
   if (
@@ -114,9 +306,12 @@ function mapSnapshot(source, root) {
       }
     })
     // task-status reports empty optional metadata for identity-only unsupported records.
-    const currentStepId = text(task.current_step, `${task.id}.current_step`)
-    if (currentStepId !== null && !steps.has(currentStepId))
-      malformed(`${task.id}.current_step names no step`)
+    const rawCurrentStepId = text(task.current_step, `${task.id}.current_step`)
+    let currentStepId = rawCurrentStepId
+    if (currentStepId !== null && !steps.has(currentStepId)) {
+      if (recordState === 'valid') malformed(`${task.id}.current_step names no step`)
+      currentStepId = null
+    }
     if (!object(task.timing) || !Array.isArray(task.timing.checkpoints))
       malformed(`${task.id}.timing.checkpoints must be an array`)
     const checkpoints = task.timing.checkpoints.map((checkpoint) => {
@@ -131,6 +326,7 @@ function mapSnapshot(source, root) {
       }
       return { stepId: checkpoint.step, completedAt: checkpoint.completed }
     })
+    const mappedTiming = mapTiming(task.timing, task.id, recordState === 'valid')
     const relative = relativePath(task.path)
     const stat = containedFile(root, relative, 'protocol')
     return {
@@ -151,11 +347,12 @@ function mapSnapshot(source, root) {
       nextAction: text(task.next_action, `${task.id}.next_action`),
       blockers: text(task.blockers, `${task.id}.blockers`),
       updatedAt: stat.mtime.toISOString(),
-      createdAt: null,
-      completedAt: null,
-      corrections: 0,
-      reviews: 0,
+      createdAt: mappedTiming.createdAt,
+      completedAt: mappedTiming.completedAt,
+      corrections: mappedTiming.corrections,
+      reviews: mappedTiming.reviews,
       checkpoints,
+      timing: mappedTiming.timing,
       path: relative,
     }
   })
@@ -183,7 +380,25 @@ function handle(request) {
     throw new AdapterFailure('config', `Cannot read project directory: ${error.message}`)
   }
   containedFile(root, SCRIPT, 'runtime')
-  const result = childProcess.spawnSync('python', [SCRIPT, '--json'], {
+  const recordPaths = discoverTaskRecordPaths(root)
+  if (recordPaths.length === 0) {
+    if (request.action === 'test') return { summary: '0 task records, 0 completed' }
+    return {
+      schemaVersion: 1,
+      generatedAt: new Date().toISOString(),
+      tasks: [],
+      watch: [{ path: TASKS_ROOT, recursive: true }],
+    }
+  }
+  const argv = [SCRIPT, '--json', ...recordPaths]
+  const commandLineLength = ['python', ...argv].reduce((sum, arg) => sum + arg.length + 3, 0)
+  if (commandLineLength > MAX_COMMAND_LINE_CHARS) {
+    throw new AdapterFailure(
+      'runtime',
+      `Discovered ${recordPaths.length} task records (${commandLineLength} command-line chars), exceeding the OS command-line limit (${MAX_COMMAND_LINE_CHARS} chars) for python ${SCRIPT} --json`,
+    )
+  }
+  const result = childProcess.spawnSync('python', argv, {
     cwd: root,
     shell: false,
     windowsHide: true,
@@ -198,11 +413,19 @@ function handle(request) {
       `Cannot run python ${SCRIPT} --json: ${result.error.message}. Install Python 3.11 or newer from python.org and ensure the python command is on PATH`,
     )
   }
-  if (result.status !== 0)
+  if (result.status !== 0) {
+    const stderrText = result.stderr ? result.stderr.toString('utf8') : ''
+    if (stderrText.includes('task record not found; canonical record:')) {
+      throw new AdapterFailure(
+        'transient',
+        'A task record moved between live and archive while reading; retry snapshot',
+      )
+    }
     throw new AdapterFailure(
       'runtime',
       `python ${SCRIPT} --json failed with exit code ${result.status}; check Python and the project's Agent Harness installation`,
     )
+  }
   let source
   try {
     source = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.stdout))

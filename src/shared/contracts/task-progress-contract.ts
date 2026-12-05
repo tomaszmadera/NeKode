@@ -84,6 +84,23 @@ export interface TaskProgressPhase {
   steps: TaskProgressStep[]
 }
 
+export type TaskProgressTimingKind = 'work' | 'wait'
+
+export interface TaskProgressTimingEntry {
+  element: string
+  kind: TaskProgressTimingKind
+  startedAt: string | null
+  endedAt: string | null
+  durationSeconds: number | null
+}
+
+export interface TaskProgressTiming {
+  entries: TaskProgressTimingEntry[]
+  workSeconds: number | null
+  waitSeconds: number | null
+  elapsedSeconds: number | null
+}
+
 /**
  * One task of a validated `snapshot` response (spec Data / API). Optional
  * adapter fields are normalized: absent text and timestamps read as null,
@@ -109,6 +126,8 @@ export interface TaskProgressItem {
   updatedAt: string | null
   completedAt: string | null
   checkpoints: { stepId: string; completedAt: string }[]
+  /** Optional v1 timing measurements; normalized to null when absent. */
+  timing?: TaskProgressTiming | null
   /** Relative, informational only. */
   path: string | null
 }
