@@ -57,6 +57,7 @@ interface Props {
   onManageAgents?: () => void
   onManageResumeTemplates?: () => void
   onProjectColorChange?: (projectId: string, color: string | null) => void
+  onTaskProgressSaved?: (projectId: string) => void
   /** Shown in the header so the open project stays obvious. */
   projectName?: string | null
   /** Resolved avatar colour (custom or the automatic palette colour). */
@@ -168,6 +169,7 @@ export function ActionSettings({
   onManageAgents,
   onManageResumeTemplates,
   onProjectColorChange,
+  onTaskProgressSaved,
   projectName = null,
   projectColor = null,
   libraryRefreshKey,
@@ -326,7 +328,7 @@ export function ActionSettings({
           />
         </div>
       ) : activeTab === 'taskProgress' ? (
-        <TaskProgressSettings app={app} projectId={projectId} />
+        <TaskProgressSettings app={app} projectId={projectId} onSaved={onTaskProgressSaved} />
       ) : activeTab === 'plugins' && projectId !== null ? (
         <ProjectPluginsSettings api={app.plugins} projectId={projectId} plugins={plugins} />
       ) : activeTab === 'agents' ? (

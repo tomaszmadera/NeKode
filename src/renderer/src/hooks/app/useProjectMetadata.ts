@@ -51,10 +51,15 @@ export function useUsageQuota(app: AppApi) {
   return { usageEnabled, usageVersion, handleUsageSaved }
 }
 
+interface ProjectTaskProgressObservation {
+  bindingRevision: number
+  readError?: string
+}
+
 // Task progress observation (spec task-progress-adapters Behaviour 15): main
 // reads bound projects that are visible, meaning selected or expanded in the
 // left navigation. The full set is reported on every change.
-export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): void {
+export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice) {
   const { projects, expandedProjectIds, selectedProjectId } = useProjectStore(
     useShallow((state) => ({
       projects: state.projects,
@@ -63,6 +68,15 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): v
     })),
   )
   const setTaskSnapshots = useChatStore((state) => state.setTaskSnapshots)
+  const [observations, setObservations] = useState<Record<string, ProjectTaskProgressObservation>>(
+    {},
+  )
+  const refreshBinding = useCallback((projectId: string): void => {
+    setObservations((previous) => ({
+      ...previous,
+      [projectId]: { bindingRevision: (previous[projectId]?.bindingRevision ?? 0) + 1 },
+    }))
+  }, [])
   const visibleProjectKey = useMemo(() => {
     const known = new Set(projects.map((project) => project.id))
     const visible = new Set([...expandedProjectIds].filter((id) => known.has(id)))
@@ -75,6 +89,23 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): v
     const ids = JSON.parse(visibleProjectKey) as string[]
     const visible = new Set(ids)
     const revisions = new Map(ids.map((id) => [id, 0]))
+    const clearReadError = (projectId: string): void => {
+      setObservations((previous) => {
+        const observation = previous[projectId]
+        if (observation?.readError === undefined) return previous
+        return { ...previous, [projectId]: { bindingRevision: observation.bindingRevision } }
+      })
+    }
+    const reportReadError = (projectId: string, message: string): void => {
+      if (!alive || revisions.get(projectId) !== 0) return
+      setObservations((previous) => ({
+        ...previous,
+        [projectId]: {
+          bindingRevision: previous[projectId]?.bindingRevision ?? 0,
+          readError: message,
+        },
+      }))
+    }
     setTaskSnapshots((previous) =>
       Object.fromEntries(Object.entries(previous).filter(([id]) => visible.has(id))),
     )
@@ -87,6 +118,8 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): v
         else next[event.projectId] = event
         return next
       })
+      if ('cleared' in event) refreshBinding(event.projectId)
+      else clearReadError(event.projectId)
     })
     void app.taskProgress
       .observe(ids)
@@ -95,7 +128,16 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): v
           ids.map(async (id) => {
             // A changed/cleared event supersedes the startup read, including one
             // emitted while observe was pending. A retired effect cannot publish.
-            const snapshot = await app.taskProgress.get(id)
+            let snapshot: Awaited<ReturnType<AppApi['taskProgress']['get']>>
+            try {
+              snapshot = await app.taskProgress.get(id)
+            } catch (error) {
+              if (!alive || revisions.get(id) !== 0) return
+              const message = errorMessage(error, 'Failed to load task progress.')
+              reportReadError(id, message)
+              setNotice(message)
+              return
+            }
             if (!alive || revisions.get(id) !== 0) return
             setTaskSnapshots((previous) => {
               const next = { ...previous }
@@ -103,17 +145,23 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice): v
               else next[id] = snapshot
               return next
             })
+            clearReadError(id)
           }),
         ),
       )
       .catch((error: unknown) => {
-        if (alive) setNotice(errorMessage(error, 'Failed to load task progress.'))
+        if (!alive) return
+        const message = errorMessage(error, 'Failed to observe task progress.')
+        for (const id of ids) reportReadError(id, message)
+        setNotice(message)
       })
     return () => {
       alive = false
       unsubscribe()
     }
-  }, [app, visibleProjectKey, setNotice, setTaskSnapshots])
+  }, [app, visibleProjectKey, setNotice, setTaskSnapshots, refreshBinding])
+
+  return { observations, refreshBinding }
 }
 
 // Per-project avatar colors from app_state, re-read when the project list

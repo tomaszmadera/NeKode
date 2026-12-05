@@ -36,6 +36,7 @@ import {
 interface TaskProgressSettingsProps {
   app: AppApi
   projectId: string | null
+  onSaved?: (projectId: string) => void
 }
 
 interface CopySource {
@@ -89,6 +90,7 @@ function errorMessage(cause: unknown, fallback: string): string {
 export function TaskProgressSettings({
   app,
   projectId,
+  onSaved,
 }: TaskProgressSettingsProps): React.JSX.Element {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -221,6 +223,7 @@ export function TaskProgressSettings({
         setStoredConfig(payload)
       }
       setSaved(true)
+      onSaved?.(projectId)
     })
   }
 

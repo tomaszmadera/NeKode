@@ -42,6 +42,14 @@ vi.mock('@xterm/addon-fit', () => import('./test/fit-addon-mock'))
 // behavior is covered in chime.test.ts.
 vi.mock('./lib/chime', () => ({ playAttentionChime: vi.fn() }))
 
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((yes) => {
+    resolve = yes
+  })
+  return { promise, resolve }
+}
+
 function createAppApiStub(): AppApi {
   // Divergences from the shared factory: this file's stub resolves projects.add
   // and chats.create with its Demo fixtures, offers both detected shells and
@@ -2462,7 +2470,16 @@ describe('action row and settings', () => {
         [...screen.getByTestId(TEST_ID.actionRowSlot).querySelectorAll('button')].map(
           (button) => button.getAttribute('aria-label') ?? button.textContent,
         ),
-      ).toEqual(['New session', 'Handoff', 'Resume', 'Stop', 'Continue', 'Lint', 'Build']),
+      ).toEqual([
+        'New session',
+        'Handoff',
+        'Resume',
+        'Stop',
+        'Continue',
+        'Task progress',
+        'Lint',
+        'Build',
+      ]),
     )
     openProjectHome(screen.getByTestId(testIdFor.projectSelect('p2')))
     await waitFor(() =>
@@ -2470,7 +2487,16 @@ describe('action row and settings', () => {
         [...screen.getByTestId(TEST_ID.actionRowSlot).querySelectorAll('button')].map(
           (button) => button.getAttribute('aria-label') ?? button.textContent,
         ),
-      ).toEqual(['New session', 'Handoff', 'Resume', 'Stop', 'Continue', 'Lint', 'Test']),
+      ).toEqual([
+        'New session',
+        'Handoff',
+        'Resume',
+        'Stop',
+        'Continue',
+        'Task progress',
+        'Lint',
+        'Test',
+      ]),
     )
   })
 
@@ -2852,6 +2878,212 @@ describe('project and chat data flow', () => {
       ],
     }
   }
+
+  async function renderProjectProgress() {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA, projectNoRuntime])
+    vi.mocked(app.chats.list).mockResolvedValue([])
+    let update: (event: TaskProgressChangedEvent) => void = () => undefined
+    vi.mocked(app.taskProgress.onChanged).mockImplementation((callback) => {
+      update = callback
+      return () => undefined
+    })
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    const trigger = screen.getByRole('button', { name: 'Task progress' })
+    const panel = () => within(screen.getByRole('region', { name: 'Task progress' }))
+    const emit = (event: TaskProgressChangedEvent) => act(() => update(event))
+    return { trigger, panel, emit }
+  }
+
+  it('lists project progress without a session and filters by task state, with accessible details', async () => {
+    const snapshot = progressSnapshot('p1', 'build')
+    const base = snapshot.tasks[0]
+    snapshot.receivedAt = '2026-12-05T00:00:00Z'
+    snapshot.tasks = [
+      { ...base, title: 'Build the UI', nextAction: 'Run checks' },
+      {
+        ...base,
+        id: 'blocked',
+        ref: null,
+        state: 'blocked',
+        location: 'archived',
+        phases: [],
+        currentStepId: null,
+        blockers: 'Waiting for an answer',
+      },
+      { ...base, id: 'closed', ref: null, state: 'completed' },
+      {
+        ...base,
+        id: 'broken',
+        ref: null,
+        state: 'completed',
+        recordState: 'invalid',
+        errors: ['The record is missing a status'],
+      },
+      { ...base, id: 'legacy', ref: null, recordState: 'unsupported' },
+    ]
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === projectKanbanAdapterKey('p1') ? 'work-items-demo' : null,
+    )
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+    vi.mocked(app.taskProgress.get).mockResolvedValue(snapshot)
+    const { trigger, panel } = await renderProjectProgress()
+    await waitFor(() => expect(app.taskProgress.get).toHaveBeenCalledWith('p1'))
+    const readCount = vi.mocked(app.taskProgress.get).mock.calls.length
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(app.taskProgress.get).toHaveBeenCalledTimes(readCount)
+    expect(app.terminals.create).not.toHaveBeenCalled()
+    expect(app.taskProgress.saveBinding).not.toHaveBeenCalled()
+
+    const active = await panel().findByRole('button', { name: /NEKODE-74 Build the UI Active/ })
+    expect(active.getAttribute('aria-pressed')).toBe('false')
+    expect(panel().queryByText('Run checks')).toBeNull()
+    expect(panel().queryByRole('button', { name: /closed Completed/ })).toBeNull()
+    active.focus()
+    fireEvent.click(active)
+    expect(panel().getByRole('heading', { name: 'Work Current phase' })).toBeTruthy()
+    const current = panel().getByText('Build').closest('li')
+    expect(current?.getAttribute('aria-current')).toBe('step')
+    expect(current?.textContent).toContain('Pending')
+    expect(panel().getByText('Plan').closest('li')?.textContent).toContain('Done')
+    expect(panel().getByText('Run checks')).toBeTruthy()
+
+    fireEvent.click(panel().getByRole('button', { name: /blocked Blocked/ }))
+    expect(panel().getByText('No steps recorded')).toBeTruthy()
+    expect(panel().getByText('Waiting for an answer')).toBeTruthy()
+    fireEvent.click(panel().getByRole('button', { name: /broken .*Invalid record/ }))
+    expect(panel().getByText('The record is missing a status')).toBeTruthy()
+    fireEvent.click(panel().getByRole('button', { name: /legacy .*Unsupported record/ }))
+    expect(panel().getByText('The record format is unsupported.')).toBeTruthy()
+    fireEvent.click(panel().getByRole('checkbox', { name: 'Show completed' }))
+    const closed = panel().getByRole('button', { name: /closed Completed/ })
+    closed.focus()
+    fireEvent.keyDown(closed, { key: 'Escape' })
+    expect(screen.queryByRole('region', { name: 'Task progress' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('keeps the selected project task through refresh and archive, then clears it on deletion, rebind or project switch', async () => {
+    const first = progressSnapshot('p1')
+    first.receivedAt = '2026-12-05T00:00:00Z'
+    const original = first.tasks[0]
+    first.tasks = [{ ...original, title: 'First project' }]
+    const second = { ...first, projectId: 'p2', tasks: [{ ...original, title: 'Second project' }] }
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+    vi.mocked(app.taskProgress.get).mockImplementation(async (id) => (id === 'p1' ? first : second))
+    const { trigger, panel, emit } = await renderProjectProgress()
+    fireEvent.click(trigger)
+    fireEvent.click(await panel().findByRole('button', { name: /First project Active/ }))
+
+    const archived = {
+      ...first,
+      tasks: [{ ...first.tasks[0], location: 'archived' as const, state: 'completed' as const }],
+    }
+    emit(archived)
+    expect(panel().getByText('No records match the filter.')).toBeTruthy()
+    expect(panel().getByRole('heading', { name: /First project/ })).toBeTruthy()
+    expect(panel().queryByText('Current')).toBeNull()
+    emit({
+      ...archived,
+      status: 'stale',
+      error: { code: 'runtime', message: 'Cannot read the records' },
+    })
+    expect(panel().getByText('Out of date')).toBeTruthy()
+    expect(panel().getByText('Cannot read the records')).toBeTruthy()
+    expect(panel().getByRole('heading', { name: /First project/ })).toBeTruthy()
+    emit({ ...archived, tasks: [] })
+    expect(panel().queryByText('Out of date')).toBeNull()
+    expect(panel().getByText('No task records.')).toBeTruthy()
+    expect(panel().getByText('The selected task record is no longer available.')).toBeTruthy()
+    emit(first)
+    expect(panel().queryByRole('heading', { name: /First project/ })).toBeNull()
+    fireEvent.click(panel().getByRole('button', { name: /First project Active/ }))
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({
+      adapterId: 'example',
+      config: { root: 'new-source' },
+    })
+    emit({ projectId: 'p1', cleared: true })
+    expect(panel().queryByText('First project')).toBeNull()
+    emit(first)
+    expect(
+      (await panel().findByRole('button', { name: /First project Active/ })).getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('false')
+
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p2')))
+    expect(screen.queryByRole('region', { name: 'Task progress' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Task progress' }))
+    expect(
+      (await panel().findByRole('button', { name: /Second project Active/ })).getAttribute(
+        'aria-pressed',
+      ),
+    ).toBe('false')
+    expect(panel().queryByText('First project')).toBeNull()
+    fireEvent.click(screen.getByTestId(TEST_ID.tabTerminal))
+    expect(screen.queryByRole('region', { name: 'Task progress' })).toBeNull()
+  })
+
+  it('distinguishes unconfigured project progress and opens Step progress settings for the project', async () => {
+    const { trigger, panel } = await renderProjectProgress()
+    fireEvent.click(trigger)
+    expect(await panel().findByText('No task progress adapter is configured.')).toBeTruthy()
+    fireEvent.click(panel().getByRole('button', { name: 'Open Step progress settings' }))
+    expect(screen.getByTestId(TEST_ID.settingsTaskProgressTab).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+    expect(app.taskProgress.getBinding).toHaveBeenLastCalledWith('p1')
+  })
+
+  it('distinguishes binding and snapshot loading, first adapter failures, and a valid empty snapshot', async () => {
+    const binding = deferred<{ adapterId: string; config: Record<string, string> }>()
+    vi.mocked(app.taskProgress.getBinding).mockReturnValue(binding.promise)
+    const { trigger, panel, emit } = await renderProjectProgress()
+    fireEvent.click(trigger)
+    expect(panel().getByText('Loading task progress settings…')).toBeTruthy()
+    await act(async () => binding.resolve({ adapterId: 'example', config: {} }))
+    expect(panel().getByText('Waiting for task progress…')).toBeTruthy()
+
+    const snapshot = { ...progressSnapshot(), tasks: [] }
+    emit({
+      ...snapshot,
+      status: 'stale',
+      error: { code: 'environment_unsupported', message: 'This adapter requires a local project.' },
+    })
+    expect(panel().getByText('Project environment is unsupported')).toBeTruthy()
+    expect(panel().getByText('This adapter requires a local project.')).toBeTruthy()
+    expect(panel().queryByText('Out of date')).toBeNull()
+    expect(panel().queryByText('No task records.')).toBeNull()
+    emit({
+      ...snapshot,
+      status: 'stale',
+      error: { code: 'unsupported_source', message: 'Cannot read this kind of task record.' },
+    })
+    expect(panel().getByText('Task record source is unsupported')).toBeTruthy()
+    emit({ ...snapshot, receivedAt: '2026-12-05T00:00:00Z' })
+    expect(panel().getByText('No task records.')).toBeTruthy()
+    expect(panel().queryByText('Task record source is unsupported')).toBeNull()
+  })
+
+  it.each(['get', 'observe', 'getBinding'] as const)(
+    'reports a failed task progress %s request inside the project panel',
+    async (operation) => {
+      vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+      vi.mocked(app.taskProgress[operation]).mockRejectedValue(new Error('Unavailable'))
+      const { trigger, panel } = await renderProjectProgress()
+      fireEvent.click(trigger)
+      const expected = {
+        get: 'Failed to load task progress.',
+        observe: 'Failed to observe task progress.',
+        getBinding: 'Could not read the task progress settings.',
+      }
+      expect(await panel().findByText(expected[operation])).toBeTruthy()
+      expect(panel().queryByText('No task records.')).toBeNull()
+    },
+  )
 
   it('feeds both indicators from startup snapshots and project-scoped changed events, including stale and cleared states', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA, projectNoRuntime])
@@ -4896,17 +5128,6 @@ describe('kanban task resume — removing the project', () => {
   afterEach(() => {
     cleanup()
   })
-
-  function deferred<T>(): {
-    promise: Promise<T>
-    resolve: (value: T) => void
-  } {
-    let resolve!: (value: T) => void
-    const promise = new Promise<T>((yes) => {
-      resolve = yes
-    })
-    return { promise, resolve }
-  }
 
   const board: KanbanBoardData = {
     states: [{ id: 's1', name: 'Backlog', group: 'backlog', order: 1 }],

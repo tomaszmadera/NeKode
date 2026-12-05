@@ -65,6 +65,8 @@ interface ActionBarProps {
    * Optional normalized adapter progress for the active session.
    */
   task?: SessionTaskProgressWithDetails
+  /** Progress for the visible project home tab. */
+  projectTaskProgress?: React.ReactNode
   /**
    * Kanban view: suppresses fixed actions (handoff, resume, stop, continue)
    * and renders Kanban controls on the left.
@@ -150,6 +152,7 @@ export function ActionBar({
   onError,
   markdownView,
   task,
+  projectTaskProgress,
   isKanban = false,
   kanbanControls = null,
 }: ActionBarProps): React.JSX.Element {
@@ -704,12 +707,13 @@ export function ActionBar({
       {/* Right side: custom actions are always right-aligned across all tabs,
           followed by Markdown Code | Preview if active. */}
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {!isKanban && task !== undefined ? (
-          <TaskProgressButton
-            key={JSON.stringify([projectId, activeChatId, task.details.id])}
-            task={task}
-          />
-        ) : null}
+        {projectTaskProgress ??
+          (!isKanban && task !== undefined ? (
+            <TaskProgressButton
+              key={JSON.stringify([projectId, activeChatId, task.details.id])}
+              task={task}
+            />
+          ) : null)}
         {entries.map(renderEntry)}
         {markdownView !== null ? (
           <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />

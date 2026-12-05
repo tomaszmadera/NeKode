@@ -4,3 +4,28 @@
   width: min(24rem, calc(100vw - 16px));
   max-height: min(60vh, var(--task-progress-available-height));
 }
+
+.task-progress-project-panel {
+  container-type: inline-size;
+  width: min(39rem, calc(100vw - 16px));
+}
+
+.task-progress-project-list {
+  max-height: min(32vh, 18rem);
+}
+
+.task-progress-project-details {
+  border-top: 1px solid var(--color-divider);
+}
+
+@container (min-width: 32rem) {
+  .task-progress-project-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+
+  .task-progress-project-details {
+    border-top: 0;
+    border-left: 1px solid var(--color-divider);
+  }
+}

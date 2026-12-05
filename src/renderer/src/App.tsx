@@ -43,6 +43,7 @@ import {
   retainPluginTabs,
   type TabId,
 } from './components/tabs/tabs-session'
+import { ProjectTaskProgressButton } from './components/task-progress/ProjectTaskProgressButton'
 import { ActionTerminalDialog } from './components/terminal/ActionTerminalDialog'
 import { BottomPanel } from './components/terminal/BottomPanel'
 import { allBottomTabs } from './components/terminal/bottom-tabs'
@@ -180,7 +181,7 @@ function AppContent({
   const runtime = useWorkspaceRuntime(app, setNotice)
   const { actions, refreshActions } = useActionsList(app, setNotice)
   const kanban = useKanbanHome(runtime)
-  useTaskProgressObservation(app, setNotice)
+  const taskProgress = useTaskProgressObservation(app, setNotice)
   useEffect(() => settingsStore.getState().hydrate(), [settingsStore])
   const handleProjectColorChange = useProjectColors(app)
   const projectSettings = useProjectSettingsDialog(setNotice, kanban.refreshKanbanBindings)
@@ -348,6 +349,8 @@ function AppContent({
   const tabsSession =
     tabProjectId === null ? emptyTabsSession() : (tabsByProject[tabProjectId] ?? emptyTabsSession())
   const activeTab = tabsSession.active
+  const projectProgressObservation =
+    tabProjectId === null ? undefined : taskProgress.observations[tabProjectId]
   const activeMarkdownFile =
     tabProject !== null && activeTab.kind === 'file' && isMarkdownPath(activeTab.path)
       ? markdownViewKey(tabProject.id, activeTab.path)
@@ -536,6 +539,20 @@ function AppContent({
               activeChatId={activeChat?.id ?? null}
               chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
               task={activeTask}
+              projectTaskProgress={
+                tabProject !== null && activeTab.kind === 'kanban' ? (
+                  <ProjectTaskProgressButton
+                    key={tabProject.id}
+                    taskProgress={app.taskProgress}
+                    projectId={tabProject.id}
+                    bindingRevision={projectProgressObservation?.bindingRevision ?? 0}
+                    readError={projectProgressObservation?.readError}
+                    onOpenSettings={() =>
+                      projectSettings.openProjectSettings(tabProject.id, 'taskProgress')
+                    }
+                  />
+                ) : null
+              }
               isKanban={homeTabState === 'list'}
               kanbanControls={
                 tabProjectId !== null && homeTabState === 'list'
@@ -726,6 +743,7 @@ function AppContent({
           plugins={plugins.plugins}
           onKanbanInvalidate={kanban.invalidateKanban}
           onProjectColorChange={handleProjectColorChange}
+          onTaskProgressSaved={taskProgress.refreshBinding}
         />
       ) : null}
       {handoffPickerOpen && tabProjectId !== null ? (
