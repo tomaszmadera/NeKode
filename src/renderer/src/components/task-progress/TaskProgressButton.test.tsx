@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
 import { TaskProgressButton } from './TaskProgressButton'
+import { useTaskProgressDisclosure } from './useTaskProgressPanel'
 
 afterEach(cleanup)
 
@@ -25,7 +26,11 @@ function renderCompactProgress(task: SessionTaskProgress): void {
     reviews: 0,
     corrections: 0,
   }
-  render(<TaskProgressButton task={{ ...task, details }} />)
+  function CompactProgress(): React.JSX.Element {
+    const panel = useTaskProgressDisclosure()
+    return <TaskProgressButton task={{ ...task, details }} panel={panel} />
+  }
+  render(<CompactProgress />)
 }
 
 describe('TaskProgressButton', () => {

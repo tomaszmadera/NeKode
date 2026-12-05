@@ -1,14 +1,126 @@
 /* Fixed positioning escapes the action row's overflow and keeps the panel
  * next to its trigger in the keyboard tab order. */
 .task-progress-panel {
-  width: min(24rem, calc(100vw - 16px));
-  max-height: min(60vh, var(--task-progress-available-height));
+  width: min(44rem, calc(100vw - 16px));
+  max-height: min(78vh, var(--task-progress-available-height));
 }
 
 .task-progress-project-panel {
   container-type: inline-size;
-  width: min(44rem, calc(100vw - 16px));
-  max-height: min(78vh, var(--task-progress-available-height));
+}
+
+.task-progress-session-panel {
+  /* Reserve space for the action row and terminal input in short windows. */
+  max-height: min(50%, max(3rem, calc(100% - 11.5rem)), 28rem);
+}
+
+.task-progress-session-panel:focus-visible,
+.task-progress-timeline:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: -2px;
+}
+
+.task-progress-timeline {
+  display: grid;
+  grid-template-columns: repeat(var(--task-progress-steps), minmax(7.5rem, 1fr));
+  grid-template-rows: auto auto;
+  overflow-x: auto;
+  padding: 0.75rem 1rem 0.5rem;
+  counter-reset: task-progress-step;
+}
+
+.task-progress-timeline-phase {
+  display: grid;
+  grid-row: span 2;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+}
+
+.task-progress-timeline-phase > h3 {
+  grid-column: 1 / -1;
+  padding-inline: 0.375rem;
+}
+
+.task-progress-timeline-steps {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.task-progress-timeline-step {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  text-align: center;
+  counter-increment: task-progress-step;
+}
+
+.task-progress-timeline-step > :not(.task-progress-timeline-track) {
+  padding-inline: 0.375rem;
+}
+
+.task-progress-timeline-track {
+  display: flex;
+  width: 100%;
+  align-items: center;
+}
+
+.task-progress-timeline-track::before,
+.task-progress-timeline-track::after {
+  flex: 1;
+  height: 2px;
+  background: var(--color-divider);
+  content: "";
+}
+
+.task-progress-timeline-step[data-done="true"] .task-progress-timeline-track::before,
+.task-progress-timeline-step[data-done="true"] .task-progress-timeline-track::after {
+  background: var(--color-success);
+}
+
+.task-progress-timeline-phase:first-child
+  .task-progress-timeline-step:first-child
+  .task-progress-timeline-track::before,
+.task-progress-timeline-phase:last-child
+  .task-progress-timeline-step:last-child
+  .task-progress-timeline-track::after {
+  visibility: hidden;
+}
+
+.task-progress-timeline-point {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  border: 2px solid var(--color-divider);
+  border-radius: 50%;
+  color: var(--color-ink-secondary);
+}
+
+.task-progress-timeline-step[data-done="true"] .task-progress-timeline-point {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.task-progress-timeline-step[aria-current="step"] .task-progress-timeline-point {
+  border-color: var(--color-info);
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--color-info) 18%, transparent);
+  color: var(--color-info);
+}
+
+.task-progress-timeline-current {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.task-progress-timeline-number::before {
+  font-variant-numeric: tabular-nums;
+  content: counter(task-progress-step);
 }
 
 .task-progress-project-list {

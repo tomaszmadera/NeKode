@@ -5,6 +5,7 @@ import type {
 } from '@shared/ipc-contract'
 import type React from 'react'
 import { cn } from '../../lib/cn'
+import { Icon } from '../../lib/icons'
 
 const taskStateAppearance: Record<TaskProgressTaskState, { label: string; tone: string }> = {
   active: { label: 'Active', tone: 'text-info' },
@@ -96,6 +97,8 @@ type TaskProgressDetailsProps = Pick<
 > & {
   phaseHeading: 'h3' | 'h4'
   showCurrentPhase?: boolean
+  stepLayout?: 'list' | 'timeline'
+  stepSummary?: React.ReactNode
 }
 
 export function TaskProgressDetails({
@@ -111,6 +114,8 @@ export function TaskProgressDetails({
   timing,
   phaseHeading: PhaseHeading,
   showCurrentPhase = false,
+  stepLayout = 'list',
+  stepSummary,
 }: TaskProgressDetailsProps): React.JSX.Element {
   const phasesWithSteps = phases.filter((phase) => phase.steps.length > 0)
   const allSteps = phasesWithSteps.flatMap((phase) => phase.steps)
@@ -149,61 +154,70 @@ export function TaskProgressDetails({
   const showMissingCheckpoint = checkpoints.length > 0 || hasTimingData
   const hasMetadata =
     activity !== null || createdAt !== null || updatedAt !== null || completedAt !== null
+  const isTimeline = stepLayout === 'timeline' && totalSteps > 0
+
+  const summary = (
+    <div className="space-y-1.5 border-b border-divider px-4 py-2.5 text-xs">
+      {stepSummary}
+      {totalSteps > 0 ? (
+        <p className="font-medium text-ink-secondary">
+          Checklist progress: {completedSteps}/{totalSteps}
+        </p>
+      ) : null}
+      {hasMetadata ? (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+          {activity !== null ? (
+            <>
+              <dt className="font-semibold text-ink-secondary">Record activity</dt>
+              <dd className="min-w-0 [overflow-wrap:anywhere]">{recordActivityLabels[activity]}</dd>
+            </>
+          ) : null}
+          {createdAt !== null ? (
+            <>
+              <dt className="font-semibold text-ink-secondary">Created</dt>
+              <dd className="min-w-0 font-mono text-ink-secondary">
+                <time dateTime={createdAt} title={createdAt}>
+                  {formatUtcTimestamp(createdAt)}
+                </time>
+              </dd>
+            </>
+          ) : null}
+          {updatedAt !== null ? (
+            <>
+              <dt className="font-semibold text-ink-secondary">Updated</dt>
+              <dd className="min-w-0 font-mono text-ink-secondary">
+                <time dateTime={updatedAt} title={updatedAt}>
+                  {formatUtcTimestamp(updatedAt)}
+                </time>
+              </dd>
+            </>
+          ) : null}
+          {completedAt !== null ? (
+            <>
+              <dt className="font-semibold text-ink-secondary">Completed</dt>
+              <dd className="min-w-0 font-mono text-ink-secondary">
+                <time dateTime={completedAt} title={completedAt}>
+                  {formatUtcTimestamp(completedAt)}
+                </time>
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      ) : null}
+    </div>
+  )
 
   return (
     <>
-      {totalSteps > 0 || hasMetadata ? (
-        <div className="space-y-1.5 border-b border-divider px-4 py-2.5 text-xs">
-          {totalSteps > 0 ? (
-            <p className="font-medium text-ink-secondary">
-              Checklist progress: {completedSteps}/{totalSteps}
-            </p>
-          ) : null}
-          {hasMetadata ? (
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-              {activity !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Record activity</dt>
-                  <dd className="min-w-0 [overflow-wrap:anywhere]">
-                    {recordActivityLabels[activity]}
-                  </dd>
-                </>
-              ) : null}
-              {createdAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Created</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={createdAt} title={createdAt}>
-                      {formatUtcTimestamp(createdAt)}
-                    </time>
-                  </dd>
-                </>
-              ) : null}
-              {updatedAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Updated</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={updatedAt} title={updatedAt}>
-                      {formatUtcTimestamp(updatedAt)}
-                    </time>
-                  </dd>
-                </>
-              ) : null}
-              {completedAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Completed</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={completedAt} title={completedAt}>
-                      {formatUtcTimestamp(completedAt)}
-                    </time>
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="space-y-3 px-4 py-3">
+      {!isTimeline && (totalSteps > 0 || hasMetadata) ? summary : null}
+      <section
+        className={isTimeline ? 'task-progress-timeline' : 'space-y-3 px-4 py-3'}
+        aria-label={isTimeline ? 'Step timeline' : undefined}
+        tabIndex={isTimeline ? 0 : undefined}
+        style={
+          isTimeline ? ({ '--task-progress-steps': totalSteps } as React.CSSProperties) : undefined
+        }
+      >
         {phasesWithSteps.length === 0 ? (
           <p className="text-sm text-ink-secondary">No steps recorded</p>
         ) : null}
@@ -211,7 +225,11 @@ export function TaskProgressDetails({
           const currentPhase =
             showCurrentPhase && phase.steps.some((step) => step.id === currentStepId)
           return (
-            <div key={phase.steps[0].id}>
+            <div
+              key={phase.steps[0].id}
+              className={isTimeline ? 'task-progress-timeline-phase' : undefined}
+              style={isTimeline ? { gridColumn: `span ${phase.steps.length}` } : undefined}
+            >
               <PhaseHeading className="mb-1 text-xs font-semibold text-ink-secondary [overflow-wrap:anywhere]">
                 {phase.name}
                 {currentPhase ? (
@@ -221,7 +239,10 @@ export function TaskProgressDetails({
                   </>
                 ) : null}
               </PhaseHeading>
-              <ol className="space-y-0.5">
+              <ol
+                className={isTimeline ? 'task-progress-timeline-steps' : 'space-y-0.5'}
+                aria-label={isTimeline ? phase.name : undefined}
+              >
                 {phase.steps.map((step) => {
                   const isCurrent = currentStepId === step.id
                   const checkpointAt = checkpointByStep.get(step.id)
@@ -229,13 +250,36 @@ export function TaskProgressDetails({
                     <li
                       key={step.id}
                       aria-current={isCurrent ? 'step' : undefined}
-                      className={cn(
-                        'flex items-start justify-between gap-3 rounded-sm px-2 py-1',
-                        isCurrent && 'bg-highlight',
-                      )}
+                      data-done={isTimeline ? step.done : undefined}
+                      className={
+                        isTimeline
+                          ? 'task-progress-timeline-step'
+                          : cn(
+                              'flex items-start justify-between gap-3 rounded-sm px-2 py-1',
+                              isCurrent && 'bg-highlight',
+                            )
+                      }
                     >
+                      {isTimeline ? (
+                        <span className="task-progress-timeline-track" aria-hidden="true">
+                          <span className="task-progress-timeline-point">
+                            {step.done ? (
+                              <Icon.checkSmall size={14} />
+                            ) : isCurrent ? (
+                              <span className="task-progress-timeline-current" />
+                            ) : (
+                              <span className="task-progress-timeline-number" />
+                            )}
+                          </span>
+                        </span>
+                      ) : null}
                       <span className="min-w-0 [overflow-wrap:anywhere]">{step.label}</span>
-                      <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
+                      <span
+                        className={cn(
+                          'flex shrink-0 flex-col gap-0.5 text-xs',
+                          isTimeline ? 'items-center' : 'items-end',
+                        )}
+                      >
                         <span className="flex items-baseline gap-2">
                           {isCurrent ? (
                             <span className="font-medium text-info">Current</span>
@@ -263,7 +307,8 @@ export function TaskProgressDetails({
             </div>
           )
         })}
-      </div>
+      </section>
+      {isTimeline ? summary : null}
       {nextAction || blockers ? (
         <dl className="space-y-2 border-t border-divider px-4 py-3 text-xs">
           {nextAction ? (

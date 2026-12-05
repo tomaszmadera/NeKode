@@ -20,7 +20,8 @@ import { KanbanSearch } from '../kanban/KanbanSearch'
 import type { KanbanSortBy, KanbanToolbarControls } from '../kanban/kanban-board-logic'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { NewChatAgentMenu } from '../layout/LeftNavigation'
-import { TaskProgressButton } from '../task-progress/TaskProgressButton'
+import { SessionTaskProgressPanel, TaskProgressButton } from '../task-progress/TaskProgressButton'
+import { useTaskProgressDisclosure } from '../task-progress/useTaskProgressPanel'
 import { ActionContextMenu } from './ActionContextMenu'
 import { ActionGlyph } from './ActionGlyph'
 import { ActionGroupMenu } from './ActionGroupMenu'
@@ -156,6 +157,10 @@ export function ActionBar({
   isKanban = false,
   kanbanControls = null,
 }: ActionBarProps): React.JSX.Element {
+  const sessionTask = isKanban || projectTaskProgress != null ? undefined : task
+  const taskPanel = useTaskProgressDisclosure(
+    sessionTask ? JSON.stringify([projectId, activeChatId, sessionTask.details.id]) : undefined,
+  )
   const [newChatMenu, setNewChatMenu] = useState<{
     projectId: string
     x: number
@@ -518,7 +523,7 @@ export function ActionBar({
             entry.kind === 'group' && entry.name === groupMenu.name && entry.actions.length > 1,
         ) ?? null)
 
-  return (
+  const toolbar = (
     <div
       role="toolbar"
       aria-label="Agent controls"
@@ -708,12 +713,7 @@ export function ActionBar({
           followed by Markdown Code | Preview if active. */}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {projectTaskProgress ??
-          (!isKanban && task !== undefined ? (
-            <TaskProgressButton
-              key={JSON.stringify([projectId, activeChatId, task.details.id])}
-              task={task}
-            />
-          ) : null)}
+          (sessionTask ? <TaskProgressButton task={sessionTask} panel={taskPanel} /> : null)}
         {entries.map(renderEntry)}
         {markdownView !== null ? (
           <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />
@@ -763,5 +763,14 @@ export function ActionBar({
           )
         : null}
     </div>
+  )
+
+  return (
+    <>
+      {toolbar}
+      {sessionTask && taskPanel.isOpen ? (
+        <SessionTaskProgressPanel task={sessionTask} panel={taskPanel} />
+      ) : null}
+    </>
   )
 }

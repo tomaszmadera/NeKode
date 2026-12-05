@@ -2467,19 +2467,17 @@ The MVP should already feel coherent enough for daily use before direct agent pr
 
 ---
 
-# 81. Step progress and future checkpoint timeline
+# 81. Step progress and checkpoint timeline
 
 The current Step progress surface follows [Step progress adapters](features/task-progress-adapters/spec.md) and [work record progress](features/work-record-progress/spec.md). Project Settings, `Step progress`, reads optional step data from a selected progress adapter. It lists `None`, bundled `NeKode work record` and `Agent Harness`, and installed user adapters. It has Test, Save and Copy from project, with no template library or template creation controls. Both bundled adapters support local projects only; WSL reports `environment_unsupported`.
 
 One work record supplies both continuation context and optional step data. For a local record the agent maintains prose and one `nekode-state` block in `work/<ref>/progress.md`; after confirmed completion it archives the record in `work-completed/<ref>/progress.md`. The core application never parses the block or writes the record. Invalid or unsupported records have no indicator and a visible error in settings. Missing blocks still permit Resume. A valid completed record keeps its last step; a stale snapshot is dimmed with `Out of date:`.
 
-Current placement is the left-navigation counter and the action-bar segment strip. The checkpoint examples in sections 82-98 describe future design, not additional current states, hard-coded steps, template controls, or automatic lifecycle writes.
+Step progress appears in the left-navigation counter and the action-bar segment strip. The segment strip opens a horizontal step timeline below the action row. Sections 82-98 explore future workflow and checkpoint features.
 
-## Future checkpoint timeline
+## Session step timeline
 
-Each Task may expose a compact visual representation of its current implementation progress.
-
-The component should represent work as a sequence of **checkpoints** rather than as a generic percentage-only progress bar.
+The timeline shows a connected point for each step supplied by the adapter. The points are grouped by phase, with the current step highlighted and recorded checkpoint timestamps shown with their steps. Long timelines scroll horizontally.
 
 Conceptual example:
 
@@ -2496,8 +2494,6 @@ Alternative compact form:
 Plan        Inspect        Implement        Test        Review
  ●────────────●──────────────●──────────────○────────────○
 ```
-
-Completed checkpoints use a completed state. The current checkpoint is visually emphasized. Future checkpoints remain inactive.
 
 # 82. Checkpoint Semantics
 

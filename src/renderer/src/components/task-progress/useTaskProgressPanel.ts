@@ -28,11 +28,63 @@ function positionPanel(button: HTMLButtonElement, panel: HTMLElement): void {
   )
 }
 
-export function useTaskProgressPanel() {
-  const [isOpen, setIsOpen] = useState(false)
+export function useTaskProgressDisclosure(identity?: string) {
+  const [disclosure, setDisclosure] = useState({ identity, isOpen: false })
+  const isOpen = disclosure.identity === identity && disclosure.isOpen
+  if (disclosure.identity !== identity) setDisclosure({ identity, isOpen: false })
+
   const buttonRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const panelId = useId()
+
+  useEffect(() => {
+    const button = buttonRef.current
+    const panel = panelRef.current
+    if (!isOpen || !button || !panel) return
+
+    const close = (): void => {
+      setDisclosure((previous) => ({ ...previous, isOpen: false }))
+    }
+    const closeOutside = (event: MouseEvent): void => {
+      const target = event.target
+      if (target instanceof Node && !button.contains(target) && !panel.contains(target)) {
+        close()
+      }
+    }
+
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+      button.focus()
+    }
+
+    document.addEventListener('click', closeOutside, true)
+    window.addEventListener('keydown', closeOnEscape, true)
+    return () => {
+      document.removeEventListener('click', closeOutside, true)
+      window.removeEventListener('keydown', closeOnEscape, true)
+    }
+  }, [isOpen])
+
+  return {
+    buttonRef,
+    panelRef,
+    isOpen,
+    panelId,
+    headingId: `${panelId}-heading`,
+    toggle: () => setDisclosure((previous) => ({ ...previous, isOpen: !previous.isOpen })),
+    close: () => {
+      setDisclosure((previous) => ({ ...previous, isOpen: false }))
+      buttonRef.current?.focus()
+    },
+  }
+}
+
+export function useTaskProgressPanel() {
+  const disclosure = useTaskProgressDisclosure()
+  const { buttonRef, panelRef, isOpen } = disclosure
 
   useLayoutEffect(() => {
     const button = buttonRef.current
@@ -50,21 +102,6 @@ export function useTaskProgressPanel() {
       if (event.target !== panel) positionPanel(button, panel)
     }
 
-    const closeOutside = (event: MouseEvent): void => {
-      const target = event.target
-      if (target instanceof Node && !button.contains(target) && !panel.contains(target)) {
-        setIsOpen(false)
-      }
-    }
-
-    const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      setIsOpen(false)
-      button.focus()
-    }
-
     const sizeObserver =
       typeof ResizeObserver === 'undefined'
         ? null
@@ -72,27 +109,12 @@ export function useTaskProgressPanel() {
     sizeObserver?.observe(panel)
     window.addEventListener('resize', reposition)
     window.addEventListener('scroll', reposition, { capture: true, passive: true })
-    document.addEventListener('click', closeOutside, true)
-    window.addEventListener('keydown', closeOnEscape, true)
     return () => {
       sizeObserver?.disconnect()
       window.removeEventListener('resize', reposition)
       window.removeEventListener('scroll', reposition, true)
-      document.removeEventListener('click', closeOutside, true)
-      window.removeEventListener('keydown', closeOnEscape, true)
     }
-  }, [isOpen])
+  }, [buttonRef, isOpen, panelRef])
 
-  return {
-    buttonRef,
-    panelRef,
-    isOpen,
-    panelId,
-    headingId: `${panelId}-heading`,
-    toggle: () => setIsOpen((previous) => !previous),
-    close: () => {
-      setIsOpen(false)
-      buttonRef.current?.focus()
-    },
-  }
+  return disclosure
 }

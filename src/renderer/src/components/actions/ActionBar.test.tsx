@@ -280,7 +280,7 @@ describe('ActionBar', () => {
     expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('disabled', true)
   })
 
-  it('discloses the matched task phases and the individual snapshot step states', () => {
+  it('opens the timeline below the toolbar with the matched task steps and their snapshot states', () => {
     render(progressActionBar())
 
     const button = screen.getByRole('button', {
@@ -290,8 +290,12 @@ describe('ActionBar', () => {
     fireEvent.click(button)
 
     const panel = screen.getByRole('region', { name: /NEKODE-82.*Active session panel/ })
+    expect(screen.getByRole('toolbar').nextElementSibling).toBe(panel)
+    const timeline = within(panel).getByRole('region', { name: 'Step timeline' })
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(button.getAttribute('aria-controls')).toBe(panel.id)
+    expect(within(panel).getByText('Step 2/3')).toBeTruthy()
+    expect(within(panel).getByText('Fix #3')).toBeTruthy()
     expect(within(panel).getByText('Blocked')).toBeTruthy()
     expect(within(panel).getByText('Archived')).toBeTruthy()
     expect(within(panel).getByText('Checklist progress: 1/3')).toBeTruthy()
@@ -308,14 +312,19 @@ describe('ActionBar', () => {
         .map((node) => node.textContent),
     ).toEqual(['Intake', 'Delivery'])
 
-    const [intake, current, documented] = within(panel).getAllByRole('listitem')
+    const steps = within(timeline).getAllByRole('listitem')
+    expect(steps).toHaveLength(3)
+    const [intake, current, documented] = steps
     expect(within(intake).getByText('Inspect the record')).toBeTruthy()
     expect(within(intake).getByText('Pending')).toBeTruthy()
+    expect(intake.getAttribute('data-done')).toBe('false')
     expect(within(current).getByText('Verify in Electron')).toBeTruthy()
     expect(within(current).getByText('Pending')).toBeTruthy()
     expect(within(current).getByText('Current')).toBeTruthy()
+    expect(current.getAttribute('aria-current')).toBe('step')
     expect(within(documented).getByText('Document the panel')).toBeTruthy()
     expect(within(documented).getByText('Done')).toBeTruthy()
+    expect(documented.getAttribute('data-done')).toBe('true')
 
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('false')
