@@ -374,13 +374,13 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                     </button>
                     <button
                       type="button"
-                      aria-label={`Copy ${profile.name}`}
+                      aria-label={`Clone ${profile.name}`}
                       disabled={guard.busy}
                       className={quietClass}
                       onClick={() => edit(profile, true)}
                     >
                       <Icon.copy size={13} aria-hidden />
-                      Copy
+                      Clone
                     </button>
                     <button
                       type="button"

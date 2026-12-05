@@ -77,7 +77,7 @@ describe('global agent library editor', () => {
     )
   })
 
-  it.each(['Edit', 'Copy'])(
+  it.each(['Edit', 'Clone'])(
     'preserves exact interactive argv through %s and save',
     async (action) => {
       const interactiveArgs = [
@@ -94,7 +94,7 @@ describe('global agent library editor', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
       await waitFor(() =>
         expect(app.agentProfiles.put).toHaveBeenCalledWith({
-          id: action === 'Copy' ? null : alpha.id,
+          id: action === 'Clone' ? null : alpha.id,
           name: alpha.name,
           command: serializeAgentCommand(alpha),
           interactiveArgs,
@@ -177,9 +177,9 @@ describe('global agent library editor', () => {
     )
   })
 
-  it('copies into an unsaved independent form and editing round-trips exact argv with its original id', async () => {
+  it('clones into an unsaved independent form and editing round-trips exact argv with its original id', async () => {
     const app = harness([alpha])
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy Alpha' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Clone Alpha' }))
     expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe(
       serializeAgentCommand(alpha),
     )
