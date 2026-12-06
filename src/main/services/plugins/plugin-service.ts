@@ -72,6 +72,7 @@ export interface PluginStateStore {
   set(key: string, value: string): void
   delete(key: string): void
   listPrefix(prefix: string): Array<{ key: string; value: string }>
+  transaction<T>(operation: () => T): T
 }
 
 export interface PluginServiceDeps {
@@ -403,12 +404,10 @@ export class PluginService {
           renameSync(staging, target)
           installed = true
           step = 'save the plugin settings'
-          // New code never runs until the user enables it (rule 25). Read
-          // again: settings saved while the old process stopped stay.
-          const state = this.readState()
-          state[key] = { ...state[key], enabled: false }
-          this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
-          this.deleteProjectOverrides(key, channel)
+          // New code never runs until the user enables it (rule 25).
+          this.updateInstallationSettings(key, channel, (state) => {
+            state[key] = { ...state[key], enabled: false }
+          })
         } catch (error) {
           // A failed install leaves the replaced plugin as it was.
           try {
@@ -419,6 +418,7 @@ export class PluginService {
               `${plugin.id}: cannot restore the replaced plugin from ${backup}: ${(restoreError as Error).message}`,
             )
           }
+          if (error instanceof AppError) throw error
           throw new AppError(
             'io',
             `Cannot ${step}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
@@ -477,11 +477,25 @@ export class PluginService {
           )
         }
         if (key) {
-          // Read again: settings other plugins saved while this one stopped stay.
-          const state = this.readState()
-          delete state[key]
-          this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
-          this.deleteProjectOverrides(key, channel)
+          try {
+            this.updateInstallationSettings(key, channel, (state) => {
+              delete state[key]
+            })
+          } catch (error) {
+            try {
+              renameSync(trash, directory)
+            } catch (restoreError) {
+              this.log(
+                `${plugin.id}: cannot restore the plugin from ${trash}: ${(restoreError as Error).message}`,
+              )
+            }
+            if (error instanceof AppError) throw error
+            throw new AppError(
+              'io',
+              `Cannot delete the plugin settings: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+              channel,
+            )
+          }
         }
         try {
           rmSync(trash, { recursive: true, force: true })
@@ -717,15 +731,25 @@ export class PluginService {
     }))
   }
 
-  /** Deletes one plugin's overrides in every project; reads every value before the first write. */
-  private deleteProjectOverrides(key: string, channel: string): void {
-    for (const project of this.readProjectEntries(channel)) {
-      if (!(key in project.overrides)) continue
-      this.projectEnablementCache = null
-      delete project.overrides[key]
-      if (Object.keys(project.overrides).length === 0) this.deps.state.delete(project.key)
-      else this.deps.state.set(project.key, JSON.stringify(project.overrides))
-    }
+  /** Commits the global settings and project override removal as one change. */
+  private updateInstallationSettings(
+    key: string,
+    channel: string,
+    update: (state: StoredPluginsState) => void,
+  ): void {
+    this.deps.state.transaction(() => {
+      // Include settings saved while the plugin process was stopping.
+      const state = this.readState()
+      const projects = this.readProjectEntries(channel)
+      update(state)
+      this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
+      for (const project of projects) {
+        if (!(key in project.overrides)) continue
+        delete project.overrides[key]
+        if (Object.keys(project.overrides).length === 0) this.deps.state.delete(project.key)
+        else this.deps.state.set(project.key, JSON.stringify(project.overrides))
+      }
+    })
   }
 
   /**

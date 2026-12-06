@@ -12,8 +12,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { IPC_CHANNEL } from '@shared/ipc-contract'
+import { AppError } from '@shared/ipc-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PluginService } from './plugin-service'
+import { openDatabase } from '../../db/connection'
+import { runMigrations } from '../../db/migrations'
+import { AppStateService } from '../app-state-service'
+import { PluginService, type PluginStateStore } from './plugin-service'
 import { PLUGINS_STATE_KEY, projectPluginsKey } from './plugin-settings'
 import {
   type FakeChild,
@@ -70,9 +75,11 @@ let state: MemoryState
 let service: PluginService
 let picked: string | null
 
-function create(options: { activeProjectId?: string | null } = {}): PluginService {
+function create(
+  options: { activeProjectId?: string | null; state?: PluginStateStore } = {},
+): PluginService {
   service = new PluginService({
-    state,
+    state: options.state ?? state,
     userPluginsDir: userDir,
     bundledDirectories: [join(root, 'bundled', 'sample')],
     safeStorage: fakeSafeStorage,
@@ -592,6 +599,70 @@ describe('reload', () => {
     await initializeAll()
     expect(old.exitCode).not.toBeNull()
     expect(info('sample')).toMatchObject({ version: '1.1.0', status: 'running' })
+  })
+})
+
+describe('plugin settings write failures', () => {
+  it.each([
+    { operation: 'replace', statement: 'DELETE', failingKey: projectPluginsKey('p2') },
+    { operation: 'remove', statement: 'UPDATE', failingKey: PLUGINS_STATE_KEY },
+    { operation: 'remove', statement: 'DELETE', failingKey: projectPluginsKey('p2') },
+  ])('restores the plugin after $operation fails to write $failingKey', async (scenario) => {
+    // Exercise real SQLite transaction semantics without a file database or WAL.
+    const db = openDatabase(':memory:')
+    try {
+      runMigrations(db)
+      const sqliteState = new AppStateService({ db })
+      const settings = { projectScoped: true, configSchema: SCOPED_SCHEMA }
+      const directory = join(userDir, 'mine')
+      writeManifest(directory, manifest({ id: 'mine', version: '1.0.0', ...settings }))
+      const rows = [
+        [PLUGINS_STATE_KEY, JSON.stringify({ 'user:mine': { enabled: true } })],
+        [
+          projectPluginsKey('p1'),
+          JSON.stringify({ 'user:mine': { enabled: 'on' }, sample: { enabled: 'off' } }),
+        ],
+        [projectPluginsKey('p2'), JSON.stringify({ 'user:mine': { enabled: 'off' } })],
+      ] as const
+      for (const [key, value] of rows) sqliteState.set(key, value)
+      create({ state: sqliteState }).startAll()
+      await initializeAll()
+      expect(info('mine')?.status).toBe('running')
+
+      db.exec(`
+        CREATE TRIGGER reject_plugin_settings_write BEFORE ${scenario.statement} ON app_state
+        WHEN OLD.key = '${scenario.failingKey}'
+        BEGIN SELECT RAISE(ABORT, 'plugin settings write failed'); END;
+      `)
+      let operation: Promise<void>
+      if (scenario.operation === 'replace') {
+        picked = source('mine', { version: '2.0.0', ...settings })
+        const preview = await service.install()
+        if (preview.status !== 'confirm') throw new Error('no preview')
+        operation = service.confirmInstall(preview.token)
+      } else {
+        operation = service.remove('mine')
+      }
+      const result = operation.catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(5000)
+      const error = await result
+      expect.soft(error).toBeInstanceOf(AppError)
+      expect.soft(error).toMatchObject({
+        code: 'io',
+        channel:
+          scenario.operation === 'replace'
+            ? IPC_CHANNEL.pluginsConfirmInstall
+            : IPC_CHANNEL.pluginsRemove,
+        message: expect.stringContaining('SQLITE_CONSTRAINT_TRIGGER'),
+      })
+
+      expect.soft(readdirSync(userDir)).toEqual(['mine'])
+      for (const [key, value] of rows) expect.soft(sqliteState.get(key), key).toBe(value)
+      await initializeAll()
+      expect(info('mine')).toMatchObject({ version: '1.0.0', enabled: true, status: 'running' })
+    } finally {
+      db.close()
+    }
   })
 })
 

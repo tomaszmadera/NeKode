@@ -133,6 +133,17 @@ export class MemoryState {
       .filter(([key]) => key.startsWith(prefix))
       .map(([key, value]) => ({ key, value }))
   }
+
+  transaction<T>(operation: () => T): T {
+    const previous = new Map(this.values)
+    try {
+      return operation()
+    } catch (error) {
+      this.values.clear()
+      for (const [key, value] of previous) this.values.set(key, value)
+      throw error
+    }
+  }
 }
 
 /** Reversible stand-in for Electron safeStorage. */
