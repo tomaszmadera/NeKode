@@ -52,6 +52,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [project-home](project-home/spec.md) | Project home: Tasks tab, local file, and agent skill | Delivered (work item skill file only; the separate work record tab and skill are owned by [work-items-work-record-separation](work-items-work-record-separation/spec.md); no per-agent skill folders) |
 | [project-shell-selection](project-shell-selection/spec.md) | Per-project terminal shell selection with system shell detection | Delivered |
 | [public-documentation-contract](public-documentation-contract/spec.md) | Public documentation contract independent of the local harness | Delivered |
+| [quick-notes](quick-notes/spec.md) | Quick notes | Not delivered (NEKODE-204 draft for product review) |
 | [renderer-interaction-correctness](renderer-interaction-correctness/spec.md) | Renderer interaction correctness | Not delivered |
 | [session-labels](session-labels/spec.md) | Session labels and agent badges | Delivered |
 | [ssh-projects](ssh-projects/spec.md) | SSH projects: opening a project on a remote host | Delivered (registration, terminals, agent launches, remote files, read-only Git and typed errors; transport ADR: [ssh-project-transport](../architecture/ssh-project-transport.md)) |
