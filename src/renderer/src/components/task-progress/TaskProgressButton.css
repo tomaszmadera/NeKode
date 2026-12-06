@@ -21,6 +21,11 @@
 }
 
 .task-progress-timeline {
+  --task-progress-current-connection-midpoint: color-mix(
+    in srgb,
+    var(--color-success),
+    var(--color-info)
+  );
   display: grid;
   grid-template-columns: repeat(var(--task-progress-steps), minmax(7.5rem, 1fr));
   grid-template-rows: auto auto;
@@ -70,7 +75,7 @@
 .task-progress-timeline-track::before,
 .task-progress-timeline-track::after {
   flex: 1;
-  height: 2px;
+  height: 3px;
   background: var(--color-divider);
   content: "";
 }
@@ -78,6 +83,22 @@
 .task-progress-timeline-step[data-done="true"] .task-progress-timeline-track::before,
 .task-progress-timeline-step[data-done="true"] .task-progress-timeline-track::after {
   background: var(--color-success);
+}
+
+.task-progress-timeline-step[data-current-connection="start"] .task-progress-timeline-track::after {
+  background: linear-gradient(
+    90deg,
+    var(--color-success),
+    var(--task-progress-current-connection-midpoint)
+  );
+}
+
+.task-progress-timeline-step[data-current-connection="end"] .task-progress-timeline-track::before {
+  background: linear-gradient(
+    90deg,
+    var(--task-progress-current-connection-midpoint),
+    var(--color-info)
+  );
 }
 
 .task-progress-timeline-phase:first-child
@@ -112,10 +133,23 @@
 }
 
 .task-progress-timeline-current {
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
-  background: currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-progress-timeline-current {
+    animation: task-progress-current-spin 1.2s linear infinite;
+  }
+}
+
+@keyframes task-progress-current-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .task-progress-timeline-number::before {

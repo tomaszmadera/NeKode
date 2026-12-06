@@ -155,6 +155,9 @@ export function TaskProgressDetails({
   const hasMetadata =
     activity !== null || createdAt !== null || updatedAt !== null || completedAt !== null
   const isTimeline = stepLayout === 'timeline' && totalSteps > 0
+  const currentStepIndex = isTimeline ? allSteps.findIndex((step) => step.id === currentStepId) : -1
+  const previousStep = allSteps[currentStepIndex - 1]
+  const gradientStartId = previousStep?.done ? previousStep.id : undefined
 
   const summary = (
     <div className="space-y-1.5 border-b border-divider px-4 py-2.5 text-xs">
@@ -246,11 +249,18 @@ export function TaskProgressDetails({
                 {phase.steps.map((step) => {
                   const isCurrent = currentStepId === step.id
                   const checkpointAt = checkpointByStep.get(step.id)
+                  const gradientSegment =
+                    gradientStartId === step.id
+                      ? 'start'
+                      : gradientStartId && isCurrent
+                        ? 'end'
+                        : undefined
                   return (
                     <li
                       key={step.id}
                       aria-current={isCurrent ? 'step' : undefined}
                       data-done={isTimeline ? step.done : undefined}
+                      data-current-connection={gradientSegment}
                       className={
                         isTimeline
                           ? 'task-progress-timeline-step'
