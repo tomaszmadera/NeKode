@@ -1641,7 +1641,7 @@ describe('kanban new task form', () => {
     expect(within(form).queryByLabelText('Column')).toBeNull()
 
     const priority = field(form, 'Priority') as HTMLSelectElement
-    expect(priority.value).toBe('none')
+    expect(priority.value).toBe('medium')
     expect(Array.from(priority.options).map((option) => option.value)).toEqual([
       'urgent',
       'high',
@@ -1700,6 +1700,7 @@ describe('kanban new task form', () => {
     const firstCreated: WorkItem = {
       ...item('NK-40', 'Ship the form', 's-todo'),
       stateName: 'todo',
+      priority: 'medium',
       url: 'https://plane.example/NK-40',
     }
     const secondCreated: WorkItem = {
@@ -1721,7 +1722,7 @@ describe('kanban new task form', () => {
     expect(createItem).toHaveBeenCalledTimes(1)
     expect(createItem.mock.calls[0]).toEqual([
       'p1',
-      { title: '  Ship the form  ', stateRef: 's-todo' },
+      { title: '  Ship the form  ', stateRef: 's-todo', priority: 'medium' },
     ])
     expect(screen.queryByTestId(testIdFor.kanbanItem('NK-40'))).toBeNull()
     expect(screen.getAllByTestId(/^kanban-item-NK-/)).toHaveLength(1)
@@ -1746,7 +1747,7 @@ describe('kanban new task form', () => {
     const again = await openForm()
     expect((field(again, 'Title') as HTMLInputElement).value).toBe('')
     expect((field(again, 'Description') as HTMLTextAreaElement).value).toBe('')
-    expect((field(again, 'Priority') as HTMLSelectElement).value).toBe('none')
+    expect((field(again, 'Priority') as HTMLSelectElement).value).toBe('medium')
     fireEvent.change(field(again, 'Title'), { target: { value: 'Another' } })
     fireEvent.change(field(again, 'Description'), { target: { value: ' Notes ' } })
     fireEvent.change(field(again, 'Priority'), { target: { value: 'high' } })
@@ -1770,6 +1771,7 @@ describe('kanban new task form', () => {
     const form = await openForm()
     fireEvent.change(field(form, 'Title'), { target: { value: 'Ship the form' } })
     fireEvent.change(field(form, 'Description'), { target: { value: 'Keep me' } })
+    fireEvent.change(field(form, 'Priority'), { target: { value: 'none' } })
     fireEvent.click(within(form).getByRole('button', { name: /^Create$/ }))
 
     expect((await within(form).findByRole('alert')).textContent).toBe('Plane refused the item.')
@@ -1777,6 +1779,7 @@ describe('kanban new task form', () => {
     expect((field(form, 'Title') as HTMLInputElement).value).toBe('Ship the form')
     expect((field(form, 'Description') as HTMLTextAreaElement).value).toBe('Keep me')
     expect((field(form, 'Status') as HTMLSelectElement).value).toBe('s-todo')
+    expect((field(form, 'Priority') as HTMLSelectElement).value).toBe('none')
     expect(
       (within(form).getByRole('button', { name: /^Create$/ }) as HTMLButtonElement).disabled,
     ).toBe(false)
@@ -1803,7 +1806,7 @@ describe('kanban new task form', () => {
     expect((field(reopened, 'Title') as HTMLInputElement).value).toBe('')
     expect((field(reopened, 'Description') as HTMLTextAreaElement).value).toBe('')
     expect((field(reopened, 'Status') as HTMLSelectElement).value).toBe('s-todo')
-    expect((field(reopened, 'Priority') as HTMLSelectElement).value).toBe('none')
+    expect((field(reopened, 'Priority') as HTMLSelectElement).value).toBe('medium')
 
     fireEvent.change(field(reopened, 'Title'), { target: { value: 'Draft title' } })
     fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
@@ -2898,8 +2901,8 @@ describe('kanban board - local-file revision (project-home spec Behaviour 9, Dat
     await submitNewTask('Two')
     await screen.findByTestId(testIdFor.kanbanItem('T-3'))
     expect(createItem.mock.calls).toEqual([
-      ['p1', { title: 'One', stateRef: 'todo' }, 4],
-      ['p1', { title: 'Two', stateRef: 'todo' }, 5],
+      ['p1', { title: 'One', stateRef: 'todo', priority: 'medium' }, 4],
+      ['p1', { title: 'Two', stateRef: 'todo', priority: 'medium' }, 5],
     ])
   })
 

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { ChatStoreContext, createChatStore } from '../../stores/useChatStore'
 import { createProjectStore, ProjectStoreContext } from '../../stores/useProjectStore'
+import { createSettingsStore, SettingsStoreContext } from '../../stores/useSettingsStore'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { LeftNavigation } from './LeftNavigation'
 
@@ -39,6 +40,10 @@ function navigation(
   }: NavigationFixture,
   projectStore = createProjectStore(),
   chatStore = createChatStore(),
+  settingsStore = createSettingsStore({
+    app: props.app ?? createAppApiStub(),
+    reportError: vi.fn(),
+  }),
 ): React.JSX.Element {
   projectStore.setState({
     projects,
@@ -57,7 +62,9 @@ function navigation(
   return (
     <ProjectStoreContext.Provider value={projectStore}>
       <ChatStoreContext.Provider value={chatStore}>
-        <LeftNavigation {...props} />
+        <SettingsStoreContext.Provider value={settingsStore}>
+          <LeftNavigation {...props} />
+        </SettingsStoreContext.Provider>
       </ChatStoreContext.Provider>
     </ProjectStoreContext.Provider>
   )
@@ -379,23 +386,35 @@ describe('LeftNavigation session status indicators', () => {
     expect(screen.getByTestId(testIdFor.chatRow('t1')).textContent).not.toContain('now')
   })
 
-  it('shows the context count reported by main and colours it near the limit', async () => {
+  it('shows the reported context count in both views only while the beta is enabled', async () => {
     const app = createAppApiStub()
-    app.chats.contextUsage = vi.fn().mockResolvedValue({ t1: 170_500 })
+    const readContextUsage = vi.fn().mockResolvedValue({ t1: 170_500 })
+    app.chats.contextUsage = readContextUsage
+    const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
     const props = {
       ...defaultProps(),
       chatsByProject: { p1: [{ id: 't1', projectId: 'p1', name: 'Agent', agentName: 'Claude' }] },
       app,
     }
-    render(navigation(props))
+    await act(async () => {
+      render(navigation(props, undefined, undefined, settingsStore))
+    })
+    expect(readContextUsage).toHaveBeenCalled()
+    expect(screen.queryByTestId(testIdFor.chatContext('t1'))).toBeNull()
 
-    const meter = await screen.findByTestId(testIdFor.chatContext('t1'))
+    act(() => settingsStore.setState({ contextUsageVisible: true }))
+    const meter = screen.getByTestId(testIdFor.chatContext('t1'))
     expect(meter.textContent).toBe('170k')
     expect(meter.getAttribute('data-level')).toBe('warning')
     expect(screen.getByTestId(testIdFor.chatRow('t1')).getAttribute('aria-label')).toBe(
       'Agent, Claude, NEKODE, idle',
     )
     expect(meter.getAttribute('aria-label')).toBe('Agent, Claude, context 170,500 tokens in use')
+
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    expect(screen.getByTestId(testIdFor.chatContext('t1')).textContent).toBe('170k')
+    act(() => settingsStore.setState({ contextUsageVisible: false }))
+    expect(screen.queryByTestId(testIdFor.chatContext('t1'))).toBeNull()
   })
 
   it('keeps a separate accessible close button without removing the status indicator', () => {

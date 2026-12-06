@@ -16,6 +16,7 @@ import {
 import { TERMINAL_CTRL_V_PASTE_STORAGE_KEY } from '../lib/terminal-paste'
 import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_STORAGE_KEY } from '../lib/theme'
 import {
+  CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
   createSettingsStore,
   MASCOT_VISIBLE_STORAGE_KEY,
   settingsError,
@@ -66,6 +67,7 @@ describe('settings store: device-local settings', () => {
         TERMINAL_FONT_FAMILIES_STORAGE_KEY,
         TERMINAL_CTRL_V_PASTE_STORAGE_KEY,
         TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
+        CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
       ].sort(),
     )
     expect(state).toMatchObject({

@@ -19,6 +19,7 @@ import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useSessionTasks } from '../../stores/useSessionTasks'
+import { useSettingsStore } from '../../stores/useSettingsStore'
 import { NoticeBanner } from './NoticeBanner'
 import { ProjectGitLabel } from './ProjectGitLabel'
 import { SessionTile } from './SessionTile'
@@ -145,8 +146,8 @@ export function LeftNavigation({
     })),
   )
   const sessionTasks = useSessionTasks()
-  // Context tokens per chat (spec left-panel Behaviour): the meter is a real
-  // count from the agent's transcript, absent when it cannot be read.
+  const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
+  // Keep polling while the count is hidden so main can maintain session claims.
   const contextUsage = useContextUsage(app)
   const [sidebarView, setSidebarView] = useState<SidebarView>('projects')
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
@@ -279,7 +280,7 @@ export function LeftNavigation({
         active={item.isChatSelected && terminalTabActive}
         flat={flat}
         task={item.task}
-        contextTokens={contextUsage[item.chat.id]}
+        contextTokens={contextUsageVisible ? contextUsage[item.chat.id] : undefined}
         attentionVisible={attentionVisible}
         attentionMessage={attentionState?.message}
         recentOutput={activity.has(item.chat.id)}

@@ -760,7 +760,7 @@ on Start, Resume, the priority and the card background, and changing the sorting
 
 1. The `New task` button is in the header when the board is ready and the preview
    is closed. It is on Board and on List.
-2. The form under the header has the Status, Title and Description fields and
+2. The form under the header has the Status, Priority, Title and Description fields and
    the Create and Cancel buttons. There is no separate column field: the chosen status
    is the board column.
 3. Status lists `board.states` in the adapter's order. The label is
@@ -772,8 +772,9 @@ on Start, Resume, the priority and the card background, and changing the sorting
    whitespace.
 6. Description may be empty. An empty value or one made only of whitespace
    does not go into the request.
-7. Create calls the existing `kanban:createItem` with `title`, `stateRef`
-   and an optional `description`. It does not send `priority`.
+7. Priority defaults to `Medium` (NEKODE-205). Create calls `kanban:createItem`
+   with `title`, `stateRef`, an optional `description`, and the selected
+   `priority`. Choosing `None` omits `priority` from the request.
 8. Success closes the form, removes the draft and inserts the returned `WorkItem`
    into the loaded board by `ref`, without a second copy. The view stays.
    The preview does not open. A `kanban:listBoard` response that was already
@@ -811,9 +812,9 @@ switch to another state and no refresh that hides the error.
 2. A right click and the menu key on the focused link give `Copy slug`
    and `Copy link`. The first item copies the ref. The second copies `url`,
    and with an empty `url` it is inactive.
-3. `New task` shows Status, Title and Description. The default status is
-   `Todo` when such a state is on the board. An empty title does not create a task.
-   An empty description is allowed and is not sent. The priority is not sent.
+3. `New task` shows Status, Priority, Title and Description. The default status is
+   `Todo` when such a state is on the board, and the default priority is `Medium`.
+   Create requires a title and omits an empty description.
 4. A successful create inserts the returned item into the column of the chosen status
    and closes the form. An error keeps the draft.
 5. In the preview, a Status change calls the update with `stateRef`. Success
@@ -841,7 +842,7 @@ in the stages that introduce these behaviors.
 
 ## Kanban row and review amendment (user decision 2026-10-12)
 
-This section replaces, in the "Kanban item editing amendment (user decision 2026-10-11)" section, the single underlined `ref title` link, the `kanban-item-link-<ref>` identifier and the sentence that the priority in the preview stays read-only. It does not change the `New task` form, the `Copy slug` and `Copy link` menu, the ban on dragging or the rule that the status changes only in the preview. Creating a task still does not send the priority.
+This section replaces, in the "Kanban item editing amendment (user decision 2026-10-11)" section, the single underlined `ref title` link, the `kanban-item-link-<ref>` identifier and the sentence that the priority in the preview stays read-only. It does not change the `New task` form, the `Copy slug` and `Copy link` menu, the ban on dragging or the rule that the status changes only in the preview.
 
 A later decision of the same day keeps the whole-row highlight on hover. Hover underlines only the slug, the title, an enabled Start and a shown Resume. Only these elements have a click action.
 

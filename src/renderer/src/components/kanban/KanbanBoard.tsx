@@ -49,9 +49,9 @@ import {
 // refresh still drops an absent ref. Edit (NEKODE-196) saves the title and
 // description through the same lock with only the changed fields; success
 // closes the form and failure keeps the draft with the error.
-// New task calls the existing `kanban:createItem` with title, stateRef, and an
-// optional description, then upserts the returned item by ref and sends no
-// priority. A `listBoard` already in flight keeps that ref when its snapshot
+// New task calls `kanban:createItem` with title, stateRef, and optional
+// description and priority, then upserts the returned item by ref.
+// A `listBoard` already in flight keeps that ref when its snapshot
 // omits it. A later refresh still drops an absent ref. The surface loads
 // lazily: exactly one `kanban:listBoard` call on first activation. The host
 // retains each visited project session while hidden; activation and Refresh
@@ -333,7 +333,7 @@ export function KanbanBoard({
       stateRef: defaultNewTaskStateRef(board.states),
       title: '',
       description: '',
-      priority: null,
+      priority: 'medium',
     })
   }, [draft, board.states])
 

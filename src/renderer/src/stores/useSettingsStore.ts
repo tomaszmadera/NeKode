@@ -42,6 +42,7 @@ import {
 
 export const MASCOT_VISIBLE_STORAGE_KEY = 'nekode.mascot-visible.v1'
 export const TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY = 'nekode.terminal-actions-visible.v1'
+export const CONTEXT_USAGE_VISIBLE_STORAGE_KEY = 'nekode.context-usage-visible.v1'
 
 interface SettingsState {
   // Device-local settings in localStorage: read once when the store is
@@ -58,6 +59,8 @@ interface SettingsState {
   terminalPasteError: string | null
   terminalActionsVisible: boolean
   terminalActionsError: string | null
+  contextUsageVisible: boolean
+  contextUsageError: string | null
   mascotVisible: boolean
   mascotError: string | null
   // App-global settings in app_state: defaults until hydrate() resolves,
@@ -97,6 +100,7 @@ interface SettingsActions {
   setTerminalFontFamilies: (families: TerminalFontFamilies) => void
   setTerminalCtrlVPaste: (enabled: boolean) => void
   setTerminalActionsVisible: (visible: boolean) => void
+  setContextUsageVisible: (visible: boolean) => void
   toggleMascot: () => void
   setAutoSendHandoff: (next: boolean) => void
   /** Returns a validation message and writes nothing, or null after saving. */
@@ -192,6 +196,13 @@ function readLocalSettings(): Omit<
   } catch {
     terminalActionsError = 'Failed to load the terminal actions setting.'
   }
+  let contextUsageVisible = false
+  let contextUsageError: string | null = null
+  try {
+    contextUsageVisible = localStorage.getItem(CONTEXT_USAGE_VISIBLE_STORAGE_KEY) === '1'
+  } catch {
+    contextUsageError = 'Failed to load the session context usage setting.'
+  }
   return {
     theme,
     themeError,
@@ -205,6 +216,8 @@ function readLocalSettings(): Omit<
     terminalPasteError,
     terminalActionsVisible,
     terminalActionsError,
+    contextUsageVisible,
+    contextUsageError,
     mascotVisible,
     mascotError,
   }
@@ -217,6 +230,7 @@ export function settingsError(state: SettingsState): string | null {
     state.quickThemeSwitchError ??
     state.terminalPasteError ??
     state.terminalActionsError ??
+    state.contextUsageError ??
     state.terminalFontError ??
     state.terminalFontSizeError
   )
@@ -343,6 +357,17 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
         set({
           terminalActionsVisible: visible,
           terminalActionsError: 'Failed to save the terminal actions setting.',
+        })
+      }
+    },
+    setContextUsageVisible: (visible) => {
+      try {
+        localStorage.setItem(CONTEXT_USAGE_VISIBLE_STORAGE_KEY, visible ? '1' : '0')
+        set({ contextUsageVisible: visible, contextUsageError: null })
+      } catch {
+        set({
+          contextUsageVisible: visible,
+          contextUsageError: 'Failed to save the session context usage setting.',
         })
       }
     },

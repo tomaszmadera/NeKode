@@ -127,6 +127,8 @@ export function AppSettings({
     onTerminalCtrlVPasteChange,
     terminalActionsVisible,
     onTerminalActionsVisibleChange,
+    contextUsageVisible,
+    onContextUsageVisibleChange,
     autoSendHandoff,
     setAutoSendHandoff,
     handoffInstruction,
@@ -170,6 +172,8 @@ export function AppSettings({
       onTerminalCtrlVPasteChange: state.setTerminalCtrlVPaste,
       terminalActionsVisible: state.terminalActionsVisible,
       onTerminalActionsVisibleChange: state.setTerminalActionsVisible,
+      contextUsageVisible: state.contextUsageVisible,
+      onContextUsageVisibleChange: state.setContextUsageVisible,
       autoSendHandoff: state.autoSendHandoff,
       setAutoSendHandoff: state.setAutoSendHandoff,
       handoffInstruction: state.handoffInstruction,
@@ -290,6 +294,14 @@ export function AppSettings({
                 divided
                 testId={TEST_ID.settingsShowProjectIcons}
                 onChange={onShowProjectIconsChange}
+              />
+              <SettingsSwitch
+                id="app-context-usage-visible"
+                label="Session context usage (beta)"
+                description="Show token counts on session tiles. Counts may be inaccurate."
+                checked={contextUsageVisible}
+                divided
+                onChange={onContextUsageVisibleChange}
               />
             </GroupBox>
           </SettingsGroup>

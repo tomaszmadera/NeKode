@@ -4,6 +4,7 @@ import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
 import { DEFAULT_TERMINAL_FONT_FAMILIES, DEFAULT_TERMINAL_FONT_SIZE } from '../../lib/terminal-font'
 import { TEST_ID } from '../../lib/test-ids'
 import {
+  CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
   createSettingsStore,
   SettingsStoreContext,
   settingsError,
@@ -11,7 +12,10 @@ import {
 import { createAppApiStub } from '../../test/app-api-stub'
 import { AppSettings } from './AppSettings'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  localStorage.removeItem(CONTEXT_USAGE_VISIBLE_STORAGE_KEY)
+})
 
 const SAVE_ERROR = 'Desktop dictation settings could not save. Try again.'
 
@@ -46,7 +50,7 @@ function renderSettings(initialTab: 'general' | 'dictation') {
     terminalCtrlVPaste: true,
   })
   expect(settingsError(settingsStore.getState())).toBeNull()
-  render(
+  return render(
     <SettingsStoreContext.Provider value={settingsStore}>
       <AppSettings
         app={app}
@@ -58,6 +62,26 @@ function renderSettings(initialTab: 'general' | 'dictation') {
     </SettingsStoreContext.Provider>,
   )
 }
+
+it('keeps session context usage off by default and restores the beta setting on remount', () => {
+  const firstView = renderSettings('general')
+  const label = { name: 'Session context usage (beta)' }
+  const toggle = screen.getByRole('switch', label)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  firstView.unmount()
+
+  const secondView = renderSettings('general')
+  const restoredToggle = screen.getByRole('switch', label)
+  expect(restoredToggle.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(restoredToggle)
+  secondView.unmount()
+
+  renderSettings('general')
+  expect(screen.getByRole('switch', label).getAttribute('aria-checked')).toBe('false')
+})
 
 describe('AppSettings dictation shortcut error', () => {
   it('opens the reusable Resume editor from the application settings navigation', async () => {
