@@ -121,6 +121,12 @@ settings have no stored value. Sessions use ordinary shells; no agent CLI is lau
 The selected project's sessions appear on startup; expand the other projects to
 inspect their lists. The app restores the selected session, not every terminal process.
 
+Open Atlas Web → UI alignment and click **Step progress** in the action row to
+see `DEMO-1` at step 4 of 8. The bundled NeKode work record adapter reads the
+sample from `tmp/demo-projects/Atlas Web/work/DEMO-1/progress.md`. Run `demo:seed`
+with the dev app stopped to add the sample to an existing demo profile. The
+update preserves existing task references, adapter settings, and selection.
+
 Repeating `pnpm run demo:seed` preserves edits and removals and creates no duplicates.
 It does not populate an explicit `NEKODE_USER_DATA` override or the installed profile.
 To check the seed behavior, run `node --test scripts/seed-demo.test.mjs`.
