@@ -1101,6 +1101,27 @@ describe('ipc payload validation', () => {
     const invoke = channels.get('plugins:invokeAction')
     invoke?.invoke(invoke.parse(['docker', 'stop', 'c1']))
     expect(services.plugins.invokeAction).toHaveBeenCalledWith('docker', 'stop', 'c1')
+    const saveNote = { kind: 'save', instanceId: 'running-instance', text: 'ą 🐈', revision: 0 }
+    invoke?.invoke(invoke.parse(['quick-notes', 'save', 'note', saveNote]))
+    expect(services.plugins.invokeAction).toHaveBeenLastCalledWith(
+      'quick-notes',
+      'save',
+      'note',
+      saveNote,
+    )
+    for (const invalid of [
+      null,
+      { ...saveNote, text: 'ą'.repeat(8193) },
+      { ...saveNote, revision: -1 },
+      { ...saveNote, instanceId: 'invalid id' },
+      { ...saveNote, extra: true },
+      { ...saveNote, kind: 'read' },
+    ])
+      expect(() => invoke?.parse(['quick-notes', 'save', 'note', invalid])).toThrow(ValidationError)
+    const quitWarning = channels.get('plugins:setQuickNotesQuitWarning')
+    quitWarning?.invoke(quitWarning.parse([true]))
+    expect(services.plugins.setQuickNotesQuitWarning).toHaveBeenCalledWith(true)
+    expect(() => quitWarning?.parse(['yes'])).toThrow(ValidationError)
     const slots = channels.get('plugins:saveSlots')
     slots?.invoke(slots.parse(['docker', ['rightPanel', 'tab']]))
     expect(services.plugins.saveSlots).toHaveBeenCalledWith('docker', ['rightPanel', 'tab'])

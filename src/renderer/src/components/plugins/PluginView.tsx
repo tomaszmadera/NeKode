@@ -31,9 +31,11 @@ function actionKey(actionId: string, targetId: string): string {
 export function PluginViewBody({
   plugin,
   api,
+  editor,
 }: {
   plugin: PluginInfo
   api: PluginsApi
+  editor?: React.JSX.Element
 }): React.JSX.Element {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map())
@@ -200,9 +202,10 @@ export function PluginViewBody({
           </ul>
         </section>
       ))}
-      {itemCount === 0 ? (
+      {itemCount === 0 && (!editor || view.emptyText !== undefined) ? (
         <p className="plugin-placeholder">{view.emptyText ?? 'Nothing to show.'}</p>
       ) : null}
+      {editor}
     </div>
   )
 }

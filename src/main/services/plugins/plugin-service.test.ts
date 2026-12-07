@@ -108,6 +108,49 @@ afterEach(() => {
 })
 
 describe('lifecycle', () => {
+  it('negotiates API 2, validates editor actions and binds them to the live instance', async () => {
+    writeManifest(join(root, 'bundled', 'sample'), manifest({ apiVersion: 2 }))
+    create().startAll()
+    await settle()
+    const child = plugin()
+    expect(child.received[0]).toMatchObject({ method: 'initialize', params: { apiVersion: 2 } })
+    child.answer('initialize', { apiVersion: 2 })
+    const value = { text: '', revision: 0 }
+    const editor = { id: 'note', label: 'Note', saveActionId: 'save', ...value }
+    child.send({ method: 'view/update', params: { view: { sections: [], editor } } })
+    await settle()
+    const instanceId = info().editorInstanceId
+    expect(info().view?.editor).toEqual(editor)
+    expect(instanceId).toBeTruthy()
+    const save = {
+      kind: 'save',
+      instanceId: instanceId ?? '',
+      text: 'a note',
+      revision: 0,
+    } as const
+    await expect(service.invokeAction('sample', 'save', 'note')).rejects.toMatchObject({
+      code: 'validation',
+    })
+    await expect(service.invokeAction('sample', 'forged', 'note', save)).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    await expect(
+      service.invokeAction('sample', 'save', 'note', { ...save, instanceId: 'old-instance' }),
+    ).rejects.toMatchObject({ code: 'conflict' })
+    await expect(
+      service.invokeAction('sample', 'save', 'note', { ...save, revision: -1 }),
+    ).rejects.toMatchObject({ code: 'validation' })
+    expect(child.methods()).not.toContain('action/invoke')
+    const call = service.invokeAction('sample', 'save', 'note', save)
+    expect(child.received.at(-1)?.params).toEqual({
+      actionId: 'save',
+      targetId: 'note',
+      editor: { kind: 'save', text: 'a note', revision: 0 },
+    })
+    child.answer('action/invoke', { text: 'a note', revision: 1 })
+    await expect(call).resolves.toEqual({ text: 'a note', revision: 1 })
+  })
+
   it.each([
     { settings: 'no saved settings', saved: null },
     { settings: 'saved display settings', saved: { sample: { slots: ['tab'] } } },

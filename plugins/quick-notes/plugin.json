@@ -1,0 +1,11 @@
+{
+  "id": "quick-notes",
+  "name": "Quick notes",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Keeps one local plain-text note available from the title bar.",
+  "invocation": { "command": "node", "args": ["dist/index.cjs"] },
+  "slots": ["titleBar"],
+  "defaultSlots": ["titleBar"],
+  "configSchema": []
+}

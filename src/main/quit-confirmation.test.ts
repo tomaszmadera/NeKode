@@ -94,6 +94,23 @@ describe('quit confirmation gate', () => {
     expect(gate.blockWindowClose()).toBe(true)
     expect(ask).toHaveBeenCalledTimes(2)
   })
+
+  it('confirms a draft before an update can start and keeps ordinary quit guarded after cancel', async () => {
+    const pending = deferred<boolean>()
+    const ask = vi.fn(() => pending.promise)
+    const quit = vi.fn()
+    const gate = createQuitGate({ runningCount: () => 2, quickNotesAtRisk: () => true, ask, quit })
+    const update = gate.confirmUpdateQuit()
+    expect(gate.allowTeardown()).toBe(false)
+    expect(gate.blockWindowClose()).toBe(true)
+    expect(ask).toHaveBeenCalledExactlyOnceWith(2, true)
+    pending.resolve(false)
+    await expect(update).resolves.toBe(false)
+    expect(quit).not.toHaveBeenCalled()
+    expect(gate.blockWindowClose()).toBe(true)
+    expect(ask).toHaveBeenLastCalledWith(2, true)
+    expect(quitConfirmationCopy(2, true).detail).toContain('Quick notes')
+  })
 })
 
 describe('quitConfirmationCopy', () => {

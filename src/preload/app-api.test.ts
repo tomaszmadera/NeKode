@@ -312,6 +312,23 @@ describe('preload app api', () => {
     unsubscribe()
     expect(ipc.listeners.get(IPC_CHANNEL.pluginsChanged)?.size).toBe(0)
   })
+
+  it('passes the editor payload and quit warning through the typed plugin bridge', async () => {
+    const ipc = createIpcMock()
+    const api = createAppApi(ipc)
+    const save = {
+      kind: 'save',
+      instanceId: 'running-instance',
+      text: 'note',
+      revision: 1,
+    } as const
+    await api.plugins.invokeAction('quick-notes', 'save', 'note', save)
+    await api.plugins.setQuickNotesQuitWarning(true)
+    expect(ipc.invocations).toEqual([
+      { channel: IPC_CHANNEL.pluginsInvokeAction, args: ['quick-notes', 'save', 'note', save] },
+      { channel: IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, args: [true] },
+    ])
+  })
   it('routes the five dictation methods without exposing transport controls', async () => {
     const ipc = createIpcMock()
     const api = createAppApi(ipc)

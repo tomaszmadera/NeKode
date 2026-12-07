@@ -22,6 +22,7 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "plugins/*/src/**/*",
+    "plugins/shared/**/*",
     "plugins/*/vite.config.ts"
   ]
 }

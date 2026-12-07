@@ -233,6 +233,7 @@ export const IPC_CHANNEL = {
   pluginsSaveConfig: 'plugins:saveConfig',
   pluginsSaveSlots: 'plugins:saveSlots',
   pluginsInvokeAction: 'plugins:invokeAction',
+  pluginsSetQuickNotesQuitWarning: 'plugins:setQuickNotesQuitWarning',
   pluginsOpenLink: 'plugins:openLink',
   pluginsEnvironmentOptions: 'plugins:environmentOptions',
   pluginsInstall: 'plugins:install',

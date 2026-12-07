@@ -50,7 +50,7 @@ The example runs with `node` from `PATH`. Only bundled plugins run on the NeKode
 | `id` | `[a-z][a-z0-9-]{0,63}`. A user plugin with a bundled plugin's id replaces it (`Overrides bundled`). Two user plugins with one id are both `Duplicate` and never start. |
 | `name` | 1-80 characters. |
 | `version` | Semantic version, for example `1.2.0`. |
-| `apiVersion` | Integer. NeKode supports `1`. Another value lists the plugin as `Incompatible`. |
+| `apiVersion` | Integer. NeKode supports `1` and `2`. Another value lists the plugin as `Incompatible`. |
 | `invocation` | `command` is `node` or a path. `args` are strings; a relative path that exists in the plugin folder resolves against it. No shell is used. |
 | `slots` | Non-empty subset of `titleBar`, `rightPanel`, `leftNavigation`, `tab`. |
 | `defaultSlots` | Subset of `slots`; the initial `Display in` choice. |
@@ -90,7 +90,7 @@ One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON
 ### Start and stop
 
 1. NeKode sends request `initialize` with `{apiVersion, host: {name, version, platform}, config, visible}`.
-2. The plugin answers `{apiVersion: 1}` within 10 s.
+2. The plugin answers with the same `{apiVersion}` within 10 s.
 3. NeKode sends notification `initialized`. Only now may the plugin send messages; anything earlier is a protocol error.
 4. To stop, NeKode sends request `shutdown` (2 s deadline), then notification `exit`, and kills the process tree 2 s later if it is still running.
 
@@ -117,6 +117,8 @@ One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON
 `host/exec` runs `command` without a shell. `environment` is `local` or `wsl:<distribution>` (Windows only; runs `wsl.exe --distribution <d> --exec <command> <args...>`). `timeoutMs` is 1000-60000. stdout is capped at 1 MiB and stderr at 64 KiB; an overflow fails the call. At most 4 calls run at once per plugin; more wait in order.
 
 ## View
+
+API 2 plugins with the `titleBar` slot can include an `editor` field in `view/update`. For example, `{"id":"note","label":"Note","saveActionId":"save","text":"","revision":0}` declares an empty multiline editor. See the [API 2 contract](spec.md#host-api-version-2) for the action payload, limits and readback after an unconfirmed save. Ordinary item and section actions still use the same payload as API 1.
 
 ```json
 {

@@ -11,6 +11,7 @@ Let NeKode show and act on information from sources outside its core, through pl
 
 - NEKODE-195 (Plane): plugin system with a configurable Docker plugin. Maintainer decisions from 2026-12-01 are recorded in the task record `.agents/tasks/nekode-195/task.md`, section `Decisions`, and summarized in this contract.
 - NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. It is out of scope here.
+- NEKODE-207 adds host API 2 and the bundled [Quick notes](../quick-notes/spec.md) plugin.
 - [Product requirements](../../product/requirements.md): English UI.
 - [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
 
@@ -37,6 +38,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - Plugin discovery, manifest validation and `apiVersion` compatibility.
 - Plugin host: process lifecycle, JSON-RPC transport, restart with backoff, shutdown.
 - Host API version 1: initialize, configuration, visibility, view publication, actions, command execution in an environment, error reporting.
+- Host API version 2: an optional multiline editor in the title-bar popover.
 - A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
 - Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
 - Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
@@ -153,6 +155,14 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 18. NeKode validates every `view/update`. An invalid view is rejected: the last valid view stays, and the plugin status shows `Invalid view: <reason>`. A `view/update` is never shown partially.
 19. All text renders as plain text. A badge `href` must be an `http:` or `https:` URL. NeKode opens it in the default browser through main after validating it again. Any other scheme rejects the view.
 20. Activating an action sends `action/invoke` for that action's id and its item or section id. While the call runs, NeKode shows the control as busy and ignores repeated activation of the same action and target. A JSON-RPC error shows the error's `message` (at most 200 characters, plain text) next to the item until the next successful action or 10 s pass. The renderer can only invoke action ids present in the current view; main checks this again.
+
+### Host API version 2
+
+The host sends the manifest's version in `initialize` and requires the same version in the answer. API 2 inherits API 1 and adds `view.editor` for a plugin with the `titleBar` slot. API 1 continues to reject unknown view fields and sends ordinary action requests with exactly `{actionId, targetId}`.
+
+The optional editor is `{id, label, saveActionId, text, revision}`. Its ids follow rule 17, the label is at most 80 characters, text fits in 16 KiB of UTF-8, and revision is a non-negative safe integer. The editor action pair must differ from section and item action pairs. NeKode renders the editor as plain text in the title-bar popover. The trigger keeps the plugin name.
+
+An editor save sends `action/invoke` with `{actionId, targetId, editor: {kind: 'save', text, revision}}`. Main checks the current visible editor and running instance. The plugin checks the submitted revision against the committed revision at the write boundary, publishes the committed view and answers `{text, revision}` with a newer revision only after the commit. The host can request a read with the same action and target and `editor: {kind: 'read'}`. The plugin serializes that read with saves, publishes the current view and returns the committed snapshot. A read never writes. Both operations use the existing action deadline.
 
 ### Slots and display places
 
@@ -273,7 +283,7 @@ Every failure appears in plugin status or next to the affected control, with a r
 5. Disabling Docker in `Plugins` stops its process (verified by process listing) and removes its title-bar item. Enabling it brings it back.
 6. Changing `Display in` moves the Docker plugin between title bar, right panel and left navigation without restart.
 7. A plugin that crashes on start is restarted with backoff. After 5 crashes it shows `Crashed`, and `Restart` starts it again.
-8. A manifest with `apiVersion` 2 shows `Incompatible` with the required version and never starts.
+8. A manifest with `apiVersion` 3 shows `Incompatible` with the required version and never starts.
 9. Installing the example plugin from a folder copies it to `<userData>/plugins/example`, shows it disabled, and after enabling it shows its views. Removing it deletes the directory and its settings.
 10. Project override `Off` for a `projectScoped` plugin hides its views while that project is active.
 11. App quit stops every plugin process, and no plugin process remains afterwards.

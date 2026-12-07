@@ -137,7 +137,10 @@ function checkPackage(archivePath, { platform = process.platform, arch = process
 // Bundled plugins (plugin-system spec Data/API): each ships exactly its
 // manifest and its built file. Keep in sync with BUNDLED_PLUGINS in
 // src/main/services/plugins/manifest.ts and electron-builder.yml.
-const bundledPlugins = { docker: ['dist/index.cjs', 'plugin.json'] }
+const bundledPlugins = {
+  docker: ['dist/index.cjs', 'plugin.json'],
+  'quick-notes': ['dist/index.cjs', 'plugin.json'],
+}
 
 function listFiles(directory, prefix = '') {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>

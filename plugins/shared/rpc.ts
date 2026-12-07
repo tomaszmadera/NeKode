@@ -1,6 +1,16 @@
 // Minimal JSON-RPC 2.0 over newline-delimited stdin/stdout for a NeKode plugin.
 import type { Readable, Writable } from 'node:stream'
-import { HostError } from './plugin'
+
+/** A JSON-RPC error returned by the host. */
+export class HostError extends Error {
+  constructor(
+    message: string,
+    readonly code: number,
+    readonly data?: { code?: string; reason?: string },
+  ) {
+    super(message)
+  }
+}
 
 export interface RpcHandlers {
   onRequest(method: string, params: Record<string, unknown>): Promise<unknown>

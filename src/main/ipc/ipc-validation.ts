@@ -36,11 +36,14 @@ import {
   kanbanUpdatePatchSchema,
 } from '@shared/contracts/kanban-schema'
 import {
+  isPluginEditorRevision,
+  isPluginEditorText,
   PLUGIN_ID_PATTERN,
   PLUGIN_PROJECT_ENABLEMENTS,
   PLUGIN_SLOTS,
   PLUGIN_VIEW_ID_PATTERN,
   type PluginConfigInput,
+  type PluginEditorAction,
   type PluginProjectOverrideInput,
   type PluginSlot,
 } from '@shared/contracts/plugins-contract'
@@ -241,7 +244,7 @@ function assertOptionalRevision(
   }
 }
 
-/** Arity with one optional trailing argument (the `local-file` revision). */
+/** Arity with one optional trailing argument. */
 function requireArgsWithOptional(payload: unknown[], count: number, channel: string): void {
   if (payload.length !== count && payload.length !== count + 1) {
     throw new ValidationError(
@@ -282,6 +285,7 @@ type ArgType =
   | 'string'
   | 'stateKey'
   | 'number'
+  | 'boolean'
   | 'path'
   | 'projectPath'
   | 'relativePath'
@@ -304,6 +308,8 @@ function serviceChannel(
         const label = `${channel} arg[${index}]`
         if (type === 'string') {
           assertString(payload[index], label)
+        } else if (type === 'boolean') {
+          if (typeof payload[index] !== 'boolean') fail(label, 'must be a boolean')
         } else if (type === 'stateKey') {
           assertStateKey(payload[index], label)
         } else if (type === 'path') {
@@ -1283,15 +1289,42 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       channel: IPC_CHANNEL.pluginsInvokeAction,
       parse: (payload) => {
         const channel = IPC_CHANNEL.pluginsInvokeAction
-        requireArgs(payload, 3, channel)
+        requireArgsWithOptional(payload, 3, channel)
         assertPluginId(payload[0], `${channel} arg[0]`)
         assertViewId(payload[1], `${channel} arg[1]`)
         assertViewId(payload[2], `${channel} arg[2]`)
+        if (payload.length === 4) {
+          const label = `${channel} editor`
+          const input = payload[3]
+          if (typeof input !== 'object' || input === null || Array.isArray(input))
+            fail(label, 'must be an object')
+          const { instanceId, kind, ...value } = input as Record<string, unknown>
+          assertViewId(instanceId, `${label}.instanceId`)
+          if (kind === 'save') {
+            const { text, revision, ...extra } = value
+            if (Object.keys(extra).length) fail(label, 'has unknown fields')
+            if (!isPluginEditorText(text)) fail(`${label}.text`, 'must fit in 16 KiB of UTF-8')
+            if (!isPluginEditorRevision(revision))
+              fail(`${label}.revision`, 'must be a non-negative safe integer')
+          } else if (kind !== 'read' || Object.keys(value).length) {
+            fail(label, 'must be a save or read request')
+          }
+        }
         return payload
       },
       invoke: (args) =>
-        services.plugins.invokeAction(args[0] as string, args[1] as string, args[2] as string),
+        args.length === 4
+          ? services.plugins.invokeAction(
+              args[0] as string,
+              args[1] as string,
+              args[2] as string,
+              args[3] as PluginEditorAction,
+            )
+          : services.plugins.invokeAction(args[0] as string, args[1] as string, args[2] as string),
     },
+    serviceChannel(IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, ['boolean'], ([atRisk]) =>
+      services.plugins.setQuickNotesQuitWarning(atRisk),
+    ),
     {
       channel: IPC_CHANNEL.pluginsOpenLink,
       parse: (payload) => {

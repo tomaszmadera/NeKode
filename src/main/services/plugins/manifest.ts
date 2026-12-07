@@ -12,7 +12,7 @@ import {
 } from '@shared/contracts/plugins-contract'
 
 /** Plugins shipped with NeKode (spec rule 1); `plugins/<name>` in the repository. */
-export const BUNDLED_PLUGINS = ['docker']
+export const BUNDLED_PLUGINS = ['docker', 'quick-notes']
 
 export const PLUGIN_MANIFEST_FILE = 'plugin.json'
 const MAX_MANIFEST_BYTES = 64 * 1024

@@ -1,7 +1,8 @@
 // Entry of the bundled Docker plugin: NeKode host API version 1 over stdio.
+
+import { RequestError, StdioRpc } from '../../shared/rpc'
 import type { View } from './docker'
 import { DockerPlugin, type ExecResult } from './plugin'
-import { RequestError, StdioRpc } from './rpc'
 
 const API_VERSION = 1
 

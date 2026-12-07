@@ -137,10 +137,10 @@ describe('discoverPlugins', () => {
 
   it('lists an unsupported apiVersion as Incompatible with the required version', () => {
     const { bundled, user } = setup()
-    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 2 }))
+    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 3 }))
     const [plugin] = discoverPlugins(user, [dir])
     expect(plugin.status).toBe('incompatible')
-    expect(plugin.error).toBe('Requires plugin API 2; NeKode supports 1')
+    expect(plugin.error).toBe('Requires plugin API 3; NeKode supports 1, 2')
     expect(plugin.manifest).toBeNull()
   })
 
@@ -196,9 +196,11 @@ describe('discoverPlugins', () => {
   it('maps bundled directories for packaged and unpackaged apps', () => {
     expect(bundledPluginDirectories(true, '/app', '/res')).toEqual([
       join('/res', 'plugins', 'docker'),
+      join('/res', 'plugins', 'quick-notes'),
     ])
     expect(bundledPluginDirectories(false, '/app', '/res')).toEqual([
       join('/app', 'plugins', 'docker'),
+      join('/app', 'plugins', 'quick-notes'),
     ])
   })
 })

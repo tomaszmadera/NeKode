@@ -32,7 +32,7 @@ describe('PluginsSettings', () => {
           source: 'user',
           status: 'incompatible',
           enabled: false,
-          error: 'Requires plugin API 2; NeKode supports 1',
+          error: 'Requires plugin API 3; NeKode supports 1, 2',
         }),
       ]),
       onChanged: vi.fn((callback) => {

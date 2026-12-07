@@ -55,6 +55,7 @@ export function pluginsApi(overrides: Partial<PluginsApi> = {}): PluginsApi {
     saveConfig: vi.fn().mockResolvedValue(undefined),
     saveSlots: vi.fn().mockResolvedValue(undefined),
     invokeAction: vi.fn().mockResolvedValue(undefined),
+    setQuickNotesQuitWarning: vi.fn().mockResolvedValue(undefined),
     openLink: vi.fn().mockResolvedValue(undefined),
     environmentOptions: vi.fn().mockResolvedValue([{ value: 'local', label: 'This computer' }]),
     install: vi.fn().mockResolvedValue({ status: 'canceled' }),

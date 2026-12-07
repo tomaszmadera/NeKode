@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HostError } from '../../shared/rpc'
 import { PS_FORMAT, type View } from './docker'
-import { DockerPlugin, type ExecResult, HostError } from './plugin'
+import { DockerPlugin, type ExecResult } from './plugin'
 
 const PS = (state = 'running') =>
   `${JSON.stringify({ id: 'c1', names: 'web', image: 'nginx', state, status: 'Up', ports: '', project: 'app' })}\n`

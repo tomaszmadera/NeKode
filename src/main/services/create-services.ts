@@ -111,9 +111,10 @@ export interface CreateServicesOptions {
   appVersion?: string
   /** `app.getPath('temp')`. The checked installer is written here. */
   tempDir?: string
+  confirmAppUpdateQuit?: () => Promise<boolean>
   /** `app.quit`. Called only after the installer process has started. */
   quitApp?: () => void
-  /** Subscribe to `app` `before-quit` so an in-flight download stops. */
+  /** Subscribe to accepted app shutdown so an in-flight download stops. */
   subscribeAppQuit?: (listener: () => void) => () => void
   /** Shipped usage adapter directories (`bundledUsageAdapterDirectories`, main/index.ts). */
   bundledUsageAdapterDirectories?: readonly string[]
@@ -171,6 +172,7 @@ export function createServices(
   const plugins = new PluginService({
     state,
     userPluginsDir: join(options.userDataPath, 'plugins'),
+    quickNotesDirectory: join(options.userDataPath, 'plugin-data', 'quick-notes'),
     bundledDirectories: options.bundledPluginDirectories ?? [],
     safeStorage: options.safeStorage,
     host: { name: 'NeKode', version: options.appVersion ?? '0.0.0' },
@@ -465,6 +467,7 @@ export function createServices(
       platform: process.platform,
       version: options.appVersion ?? '0.0.0',
       tempDir: options.tempDir ?? tmpdir(),
+      confirmQuit: options.confirmAppUpdateQuit ?? (async () => false),
       quit: options.quitApp ?? (() => undefined),
       subscribeQuit: options.subscribeAppQuit ?? (() => () => undefined),
     }),

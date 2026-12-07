@@ -76,6 +76,8 @@ export interface AppServices {
     | 'saveConfig'
     | 'saveSlots'
     | 'invokeAction'
+    | 'quickNotesQuitWarning'
+    | 'setQuickNotesQuitWarning'
     | 'openLink'
     | 'environmentOptions'
     | 'install'

@@ -24,6 +24,7 @@ export interface AppUpdateIo {
   hashFile: (path: string) => Promise<string>
   removeFile: (path: string) => Promise<void>
   spawn: (file: string, args: readonly string[]) => Promise<void>
+  confirmQuit: () => Promise<boolean>
   quit: () => void
   tempDir: string
   subscribeQuit: (listener: () => void) => () => void
@@ -37,6 +38,7 @@ export function createAppUpdateIo(options: {
   platform: string
   version: string
   tempDir: string
+  confirmQuit: () => Promise<boolean>
   quit: () => void
   subscribeQuit: (listener: () => void) => () => void
 }): AppUpdateIo {
@@ -58,6 +60,7 @@ export function createAppUpdateIo(options: {
         file,
         args,
       ),
+    confirmQuit: options.confirmQuit,
     quit: options.quit,
     tempDir: options.tempDir,
     subscribeQuit: options.subscribeQuit,
@@ -155,6 +158,7 @@ export class AppUpdateService {
         'Update from this screen is only for an installed Windows build.',
       )
     }
+    if (this.busy) throw new AppError('conflict', 'An update is already in progress.')
     const path = this.verifiedPath
     if (path === null) {
       throw new AppError('validation', 'Download the installer before starting it.')
@@ -162,13 +166,22 @@ export class AppUpdateService {
     if (this.quitting) {
       throw new AppError('conflict', 'The download stopped because NeKode is closing.')
     }
+    this.busy = true
     try {
-      await this.io.spawn(path, [])
-    } catch {
-      throw new AppError('io', 'Could not start the installer.')
+      if (!(await this.io.confirmQuit())) {
+        throw new AppError('conflict', 'Update canceled. NeKode is still open.')
+      }
+      if (this.quitting) throw new AppError('conflict', 'NeKode is already closing.')
+      try {
+        await this.io.spawn(path, [])
+      } catch {
+        throw new AppError('io', 'Could not start the installer.')
+      }
+      this.verifiedPath = null
+      this.io.quit()
+    } finally {
+      this.busy = false
     }
-    this.verifiedPath = null
-    this.io.quit()
   }
 
   private async readTag(signal: AbortSignal): Promise<string> {

@@ -2,11 +2,14 @@ import {
   PLUGIN_STATUS_LABEL,
   type PluginInfo,
   type PluginsApi,
+  QUICK_NOTES_PLUGIN_ID,
 } from '@shared/contracts/plugins-contract'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { PluginEditorField } from './PluginEditorField'
 import { pluginsInSlot } from './PluginSlots'
 import { PluginViewBody } from './PluginView'
+import { usePluginEditor } from './usePluginEditor'
 import './plugins.css'
 
 /**
@@ -24,13 +27,17 @@ export function PluginTitleBar({
   plugins: PluginInfo[]
   api: PluginsApi
 }): React.JSX.Element | null {
-  const shown = titleBarPlugins(plugins)
-  if (shown.length === 0) return null
+  const quickNotes = plugins.find(
+    (plugin) => plugin.id === QUICK_NOTES_PLUGIN_ID && plugin.source === 'bundled',
+  )
   return (
     <>
-      {shown.map((plugin) => (
-        <PluginTitleBarItem key={plugin.id} plugin={plugin} api={api} />
-      ))}
+      {plugins
+        .filter((plugin) => plugin !== quickNotes && plugin.slots.includes('titleBar'))
+        .map((plugin) => (
+          <PluginTitleBarItem key={`${plugin.id}:${plugin.source}`} plugin={plugin} api={api} />
+        ))}
+      <PluginTitleBarItem plugin={quickNotes} api={api} quickNotes />
     </>
   )
 }
@@ -38,36 +45,63 @@ export function PluginTitleBar({
 function PluginTitleBarItem({
   plugin,
   api,
+  quickNotes = false,
 }: {
-  plugin: PluginInfo
+  plugin: PluginInfo | undefined
   api: PluginsApi
-}): React.JSX.Element {
+  quickNotes?: boolean
+}): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ left: 12, top: 46 })
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const titleId = useId()
-  const summary = plugin.view?.summary
+  const shown = plugin?.shown === true && plugin.displaySlots.includes('titleBar')
+  const editor = usePluginEditor(plugin, api)
+  const [quitWarningError, setQuitWarningError] = useState(false)
+  const summary = plugin?.view?.editor ? undefined : plugin?.view?.summary
   const tone =
     summary?.tone ??
-    (plugin.status === 'error' || plugin.status === 'crashed' ? 'error' : 'neutral')
-  const label = summary?.text ?? plugin.name
+    (plugin?.status === 'error' || plugin?.status === 'crashed' ? 'error' : 'neutral')
+  const label = summary?.text ?? plugin?.name
+
+  useLayoutEffect(() => {
+    if (!quickNotes) return
+    let active = true
+    void api.setQuickNotesQuitWarning(editor.atRisk).then(
+      () => {
+        if (active) setQuitWarningError(false)
+      },
+      () => {
+        if (active) setQuitWarningError(editor.atRisk)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [api, editor.atRisk, quickNotes])
 
   useEffect(() => {
-    if (!open) return
+    if (!shown) setOpen(false)
+  }, [shown])
+
+  useEffect(() => {
+    if (!open || !shown) return
     const rect = trigger.current?.getBoundingClientRect()
     if (rect)
       setPosition({
         left: Math.max(12, Math.min(rect.left, window.innerWidth - 412)),
         top: rect.bottom + 6,
       })
-    dialog.current?.focus()
-  }, [open])
+    if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
+  }, [open, shown])
 
   function close(): void {
     setOpen(false)
     trigger.current?.focus()
   }
+
+  if (!plugin || !shown) return null
 
   return (
     <>
@@ -112,7 +146,20 @@ function PluginTitleBarItem({
                     ×
                   </button>
                 </header>
-                <PluginViewBody plugin={plugin} api={api} />
+                <PluginViewBody
+                  plugin={plugin}
+                  api={api}
+                  editor={
+                    editor.ready && plugin.view?.editor ? (
+                      <PluginEditorField label={plugin.view.editor.label} draft={editor} />
+                    ) : undefined
+                  }
+                />
+                {quitWarningError && (
+                  <p className="plugin-error" role="alert">
+                    Save the draft before closing NeKode.
+                  </p>
+                )}
               </section>
             </>,
             document.body,

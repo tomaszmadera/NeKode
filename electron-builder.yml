@@ -42,6 +42,11 @@ extraResources:
     filter:
       - plugin.json
       - dist/index.cjs
+  - from: plugins/quick-notes
+    to: plugins/quick-notes
+    filter:
+      - plugin.json
+      - dist/index.cjs
 
 # Windows application icon (added 2026-10-01, user request): the branded cat
 # rasterized from src/renderer/src/assets/brand/cat-icon.svg, a rounded tile

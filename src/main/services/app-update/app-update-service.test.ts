@@ -65,6 +65,7 @@ function harness(overrides: Partial<AppUpdateIo> = {}): {
     spawn: async (file, args) => {
       spawned.push({ file, args })
     },
+    confirmQuit: async () => true,
     quit,
     tempDir: 'C:/temp',
     subscribeQuit: (listener) => {
@@ -105,6 +106,20 @@ describe('app update service', () => {
     await service.download()
     await service.launch()
     expect(spawned).toEqual([{ file: join('C:/temp', 'nekode-update', TAG, INSTALLER), args: [] }])
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the checked installer available when quit confirmation is canceled', async () => {
+    const confirmQuit = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const { io, spawned, quit } = harness({ confirmQuit })
+    const service = new AppUpdateService(io)
+    await service.download()
+    await expect(service.launch()).rejects.toThrow('Update canceled')
+    expect(confirmQuit).toHaveBeenCalledOnce()
+    expect(spawned).toEqual([])
+    expect(quit).not.toHaveBeenCalled()
+    await service.launch()
+    expect(spawned).toHaveLength(1)
     expect(quit).toHaveBeenCalledOnce()
   })
 

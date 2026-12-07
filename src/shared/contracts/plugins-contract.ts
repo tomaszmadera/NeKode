@@ -7,7 +7,38 @@
 import type { Unsubscribe } from '../ipc-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
-export const PLUGIN_API_VERSIONS: readonly number[] = [1]
+export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2]
+
+export const PLUGIN_EDITOR_MAX_BYTES = 16 * 1024
+export const QUICK_NOTES_PLUGIN_ID = 'quick-notes'
+export const QUICK_NOTES_DIRECTORY_ENV = 'NEKODE_QUICK_NOTES_DIRECTORY'
+
+export function isPluginEditorText(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= PLUGIN_EDITOR_MAX_BYTES &&
+    new TextEncoder().encode(value).length <= PLUGIN_EDITOR_MAX_BYTES
+  )
+}
+
+export function isPluginEditorRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+export interface PluginEditorValue {
+  text: string
+  revision: number
+}
+
+export interface PluginEditor extends PluginEditorValue {
+  id: string
+  label: string
+  saveActionId: string
+}
+
+export type PluginEditorAction =
+  | ({ kind: 'save'; instanceId: string } & PluginEditorValue)
+  | { kind: 'read'; instanceId: string }
 
 export const PLUGIN_SLOTS = ['titleBar', 'rightPanel', 'leftNavigation', 'tab'] as const
 export type PluginSlot = (typeof PLUGIN_SLOTS)[number]
@@ -93,6 +124,7 @@ export interface PluginView {
   notice?: { text: string; tone: PluginTone }
   sections: PluginSection[]
   emptyText?: string
+  editor?: PluginEditor
 }
 
 export type PluginSource = 'bundled' | 'user' | 'overridesBundled'
@@ -128,6 +160,8 @@ export const PLUGIN_SOURCE_LABEL: Record<PluginSource, string> = {
 /** One discovered plugin as the renderer sees it. */
 export interface PluginInfo {
   id: string
+  /** Host-issued identity of the running process that published the editor. */
+  editorInstanceId?: string
   name: string
   version: string
   description: string | null
@@ -231,7 +265,13 @@ export interface PluginsApi {
   /** `Display in` (spec rule 21): a subset of the manifest `slots`; empty shows the plugin nowhere. */
   saveSlots(pluginId: string, slots: PluginSlot[]): Promise<void>
   /** Resolves when the plugin answered; rejects with the plugin's error message. */
-  invokeAction(pluginId: string, actionId: string, targetId: string): Promise<void>
+  invokeAction(
+    pluginId: string,
+    actionId: string,
+    targetId: string,
+    editor?: PluginEditorAction,
+  ): Promise<PluginEditorValue | undefined>
+  setQuickNotesQuitWarning(atRisk: boolean): Promise<void>
   /** Opens a badge link of the plugin's current view in the default browser. */
   openLink(pluginId: string, href: string): Promise<void>
   environmentOptions(): Promise<PluginEnvironmentOption[]>

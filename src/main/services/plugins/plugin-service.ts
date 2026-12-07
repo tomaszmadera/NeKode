@@ -3,10 +3,14 @@ import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
+  isPluginEditorRevision,
+  isPluginEditorText,
   PLUGIN_API_VERSIONS,
   PLUGIN_SLOT_LABEL,
   type PluginConfigInput,
   type PluginConfigValue,
+  type PluginEditorAction,
+  type PluginEditorValue,
   type PluginEnvironmentOption,
   type PluginInfo,
   type PluginInstallPreview,
@@ -16,6 +20,8 @@ import {
   type PluginStatus,
   type PluginsChangedEvent,
   type PluginView,
+  QUICK_NOTES_DIRECTORY_ENV,
+  QUICK_NOTES_PLUGIN_ID,
 } from '@shared/contracts/plugins-contract'
 import { IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
@@ -55,7 +61,7 @@ import {
   storedEnabled,
   storedSlots,
 } from './plugin-settings'
-import { ViewError, validateView, viewHasAction, viewHasLink } from './view'
+import { ViewError, validateEditorValue, validateView, viewHasAction, viewHasLink } from './view'
 
 /** Spec rule 7 and 13 deadlines. */
 export const PLUGIN_INITIALIZE_DEADLINE_MS = 10_000
@@ -78,6 +84,7 @@ export interface PluginStateStore {
 export interface PluginServiceDeps {
   state: PluginStateStore
   userPluginsDir: string
+  quickNotesDirectory?: string
   bundledDirectories: readonly string[]
   safeStorage?: SafeStorageLike
   host: { name: string; version: string }
@@ -105,6 +112,7 @@ interface Runtime {
   exec: HostExecRunner | null
   /** Bumped on every start and stop so events of an older process are ignored. */
   generation: number
+  instanceId: string
   initialized: boolean
   view: PluginView | null
   viewError: string | null
@@ -116,7 +124,7 @@ interface Runtime {
   stableTimer: ReturnType<typeof setTimeout> | null
   /** Serializes start and stop of this plugin. */
   lifecycle: Promise<void>
-  actions: Map<string, Promise<void>>
+  actions: Map<string, Promise<PluginEditorValue | undefined>>
   /** Effective config last sent to the process. */
   sentConfig: string
 }
@@ -130,6 +138,11 @@ export class PluginService {
   private readonly runtimes = new Map<string, Runtime>()
   private readonly listeners = new Set<(event: PluginsChangedEvent) => void>()
   private visible = false
+  quickNotesQuitWarning = false
+
+  setQuickNotesQuitWarning(atRisk: boolean): void {
+    this.quickNotesQuitWarning = atRisk
+  }
   private shuttingDown = false
   private wslCache: { at: number; names: Promise<string[]> } | null = null
   private activeProjectId: string | null
@@ -249,22 +262,77 @@ export class PluginService {
     this.emit()
   }
 
-  async invokeAction(pluginId: string, actionId: string, targetId: string): Promise<void> {
+  async invokeAction(
+    pluginId: string,
+    actionId: string,
+    targetId: string,
+    editor?: PluginEditorAction,
+  ): Promise<PluginEditorValue | undefined> {
     const channel = IPC_CHANNEL.pluginsInvokeAction
     const runtime = this.runtimes.get(pluginId)
     if (runtime?.phase !== 'running' || !runtime.connection || !runtime.initialized)
       throw new AppError('conflict', 'The plugin is not running.', channel)
     // Spec rule 20: only an action present in the current view reaches the plugin.
-    if (!viewHasAction(runtime.view, actionId, targetId))
+    if (editor) {
+      const info = this.list().find((plugin) => plugin.id === pluginId)
+      const shown = info?.view?.editor
+      if (
+        info?.editorInstanceId !== editor.instanceId ||
+        !info?.displaySlots.includes('titleBar') ||
+        shown?.id !== targetId ||
+        shown.saveActionId !== actionId
+      )
+        throw new AppError('conflict', 'This editor is no longer available.', channel)
+      if (
+        editor.kind === 'save' &&
+        (!isPluginEditorText(editor.text) || !isPluginEditorRevision(editor.revision))
+      )
+        throw new AppError('validation', 'The editor update is invalid.', channel)
+    } else if (!viewHasAction(runtime.view, actionId, targetId)) {
       throw new AppError('validation', 'This action is not in the current plugin view.', channel)
-    const key = `${actionId}\u0000${targetId}`
+    }
+    const key = `${actionId}\u0000${targetId}\u0000${editor?.kind ?? ''}`
     const inFlight = runtime.actions.get(key)
+    if (inFlight && editor?.kind === 'save')
+      throw new AppError('conflict', 'An editor save is already in progress.', channel)
     if (inFlight) return inFlight
     const connection = runtime.connection
+    const params =
+      editor?.kind === 'save'
+        ? {
+            actionId,
+            targetId,
+            editor: { kind: 'save', text: editor.text, revision: editor.revision },
+          }
+        : editor
+          ? { actionId, targetId, editor: { kind: 'read' } }
+          : { actionId, targetId }
     const call = connection
-      .request('action/invoke', { actionId, targetId }, PLUGIN_ACTION_DEADLINE_MS)
+      .request('action/invoke', params, PLUGIN_ACTION_DEADLINE_MS)
       .then(
-        () => undefined,
+        (result) => {
+          if (!editor) return
+          const currentEditor = runtime.view?.editor
+          if (
+            runtime.connection !== connection ||
+            runtime.instanceId !== editor.instanceId ||
+            currentEditor?.id !== targetId ||
+            currentEditor.saveActionId !== actionId
+          )
+            throw new AppError('protocol', 'The editor changed.', channel)
+          try {
+            const value = validateEditorValue(result)
+            if (
+              editor.kind === 'save' &&
+              (value.text !== editor.text || value.revision <= editor.revision)
+            )
+              throw new ViewError('The save result does not confirm the submitted text.')
+            return value
+          } catch (error) {
+            if (!(error instanceof ViewError)) throw error
+            throw new AppError('protocol', error.message, channel)
+          }
+        },
         (error: unknown) => {
           if (error instanceof PluginRpcError)
             throw new AppError(
@@ -285,7 +353,9 @@ export class PluginService {
           )
         },
       )
-      .finally(() => runtime.actions.delete(key))
+      .finally(() => {
+        if (runtime.actions.get(key) === call) runtime.actions.delete(key)
+      })
     runtime.actions.set(key, call)
     return call
   }
@@ -608,6 +678,7 @@ export class PluginService {
       connection: null,
       exec: null,
       generation: 0,
+      instanceId: '',
       initialized: false,
       view: null,
       viewError: null,
@@ -921,6 +992,9 @@ export class PluginService {
       shown,
       projectEnablement: projectEnablements,
       view: shown && runtime.phase === 'running' ? runtime.view : null,
+      ...(shown && runtime.phase === 'running' && runtime.view?.editor
+        ? { editorInstanceId: runtime.instanceId }
+        : {}),
     }
   }
 
@@ -976,6 +1050,7 @@ export class PluginService {
     const manifest = plugin.manifest
     if (!manifest) return
     const generation = ++runtime.generation
+    runtime.instanceId = randomUUID()
     this.clearTimers(runtime)
     runtime.phase = 'starting'
     runtime.initialized = false
@@ -991,10 +1066,14 @@ export class PluginService {
       return
     }
     const env = { ...process.env }
-    for (const key of Object.keys(env))
-      if (key.toUpperCase() === 'ELECTRON_RUN_AS_NODE') delete env[key]
+    for (const key of Object.keys(env)) {
+      if (['ELECTRON_RUN_AS_NODE', QUICK_NOTES_DIRECTORY_ENV].includes(key.toUpperCase()))
+        delete env[key]
+    }
     // Bundled `node` plugins run on the NeKode executable in Node mode.
     if (plugin.bundled && manifest.invocation.command === 'node') env.ELECTRON_RUN_AS_NODE = '1'
+    if (plugin.bundled && plugin.id === QUICK_NOTES_PLUGIN_ID && this.deps.quickNotesDirectory)
+      env[QUICK_NOTES_DIRECTORY_ENV] = this.deps.quickNotesDirectory
     const current = () => runtime.generation === generation
     let connection: PluginConnection
     try {
@@ -1159,7 +1238,11 @@ export class PluginService {
     const p = (params ?? {}) as Record<string, unknown>
     if (method === 'view/update') {
       try {
-        runtime.view = validateView(p.view)
+        const manifest = runtime.plugin.manifest
+        runtime.view = validateView(
+          p.view,
+          manifest?.apiVersion === 2 && manifest.slots.includes('titleBar'),
+        )
         runtime.viewError = null
       } catch (error) {
         if (!(error instanceof ViewError)) throw error

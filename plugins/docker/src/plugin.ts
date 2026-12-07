@@ -1,3 +1,4 @@
+import { HostError } from '../../shared/rpc'
 import {
   actionCommand,
   type Container,
@@ -18,17 +19,6 @@ export interface ExecResult {
   exitCode: number
   stdout: string
   stderr: string
-}
-
-/** A JSON-RPC error answer from NeKode to `host/exec`. */
-export class HostError extends Error {
-  constructor(
-    message: string,
-    readonly code: number,
-    readonly data?: { code?: string; reason?: string },
-  ) {
-    super(message)
-  }
 }
 
 export interface PluginHost {

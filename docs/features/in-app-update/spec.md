@@ -68,7 +68,7 @@ Any person using the local app may run Update. The main process refuses the inst
 ## Edge cases
 
 - The latest release equals the installed version, or is older: Update is absent. The app does not download or start an installer.
-- The person activates Update and then cancels, or closes settings: NeKode stays open and no installer starts.
+- The person activates Update and then cancels, or closes settings: NeKode stays open and no installer starts. If a Quick notes draft or unconfirmed save is at risk at launch, NeKode prompts before starting the installer. Cancel preserves the draft and keeps NeKode open.
 - The API omits the installer or the checksum asset: Update fails before writing an installer, or deletes a partial download, and does not start a process.
 - The app is quit by the user during the download: the download stops and no installer is started.
 - Dev mode and tests never start the real installer and never target an installed copy of NeKode.

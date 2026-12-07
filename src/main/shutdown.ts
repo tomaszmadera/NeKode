@@ -4,6 +4,7 @@ interface QuitApp {
 }
 
 export interface ShutdownHooks {
+  shutdownAppUpdate?: () => void
   shutdownUsage?: () => void
   shutdownTaskProgress?: () => void
   shutdownResumeSources?: () => Promise<void>
@@ -66,6 +67,7 @@ export function registerShutdown(
     if (hooks?.allowQuit?.() === false) return
     started = true
 
+    runCleanup(hooks?.shutdownAppUpdate)
     runCleanup(hooks?.shutdownUsage)
     runCleanup(hooks?.shutdownTaskProgress)
     // Source cancellation owns child cleanup; finish it before the final quit.

@@ -204,6 +204,46 @@
   opacity: 0.6;
 }
 
+.plugin-editor {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.plugin-editor label {
+  font-weight: 600;
+}
+.plugin-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  max-height: 45vh;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+  background: var(--color-usage-surface);
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+.plugin-editor textarea:focus-visible {
+  outline: 2px solid var(--color-usage-current);
+  outline-offset: -2px;
+}
+.plugin-editor textarea[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+.plugin-editor-feedback {
+  min-height: 1.4em;
+  color: var(--color-ink-secondary);
+}
+.plugin-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Right panel, left navigation and tab slots (spec rule 21). */
 .plugin-slot {
   font-family: var(--font-mono, monospace);

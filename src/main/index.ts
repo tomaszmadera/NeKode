@@ -68,8 +68,8 @@ function getTrustedRendererUrls(): string[] {
   return [pathToFileURL(join(__dirname, '../renderer/index.html')).href]
 }
 
-async function askQuitConfirmation(count: number): Promise<boolean> {
-  const copy = quitConfirmationCopy(count)
+async function askQuitConfirmation(count: number, quickNotesAtRisk = false): Promise<boolean> {
+  const copy = quitConfirmationCopy(count, quickNotesAtRisk)
   const parent =
     currentMainWindow !== undefined && !currentMainWindow.isDestroyed()
       ? currentMainWindow
@@ -77,7 +77,7 @@ async function askQuitConfirmation(count: number): Promise<boolean> {
   const options = {
     type: 'warning' as const,
     buttons: ['Close NeKode', 'Cancel'],
-    defaultId: 0,
+    defaultId: quickNotesAtRisk ? 1 : 0,
     cancelId: 1,
     title: 'Close NeKode',
     message: copy.message,
@@ -271,6 +271,7 @@ function startApplication(): void {
           const desktopSender = new DesktopShortcutSender(
             desktopHelperPath(app.isPackaged, app.getAppPath(), process.resourcesPath),
           )
+          const appQuitListeners = new Set<() => void>()
           const services = createServices({
             pickUsageFile: async (output) => {
               if (output) {
@@ -294,15 +295,15 @@ function startApplication(): void {
             packaged: app.isPackaged,
             appVersion: app.getVersion(),
             tempDir: app.getPath('temp'),
+            confirmAppUpdateQuit: () => quitGate?.confirmUpdateQuit() ?? Promise.resolve(false),
             quitApp: () => {
-              // The update block already asked the person to save work.
               quitGate?.approve()
               app.quit()
             },
             subscribeAppQuit: (listener) => {
-              app.on('before-quit', listener)
+              appQuitListeners.add(listener)
               return () => {
-                app.removeListener('before-quit', listener)
+                appQuitListeners.delete(listener)
               }
             },
             bundledUsageAdapterDirectories: bundledUsageAdapterDirectories(
@@ -455,6 +456,7 @@ function startApplication(): void {
           // cannot skip the other hooks or terminal teardown.
           quitGate = createQuitGate({
             runningCount: () => services.terminals.runningCount(),
+            quickNotesAtRisk: () => services.plugins.quickNotesQuitWarning,
             ask: askQuitConfirmation,
             quit: () => app.quit(),
           })
@@ -470,6 +472,9 @@ function startApplication(): void {
               )
             },
             {
+              shutdownAppUpdate: () => {
+                for (const listener of appQuitListeners) listener()
+              },
               shutdownUsage: () => services.usage.shutdown(),
               shutdownTaskProgress: () => services.taskProgress.shutdown(),
               shutdownResumeSources: () => services.resumeSources.shutdown(),

@@ -9,6 +9,8 @@ export function pluginsTestStub(): AppServices['plugins'] {
     saveConfig: vi.fn(),
     saveSlots: vi.fn(),
     invokeAction: vi.fn(async () => undefined),
+    quickNotesQuitWarning: false,
+    setQuickNotesQuitWarning: vi.fn(),
     openLink: vi.fn(async () => undefined),
     environmentOptions: vi.fn(async () => [{ value: 'local', label: 'This computer' }]),
     install: vi.fn(async () => ({ status: 'canceled' as const })),

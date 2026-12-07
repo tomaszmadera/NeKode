@@ -107,8 +107,16 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       saveConfig: (pluginId, config) =>
         invoke<void>(IPC_CHANNEL.pluginsSaveConfig, pluginId, config),
       saveSlots: (pluginId, slots) => invoke<void>(IPC_CHANNEL.pluginsSaveSlots, pluginId, slots),
-      invokeAction: (pluginId, actionId, targetId) =>
-        invoke<void>(IPC_CHANNEL.pluginsInvokeAction, pluginId, actionId, targetId),
+      invokeAction: (pluginId, actionId, targetId, editor) =>
+        invoke(
+          IPC_CHANNEL.pluginsInvokeAction,
+          pluginId,
+          actionId,
+          targetId,
+          ...(editor ? [editor] : []),
+        ),
+      setQuickNotesQuitWarning: (atRisk) =>
+        invoke<void>(IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, atRisk),
       openLink: (pluginId, href) => invoke<void>(IPC_CHANNEL.pluginsOpenLink, pluginId, href),
       environmentOptions: () =>
         invoke<PluginEnvironmentOption[]>(IPC_CHANNEL.pluginsEnvironmentOptions),

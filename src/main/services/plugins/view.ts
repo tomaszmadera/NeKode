@@ -1,9 +1,12 @@
 import {
+  isPluginEditorRevision,
+  isPluginEditorText,
   PLUGIN_ACTION_ICONS,
   PLUGIN_TONES,
   PLUGIN_VIEW_ID_PATTERN,
   type PluginAction,
   type PluginBadge,
+  type PluginEditorValue,
   type PluginItem,
   type PluginSection,
   type PluginTone,
@@ -121,9 +124,20 @@ function item(raw: unknown, label: string): PluginItem {
 }
 
 /** Validates one `view/update` payload `view` (spec rules 17-19). Throws ViewError. */
-export function validateView(raw: unknown): PluginView {
-  const v = record(raw, 'view', ['summary', 'notice', 'sections', 'emptyText'])
+export function validateView(raw: unknown, allowEditor = false): PluginView {
+  const keys = ['summary', 'notice', 'sections', 'emptyText']
+  if (allowEditor) keys.push('editor')
+  const v = record(raw, 'view', keys)
   const view: PluginView = { sections: [] }
+  if (v.editor !== undefined) {
+    const editor = record(v.editor, 'editor', ['id', 'label', 'saveActionId', 'text', 'revision'])
+    view.editor = {
+      id: id(editor.id, 'editor.id'),
+      label: text(editor.label, 'editor.label', 80),
+      saveActionId: id(editor.saveActionId, 'editor.saveActionId'),
+      ...editorValue(editor),
+    }
+  }
   if (v.summary !== undefined) {
     const s = record(v.summary, 'summary', ['text', 'tone', 'tooltip'])
     view.summary = { text: text(s.text, 'summary.text', 40), tone: tone(s.tone, 'summary.tone') }
@@ -162,7 +176,19 @@ export function validateView(raw: unknown): PluginView {
     view.sections.map((section) => section.id),
     'sections',
   )
+  if (view.editor && viewHasAction(view, view.editor.saveActionId, view.editor.id))
+    fail('editor action must be distinct from section and item actions')
   return view
+}
+
+export function validateEditorValue(raw: unknown): PluginEditorValue {
+  return editorValue(record(raw, 'editor result', ['text', 'revision']))
+}
+
+function editorValue({ text, revision }: Record<string, unknown>): PluginEditorValue {
+  if (!isPluginEditorText(text)) fail('editor.text must be text of at most 16 KiB in UTF-8')
+  if (!isPluginEditorRevision(revision)) fail('editor.revision must be a non-negative safe integer')
+  return { text, revision }
 }
 
 /** True when `actionId` is an action of the section or item `targetId` in `view` (spec rule 20). */
