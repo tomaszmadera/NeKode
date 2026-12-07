@@ -546,9 +546,13 @@ export function createServices(
       update: (id, input) => actions.update(id, input),
       delete: (id) => actions.delete(id),
       // Actions stay local-only: an SSH project has no local shell, no local
-      // cwd and no background child (spec ssh-projects Data/API).
+      // cwd and no background child (spec ssh-projects Data/API). The
+      // current-terminal mode spawns nothing: the renderer writes the text into
+      // the project's live chat terminal, which already runs over SSH.
       execute: (id, projectId, confirmed) => {
-        requireLocalProject(projectId, IPC_CHANNEL.actionsExecute)
+        if (actions.runMode(id) !== 'current-terminal') {
+          requireLocalProject(projectId, IPC_CHANNEL.actionsExecute)
+        }
         return actions.execute(id, projectId, confirmed)
       },
       status: (id) => actions.status(id),

@@ -279,6 +279,11 @@ export class ActionService {
     return this.#status.get(id) ?? idle
   }
 
+  /** Run mode of a stored action; `not_found` for an unknown id. */
+  runMode(id: string): ActionControl['runMode'] {
+    return this.#get(id, 'actions:execute').runMode
+  }
+
   execute(id: string, projectId: string | null, confirmed: boolean): ActionExecution {
     const action = this.#get(id, 'actions:execute')
     if (action.confirm && !confirmed)

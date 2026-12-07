@@ -411,6 +411,31 @@ describe('SSH launch routing', () => {
     services.terminals.terminateAll()
     services.closeDatabase?.()
   })
+
+  it('delivers a current-terminal action for an SSH project without spawning', async () => {
+    const services = setup()
+    const project = await register(services)
+    const action = services.actions.create({
+      scope: 'project',
+      projectId: project.id,
+      title: 'Next task',
+      icon: null,
+      group: null,
+      command: 'Are there tasks to resume?',
+      cwd: null,
+      runMode: 'current-terminal',
+      confirm: false,
+      sortOrder: 0,
+    })
+    expect(services.actions.execute(action.id, project.id, true)).toMatchObject({
+      status: 'success',
+      terminalCommand: 'Are there tasks to resume?',
+      activeTerminal: true,
+    })
+    expect(createNodePty).not.toHaveBeenCalled()
+    services.terminals.terminateAll()
+    services.closeDatabase?.()
+  })
 })
 
 describe('SSH local-file surfaces', () => {
