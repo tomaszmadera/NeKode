@@ -12,6 +12,16 @@ export const AGENT_COLORS: Readonly<Record<string, string>> = {
 
 const FALLBACK_COLORS = ['#a78bfa', '#60a5fa', '#f472b6', '#22d3ee', '#c084fc'] as const
 
+const AGENT_BADGE_LABELS: Readonly<Record<string, string>> = {
+  antigravity: 'agy',
+  'claude code': 'claude',
+}
+
+export function formatAgentBadgeLabel(name: string): string {
+  const key = name.trim().toLowerCase()
+  return AGENT_BADGE_LABELS[key] ?? key
+}
+
 export function getAgentColor(name: string): string {
   const key = name.toLowerCase()
   if (AGENT_COLORS[key]) return AGENT_COLORS[key]

@@ -202,6 +202,7 @@ export function LeftNavigation({
       projectColor: string
       initials: string
       folderName: string
+      environment: ReturnType<typeof projectEnvironment>
       isChatSelected: boolean
     }> = []
 
@@ -209,6 +210,7 @@ export function LeftNavigation({
       const chats = chatsByProject[project.id] ?? []
       const projectColor = getProjectColor(project, projectColors?.[project.id])
       const initials = getProjectInitials(project.name)
+      const environment = projectEnvironment(project.path)
       const folderName =
         project.path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || project.name
 
@@ -232,6 +234,7 @@ export function LeftNavigation({
           projectColor,
           initials,
           folderName,
+          environment,
           isChatSelected,
         })
       }
@@ -276,6 +279,7 @@ export function LeftNavigation({
         folderName={item.folderName}
         projectColor={item.projectColor}
         initials={item.initials}
+        environment={item.environment}
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}

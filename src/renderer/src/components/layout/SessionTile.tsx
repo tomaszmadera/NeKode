@@ -1,9 +1,38 @@
 import type { ChatInfo, SessionStatus, SessionTaskProgress } from '@shared/ipc-contract'
+import { type ProjectEnvironment, sshEnvironmentTarget } from '@shared/project-environment'
 import type React from 'react'
-import { getAgentColor } from '../../lib/agent-colors'
+import { formatAgentBadgeLabel, getAgentColor } from '../../lib/agent-colors'
 import { contextLevel, describeContextTokens, formatContextTokens } from '../../lib/context-meter'
 import { Icon } from '../../lib/icons'
 import { testIdFor } from '../../lib/test-ids'
+
+const ENVIRONMENT_SHELL_PREFIXES = new Set(['ssh', 'wsl'])
+
+export function getChatShellLabel(
+  chat: Pick<ChatInfo, 'name' | 'agentName'>,
+  environment?: ProjectEnvironment,
+): string | null {
+  if (chat.agentName) return null
+  if (environment?.kind === 'ssh') return null
+  const match = /^\[([^\]]+)\]/.exec(chat.name)
+  if (match === null) return null
+  const label = match[1].trim().toLowerCase()
+  if (label.length === 0 || ENVIRONMENT_SHELL_PREFIXES.has(label)) return null
+  return label
+}
+
+function getEnvironmentBadge(
+  environment: ProjectEnvironment | undefined,
+): { label: 'SSH' | 'WSL'; title: string } | null {
+  if (environment === undefined) return null
+  if (environment.kind === 'ssh') {
+    return { label: 'SSH', title: `SSH: ${sshEnvironmentTarget(environment.target)}` }
+  }
+  if (environment.kind === 'wsl') {
+    return { label: 'WSL', title: `WSL: ${environment.distribution}` }
+  }
+  return null
+}
 
 export const SESSION_STATUS_CONFIG: Record<SessionStatus, { label: string; color: string }> = {
   running: { label: 'running', color: 'var(--color-success)' },
@@ -18,6 +47,7 @@ interface SessionTileProps {
   folderName: string
   projectColor: string
   initials: string
+  environment?: ProjectEnvironment
   status: SessionStatus
   active: boolean
   flat?: boolean
@@ -44,6 +74,7 @@ export function SessionTile({
   folderName,
   projectColor,
   initials,
+  environment,
   status,
   active,
   flat = false,
@@ -57,6 +88,8 @@ export function SessionTile({
   onOpenContextMenu,
 }: SessionTileProps): React.JSX.Element {
   const config = SESSION_STATUS_CONFIG[status]
+  const shellLabel = getChatShellLabel(chat, environment)
+  const environmentBadge = flat ? getEnvironmentBadge(environment) : null
   const identity = chat.agentName ? `${label}, ${chat.agentName}` : label
   const accessibleName = `${identity}, ${projectName}, ${config.label}`
   const style = {
@@ -112,10 +145,10 @@ export function SessionTile({
           </span>
           <span className="nk-session-name">{label}</span>
           {chat.agentName ? (
-            <span className="nk-agent-badge">{chat.agentName.toLowerCase()}</span>
-          ) : (
-            <span className="nk-session-shell">pwsh</span>
-          )}
+            <span className="nk-agent-badge">{formatAgentBadgeLabel(chat.agentName)}</span>
+          ) : shellLabel !== null ? (
+            <span className="nk-session-shell">{shellLabel}</span>
+          ) : null}
           <span className="nk-session-spacer" />
           {task !== undefined ? (
             <span
@@ -145,6 +178,11 @@ export function SessionTile({
         {flat ? (
           <span className="nk-session-line nk-session-meta">
             <span className="nk-session-folder">{folderName}</span>
+            {environmentBadge !== null ? (
+              <span className="nk-session-env-badge" title={environmentBadge.title}>
+                {environmentBadge.label}
+              </span>
+            ) : null}
           </span>
         ) : null}
         {attentionVisible ? (

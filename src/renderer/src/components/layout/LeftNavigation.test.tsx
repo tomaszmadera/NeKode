@@ -940,4 +940,32 @@ describe('LeftNavigation session tile context menu', () => {
     fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
     expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
   })
+
+  it('shows SSH environment badge without pwsh in Sessions view', () => {
+    const props = defaultProps()
+    props.projects[1] = {
+      id: 'p2',
+      name: 'tomek',
+      path: 'ssh://tomek@minipc/home/tomek',
+      runtimeLabel: null,
+    }
+    render(
+      navigation({
+        ...props,
+        chatsByProject: {
+          p1: [{ id: 'c-local', projectId: 'p1', name: '[PS7]' }],
+          p2: [{ id: 'c-ssh', projectId: 'p2', name: '[SSH]' }],
+        },
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    const localRow = screen.getByTestId(testIdFor.chatRow('c-local'))
+    expect(within(localRow).getByText('ps7')).toBeTruthy()
+    expect(localRow.querySelector('.nk-session-env-badge')).toBeNull()
+
+    const sshRow = screen.getByTestId(testIdFor.chatRow('c-ssh'))
+    expect(sshRow.textContent).not.toContain('pwsh')
+    const sshBadge = within(sshRow).getByText('SSH')
+    expect(sshBadge.getAttribute('title')).toBe('SSH: tomek@minipc')
+  })
 })

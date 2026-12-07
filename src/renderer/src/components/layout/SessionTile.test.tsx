@@ -1,4 +1,5 @@
 import type { ChatInfo } from '@shared/ipc-contract'
+import { projectEnvironment } from '@shared/project-environment'
 import { cleanup, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +13,10 @@ afterEach(cleanup)
 
 const chat: ChatInfo = { id: 'c1', projectId: 'p1', name: '[PS7] Claude', agentName: 'Claude' }
 
-function tile(contextTokens?: number): React.JSX.Element {
+function tile(
+  contextTokens?: number,
+  overrides: Partial<React.ComponentProps<typeof SessionTile>> = {},
+): React.JSX.Element {
   return (
     <SessionTile
       chat={chat}
@@ -27,6 +31,7 @@ function tile(contextTokens?: number): React.JSX.Element {
       attentionVisible={false}
       recentOutput={false}
       onSelect={vi.fn()}
+      {...overrides}
     />
   )
 }
@@ -54,5 +59,114 @@ describe('SessionTile context meter', () => {
   it('renders nothing when the transcript is unavailable', () => {
     render(tile(undefined))
     expect(screen.queryByTestId(testIdFor.chatContext(chat.id))).toBeNull()
+  })
+})
+
+describe('SessionTile shell, agent, and environment labels', () => {
+  it.each([
+    ['[PS7]', 'ps7'],
+    ['[PS5]', 'ps5'],
+    ['[bash]', 'bash'],
+    ['[zsh]', 'zsh'],
+  ])('renders the real shell label for %s instead of hardcoded pwsh', (name, expected) => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-shell', projectId: 'p1', name },
+        label: 'Terminal',
+        environment: projectEnvironment('F:/projects/NeKode'),
+      }),
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('c-shell'))
+    expect(row.querySelector('.nk-session-shell')?.textContent).toBe(expected)
+    expect(row.textContent).not.toContain('pwsh')
+  })
+
+  it('omits the shell label for SSH sessions, WSL environment prefixes, and unprefixed chats', () => {
+    const sshEnv = projectEnvironment('ssh://tomek@minipc/srv/app')
+    const { rerender } = render(
+      tile(undefined, {
+        chat: { id: 'c-ssh', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        flat: true,
+        environment: sshEnv,
+      }),
+    )
+    const sshRow = screen.getByTestId(testIdFor.chatRow('c-ssh'))
+    expect(sshRow.querySelector('.nk-session-shell')).toBeNull()
+    expect(sshRow.textContent).not.toContain('pwsh')
+    const sshBadge = sshRow.querySelector('.nk-session-env-badge')
+    expect(sshBadge?.textContent).toBe('SSH')
+    expect(sshBadge?.getAttribute('title')).toBe('SSH: tomek@minipc')
+
+    rerender(
+      tile(undefined, {
+        chat: { id: 'c-wsl', projectId: 'p1', name: '[WSL]' },
+        label: 'Terminal',
+        flat: true,
+        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
+      }),
+    )
+    const wslRow = screen.getByTestId(testIdFor.chatRow('c-wsl'))
+    expect(wslRow.querySelector('.nk-session-shell')).toBeNull()
+    const wslBadge = wslRow.querySelector('.nk-session-env-badge')
+    expect(wslBadge?.textContent).toBe('WSL')
+    expect(wslBadge?.getAttribute('title')).toBe('WSL: Ubuntu')
+
+    rerender(
+      tile(undefined, {
+        chat: { id: 'c-plain', projectId: 'p1', name: 'Custom name' },
+        label: 'Custom name',
+        flat: true,
+        environment: projectEnvironment('F:/projects/NeKode'),
+      }),
+    )
+    const plainRow = screen.getByTestId(testIdFor.chatRow('c-plain'))
+    expect(plainRow.querySelector('.nk-session-shell')).toBeNull()
+    expect(plainRow.querySelector('.nk-session-env-badge')).toBeNull()
+  })
+
+  it('keeps an explicit Linux shell label alongside the WSL environment badge', () => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-wsl-fish', projectId: 'p1', name: '[fish]' },
+        label: 'Terminal',
+        flat: true,
+        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
+      }),
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('c-wsl-fish'))
+    expect(row.querySelector('.nk-session-shell')?.textContent).toBe('fish')
+    expect(row.querySelector('.nk-session-env-badge')?.textContent).toBe('WSL')
+  })
+
+  it('hides the environment badge in nested Projects view', () => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-ssh-nested', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        flat: false,
+        environment: projectEnvironment('ssh://tomek@minipc/srv/app'),
+      }),
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('c-ssh-nested'))
+    expect(row.querySelector('.nk-session-env-badge')).toBeNull()
+  })
+
+  it('renders AntiGravity as agy in the agent badge while preserving full accessible name', () => {
+    render(
+      tile(undefined, {
+        chat: {
+          id: 'c-agy',
+          projectId: 'p1',
+          name: '[PS7] AntiGravity',
+          taskRef: 'NEKODE-201',
+          agentName: 'AntiGravity',
+        },
+        label: 'NEKODE-201',
+      }),
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('c-agy'))
+    expect(row.querySelector('.nk-agent-badge')?.textContent).toBe('agy')
+    expect(row.getAttribute('aria-label')).toContain('AntiGravity')
   })
 })
