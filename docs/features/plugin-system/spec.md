@@ -164,6 +164,10 @@ The optional editor is `{id, label, saveActionId, text, revision}`. Its ids foll
 
 An editor save sends `action/invoke` with `{actionId, targetId, editor: {kind: 'save', text, revision}}`. Main checks the current visible editor and running instance. The plugin checks the submitted revision against the committed revision at the write boundary, publishes the committed view and answers `{text, revision}` with a newer revision only after the commit. The host can request a read with the same action and target and `editor: {kind: 'read'}`. The plugin serializes that read with saves, publishes the current view and returns the committed snapshot. A read never writes. Both operations use the existing action deadline.
 
+### Bundled Quick notes
+
+The host provides the [Quick notes collection](../quick-notes/spec.md) popover and grants collection access only while the bundled plugin is running and enabled for the title bar. Main checks the renderer sender, running instance and action before forwarding it as `quickNotes/invoke`. Main supplies the storage directory only to the bundled process. API 1 and 2 plugins continue to publish declarative views and receive their existing action payloads. A user override of the `quick-notes` id uses that same declarative API.
+
 ### Slots and display places
 
 21. Each enabled plugin is shown in the slots chosen in its settings (`Display in`). The initial choice is `defaultSlots`. `Display in` offers the manifest `slots`; each change is saved at once (`saveSlots`) and moves the plugin without a restart. Rendering per slot:

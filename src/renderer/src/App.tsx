@@ -69,6 +69,7 @@ import { useTaskLaunches } from './hooks/app/useTaskLaunches'
 import { useWorkspaceHydration } from './hooks/app/useWorkspaceHydration'
 import { type SetNotice, useWorkspaceRuntime } from './hooks/app/useWorkspaceRuntime'
 import { useDesktopDictation } from './hooks/useDesktopDictation'
+import { useDictation } from './hooks/useDictation'
 import { getProjectColor } from './lib/project-avatar'
 import { sessionTaskProgress } from './lib/task-progress'
 import { TEST_ID } from './lib/test-ids'
@@ -103,6 +104,7 @@ function AppContent({
   setNotice: SetNotice
 }): React.JSX.Element {
   const desktopDictation = useDesktopDictation(app)
+  const dictationControl = useDictation({ api: app.dictation })
   const usage = useUsageQuota(app)
   const plugins = usePlugins(app.plugins)
   const appSettings = useAppSettingsDialog()
@@ -455,7 +457,12 @@ function AppContent({
             onConfigure={appSettings.openUsageSettings}
           />
         ) : null}
-        <PluginTitleBar plugins={plugins.plugins} api={app.plugins} />
+        <PluginTitleBar
+          plugins={plugins.plugins}
+          api={app.plugins}
+          dictation={dictationControl}
+          desktopDictation={desktopDictation.control}
+        />
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
       {/* The hairline under the title bar is owned by the content row
@@ -588,6 +595,7 @@ function AppContent({
           chatSurface={
             <ChatWorkspace
               dictation={desktopDictation.control}
+              dictationControl={dictationControl}
               app={app}
               projects={projects}
               chatsByProject={chat.chatsByProject}

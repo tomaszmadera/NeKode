@@ -445,7 +445,18 @@ describe('dictation provider architecture orchestration', () => {
     const results: DictationResult[] = []
     service.onResult((r) => results.push(r))
 
-    return { service, registry, mockAdapter, dictService, state, store, results, directory, client }
+    return {
+      service,
+      registry,
+      mockAdapter,
+      dictService,
+      postProcessor,
+      state,
+      store,
+      results,
+      directory,
+      client,
+    }
   }
 
   it.each(['{', 'null', '[]', '42', '"text"'])(
@@ -1002,5 +1013,43 @@ describe('dictation provider architecture orchestration', () => {
     expect(h.results).toHaveLength(1)
     expect(h.results[0].error).toBe('recording-failure')
     expect(h.results[0].error).not.toBe('auth-failed')
+  })
+
+  it('routes Quick notes takes without project context or external post-processing and cleans up audio', async () => {
+    const h = createTestHarness()
+    h.service.providersSetConfig('elevenlabs', { apiKey: 'my-api-key' })
+    h.service.postProcessingSetSettings({
+      mode: 'external_llm',
+      level: 'full',
+      model: 'openai/gpt-4o-mini',
+      apiKey: 'pp-key',
+    })
+    const transcribeSpy = vi.spyOn(h.mockAdapter, 'transcribe').mockResolvedValueOnce({
+      text: 'Quick note transcript',
+      rawText: 'Quick note transcript',
+      providerId: 'elevenlabs',
+    })
+    const ppSpy = vi.spyOn(h.postProcessor, 'process')
+    const dictSpy = vi.spyOn(h.dictService, 'getEffectiveDictionary')
+
+    const start = h.service.start({ kind: 'quick-notes' }, null)
+    expect(start.sessionId).toBeTruthy()
+    // Competing chat start is rejected while Quick notes session is active
+    expect(h.service.start('chat-alpha', null)).toEqual({ sessionId: null, error: null })
+
+    await h.service.audio(start.sessionId as string, wav())
+
+    expect(transcribeSpy).toHaveBeenCalledOnce()
+    expect(dictSpy).toHaveBeenCalledWith(undefined)
+    expect(ppSpy).not.toHaveBeenCalled()
+    expect(recordings(h.directory)).toEqual([])
+    expect(h.results).toHaveLength(1)
+    expect(h.results[0]).toMatchObject({
+      sessionId: start.sessionId,
+      chatId: '',
+      destination: { kind: 'quick-notes' },
+      outcome: 'success',
+      text: 'Quick note transcript',
+    })
   })
 })

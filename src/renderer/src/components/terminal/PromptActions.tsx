@@ -1,4 +1,4 @@
-import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { DictationDestination, DictationResult } from '@shared/contracts/dictation-contract'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
@@ -19,6 +19,7 @@ export interface PromptInjection {
 
 export interface UnifiedDictationControl {
   state: import('../../lib/dictation/controller').DictationState
+  destination?: DictationDestination | null
   isRecording: boolean
   isTranscribing: boolean
   isBusy: boolean
@@ -112,6 +113,7 @@ export function PromptActions({
     if (res?.outcome !== 'success' || !res.text || res.sessionId === lastResultIdRef.current) {
       return
     }
+    if (res.destination?.kind === 'quick-notes') return
     // The control is shared by every chat prompt: only the addressed chat
     // inserts the take.
     if (chatId !== undefined && res.chatId !== chatId) return
@@ -124,9 +126,12 @@ export function PromptActions({
     onPasteToTerminal(res.text)
   }, [dictationControl?.result, chatId, onPasteToTerminal])
 
+  const isQuickNotesActive = Boolean(
+    dictationControl?.isBusy && dictationControl.destination?.kind === 'quick-notes',
+  )
   // The live microphone meter updates one CSS variable per worklet message, so
   // a ten-hertz level never re-renders the terminal workspace (NEKODE-200).
-  const isRecording = dictationControl?.isRecording ?? false
+  const isRecording = !isQuickNotesActive && (dictationControl?.isRecording ?? false)
   const subscribeLevel = dictationControl?.subscribeLevel
   useEffect(() => {
     if (!isRecording || !subscribeLevel) return
@@ -151,7 +156,7 @@ export function PromptActions({
       activateDesktopDictation()
       return
     }
-    if (!dictationControl) return
+    if (!dictationControl || isQuickNotesActive) return
     if (dictationControl.isRecording) {
       void dictationControl.stop()
     } else if (
@@ -180,16 +185,18 @@ export function PromptActions({
       ? dictation
         ? dictation.disabledReason !== null || dictation.busy
         : true
-      : dictationControl.disabledReason !== null && dictationControl.disabledReason !== undefined
+      : isQuickNotesActive
         ? true
-        : dictationControl.isTranscribing
+        : dictationControl.disabledReason !== null && dictationControl.disabledReason !== undefined
+          ? true
+          : dictationControl.isTranscribing
 
   let buttonLabel = 'Dictation'
   let buttonIcon: React.ReactNode = <Icon.dictation size={14} aria-hidden />
 
   if (isDesktopBypass || (!dictationControl && dictation)) {
     buttonLabel = dictation?.busy ? 'Sending shortcut...' : 'Dictation'
-  } else if (dictationControl) {
+  } else if (dictationControl && !isQuickNotesActive) {
     if (dictationControl.isRecording) {
       buttonLabel =
         (dictationControl.durationSeconds ?? 0) > 0
@@ -223,17 +230,20 @@ export function PromptActions({
         (dictation
           ? 'Send Ctrl + Super / Tap to OpenWhispr. It pastes into the currently focused field.'
           : 'Desktop dictation is available in chat prompts after setup in Settings.'))
-      : (dictationControl?.disabledReason ??
-        (dictationControl
-          ? dictationControl.isRecording
-            ? 'Click to stop recording (or press Esc to cancel).'
-            : 'Click to dictate.'
-          : 'Desktop dictation is available in chat prompts after setup in Settings.'))
+      : isQuickNotesActive
+        ? 'Dictation is active in Quick notes.'
+        : (dictationControl?.disabledReason ??
+          (dictationControl
+            ? dictationControl.isRecording
+              ? 'Click to stop recording (or press Esc to cancel).'
+              : 'Click to dictate.'
+            : 'Desktop dictation is available in chat prompts after setup in Settings.'))
 
   // The control is shared by every chat prompt: a take's error or warning
   // belongs to the chat that recorded it.
   const ownsResult =
-    chatId === undefined || !dictationControl?.result || dictationControl.result.chatId === chatId
+    dictationControl?.result?.destination?.kind !== 'quick-notes' &&
+    (chatId === undefined || !dictationControl?.result || dictationControl.result.chatId === chatId)
   const dictationWarning = ownsResult ? dictationControl?.warning : null
   const activeError = isDesktopBypass
     ? dictation?.error
@@ -256,7 +266,11 @@ export function PromptActions({
       data-testid={TEST_ID.terminalPromptDictation}
       title={buttonTitle}
       disabled={isButtonDisabled}
-      aria-busy={isDesktopBypass ? (dictation?.busy ?? false) : (dictationControl?.isBusy ?? false)}
+      aria-busy={
+        isDesktopBypass
+          ? (dictation?.busy ?? false)
+          : !isQuickNotesActive && (dictationControl?.isBusy ?? false)
+      }
       onClick={handleDictationClick}
     >
       {buttonIcon}
@@ -278,7 +292,12 @@ export function PromptActions({
       onKeyDown={(event) => {
         // Esc cancels capture and aborts in-flight transcription (AC-012),
         // from the action row or the Dictation button.
-        if (event.key === 'Escape' && !isDesktopBypass && dictationControl?.isBusy) {
+        if (
+          event.key === 'Escape' &&
+          !isDesktopBypass &&
+          !isQuickNotesActive &&
+          dictationControl?.isBusy
+        ) {
           event.preventDefault()
           void dictationControl.cancel()
         }

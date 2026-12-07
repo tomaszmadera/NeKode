@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import type { Unsubscribe } from '../ipc-contract'
+import type { QuickNotesAction, QuickNotesResult } from './quick-notes-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
 export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2]
@@ -162,6 +163,8 @@ export interface PluginInfo {
   id: string
   /** Host-issued identity of the running process that published the editor. */
   editorInstanceId?: string
+  /** Host-issued identity of the running bundled Quick notes process. */
+  quickNotesInstanceId?: string
   name: string
   version: string
   description: string | null
@@ -271,6 +274,7 @@ export interface PluginsApi {
     targetId: string,
     editor?: PluginEditorAction,
   ): Promise<PluginEditorValue | undefined>
+  quickNotes(instanceId: string, action: QuickNotesAction): Promise<QuickNotesResult>
   setQuickNotesQuitWarning(atRisk: boolean): Promise<void>
   /** Opens a badge link of the plugin's current view in the default browser. */
   openLink(pluginId: string, href: string): Promise<void>

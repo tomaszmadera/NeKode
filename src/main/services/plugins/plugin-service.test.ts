@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { QUICK_NOTES_DIRECTORY_ENV } from '@shared/contracts/plugins-contract'
+import { QUICK_NOTES_RPC_METHOD } from '@shared/contracts/quick-notes-contract'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLUGIN_MAX_LINE_BYTES } from './plugin-connection'
@@ -53,12 +55,13 @@ let service: PluginService
 let openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>
 
 function create(
-  options: { platform?: NodeJS.Platform; distributions?: string[] } = {},
+  options: { platform?: NodeJS.Platform; distributions?: string[]; quickNotes?: boolean } = {},
 ): PluginService {
   service = new PluginService({
     state,
     userPluginsDir: join(root, 'user'),
-    bundledDirectories: [join(root, 'bundled', 'sample')],
+    bundledDirectories: [join(root, 'bundled', options.quickNotes ? 'quick-notes' : 'sample')],
+    quickNotesDirectory: options.quickNotes ? join(root, 'notes-profile') : undefined,
     safeStorage: fakeSafeStorage,
     host: { name: 'NeKode', version: '9.9.9' },
     openExternal,
@@ -108,6 +111,71 @@ afterEach(() => {
 })
 
 describe('lifecycle', () => {
+  it('authorizes collection actions only for the current visible bundled Quick notes instance', async () => {
+    writeManifest(
+      join(root, 'bundled', 'quick-notes'),
+      manifest({ id: 'quick-notes', apiVersion: 2 }),
+    )
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'quick-notes': { enabled: true } }))
+    create({ quickNotes: true }).startAll()
+    await settle()
+    const child = plugin()
+    const action = { kind: 'list', offset: 0 } as const
+
+    await expect(service.quickNotes('', action)).rejects.toMatchObject({ code: 'conflict' })
+    child.answer('initialize', { apiVersion: 2 })
+    await settle()
+    const instanceId = service.list()[0].quickNotesInstanceId
+    expect(instanceId).toBeTruthy()
+
+    await expect(service.quickNotes('old-instance', action)).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    await expect(
+      service.quickNotes(instanceId ?? '', { ...action, offset: -1 }),
+    ).rejects.toMatchObject({
+      code: 'validation',
+    })
+    expect(child.methods()).not.toContain(QUICK_NOTES_RPC_METHOD)
+
+    const badResult = service.quickNotes(instanceId ?? '', action)
+    expect(child.received.at(-1)).toMatchObject({ method: QUICK_NOTES_RPC_METHOD, params: action })
+    child.answer(QUICK_NOTES_RPC_METHOD, { kind: 'list', notes: [], hasMore: true })
+    await expect(badResult).rejects.toMatchObject({ code: 'protocol' })
+
+    const result = { kind: 'list', notes: [], hasMore: false }
+    const allowed = service.quickNotes(instanceId ?? '', action)
+    child.answer(QUICK_NOTES_RPC_METHOD, result)
+    await expect(allowed).resolves.toEqual(result)
+
+    service.saveSlots('quick-notes', [])
+    await expect(service.quickNotes(instanceId ?? '', action)).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    expect(child.methods().filter((method) => method === QUICK_NOTES_RPC_METHOD)).toHaveLength(2)
+  })
+
+  it('keeps the collection capability and storage directory away from a user override', async () => {
+    const quickNotes = manifest({ id: 'quick-notes', apiVersion: 2 })
+    writeManifest(join(root, 'bundled', 'quick-notes'), quickNotes)
+    writeManifest(join(root, 'user', 'override'), quickNotes)
+    create({ quickNotes: true }).startAll()
+    await service.setEnabled('quick-notes', true)
+    await settle()
+    const child = plugin()
+    child.answer('initialize', { apiVersion: 2 })
+    await settle()
+
+    const [override] = service.list()
+    expect(override).toMatchObject({ source: 'overridesBundled', status: 'running' })
+    expect(override.quickNotesInstanceId).toBeUndefined()
+    expect(child.options.env?.[QUICK_NOTES_DIRECTORY_ENV]).toBeUndefined()
+    await expect(service.quickNotes('', { kind: 'list', offset: 0 })).rejects.toMatchObject({
+      code: 'conflict',
+    })
+    expect(child.methods()).not.toContain(QUICK_NOTES_RPC_METHOD)
+  })
+
   it('negotiates API 2, validates editor actions and binds them to the live instance', async () => {
     writeManifest(join(root, 'bundled', 'sample'), manifest({ apiVersion: 2 }))
     create().startAll()

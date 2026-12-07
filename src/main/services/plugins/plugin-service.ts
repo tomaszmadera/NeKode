@@ -23,6 +23,13 @@ import {
   QUICK_NOTES_DIRECTORY_ENV,
   QUICK_NOTES_PLUGIN_ID,
 } from '@shared/contracts/plugins-contract'
+import {
+  isQuickNotesAction,
+  isQuickNotesResult,
+  QUICK_NOTES_RPC_METHOD,
+  type QuickNotesAction,
+  type QuickNotesResult,
+} from '@shared/contracts/quick-notes-contract'
 import { IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import type { SafeStorageLike } from '../kanban/kanban-service'
@@ -260,6 +267,37 @@ export class PluginService {
       )
     this.updateStored(runtime, (stored) => ({ ...stored, slots: [...new Set(slots)] }))
     this.emit()
+  }
+
+  async quickNotes(instanceId: string, action: QuickNotesAction): Promise<QuickNotesResult> {
+    const channel = IPC_CHANNEL.pluginsQuickNotes
+    const runtime = this.runtimes.get(QUICK_NOTES_PLUGIN_ID)
+    if (
+      !instanceId ||
+      !runtime?.connection ||
+      this.shuttingDown ||
+      this.list().find((plugin) => plugin.id === QUICK_NOTES_PLUGIN_ID)?.quickNotesInstanceId !==
+        instanceId
+    )
+      throw new AppError('conflict', 'Quick notes is no longer available.', channel)
+    if (!isQuickNotesAction(action))
+      throw new AppError('validation', 'The Quick notes action is invalid.', channel)
+    const connection = runtime.connection
+    let result: unknown
+    try {
+      result = await connection.request(QUICK_NOTES_RPC_METHOD, action, PLUGIN_ACTION_DEADLINE_MS)
+    } catch (error) {
+      if (error instanceof PluginRpcError)
+        throw new AppError('adapter', error.rpc.message.slice(0, ACTION_ERROR_MAX), channel)
+      if (error instanceof AppError && error.code === 'timeout')
+        throw new AppError('timeout', 'Quick notes did not finish the action within 60 s.', channel)
+      throw new AppError('protocol', 'Quick notes stopped before finishing the action.', channel)
+    }
+    if (runtime.connection !== connection || runtime.instanceId !== instanceId)
+      throw new AppError('conflict', 'Quick notes restarted before confirming the action.', channel)
+    if (!isQuickNotesResult(action, result))
+      throw new AppError('protocol', 'Quick notes returned an invalid result.', channel)
+    return result
   }
 
   async invokeAction(
@@ -968,6 +1006,7 @@ export class PluginService {
       }
     const running = plugin.status === 'ok' && (enabled || projectEnablement === 'on')
     const shown = running && projectEnablement !== 'off' && projectError === null
+    const displaySlots = storedSlots(stored, plugin)
     return {
       id: plugin.id,
       name: plugin.name,
@@ -984,7 +1023,7 @@ export class PluginService {
       stderrTail: runtime.stderrTail,
       enabled,
       slots: plugin.manifest?.slots ?? [],
-      displaySlots: storedSlots(stored, plugin),
+      displaySlots,
       configSchema: schema,
       config,
       secretsSet,
@@ -994,6 +1033,15 @@ export class PluginService {
       view: shown && runtime.phase === 'running' ? runtime.view : null,
       ...(shown && runtime.phase === 'running' && runtime.view?.editor
         ? { editorInstanceId: runtime.instanceId }
+        : {}),
+      ...(shown &&
+      runtime.phase === 'running' &&
+      runtime.initialized &&
+      plugin.source === 'bundled' &&
+      plugin.id === QUICK_NOTES_PLUGIN_ID &&
+      this.deps.quickNotesDirectory &&
+      displaySlots.includes('titleBar')
+        ? { quickNotesInstanceId: runtime.instanceId }
         : {}),
     }
   }

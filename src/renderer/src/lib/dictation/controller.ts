@@ -1,4 +1,9 @@
-import type { DictationError, DictationResult } from '@shared/contracts/dictation-contract'
+import {
+  type DictationDestination,
+  type DictationError,
+  type DictationResult,
+  dictationDestinationOf,
+} from '@shared/contracts/dictation-contract'
 import type { AppApi } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import { type DictationRecorder, type Recording, RecordingFailure } from './recorder'
@@ -22,6 +27,7 @@ export type DictationState =
 export interface DictationView {
   state: DictationState
   chatId: string | null
+  destination?: DictationDestination | null
   result: DictationResult | null
   orphanedTranscripts?: DictationResult[]
   durationSeconds?: number
@@ -29,7 +35,7 @@ export interface DictationView {
 
 interface Active {
   id: string | null
-  chatId: string
+  destination: DictationDestination
   abort: AbortController
   recorder: Recording | null
 }
@@ -66,14 +72,18 @@ export class DictationController {
     })
   }
 
-  async start(chatId: string, retrySessionId: string | null = null): Promise<void> {
+  async start(
+    target: string | DictationDestination,
+    retrySessionId: string | null = null,
+  ): Promise<void> {
     if (this.starting || this.stopping || this.active || this.disposed) return
     this.starting = true
-    const active: Active = { id: null, chatId, abort: new AbortController(), recorder: null }
+    const destination = dictationDestinationOf(target)
+    const active: Active = { id: null, destination, abort: new AbortController(), recorder: null }
     this.active = active
     this.update({ state: 'preparing', result: null })
     try {
-      const started = await this.api.start(chatId, retrySessionId)
+      const started = await this.api.start(target, retrySessionId)
       active.id = started.sessionId
       if (this.active !== active) {
         if (active.id) await this.api.cancel(active.id).catch(() => undefined)
@@ -258,7 +268,8 @@ export class DictationController {
   private result(active: Active, outcome: DictationResult['outcome']): DictationResult {
     return {
       sessionId: active.id ?? '',
-      chatId: active.chatId,
+      chatId: active.destination.kind === 'chat' ? active.destination.chatId : '',
+      destination: active.destination,
       outcome,
       text: '',
       warning: null,
@@ -277,29 +288,39 @@ export class DictationController {
     active?.abort.abort()
     active?.recorder?.discard()
 
-    // Target loss protection (AC-013):
+    const destination = result.destination ?? active?.destination
+    const isQuickNotes = destination?.kind === 'quick-notes'
+    const delivered = isQuickNotes && !result.destination ? { ...result, destination } : result
+
+    // Target loss protection (AC-013) applies to chat sessions only; Quick notes
+    // results stay routed to Quick notes through popover dismissal and project/chat switches.
     const targetLost =
-      result.outcome === 'success' &&
-      result.text.length > 0 &&
-      ((this.activeChatId !== null && this.activeChatId !== result.chatId) || !this.targetMounted)
+      !isQuickNotes &&
+      delivered.outcome === 'success' &&
+      delivered.text.length > 0 &&
+      ((this.activeChatId !== null && this.activeChatId !== delivered.chatId) ||
+        !this.targetMounted)
 
     if (targetLost) {
-      this.orphanedTranscripts.push(result)
+      this.orphanedTranscripts.push(delivered)
       this.update({ state: 'idle', result: null })
       return
     }
 
     let state: DictationState = 'idle'
-    if (result.outcome === 'failed') state = 'error'
-    else if (result.outcome === 'cancelled') state = 'cancelled'
-    this.update({ state, result })
+    if (delivered.outcome === 'failed') state = 'error'
+    else if (delivered.outcome === 'cancelled') state = 'cancelled'
+    this.update({ state, result: delivered })
   }
 
-  private update(view: Omit<DictationView, 'chatId'>): void {
+  private update(view: Omit<DictationView, 'chatId' | 'destination'>): void {
     const next: DictationView = {
       state: view.state,
-      chatId: this.active?.chatId ?? null,
+      chatId: this.active?.destination.kind === 'chat' ? this.active.destination.chatId : null,
       result: view.result,
+    }
+    if (this.active) {
+      next.destination = this.active.destination
     }
     if (view.durationSeconds !== undefined && view.state === 'recording') {
       next.durationSeconds = view.durationSeconds

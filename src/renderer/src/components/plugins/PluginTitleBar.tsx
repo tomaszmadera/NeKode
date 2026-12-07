@@ -6,10 +6,14 @@ import {
 } from '@shared/contracts/plugins-contract'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
 import { PluginEditorField } from './PluginEditorField'
 import { pluginsInSlot } from './PluginSlots'
 import { PluginViewBody } from './PluginView'
+import { QuickNotesPanel } from './QuickNotesPanel'
 import { usePluginEditor } from './usePluginEditor'
+import { useQuickNotes } from './useQuickNotes'
 import './plugins.css'
 
 /**
@@ -23,9 +27,13 @@ export function titleBarPlugins(plugins: PluginInfo[]): PluginInfo[] {
 export function PluginTitleBar({
   plugins,
   api,
+  dictation,
+  desktopDictation,
 }: {
   plugins: PluginInfo[]
   api: PluginsApi
+  dictation?: UseDictationReturn
+  desktopDictation?: DesktopDictationControl
 }): React.JSX.Element | null {
   const quickNotes = plugins.find(
     (plugin) => plugin.id === QUICK_NOTES_PLUGIN_ID && plugin.source === 'bundled',
@@ -37,7 +45,13 @@ export function PluginTitleBar({
         .map((plugin) => (
           <PluginTitleBarItem key={`${plugin.id}:${plugin.source}`} plugin={plugin} api={api} />
         ))}
-      <PluginTitleBarItem plugin={quickNotes} api={api} quickNotes />
+      <PluginTitleBarItem
+        plugin={quickNotes}
+        api={api}
+        quickNotes
+        dictation={dictation}
+        desktopDictation={desktopDictation}
+      />
     </>
   )
 }
@@ -46,10 +60,14 @@ function PluginTitleBarItem({
   plugin,
   api,
   quickNotes = false,
+  dictation,
+  desktopDictation,
 }: {
   plugin: PluginInfo | undefined
   api: PluginsApi
   quickNotes?: boolean
+  dictation?: UseDictationReturn
+  desktopDictation?: DesktopDictationControl
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ left: 12, top: 46 })
@@ -57,7 +75,16 @@ function PluginTitleBarItem({
   const dialog = useRef<HTMLElement>(null)
   const titleId = useId()
   const shown = plugin?.shown === true && plugin.displaySlots.includes('titleBar')
-  const editor = usePluginEditor(plugin, api)
+  const editor = usePluginEditor(quickNotes ? undefined : plugin, api)
+  const noteInstanceId = shown ? plugin?.quickNotesInstanceId : undefined
+  const notes = useQuickNotes(
+    noteInstanceId,
+    quickNotes && open && shown,
+    api,
+    quickNotes ? dictation : undefined,
+    quickNotes ? desktopDictation : undefined,
+  )
+  const notesAtRisk = notes.atRisk
   const [quitWarningError, setQuitWarningError] = useState(false)
   const summary = plugin?.view?.editor ? undefined : plugin?.view?.summary
   const tone =
@@ -68,18 +95,18 @@ function PluginTitleBarItem({
   useLayoutEffect(() => {
     if (!quickNotes) return
     let active = true
-    void api.setQuickNotesQuitWarning(editor.atRisk).then(
+    void api.setQuickNotesQuitWarning(notesAtRisk).then(
       () => {
         if (active) setQuitWarningError(false)
       },
       () => {
-        if (active) setQuitWarningError(editor.atRisk)
+        if (active) setQuitWarningError(notesAtRisk)
       },
     )
     return () => {
       active = false
     }
-  }, [api, editor.atRisk, quickNotes])
+  }, [api, notesAtRisk, quickNotes])
 
   useEffect(() => {
     if (!shown) setOpen(false)
@@ -146,15 +173,23 @@ function PluginTitleBarItem({
                     ×
                   </button>
                 </header>
-                <PluginViewBody
-                  plugin={plugin}
-                  api={api}
-                  editor={
-                    editor.ready && plugin.view?.editor ? (
-                      <PluginEditorField label={plugin.view.editor.label} draft={editor} />
-                    ) : undefined
-                  }
-                />
+                {quickNotes ? (
+                  <QuickNotesPanel
+                    notes={notes}
+                    ready={Boolean(noteInstanceId)}
+                    error={plugin.error}
+                  />
+                ) : (
+                  <PluginViewBody
+                    plugin={plugin}
+                    api={api}
+                    editor={
+                      editor.ready && plugin.view?.editor ? (
+                        <PluginEditorField label={plugin.view.editor.label} draft={editor} />
+                      ) : undefined
+                    }
+                  />
+                )}
                 {quitWarningError && (
                   <p className="plugin-error" role="alert">
                     Save the draft before closing NeKode.

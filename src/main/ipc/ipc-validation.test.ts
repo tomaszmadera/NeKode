@@ -376,10 +376,22 @@ describe('ipc payload validation', () => {
     )
     const start = channels.get(IPC_CHANNEL.dictationStart)
     if (!start) throw new Error('Missing start channel')
-    for (const payload of [[], ['chat'], ['chat', null, 1], [null, null], ['', null], ['chat', 1]])
+    for (const payload of [
+      [],
+      ['chat'],
+      ['chat', null, 1],
+      [null, null],
+      ['', null],
+      ['chat', 1],
+      [{ kind: 'unknown' }, null],
+      [{ kind: 'quick-notes', extra: true }, null],
+      [{ kind: 'chat', chatId: '' }, null],
+    ])
       expect(() => start.parse(payload)).toThrow(ValidationError)
     start.invoke(start.parse(['chat', null]))
     expect(services.dictation.start).toHaveBeenCalledExactlyOnceWith('chat', null)
+    start.invoke(start.parse([{ kind: 'quick-notes' }, null]))
+    expect(services.dictation.start).toHaveBeenLastCalledWith({ kind: 'quick-notes' }, null)
     const audio = channels.get(IPC_CHANNEL.dictationAudio)
     if (!audio) throw new Error('Missing audio channel')
     for (const payload of [

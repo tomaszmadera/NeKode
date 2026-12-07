@@ -15,6 +15,7 @@ import type {
   AppUpdateLatest,
   ChatInfo,
   CreateDictionaryEntryInput,
+  DictationDestination,
   DictationDictionaryEntry,
   DictationPostProcessingSettings,
   DictationResult,
@@ -76,6 +77,7 @@ export interface AppServices {
     | 'saveConfig'
     | 'saveSlots'
     | 'invokeAction'
+    | 'quickNotes'
     | 'quickNotesQuitWarning'
     | 'setQuickNotesQuitWarning'
     | 'openLink'
@@ -123,7 +125,7 @@ export interface AppServices {
     ): DictationDictionaryEntry[] | Promise<DictationDictionaryEntry[]>
     getSettings(): DictationSettings
     setSettings(settings: DictationSettings): DictationSettings
-    start(chatId: string, retrySessionId: string | null): DictationStart
+    start(target: string | DictationDestination, retrySessionId: string | null): DictationStart
     audio(sessionId: string, wav: ArrayBuffer): Promise<void>
     cancel(sessionId: string): void
     onResult(callback: (result: DictationResult) => void): Unsubscribe

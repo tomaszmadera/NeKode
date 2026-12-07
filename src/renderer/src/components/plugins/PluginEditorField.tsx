@@ -1,12 +1,16 @@
 import { useEffect, useId, useRef } from 'react'
 import type { usePluginEditor } from './usePluginEditor'
 
+type EditorDraft = Omit<ReturnType<typeof usePluginEditor>, 'ready' | 'atRisk'>
+
 export function PluginEditorField({
   label,
   draft,
+  readOnly = false,
 }: {
   label: string
-  draft: ReturnType<typeof usePluginEditor>
+  draft: EditorDraft
+  readOnly?: boolean
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const id = useId()
@@ -34,7 +38,7 @@ export function PluginEditorField({
         ref={field}
         value={draft.text}
         rows={7}
-        readOnly={draft.request === 'save'}
+        readOnly={readOnly || draft.request === 'save'}
         aria-invalid={draft.overLimit || undefined}
         aria-describedby={messageId}
         onChange={(event) => draft.change(event.currentTarget.value)}

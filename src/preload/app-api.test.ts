@@ -239,6 +239,21 @@ describe('preload app api', () => {
     }
     listener({}, result)
     expect(callback).toHaveBeenCalledExactlyOnceWith(result)
+    const quickNotesResult = {
+      sessionId: 'qn-session',
+      chatId: '',
+      destination: { kind: 'quick-notes' as const },
+      outcome: 'success' as const,
+      text: 'quick note text',
+      warning: null,
+      error: null,
+      retryable: false,
+    }
+    listener({}, quickNotesResult)
+    expect(callback).toHaveBeenLastCalledWith(quickNotesResult)
+    // Reject mismatched destination / chatId combinations
+    listener({}, { ...quickNotesResult, chatId: 'chat-1' })
+    expect(callback).toHaveBeenCalledTimes(2)
     unsubscribe()
     expect(ipc.listeners.get(IPC_CHANNEL.dictationResult)?.size).toBe(0)
   })
@@ -322,10 +337,13 @@ describe('preload app api', () => {
       text: 'note',
       revision: 1,
     } as const
+    const notes = { kind: 'list', offset: 50 } as const
     await api.plugins.invokeAction('quick-notes', 'save', 'note', save)
+    await api.plugins.quickNotes(save.instanceId, notes)
     await api.plugins.setQuickNotesQuitWarning(true)
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.pluginsInvokeAction, args: ['quick-notes', 'save', 'note', save] },
+      { channel: IPC_CHANNEL.pluginsQuickNotes, args: [save.instanceId, notes] },
       { channel: IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, args: [true] },
     ])
   })

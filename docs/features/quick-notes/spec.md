@@ -1,76 +1,54 @@
 # Quick notes
 
-Status: Approved for implementation in NEKODE-207, based on the NEKODE-204 draft.
+Status: Delivered (multiple notes and in-app dictation).
 Path: `docs/features/quick-notes/spec.md`.
 
-## Goal
+## Goal and scope
 
-Let someone working in NeKode capture a thought, command or reminder without leaving the current chat, terminal or file tab. A saved note is available the next time they open the app.
+People can capture several independent notes from the Quick notes title-bar popover without leaving the current chat, terminal or file tab. The same delivery includes manual capture and a microphone action that saves each completed dictation as its own note. Notes belong to the local NeKode user profile and are available across projects, including with no project selected.
 
-## Related requirements
-
-- NEKODE-204 drafted the interaction. NEKODE-207 covers delivery and verification on Windows and Linux.
-- [Plugin system](../plugin-system/spec.md) owns plugin discovery, enablement, process lifecycle and title-bar placement.
-
-## Scope
-
-- One plain-text scratchpad per NeKode user profile, shared across every project and available before a project is selected.
-- One bundled `Quick notes` plugin, disabled by default, with the `titleBar` placement. The plugin owns note persistence. NeKode renders its editor.
-- Read, edit, save and clear text in the title-bar popover. To clear a saved note, empty the editor and select `Save`.
-
-## Non-goals
-
-Project or chat notebooks, multiple named notes, search, tags, Markdown preview, attachments, sync, export, automatic clipboard capture and sending notes to agents. An application-wide keyboard shortcut is outside this version.
+- NEKODE-204 drafted the interaction. NEKODE-207 covered the single-note version and verification on Windows and Linux.
+- The [plugin system](../plugin-system/spec.md) owns plugin discovery, enablement, process lifecycle and title-bar placement.
 
 ## Behaviour
 
-1. Enable `Quick notes` in App settings > `Plugins`. The `Quick notes` title-bar button opens a popover without changing the selected project, active tab or terminal session. The title bar shows the plugin name without exposing note text.
-2. The popover has a labelled multiline editor and a `Save` button. Once the editor is ready, it takes focus. Enter adds a line. `Ctrl+Enter` saves when the editor has focus, except while an input method is composing text. `Save` is unavailable while the text equals the last saved value or a save is in flight.
-3. While a save is in flight the editor is read-only. NeKode shows `Saving…` until the result, then `Saved` only after the plugin confirms the committed text. Saving an empty string is valid.
-4. Escape, the close control and a click outside dismiss the popover. Reopening it in the same window restores the draft and its save state. Switching projects preserves the same saved note and draft. An unsaved draft is held for the life of the window, including through a plugin restart or temporary disablement. If closing the window or quitting NeKode could discard a draft or leave a save unconfirmed, include Quick notes in the app's quit confirmation before teardown starts. Keeping the window open preserves the draft. If terminals are also running, the same prompt names both consequences.
-5. After an application restart the editor loads the committed text. The initial committed text is empty. Restarting or disabling and re-enabling the plugin preserves the committed note.
+- Enable the bundled plugin in App settings > `Plugins`. It starts disabled. The title-bar button shows the plugin name and opens the popover without changing the selected project, active tab or terminal session.
+- The popover opens to a list ordered by creation time, newest first. Each row shows the first non-blank line of its plain-text note and a creation date. Selecting a row opens the note for editing. A fresh profile shows an empty list with the capture actions available.
+- `New note` opens a blank draft. `Save` and `Ctrl+Enter` create or update the selected note. Existing notes can be deleted after confirmation. A save, edit or deletion applies to one note. Editing leaves its creation date and position unchanged.
+- Opening the list focuses `New note`. The labelled multiline editor takes focus when it opens. Enter adds a line. During input method composition, `Ctrl+Enter` leaves the composition active. The editor is read-only while a save is in flight and shows `Saving…` until the result. A saved note can have empty text.
+- Each draft belongs to its own note or new-note editor. Closing the popover, moving between notes, switching projects, and restarting or temporarily disabling the plugin preserve drafts in the window. Keep the existing quit warning for any draft or unconfirmed write that could be lost.
+- Escape, the close control and a click outside dismiss the popover. Keeping NeKode open from the quit prompt preserves drafts. When terminals are also running, the same prompt names both consequences.
+- `Dictate note` starts recording. Stopping submits the recording for transcription. A successful non-blank transcript creates one separate note, adds it to the top of the list and opens it for editing when the same popover is still open. The user sees recording, transcription, save and error states. An existing draft remains available.
+- Completing dictation after the popover closes keeps the result in Quick notes. Finishing while another note or a newer draft is selected keeps that selection. New dictation and chat recording share the app's single in-app recording session.
+- When dictation is unavailable, the microphone control explains the reason. Automatic capture uses the configured in-app speech-to-text provider and works independently of chat selection. OpenWhispr Desktop shortcut mode lacks an app-owned completion result, so automatic capture is unavailable in that mode.
 
-## Business rules
+## Storage, authorization and recovery
 
-- The saved text is plain text limited to 16 KiB encoded as UTF-8. Preserve Unicode, line breaks and leading and trailing spaces. Over-limit input remains editable and is rejected as a whole with a message near the editor. Only the exact empty string clears the note.
-- A save replaces the full scratchpad using the revision last seen by the editor. The plugin serializes writes and rejects stale revisions before changing storage. A saved value and its revision are committed together, so restart recovers either the previous record or the new one.
-- While the draft differs from its saved base, incoming views must preserve the draft. An incoming view that confirms the submitted text at a newer revision reconciles an unconfirmed save. If the committed text changed to a different value, preserve the draft and show the conflict. Offer an explicit choice to use the saved text or to save the draft against the latest revision. A further revision change requires another check.
+- Import an existing non-empty single-note record once, preserving its exact text. A missing file or an empty saved text starts with no notes. The original file stays intact through migration. Repeated starts, deletion of the imported note and interrupted migration must never duplicate or resurrect it. On an unreadable or invalid record, show the error and keep the original file.
+- The bundled plugin owns local storage. Use stable note IDs, creation dates and revision checks for edits and deletes. Preserve the existing 16 KiB UTF-8 limit per note, literal text and Unicode. Apply atomic writes and bounded validation. List transfer carries previews and metadata, and loads full text on selection. A plugin that overrides the bundled ID has no access to the store or capture controls.
+- The host supplies the storage directory under the user's profile to the bundled plugin. `notes.json` holds the collection and marks migration complete. The legacy single-note record lives in `note.json`. The renderer receives note data through the typed API and has no path to either file.
+- Preserve over-limit input for editing and show the limit near the editor. When a write fails or the result is unconfirmed, preserve the draft and read the current note before retry. A confirmed match reconciles the previous write. On a conflict, keep the draft and offer to use the saved text or save against the current revision. A stale revision must be checked again before writing.
+- Manual writes require an explicit action. Starting and stopping `Dictate note` authorizes creation of one note from that take. A take stays associated with Quick notes through chat and project changes. Discard canceled or stale results. A repeated result or retry after uncertainty must reconcile the previous creation before allowing a second write.
+- Cancellation, failed transcription and blank results create no note. A non-blank transcript that exceeds the limit or fails to save remains editable as a draft. Prompt before quitting when an outstanding capture or write could lose text. Show confirmation only after the plugin confirms the committed note.
+- Saved note text stays in the profile. A new recording goes only through the user's configured speech-to-text provider, with the existing local or cloud disclosure. Quick notes sends no saved note text or project context to the provider and applies no external transcript post-processing. Audio follows the existing dictation cleanup rules. Keep contents and audio out of logs.
+- Preserve existing plugin API 1 and 2 behavior and normal chat dictation. Keep the Quick notes collection operations on a typed bundled-only boundary with sender, active instance, payload, note ID and revision validation. Keep microphone ownership in NeKode.
 
-## Authorization
+## Acceptance and verification
 
-Only an explicit save from the current `Quick notes` editor can write the note. Main validates the renderer sender, enabled plugin instance, active editor/action and bounded payload. The plugin checks the text and revision at the write boundary. The note stays in the local app profile and is stored as ordinary local text. Its contents stay out of project files, agent input, clipboard automation, logs, status messages and network requests.
+1. Reopen an upgraded profile twice. The original text appears once with Unicode and whitespace intact. Create two notes, edit one and delete one. Verify the list, text and ordering after restart and project switching. Verify an empty legacy record and a failed migration, including retry and recovery.
+2. Switch between two drafts without losing text. Force a stale revision, a failed write and a lost acknowledgement. Check each outcome and the quit warning against the affected note, including after a plugin restart.
+3. Use a configured in-app provider to dictate two notes. Each successful take appears at the top after one save, survives restart and leaves existing notes and drafts intact. Repeat with no project selected and while switching chats and projects. Check canceled, blank, oversized, late and duplicate results, including a failed save that leaves an editable draft.
+4. Verify unavailable control behavior, including the desktop shortcut mode. Exercise normal chat dictation, concurrent start attempts, and an ordinary action in a plugin using API 1 or 2.
 
-## Data / API
+Keep regression tests for migration, revision and retry safety, target routing, and the bundled-only boundary. Use a Windows Electron smoke check with an isolated profile for the popover, restart persistence and target focus. Run a Linux smoke check when requested or when a concrete platform difference puts a changed behavior at risk. Exercise recording and result routing with a local test fixture or provider.
 
-- The plugin stores one versioned record containing text and revision in a dedicated directory under NeKode user data. The host supplies the location when launching the bundled plugin. It must not pass that directory to a user plugin that overrides the bundled ID. The directory is separate from the plugin installation and is independent of every project root.
-- Plugin API 2 adds an optional declarative multiline text editor in the title-bar popover. The editor view carries its committed text, revision and save action. The existing typed renderer-to-main action path carries a validated text and revision for that editor action. The host renders the control and sends the save to the owning plugin, which publishes the resulting committed value. The renderer never receives a filesystem path for the store.
-- The host negotiates the version declared in each manifest. API 1 keeps its existing view schema and action payload, including Docker. Plugin-provided HTML, scripts and arbitrary renderer components remain outside the view contract.
+## Out of scope
 
-## Edge cases and errors
+Project or chat notebooks, titles as separate fields, search, tags, Markdown preview, attachments, sync, export, automatic clipboard capture, sending notes to agents, a global shortcut and a new transcription provider.
 
-- A missing note file starts with an empty note. An unreadable or malformed record shows a load error and prevents saving until loading succeeds. The existing record stays intact.
-- A failed write keeps the last committed version and leaves the draft available for retry. A timeout or process exit before acknowledgement leaves the result unconfirmed. Reconcile against a view produced after the outstanding write has settled, or against the first valid view of the replacement instance, before allowing a subsequent save. Recovery may request a fresh view and never resubmits the write automatically.
-- During startup or a restart the popover reports the plugin state. A reopened editor restores the draft after a valid view arrives. A late view from a stopped instance cannot replace the current editor state.
-- Text resembling Markdown, HTML or a command stays literal. Notes remain available while offline and with local, WSL or SSH projects selected because they use the app profile on the machine running NeKode.
+## Implementation references
 
-## Acceptance criteria
-
-1. Enable the plugin in a profile with no selected project. Open the popover and verify keyboard focus is on the empty editor.
-2. Paste a multiline note with Polish characters, emoji and trailing spaces. Save it with `Ctrl+Enter`, reopen the popover, switch projects and restart NeKode. The same text is present after each action. Clear it with `Save` and verify the empty value after restart.
-3. Enter a draft, close the popover with Escape and reopen it. The draft is still editable and the saved value has not changed. Restart or temporarily disable the plugin and reopen it. The draft survives both. Closing the window with the draft prompts before discarding it, and canceling keeps the draft.
-4. Submit 16 KiB of UTF-8 text and then try submitting 16 KiB plus one byte. The first fits. The second keeps the draft visible, reports the limit and preserves the earlier committed value.
-5. Simulate a disk write failure and a lost acknowledgement. In both cases the editor preserves the draft and never claims `Saved` without confirmation. A late result or retry cannot overwrite a newer revision.
-6. With Docker enabled alongside `Quick notes`, open its popover and invoke an existing action. Its API 1 view and action behavior continue to work.
-
-## Required tests
-
-- Persistence tests using a temporary profile directory. Cover first run, round-trip across a restart, empty saves, Unicode and whitespace, a failed atomic replacement, malformed data and stale writes. Use the record and text rules above as the expected results.
-- Plugin host tests cover version compatibility, accepted editor saves and rejection of forged actions, invalid revisions and oversized payloads at the boundary. Reuse API 1 and Docker tests for the existing behavior.
-- Renderer and quit-gate tests cover focus, `Ctrl+Enter` and IME behavior, draft retention through popover dismissal, plugin disablement and view updates, recovery after a failed save, and cancellation before teardown with a draft or unconfirmed save. Use the user flows above as the expected results.
-- A real Electron smoke run on Windows and Linux exercises the title-bar popover and save/restart, including replacing an existing note. Unit tests alone cannot exercise native window focus and file replacement on both platforms.
-
-## Relevant SDD / ADR
-
-- [Plugin system contract](../plugin-system/spec.md#view-model) and [plugin author guide](../plugin-system/authoring.md#view) define the current declarative UI.
-- [Plugin API version, view and action types](../../../src/shared/contracts/plugins-contract.ts#L9), [main action dispatch](../../../src/main/services/plugins/plugin-service.ts#L252) and [title-bar popover](../../../src/renderer/src/components/plugins/PluginTitleBar.tsx#L49) are the extension points. The existing action carries `actionId` and `targetId`; the current view has no editable field.
-- On acceptance, update the plugin system contract with the new API version and author-facing schema alongside the implementation.
+- The [collection contract](../../../src/shared/contracts/quick-notes-contract.ts) defines the typed actions and response limits. The [note store](../../../plugins/quick-notes/src/note-store.ts) owns the migration and write logic.
+- The [dictation contract](../../../src/shared/contracts/dictation-contract.ts) defines the typed `DictationDestination` (`{ kind: 'quick-notes' }`). The [dictation service](../../../src/main/services/dictation/dictation-service.ts) transcribes Quick notes takes without chat or project context and without external LLM post-processing, and returns `DictationResult` with the owning destination.
+- The app-level [dictation controller](../../../src/renderer/src/lib/dictation/controller.ts) and [dictation hook](../../../src/renderer/src/hooks/useDictation.ts) share one in-app recording session between chat prompts and Quick notes. [Quick notes state](../../../src/renderer/src/components/plugins/useQuickNotes.ts) reconciles one note creation per authorized take and disables automatic capture when [desktop dictation](../openwhispr-dictation/desktop-integration.md) shortcut mode is selected.
+- The [plugin system contract](../plugin-system/spec.md#bundled-quick-notes) describes access to the private boundary. The [plugin author guide](../plugin-system/authoring.md#view) defines the API for other plugins.

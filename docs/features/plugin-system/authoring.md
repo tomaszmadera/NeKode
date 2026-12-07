@@ -120,6 +120,8 @@ One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON
 
 API 2 plugins with the `titleBar` slot can include an `editor` field in `view/update`. For example, `{"id":"note","label":"Note","saveActionId":"save","text":"","revision":0}` declares an empty multiline editor. See the [API 2 contract](spec.md#host-api-version-2) for the action payload, limits and readback after an unconfirmed save. Ordinary item and section actions still use the same payload as API 1.
 
+The host-owned [Quick notes collection](spec.md#bundled-quick-notes) is available exclusively to the bundled plugin. A user plugin with the same id uses the declarative API described here.
+
 ```json
 {
   "summary": { "text": "Example 3", "tone": "ok", "tooltip": "optional" },

@@ -3,7 +3,7 @@
   "name": "Quick notes",
   "version": "1.0.0",
   "apiVersion": 2,
-  "description": "Keeps one local plain-text note available from the title bar.",
+  "description": "Keeps local plain-text notes available from the title bar.",
   "invocation": { "command": "node", "args": ["dist/index.cjs"] },
   "slots": ["titleBar"],
   "defaultSlots": ["titleBar"],

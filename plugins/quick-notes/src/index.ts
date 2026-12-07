@@ -1,27 +1,13 @@
 import { isAbsolute } from 'node:path'
-import {
-  type PluginEditorValue,
-  QUICK_NOTES_DIRECTORY_ENV,
-} from '../../../src/shared/contracts/plugins-contract'
+import { QUICK_NOTES_DIRECTORY_ENV } from '../../../src/shared/contracts/plugins-contract'
+import { QUICK_NOTES_RPC_METHOD } from '../../../src/shared/contracts/quick-notes-contract'
 import { RequestError, StdioRpc } from '../../shared/rpc'
 import { NoteStore } from './note-store'
 
 const API_VERSION = 2
-const EDITOR_ID = 'note'
-const SAVE_ACTION = 'save'
 let store: NoteStore | undefined
 
-function publish(value: PluginEditorValue): PluginEditorValue {
-  rpc.notify('view/update', {
-    view: {
-      sections: [],
-      editor: { id: EDITOR_ID, label: 'Note', saveActionId: SAVE_ACTION, ...value },
-    },
-  })
-  return value
-}
-
-const rpc = new StdioRpc(process.stdin, process.stdout, {
+new StdioRpc(process.stdin, process.stdout, {
   async onRequest(method, params) {
     if (method === 'initialize') {
       if (params.apiVersion !== API_VERSION)
@@ -34,25 +20,11 @@ const rpc = new StdioRpc(process.stdin, process.stdout, {
     }
     if (method === 'shutdown') return {}
     if (!store) throw new RequestError(-32002, 'Quick notes is starting.')
-    if (method !== 'action/invoke') throw new RequestError(-32601, 'Unknown method.')
-    if (params.actionId !== SAVE_ACTION || params.targetId !== EDITOR_ID)
-      throw new RequestError(-32602, 'Unknown editor action.')
-    const editor = params.editor as
-      | { kind?: unknown; text?: unknown; revision?: unknown }
-      | undefined
-    if (editor?.kind === 'read') return publish(store.read())
-    if (editor?.kind === 'save') return publish(store.save(editor.text, editor.revision))
-    throw new RequestError(-32602, 'Invalid editor action.')
+    if (method !== QUICK_NOTES_RPC_METHOD) throw new RequestError(-32601, 'Unknown method.')
+    return store.invoke(params)
   },
   onNotification(method) {
     if (method === 'exit') process.exit(0)
-    if (method === 'initialized' && store) {
-      try {
-        publish(store.read())
-      } catch (error) {
-        rpc.notify('status/error', { message: (error as Error).message })
-      }
-    }
   },
 })
 

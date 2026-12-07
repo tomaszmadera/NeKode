@@ -9,6 +9,7 @@ export function pluginsTestStub(): AppServices['plugins'] {
     saveConfig: vi.fn(),
     saveSlots: vi.fn(),
     invokeAction: vi.fn(async () => undefined),
+    quickNotes: vi.fn(),
     quickNotesQuitWarning: false,
     setQuickNotesQuitWarning: vi.fn(),
     openLink: vi.fn(async () => undefined),

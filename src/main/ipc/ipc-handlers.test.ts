@@ -722,6 +722,38 @@ describe('registered ipc handlers', () => {
     expect(services.chats.list).not.toHaveBeenCalled()
   })
 
+  it('requires a trusted sender and a bounded note action before calling Quick notes', async () => {
+    const { invoke, services } = createHarness()
+    const channel = IPC_CHANNEL.pluginsQuickNotes
+    const instanceId = 'c457fb6e-0993-449c-b74d-351b604f6514'
+    const id = 'a4d8c493-d7c2-42fa-96ad-fad79eb9d72d'
+    const action = { kind: 'update', id, revision: 1, text: 'ą 🐈' }
+    const payload = [instanceId, action]
+    expect(() => invoke(channel, payload, 'https://untrusted.example/')).toThrow(
+      'Rejected untrusted IPC sender.',
+    )
+    expect(() => invoke(channel, payload, 'file:///renderer/index.html', false)).toThrow(
+      'Rejected untrusted IPC sender.',
+    )
+    expect(() => invoke(channel, ['old-instance', action])).toThrow('valid instance ID')
+    for (const invalid of [
+      { ...action, id: '../note.json' },
+      { ...action, revision: 0 },
+      { ...action, text: 'ą'.repeat(8193) },
+      { ...action, extra: true },
+    ])
+      expect(() => invoke(channel, [instanceId, invalid])).toThrow('valid note action')
+    expect(services.plugins.quickNotes).not.toHaveBeenCalled()
+
+    const result = {
+      kind: 'update',
+      note: { id, createdAt: 1, revision: 2, text: action.text },
+    } as const
+    vi.mocked(services.plugins.quickNotes).mockResolvedValueOnce(result)
+    expect(await invoke(channel, payload)).toEqual(result)
+    expect(services.plugins.quickNotes).toHaveBeenCalledExactlyOnceWith(instanceId, action)
+  })
+
   it('rejects untrusted senders on dialog channels before services', () => {
     const { services, invoke } = createHarness()
     expect(() =>

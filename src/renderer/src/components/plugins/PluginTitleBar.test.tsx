@@ -1,5 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { PluginsApi } from '@shared/contracts/plugins-contract'
+import { QUICK_NOTES_PAGE_SIZE, type QuickNote } from '@shared/contracts/quick-notes-contract'
+import type { AppApi } from '@shared/ipc-contract'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import { useDictation } from '../../hooks/useDictation'
+import { encodeWav } from '../../lib/dictation/wav'
 import { PluginTitleBar } from './PluginTitleBar'
 import { ACTION_ERROR_MS } from './PluginView'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
@@ -114,24 +121,41 @@ describe('PluginTitleBar', () => {
   })
 })
 
-function quickNotes(text = '', revision = 0, instanceId = 'running-instance') {
+function quickNotes(instanceId = 'running-instance') {
   return pluginInfo({
     id: 'quick-notes',
     name: 'Quick notes',
-    editorInstanceId: instanceId,
-    view: {
-      sections: [],
-      editor: { id: 'note', label: 'Note', saveActionId: 'save', text, revision },
-    },
+    quickNotesInstanceId: instanceId,
+    view: null,
   })
 }
 
-function openNote() {
+function openNotes() {
   fireEvent.click(screen.getByRole('button', { name: 'Quick notes: Running' }))
+}
+
+function clickNoteButton(name: string | RegExp) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+function field() {
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' })
 }
 
-describe('Quick notes editor', () => {
+const existingNote: QuickNote = {
+  id: '20d854cc-4720-42cc-8a11-e50cfe802d37',
+  text: 'saved',
+  createdAt: 2000,
+  revision: 1,
+}
+
+const noteList = (note: QuickNote) => ({
+  kind: 'list' as const,
+  notes: [{ id: note.id, preview: note.text, revision: note.revision, createdAt: note.createdAt }],
+  hasMore: false,
+})
+
+describe('Plugin API 2 editor', () => {
   it('keeps ordinary actions and notices available alongside an API 2 editor', async () => {
     const view = pluginInfo().view
     const invokeAction = vi.fn().mockResolvedValue(undefined)
@@ -160,7 +184,19 @@ describe('Quick notes editor', () => {
       () => new Promise<{ text: string; revision: number }>((resolve) => (finish = resolve)),
     )
     const api = pluginsApi({ invokeAction })
-    const first = quickNotes('first saved', 10)
+    const first = pluginInfo({
+      editorInstanceId: 'running-instance',
+      view: {
+        sections: [],
+        editor: {
+          id: 'note',
+          label: 'Note',
+          saveActionId: 'save',
+          text: 'first saved',
+          revision: 10,
+        },
+      },
+    })
     const second = {
       ...first,
       view: {
@@ -175,73 +211,604 @@ describe('Quick notes editor', () => {
       },
     }
     const { rerender } = render(<PluginTitleBar api={api} plugins={[first]} />)
-    fireEvent.change(openNote(), { target: { value: 'first draft' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Docker: Running' }))
+    fireEvent.change(field(), { target: { value: 'first draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     rerender(<PluginTitleBar api={api} plugins={[second]} />)
-    const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Other note' })
-    expect(field.value).toBe('second')
+    const replacement = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Other note' })
+    expect(replacement.value).toBe('second')
     await act(async () => finish({ text: 'first draft', revision: 11 }))
-    expect(field.value).toBe('second')
+    expect(replacement.value).toBe('second')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
   })
+})
 
-  it('holds a literal draft through dismissal and disablement, then saves outside IME composition', async () => {
+describe('Quick notes', () => {
+  it('holds separate drafts through dismissal and disablement, then saves outside IME composition', async () => {
     const text = ' Śnieg 🐈\n  <b>  '
-    const invokeAction = vi.fn().mockResolvedValue({ text, revision: 1 })
-    const api = pluginsApi({ invokeAction })
-    const { rerender } = render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
-    const field = openNote()
-    expect(document.activeElement).toBe(field)
-    fireEvent.change(field, { target: { value: text } })
-    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
-    fireEvent.keyDown(field, { key: 'Escape' })
-    expect(openNote().value).toBe(text)
-    rerender(<PluginTitleBar api={api} plugins={[{ ...quickNotes(), shown: false, view: null }]} />)
-    expect(screen.queryByRole('textbox')).toBeNull()
-    rerender(<PluginTitleBar api={api} plugins={[quickNotes('', 0, 'replacement-instance')]} />)
-    const reopened = openNote()
-    expect(reopened.value).toBe(text)
-    fireEvent.keyDown(reopened, { key: 'Enter', ctrlKey: true, isComposing: true })
-    expect(invokeAction).not.toHaveBeenCalled()
-    fireEvent.keyDown(reopened, { key: 'Enter', ctrlKey: true })
-    expect(invokeAction).toHaveBeenCalledExactlyOnceWith('quick-notes', 'save', 'note', {
-      kind: 'save',
-      text,
-      revision: 0,
-      instanceId: 'replacement-instance',
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read') return { kind: 'read', note: existingNote }
+      if (request.kind === 'create')
+        return { kind: 'create', note: { ...existingNote, id: request.id, text: request.text } }
+      throw new Error('Unexpected request')
     })
+    const api = pluginsApi({ quickNotes: action })
+    const { rerender } = render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    openNotes()
+    fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
+    const editing = await screen.findByRole('textbox', { name: 'Note' })
+    expect(document.activeElement).toBe(editing)
+    fireEvent.change(editing, { target: { value: 'Existing draft' } })
+    clickNoteButton('Back to notes')
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: text } })
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    openNotes()
+    clickNoteButton(/Śnieg/)
+    expect(field().value).toBe(text)
+    rerender(<PluginTitleBar api={api} plugins={[{ ...quickNotes(), shown: false }]} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    rerender(<PluginTitleBar api={api} plugins={[quickNotes('replacement-instance')]} />)
+    openNotes()
+    clickNoteButton(/Śnieg/)
+    expect(field().value).toBe(text)
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true, isComposing: true })
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(0)
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
     expect(await screen.findByText('Saved')).toBeTruthy()
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toEqual([
+      ['replacement-instance', { kind: 'create', id: expect.any(String), text }],
+    ])
+    clickNoteButton('Back to notes')
+    clickNoteButton(/^saved/)
+    await waitFor(() => expect(field().value).toBe('Existing draft'))
+    clickNoteButton('Back to notes')
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+    clickNoteButton(/^saved/)
+    await screen.findByRole('textbox', { name: 'Note' })
+    fireEvent.change(field(), { target: { value: 'saved' } })
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
   })
 
   it('reconciles an unconfirmed save by reading and requires an explicit conflict choice', async () => {
-    const invokeAction = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Save timed out'))
-      .mockResolvedValueOnce({ text: 'other text', revision: 2 })
-      .mockResolvedValueOnce({ text: 'draft', revision: 3 })
-    const api = pluginsApi({ invokeAction })
-    render(<PluginTitleBar api={api} plugins={[quickNotes('saved', 1)]} />)
-    const field = openNote()
-    fireEvent.change(field, { target: { value: 'ę'.repeat(8193) } })
+    let committed = existingNote
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(committed)
+      if (request.kind === 'read') return { kind: 'read', note: committed }
+      if (request.kind === 'update') {
+        if (request.revision === 1) {
+          committed = { ...existingNote, text: 'other text', revision: 2 }
+          throw new Error('Save timed out')
+        }
+        committed = { ...committed, text: request.text, revision: request.revision + 1 }
+        return { kind: 'update', note: committed }
+      }
+      throw new Error('Unexpected request')
+    })
+    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    openNotes()
+    fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
+    const editing = await screen.findByRole('textbox', { name: 'Note' })
+    fireEvent.change(editing, { target: { value: 'ę'.repeat(8193) } })
     expect(screen.getByText('The note must fit in 16 KiB of UTF-8 text.')).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
-    fireEvent.change(field, { target: { value: 'draft' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    fireEvent.change(editing, { target: { value: 'draft' } })
+    clickNoteButton('Save')
     fireEvent.click(await screen.findByRole('button', { name: 'Check saved note' }))
     await screen.findByText('The saved note changed. Choose which text to keep.')
-    expect(field.value).toBe('draft')
-    expect(invokeAction).toHaveBeenLastCalledWith('quick-notes', 'save', 'note', {
-      kind: 'read',
-      instanceId: 'running-instance',
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }))
-    expect(invokeAction).toHaveBeenLastCalledWith('quick-notes', 'save', 'note', {
-      kind: 'save',
-      instanceId: 'running-instance',
+    expect(field().value).toBe('draft')
+    clickNoteButton('Save draft')
+    expect(action).toHaveBeenLastCalledWith('running-instance', {
+      kind: 'update',
+      id: existingNote.id,
       text: 'draft',
       revision: 2,
     })
     expect(await screen.findByText('Saved')).toBeTruthy()
+  })
+
+  it.each([false, true])(
+    'shows the saved revision before retrying deletion (has draft: %s)',
+    async (hasDraft) => {
+      let committed = existingNote
+      const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+        if (request.kind === 'list') return noteList(committed)
+        if (request.kind === 'read') return { kind: 'read', note: committed }
+        if (request.kind === 'delete') {
+          if (request.revision === 1) {
+            committed = { ...existingNote, text: 'updated elsewhere', revision: 2 }
+            throw new Error('Review the saved note before trying again.')
+          }
+          return { kind: 'delete', id: request.id }
+        }
+        throw new Error('Unexpected request')
+      })
+      render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+      openNotes()
+      fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
+      const editing = await screen.findByRole('textbox', { name: 'Note' })
+      if (hasDraft) fireEvent.change(editing, { target: { value: 'local draft' } })
+      clickNoteButton('Delete')
+      clickNoteButton('Delete note')
+      fireEvent.click(await screen.findByRole('button', { name: 'Check saved note' }))
+
+      if (hasDraft) {
+        const useSaved = await screen.findByRole('button', { name: 'Use saved text' })
+        expect(field().value).toBe('local draft')
+        expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+        fireEvent.click(useSaved)
+      }
+      await waitFor(() => expect(field().value).toBe('updated elsewhere'))
+      clickNoteButton('Delete')
+      await act(async () => clickNoteButton('Delete note'))
+      expect(action.mock.calls.filter(([, request]) => request.kind === 'delete')).toEqual([
+        ['running-instance', { kind: 'delete', id: existingNote.id, revision: 1 }],
+        ['running-instance', { kind: 'delete', id: existingNote.id, revision: 2 }],
+      ])
+    },
+  )
+
+  it('keeps an empty draft available after a failed creation and a read that confirms no note', async () => {
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return { kind: 'list', notes: [], hasMore: false }
+      if (request.kind === 'read') return { kind: 'read', note: null }
+      if (request.kind === 'create') throw new Error('Cannot save Quick notes.')
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    openNotes()
+    clickNoteButton('New note')
+    clickNoteButton('Save')
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Check saved note' }))
+    const save = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save' })
+    expect(save.disabled).toBe(false)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+
+    clickNoteButton('Back to notes')
+    fireEvent.click(screen.getByText('Untitled note'))
+    expect(field().value).toBe('')
+    await act(async () => clickNoteButton('Save'))
+    const creations = action.mock.calls.flatMap(([, request]) =>
+      request.kind === 'create' ? [request] : [],
+    )
+    expect(creations).toHaveLength(2)
+    expect(creations[1]).toEqual(creations[0])
+  })
+
+  it('continues pagination without gaps after a deletion commits and loses its reply', async () => {
+    const committed: QuickNote[] = Array.from(
+      { length: QUICK_NOTES_PAGE_SIZE + 2 },
+      (_, index) => ({
+        id: '20d854cc-4720-42cc-8a11-' + String(index + 1).padStart(12, '0'),
+        text: 'Note ' + (index + 1),
+        revision: 1,
+        createdAt: 2000,
+      }),
+    )
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        const end = request.offset + QUICK_NOTES_PAGE_SIZE
+        return {
+          kind: 'list',
+          notes: committed
+            .slice(request.offset, end)
+            .map(({ text, ...metadata }) => ({ ...metadata, preview: text })),
+          hasMore: end < committed.length,
+        }
+      }
+      if (request.kind === 'read') {
+        const note = committed.find((entry) => entry.id === request.id)
+        return { kind: 'read', note: note ?? null }
+      }
+      if (request.kind === 'delete') {
+        expect(request.id).toBe(committed[0].id)
+        committed.shift()
+        throw new Error('Delete timed out')
+      }
+      throw new Error('Unexpected request')
+    })
+    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    openNotes()
+    fireEvent.click(await screen.findByText('Note 1'))
+    await screen.findByRole('textbox', { name: 'Note' })
+    clickNoteButton('Delete')
+    clickNoteButton('Delete note')
+    await screen.findByText('Delete timed out')
+
+    clickNoteButton('Back to notes')
+    const loadMore = await screen.findByRole<HTMLButtonElement>('button', { name: 'Load more' })
+    await waitFor(() => expect(loadMore.disabled).toBe(false))
+    fireEvent.click(loadMore)
+    expect(await screen.findByText('Note ' + (QUICK_NOTES_PAGE_SIZE + 2))).toBeTruthy()
+    expect(screen.getByText('Note ' + (QUICK_NOTES_PAGE_SIZE + 1))).toBeTruthy()
+    const savedNotes = within(screen.getByRole('list', { name: 'Saved notes' }))
+    expect(savedNotes.queryByText('Note 1')).toBeNull()
+  })
+
+  it('recognizes a committed creation after a lost reply and clears the quit warning after restart', async () => {
+    let committed: QuickNote | null = null
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list')
+        return committed ? noteList(committed) : { kind: 'list', notes: [], hasMore: false }
+      if (request.kind === 'read') return { kind: 'read', note: committed }
+      if (request.kind === 'create') {
+        committed = { ...existingNote, id: request.id, text: request.text }
+        throw new Error('Save timed out')
+      }
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    const { rerender } = render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    openNotes()
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'New independent note' } })
+    clickNoteButton('Save')
+    await screen.findByText('Save timed out')
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByText('Saved')).toBeNull()
+
+    rerender(<PluginTitleBar api={api} plugins={[quickNotes('replacement-instance')]} />)
+    await screen.findByText('Saved')
+    expect(field().value).toBe('New independent note')
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(1)
+    clickNoteButton('Back to notes')
+    expect(await screen.findByRole('button', { name: /^New independent note/ })).toBeTruthy()
+  })
+})
+
+function dictationHarness() {
+  let listener!: (result: DictationResult) => void
+  let seq = 0
+  const api = {
+    start: vi.fn(async () => ({ sessionId: `session-${++seq}`, error: null })),
+    audio: vi.fn(async () => undefined),
+    cancel: vi.fn(async () => undefined),
+    onResult: vi.fn((callback: (result: DictationResult) => void) => {
+      listener = callback
+      return vi.fn()
+    }),
+  } as unknown as AppApi['dictation']
+  const recording = {
+    discard: vi.fn(),
+    stop: vi.fn(async () => ({
+      wav: encodeWav([new Float32Array(8000).fill(0.2)], 16000).wav,
+      noSpeech: false,
+    })),
+  }
+  const recorder = {
+    start: vi.fn(async () => recording),
+  }
+  const emit = (patch: Partial<DictationResult>) =>
+    listener({
+      sessionId: `session-${seq}`,
+      chatId: '',
+      destination: { kind: 'quick-notes' },
+      outcome: 'success',
+      text: 'Dictated note',
+      warning: null,
+      error: null,
+      retryable: false,
+      ...patch,
+    })
+  return { api, recording, recorder, emit }
+}
+
+function QuickNotesWithDictation({
+  pluginsApi: api,
+  dictationApi,
+  recorder,
+  desktopDictation,
+  plugin = quickNotes(),
+}: {
+  pluginsApi: PluginsApi
+  dictationApi: AppApi['dictation']
+  recorder: {
+    start: (
+      signal: AbortSignal,
+      onFailure: () => void,
+      onLevel?: (level: number) => void,
+    ) => Promise<{
+      stop: () => Promise<{ wav: ArrayBuffer; noSpeech: boolean }>
+      discard: () => void
+    }>
+  }
+  desktopDictation?: DesktopDictationControl
+  plugin?: ReturnType<typeof quickNotes>
+}) {
+  const dictation = useDictation({ api: dictationApi, recorder })
+  return (
+    <PluginTitleBar
+      api={api}
+      plugins={[plugin]}
+      dictation={dictation}
+      desktopDictation={desktopDictation}
+    />
+  )
+}
+
+describe('Quick notes dictation', () => {
+  it('dictates two notes in order, opens each when popover stays open, and manages quit warning', async () => {
+    const h = dictationHarness()
+    const saved: QuickNote[] = []
+    let now = 3000
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        return {
+          kind: 'list',
+          notes: saved.map(({ text, ...meta }) => ({ ...meta, preview: text })),
+          hasMore: false,
+        }
+      }
+      if (request.kind === 'read') {
+        return { kind: 'read', note: saved.find((n) => n.id === request.id) ?? null }
+      }
+      if (request.kind === 'create') {
+        const note: QuickNote = {
+          id: request.id,
+          text: request.text,
+          revision: 1,
+          createdAt: ++now,
+        }
+        saved.unshift(note)
+        return { kind: 'create', note }
+      }
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(
+      <QuickNotesWithDictation
+        pluginsApi={api}
+        dictationApi={h.api}
+        recorder={h.recorder}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    openNotes()
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    expect(h.api.start).toHaveBeenCalledExactlyOnceWith({ kind: 'quick-notes' }, null)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    act(() => h.emit({ text: 'First dictated note' }))
+
+    await waitFor(() => expect(field().value).toBe('First dictated note'))
+    expect(await screen.findByText('Saved')).toBeTruthy()
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+
+    // Duplicate result for the same session is ignored
+    act(() => h.emit({ text: 'First dictated note' }))
+    expect(saved).toHaveLength(1)
+
+    clickNoteButton('Back to notes')
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    act(() => h.emit({ text: 'Second dictated note' }))
+
+    await waitFor(() => expect(field().value).toBe('Second dictated note'))
+    clickNoteButton('Back to notes')
+    const rows = within(screen.getByRole('list', { name: 'Saved notes' })).getAllByRole('button')
+    expect(rows[0].textContent).toContain('Second dictated note')
+    expect(rows[1].textContent).toContain('First dictated note')
+  })
+
+  it('keeps selection when finishing while another draft is open or after popover closes', async () => {
+    const h = dictationHarness()
+    const saved: QuickNote[] = []
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        return {
+          kind: 'list',
+          notes: saved.map(({ text, ...meta }) => ({ ...meta, preview: text })),
+          hasMore: false,
+        }
+      }
+      if (request.kind === 'create') {
+        const note: QuickNote = {
+          id: request.id,
+          text: request.text,
+          revision: 1,
+          createdAt: 4000,
+        }
+        saved.unshift(note)
+        return { kind: 'create', note }
+      }
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(
+      <QuickNotesWithDictation
+        pluginsApi={api}
+        dictationApi={h.api}
+        recorder={h.recorder}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    // 1. Finishing while a newer draft is selected keeps that draft open
+    openNotes()
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'Manual draft' } })
+    act(() => h.emit({ text: 'Background note 1' }))
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(field().value).toBe('Manual draft')
+
+    // 2. Finishing after popover closes keeps the note in Quick notes without reopening
+    clickNoteButton('Back to notes')
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    clickNoteButton('Close Quick notes')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => h.emit({ text: 'Background note 2' }))
+    await waitFor(() => expect(saved).toHaveLength(2))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    openNotes()
+    expect(await screen.findByRole('button', { name: /^Background note 2/ })).toBeTruthy()
+  })
+
+  it('creates no note for cancelled or blank takes and preserves oversized or failed-save transcripts as drafts', async () => {
+    const h = dictationHarness()
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return { kind: 'list', notes: [], hasMore: false }
+      if (request.kind === 'create') throw new Error('Disk full')
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(
+      <QuickNotesWithDictation
+        pluginsApi={api}
+        dictationApi={h.api}
+        recorder={h.recorder}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    openNotes()
+    // Cancelled take discards late result
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Cancel')
+    act(() => h.emit({ text: 'Late cancelled text' }))
+    expect(action.mock.calls.filter(([, r]) => r.kind === 'create')).toHaveLength(0)
+
+    // Blank transcript creates no note
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    act(() => h.emit({ text: '   \n\t  ' }))
+    expect(await screen.findByText('No speech detected.')).toBeTruthy()
+    expect(action.mock.calls.filter(([, r]) => r.kind === 'create')).toHaveLength(0)
+
+    // Oversized transcript (>16 KiB) stays editable as a draft with quit warning
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    const huge = 'a'.repeat(16 * 1024 + 10)
+    act(() => h.emit({ text: huge }))
+    await waitFor(() => expect(field().value).toBe(huge))
+    expect(screen.getByText('The note must fit in 16 KiB of UTF-8 text.')).toBeTruthy()
+    expect(action.mock.calls.filter(([, r]) => r.kind === 'create')).toHaveLength(0)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+
+    // Failed save leaves transcript editable with Check saved note recovery
+    clickNoteButton('Back to notes')
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    act(() => h.emit({ text: 'Will fail to save' }))
+    await waitFor(() => expect(field().value).toBe('Will fail to save'))
+    expect(await screen.findByRole('button', { name: 'Check saved note' })).toBeTruthy()
+  })
+
+  it('explains unavailability in OpenWhispr Desktop shortcut mode and when chat dictation is active', async () => {
+    const h = dictationHarness()
+    const api = pluginsApi({
+      quickNotes: vi.fn(async () => ({ kind: 'list' as const, notes: [], hasMore: false })),
+    })
+    const { rerender } = render(
+      <QuickNotesWithDictation
+        pluginsApi={api}
+        dictationApi={h.api}
+        recorder={h.recorder}
+        desktopDictation={{
+          selected: true,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    openNotes()
+    const dictate = screen.getByRole<HTMLButtonElement>('button', { name: 'Dictate note' })
+    expect(dictate.disabled).toBe(true)
+    expect(screen.getByText(/OpenWhispr Desktop shortcut mode/)).toBeTruthy()
+
+    // When a chat dictation is busy, Quick notes disables Dictate note with a reason
+    rerender(
+      <PluginTitleBar
+        api={api}
+        plugins={[quickNotes()]}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+        dictation={{
+          state: 'recording',
+          chatId: 'chat-1',
+          destination: { kind: 'chat', chatId: 'chat-1' },
+          result: null,
+          durationSeconds: 1,
+          orphanedTranscripts: [],
+          isRecording: true,
+          isTranscribing: false,
+          isBusy: true,
+          error: null,
+          warning: null,
+          rawText: null,
+          text: null,
+          hasModifiedTranscript: false,
+          reverted: false,
+          start: vi.fn(async () => {}),
+          stop: vi.fn(async () => {}),
+          cancel: vi.fn(async () => {}),
+          reset: vi.fn(),
+          revertToRaw: vi.fn(),
+          restoreEdited: vi.fn(),
+          setActiveChatId: vi.fn(),
+          setTargetMounted: vi.fn(),
+          dismissOrphaned: vi.fn(),
+          consumeOrphaned: vi.fn(() => null),
+          subscribeLevel: vi.fn(() => () => undefined),
+          markInserted: vi.fn(),
+          isInserted: vi.fn(() => false),
+        }}
+      />,
+    )
+    openNotes()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Dictate note' }).disabled).toBe(
+      true,
+    )
+    expect(screen.getByText(/chat dictation/)).toBeTruthy()
   })
 })

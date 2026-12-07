@@ -1,7 +1,7 @@
 import type { AppApi, ChatInfo, ProjectInfo } from '@shared/ipc-contract'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useDictation } from '../../hooks/useDictation'
+import { type UseDictationReturn, useDictation } from '../../hooks/useDictation'
 import type { AttentionSettings } from '../../lib/attention-settings'
 import { createChatActivity } from '../../lib/chat-activity'
 import {
@@ -60,6 +60,7 @@ interface SessionRecord {
 
 interface ChatWorkspaceProps {
   dictation?: import('../../hooks/useDesktopDictation').DesktopDictationControl
+  dictationControl?: UseDictationReturn
   app: AppApi
   projects: ProjectInfo[]
   chatsByProject: Record<string, ChatInfo[]>
@@ -157,6 +158,7 @@ function freshRecord(cwd: string): SessionRecord {
 
 export function ChatWorkspace({
   dictation,
+  dictationControl: externalDictationControl,
   app,
   projects,
   chatsByProject,
@@ -190,10 +192,12 @@ export function ChatWorkspace({
   // switching a chat tab must not dispose an in-flight transcription. A
   // result for a chat that is no longer selected becomes a recovered
   // transcript shown in the selected chat's prompt.
-  const dictationControl = useDictation({
+  const fallbackDictationControl = useDictation({
     api: app.dictation,
     chatId: selectedChatId ?? undefined,
+    enabled: !externalDictationControl,
   })
+  const dictationControl = externalDictationControl ?? fallbackDictationControl
   const dictationControlRef = useRef(dictationControl)
   dictationControlRef.current = dictationControl
   const dictationTargetMounted = selectedChatId !== null && sessions[selectedChatId] !== undefined

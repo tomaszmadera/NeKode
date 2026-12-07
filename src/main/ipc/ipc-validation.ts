@@ -12,7 +12,9 @@ import {
   isDesktopDictationSettings,
 } from '@shared/contracts/desktop-dictation-contract'
 import {
+  type DictationDestination,
   type DictationSettings,
+  isDictationDestination,
   isDictationSettings,
   isDictationWav,
 } from '@shared/contracts/dictation-contract'
@@ -48,6 +50,11 @@ import {
   type PluginSlot,
 } from '@shared/contracts/plugins-contract'
 import type { SshProjectInput } from '@shared/contracts/projects-contract'
+import {
+  isQuickNoteId,
+  isQuickNotesAction,
+  type QuickNotesAction,
+} from '@shared/contracts/quick-notes-contract'
 import {
   resumeIdSchema,
   resumeRevisionSchema,
@@ -606,12 +613,20 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       channel: IPC_CHANNEL.dictationStart,
       parse: (payload) => {
         requireArgs(payload, 2, IPC_CHANNEL.dictationStart)
-        assertString(payload[0], 'dictation:start chatId')
-        if (!payload[0]) fail(IPC_CHANNEL.dictationStart, 'requires a chatId')
+        const target = payload[0]
+        if (typeof target === 'string') {
+          if (!target) fail(IPC_CHANNEL.dictationStart, 'requires a chatId')
+        } else if (!isDictationDestination(target)) {
+          fail(IPC_CHANNEL.dictationStart, 'requires a chatId or valid dictation destination')
+        }
         if (payload[1] !== null) assertString(payload[1], 'dictation:start retrySessionId')
         return payload
       },
-      invoke: (args) => services.dictation.start(args[0] as string, args[1] as string | null),
+      invoke: (args) =>
+        services.dictation.start(
+          args[0] as string | DictationDestination,
+          args[1] as string | null,
+        ),
     },
     {
       channel: IPC_CHANNEL.dictationAudio,
@@ -1325,6 +1340,18 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     serviceChannel(IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, ['boolean'], ([atRisk]) =>
       services.plugins.setQuickNotesQuitWarning(atRisk),
     ),
+    {
+      channel: IPC_CHANNEL.pluginsQuickNotes,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsQuickNotes
+        requireArgs(payload, 2, channel)
+        if (!isQuickNoteId(payload[0])) fail(`${channel} instance`, 'must be a valid instance ID')
+        if (!isQuickNotesAction(payload[1]))
+          fail(`${channel} action`, 'must be a valid note action')
+        return payload
+      },
+      invoke: (args) => services.plugins.quickNotes(args[0] as string, args[1] as QuickNotesAction),
+    },
     {
       channel: IPC_CHANNEL.pluginsOpenLink,
       parse: (payload) => {

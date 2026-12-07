@@ -54,9 +54,29 @@ export type DictationError =
   | 'service-unavailable'
   | 'provider-failure'
 
+export type DictationDestination = { kind: 'chat'; chatId: string } | { kind: 'quick-notes' }
+
+export function isDictationDestination(value: unknown): value is DictationDestination {
+  if (!object(value)) return false
+  if (value.kind === 'quick-notes') return Object.keys(value).length === 1
+  return (
+    value.kind === 'chat' &&
+    Object.keys(value).length === 2 &&
+    typeof value.chatId === 'string' &&
+    value.chatId.length > 0
+  )
+}
+
+export function dictationDestinationOf(
+  target: string | DictationDestination,
+): DictationDestination {
+  return typeof target === 'string' ? { kind: 'chat', chatId: target } : target
+}
+
 export interface DictationResult {
   sessionId: string
   chatId: string
+  destination?: DictationDestination
   outcome: 'success' | 'no-speech' | 'failed' | 'cancelled'
   text: string
   rawText?: string
@@ -78,6 +98,11 @@ export function isDictationResult(value: unknown): value is DictationResult {
   return (
     typeof value.sessionId === 'string' &&
     typeof value.chatId === 'string' &&
+    (value.destination === undefined ||
+      (isDictationDestination(value.destination) &&
+        (value.destination.kind === 'quick-notes'
+          ? value.chatId === ''
+          : value.chatId === value.destination.chatId))) &&
     ['success', 'no-speech', 'failed', 'cancelled'].includes(value.outcome as string) &&
     typeof value.text === 'string' &&
     (value.rawText === undefined || typeof value.rawText === 'string') &&

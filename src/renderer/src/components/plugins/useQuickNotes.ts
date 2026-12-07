@@ -1,0 +1,484 @@
+import type { DictationError } from '@shared/contracts/dictation-contract'
+import { isPluginEditorText, type PluginsApi } from '@shared/contracts/plugins-contract'
+import type {
+  QuickNote,
+  QuickNotePreview,
+  QuickNotesAction,
+} from '@shared/contracts/quick-notes-contract'
+import { formatErrorMessage } from '@shared/ipc-error'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
+import { dictationErrorMessage } from '../../lib/dictation/error-message'
+
+export type QuickNotesDictationState =
+  | 'idle'
+  | 'preparing'
+  | 'recording'
+  | 'transcribing'
+  | 'saving'
+
+const DICTATION_ERROR_MESSAGES: Partial<Record<DictationError, string>> = {
+  disabled: 'Enable in-app dictation in Settings before dictating a note.',
+  'no-model': 'Select a speech-to-text model in Settings before dictating a note.',
+  'microphone-unavailable': 'Microphone is unavailable. Check your microphone permissions.',
+  'recording-failure': 'Recording failed. Try again.',
+  'bridge-missing': 'OpenWhispr local bridge is unavailable. Check Settings.',
+  'bridge-invalid': 'OpenWhispr local bridge is invalid. Check Settings.',
+  unreachable: 'Cannot reach the dictation provider. Check Settings and try again.',
+  timeout: 'Dictation timed out. Try again.',
+  'malformed-response': 'The dictation provider returned an invalid response.',
+}
+
+function formatDictationError(error: DictationError, providerId?: string): string {
+  const base = dictationErrorMessage(error, providerId)
+  return base === error ? (DICTATION_ERROR_MESSAGES[error] ?? error) : base
+}
+
+type NoteAction = Exclude<QuickNotesAction, { kind: 'list' }>
+type NoteWrite = Exclude<NoteAction, { kind: 'read' }>
+type Request = { instanceId: string; kind: NoteAction['kind'] }
+
+interface Draft {
+  text: string
+  isNew: boolean
+  base: QuickNote | null
+  latest: QuickNote | null
+  instanceId?: string
+  request?: Request
+  pending?: NoteWrite
+  feedback?: string
+  saved?: boolean
+}
+
+interface NoteList {
+  instanceId: string
+  notes: QuickNotePreview[]
+  hasMore: boolean
+  loading: boolean
+  error?: string
+}
+
+function isDirty(draft: Draft): boolean {
+  return draft.text !== (draft.base?.text ?? '')
+}
+
+function isAtRisk(draft: Draft): boolean {
+  return isDirty(draft) || Boolean(draft.pending)
+}
+
+function newDraft(isNew: boolean, text = ''): Draft {
+  return { isNew, text, base: null, latest: null }
+}
+
+function fromNote(note: QuickNote, instanceId: string, saved?: boolean): Draft {
+  return { isNew: false, text: note.text, base: note, latest: note, instanceId, saved }
+}
+
+function reconcile(draft: Draft, note: QuickNote | null, instanceId: string): Draft {
+  const pending = draft.pending
+  if (pending?.kind === 'delete') {
+    if (!note) return { ...newDraft(false), instanceId }
+    if (!isDirty(draft)) return { ...fromNote(note, instanceId), feedback: draft.feedback }
+  }
+  if (note && pending && pending.kind !== 'delete') {
+    const revision = pending.kind === 'create' ? 1 : pending.revision + 1
+    if (note.text === pending.text && note.revision >= revision)
+      return { ...fromNote(note, instanceId, draft.text === note.text), text: draft.text }
+  }
+  if (note && (!isDirty(draft) || note.text === draft.text) && !pending)
+    return fromNote(note, instanceId, draft.saved && draft.text === note.text)
+  return {
+    ...draft,
+    isNew: draft.isNew && note === null,
+    base: note && draft.base?.text === note.text ? note : draft.base,
+    latest: note,
+    instanceId,
+    pending: undefined,
+    feedback: pending
+      ? (draft.feedback ?? 'The previous change could not be confirmed.')
+      : undefined,
+  }
+}
+
+export function useQuickNotes(
+  instanceId: string | undefined,
+  open: boolean,
+  api: PluginsApi,
+  dictation?: UseDictationReturn,
+  desktopDictation?: DesktopDictationControl,
+) {
+  const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [list, setList] = useState<NoteList | null>(null)
+  const [savingDictationId, setSavingDictationId] = useState<string | null>(null)
+  const [dictationFeedback, setDictationFeedback] = useState<{ status?: string; error?: string }>(
+    {},
+  )
+  const listRequest = useRef<object | null>(null)
+  const inFlight = useRef(new Map<string, Request>())
+  const currentInstance = useRef(instanceId)
+  const popoverSession = useRef(0)
+  const wasOpen = useRef(false)
+  const openRef = useRef(open)
+  const selectedIdRef = useRef(selectedId)
+  const authorizedTake = useRef<{ popoverSession: number } | null>(null)
+  const handledSessions = useRef(new Set<string>())
+
+  useLayoutEffect(() => {
+    currentInstance.current = instanceId
+  }, [instanceId])
+
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current) popoverSession.current += 1
+    wasOpen.current = open
+    openRef.current = open
+    selectedIdRef.current = selectedId
+  }, [open, selectedId])
+
+  const updateDraft = useCallback((id: string, update: (draft: Draft) => Draft | null) => {
+    setDrafts((current) => {
+      const next = new Map(current)
+      const draft = update(current.get(id) ?? newDraft(false))
+      if (draft) next.set(id, draft)
+      else next.delete(id)
+      return next
+    })
+  }, [])
+
+  const loadList = useCallback(
+    async (instance: string, offset = 0) => {
+      const request = {}
+      listRequest.current = request
+      setList((current) => ({
+        instanceId: instance,
+        notes: current?.instanceId === instance ? current.notes : [],
+        hasMore: offset > 0 && current?.instanceId === instance && current.hasMore,
+        loading: true,
+      }))
+      const isCurrent = () =>
+        listRequest.current === request && currentInstance.current === instance
+      try {
+        const result = await api.quickNotes(instance, { kind: 'list', offset })
+        if (result.kind !== 'list') throw new Error('Quick notes did not return the list.')
+        if (isCurrent())
+          setList((current) => ({
+            instanceId: instance,
+            notes: [...(offset ? (current?.notes ?? []) : []), ...result.notes],
+            hasMore: result.hasMore,
+            loading: false,
+          }))
+      } catch (error) {
+        if (isCurrent())
+          setList((current) => ({
+            instanceId: instance,
+            notes: current?.notes ?? [],
+            hasMore: current?.hasMore ?? false,
+            error: formatErrorMessage(error, 'Cannot load Quick notes.'),
+            loading: false,
+          }))
+      }
+    },
+    [api],
+  )
+
+  const run = useCallback(
+    async (
+      instance: string,
+      action: NoteAction,
+      refreshAfterRead = false,
+    ): Promise<'ok' | 'error' | 'stale'> => {
+      const { id } = action
+      if (inFlight.current.get(id)?.instanceId === instance) return 'stale'
+      const request = { instanceId: instance, kind: action.kind }
+      inFlight.current.set(id, request)
+      updateDraft(id, (draft) => ({
+        ...draft,
+        request,
+        ...(action.kind === 'read' ? {} : { pending: action, feedback: undefined, saved: false }),
+      }))
+      const isCurrent = () =>
+        inFlight.current.get(id) === request && currentInstance.current === instance
+      try {
+        const result = await api.quickNotes(instance, action)
+        if (action.kind !== result.kind) throw new Error('Quick notes returned an invalid result.')
+        if (!isCurrent()) return 'stale'
+        if (result.kind === 'delete') {
+          updateDraft(id, () => null)
+          setSelectedId((selected) => (selected === id ? null : selected))
+        } else if (result.kind === 'read') {
+          updateDraft(id, (draft) => reconcile(draft, result.note, instance))
+        } else if (result.kind === 'create' || result.kind === 'update') {
+          updateDraft(id, () => fromNote(result.note, instance, true))
+        }
+        if (result.kind !== 'read' || result.note === null || refreshAfterRead)
+          void loadList(instance)
+        return 'ok'
+      } catch (error) {
+        if (isCurrent()) {
+          updateDraft(id, (draft) => ({
+            ...draft,
+            feedback: formatErrorMessage(error, 'Cannot confirm the change to this note.'),
+          }))
+          if (action.kind !== 'read') void loadList(instance)
+          return 'error'
+        }
+        return 'stale'
+      } finally {
+        if (inFlight.current.get(id) === request) {
+          inFlight.current.delete(id)
+          updateDraft(id, (draft) => {
+            if (draft.request === request) return { ...draft, request: undefined }
+            if (draft.latest || draft.isNew || draft.pending || draft.instanceId) return draft
+            return null
+          })
+        }
+      }
+    },
+    [api, loadList, updateDraft],
+  )
+
+  const selected = open ? selectedId : null
+  const draft = selected ? drafts.get(selected) : undefined
+  const needsLoad = !draft || ((!draft.isNew || draft.pending) && draft.instanceId !== instanceId)
+
+  useEffect(() => {
+    if (!open) setSelectedId(null)
+    if (open && instanceId) void loadList(instanceId)
+  }, [open, instanceId, loadList])
+
+  useEffect(() => {
+    if (selected && instanceId && needsLoad)
+      void run(instanceId, { kind: 'read', id: selected }, true)
+  }, [instanceId, needsLoad, run, selected])
+
+  useEffect(() => {
+    const result = dictation?.result
+    if (result?.destination?.kind !== 'quick-notes') return
+    const take = authorizedTake.current
+    if (!take) return
+    if (result.sessionId && handledSessions.current.has(result.sessionId)) return
+    authorizedTake.current = null
+    if (result.sessionId) handledSessions.current.add(result.sessionId)
+
+    if (result.outcome === 'cancelled') {
+      setDictationFeedback({})
+      return
+    }
+    if (result.outcome === 'no-speech') {
+      setDictationFeedback({ status: 'No speech detected.' })
+      return
+    }
+    if (result.outcome === 'failed') {
+      setDictationFeedback({
+        error: result.error
+          ? formatDictationError(result.error, result.providerId)
+          : 'Dictation failed.',
+      })
+      return
+    }
+    if (result.text.trim().length === 0) {
+      setDictationFeedback({ status: 'No speech detected.' })
+      return
+    }
+
+    const noteId = crypto.randomUUID()
+    const shouldOpen = () =>
+      openRef.current &&
+      popoverSession.current === take.popoverSession &&
+      selectedIdRef.current === null
+
+    if (!isPluginEditorText(result.text)) {
+      updateDraft(noteId, () => ({
+        ...newDraft(true, result.text),
+        feedback: 'The transcript exceeds 16 KiB. Edit it before saving.',
+      }))
+      setDictationFeedback({
+        error: 'The transcript exceeds 16 KiB and was kept as an unsaved draft.',
+      })
+      if (shouldOpen()) setSelectedId(noteId)
+      return
+    }
+
+    const instance = currentInstance.current
+    if (!instance) {
+      updateDraft(noteId, () => ({
+        ...newDraft(true, result.text),
+        feedback: 'Quick notes was unavailable. Save this draft when ready.',
+      }))
+      setDictationFeedback({
+        error: 'Quick notes was unavailable. The transcript was kept as an unsaved draft.',
+      })
+      return
+    }
+
+    updateDraft(noteId, () => newDraft(true, result.text))
+    setSavingDictationId(noteId)
+    setDictationFeedback({})
+    void run(instance, { kind: 'create', id: noteId, text: result.text }).then((outcome) => {
+      setSavingDictationId((current) => (current === noteId ? null : current))
+      if (outcome === 'error') {
+        setDictationFeedback({
+          error: 'Could not save the dictated note. The transcript was kept as a draft.',
+        })
+      }
+      if ((outcome === 'ok' || outcome === 'error') && shouldOpen()) {
+        setSelectedId(noteId)
+      }
+    })
+  }, [dictation?.result, run, updateDraft])
+
+  const isOwnDictation = dictation?.destination?.kind === 'quick-notes'
+  const isOwnDictationBusy = Boolean(dictation?.isBusy && isOwnDictation)
+  const isOtherDictationBusy = Boolean(dictation?.isBusy && !isOwnDictation)
+  const unavailableReason =
+    desktopDictation?.selected === true
+      ? 'Automatic capture is unavailable in OpenWhispr Desktop shortcut mode. Switch to an in-app provider in Settings.'
+      : desktopDictation?.selected === null
+        ? (desktopDictation.disabledReason ?? 'Checking dictation settings…')
+        : !dictation
+          ? 'Dictation is unavailable.'
+          : isOtherDictationBusy
+            ? 'Wait for the active chat dictation to finish.'
+            : null
+  const dictationState: QuickNotesDictationState = savingDictationId
+    ? 'saving'
+    : isOwnDictation && dictation?.state === 'recording'
+      ? 'recording'
+      : isOwnDictation &&
+          (dictation?.state === 'transcribing' || dictation?.state === 'post_processing')
+        ? 'transcribing'
+        : isOwnDictation && dictation?.state === 'preparing'
+          ? 'preparing'
+          : 'idle'
+  const dictationStatus =
+    dictationState === 'recording'
+      ? (dictation?.durationSeconds ?? 0) > 0
+        ? `Recording (${dictation?.durationSeconds}s)…`
+        : 'Recording…'
+      : dictationState === 'preparing'
+        ? 'Starting microphone…'
+        : dictationState === 'transcribing'
+          ? 'Transcribing…'
+          : dictationState === 'saving'
+            ? 'Saving dictated note…'
+            : dictationFeedback.status
+
+  const currentList = list?.instanceId === instanceId ? list : null
+  const notes = currentList?.notes ?? []
+  const visibleIds = new Set(notes.map((note) => note.id))
+  const otherDrafts = [...drafts].filter(
+    ([id, draft]) => (draft.isNew || isAtRisk(draft)) && !visibleIds.has(id),
+  )
+  const request = draft?.request?.instanceId === instanceId ? draft?.request : undefined
+  const available = Boolean(instanceId && draft && (draft.isNew || draft.instanceId === instanceId))
+  const missing = Boolean(draft && available && !draft.isNew && !draft.latest)
+  const overLimit = Boolean(draft && !isPluginEditorText(draft.text))
+  const conflict = Boolean(
+    draft?.latest && isDirty(draft) && draft.latest.text !== draft.base?.text,
+  )
+  const canWrite = Boolean(available && !missing && !request && !draft?.pending)
+  const canSave = Boolean(canWrite && !overLimit && draft && (draft.isNew || isDirty(draft)))
+  const editorRequest: 'read' | 'save' | null =
+    request?.kind === 'read' ? 'read' : request && request.kind !== 'delete' ? 'save' : null
+
+  function startDraft(text = ''): void {
+    const id = crypto.randomUUID()
+    updateDraft(id, () => newDraft(true, text))
+    setSelectedId(id)
+  }
+
+  return {
+    notes,
+    otherDrafts,
+    loading: Boolean(instanceId && (!currentList || currentList.loading)),
+    listError: currentList?.error,
+    hasMore: currentList?.hasMore ?? false,
+    atRisk: [...drafts.values()].some(isAtRisk) || isOwnDictationBusy || savingDictationId !== null,
+    dictation: {
+      state: dictationState,
+      status: dictationStatus,
+      error: dictationState === 'idle' ? dictationFeedback.error : undefined,
+      unavailableReason,
+      start() {
+        if (unavailableReason || dictationState !== 'idle' || !dictation) return
+        authorizedTake.current = { popoverSession: popoverSession.current }
+        setDictationFeedback({})
+        void dictation.start({ kind: 'quick-notes' })
+      },
+      stop() {
+        if (dictationState === 'recording') void dictation?.stop()
+      },
+      cancel() {
+        authorizedTake.current = null
+        setDictationFeedback({})
+        if (isOwnDictationBusy) void dictation?.cancel()
+      },
+    },
+    hasDraft: (id: string) => {
+      const entry = drafts.get(id)
+      return entry !== undefined && isAtRisk(entry)
+    },
+    selected,
+    missing,
+    changing: Boolean(request),
+    waitingForDelete: draft?.pending?.kind === 'delete',
+    canDelete: Boolean(canWrite && draft?.latest && !conflict),
+    canCopy: Boolean(missing && draft && isAtRisk(draft)),
+    readError: request ? undefined : draft?.feedback,
+    editorReady: available && !missing,
+    newNote: () => startDraft(),
+    back: () => setSelectedId(null),
+    select(id: string) {
+      setSelectedId(id)
+      const entry = drafts.get(id)
+      if (instanceId && (!entry?.isNew || entry.pending))
+        void run(instanceId, { kind: 'read', id }, Boolean(entry?.pending))
+    },
+    copyToDraft() {
+      if (selected && draft) {
+        startDraft(draft.text)
+        updateDraft(selected, () => null)
+      }
+    },
+    refresh() {
+      if (instanceId) void loadList(instanceId)
+    },
+    loadMore() {
+      if (instanceId && currentList?.hasMore && !currentList.loading)
+        void loadList(instanceId, notes.length)
+    },
+    deleteNote() {
+      if (instanceId && selected && canWrite && !conflict && draft?.latest)
+        void run(instanceId, { kind: 'delete', id: selected, revision: draft.latest.revision })
+    },
+    editor: {
+      text: draft?.text ?? '',
+      feedback: request?.kind === 'delete' ? 'Deleting…' : draft?.feedback,
+      saved: Boolean(draft?.saved),
+      request: editorRequest,
+      needsRead: Boolean(draft?.pending && (!request || request.kind === 'read')),
+      conflict,
+      overLimit,
+      canSave,
+      change(text: string) {
+        if (selected) updateDraft(selected, (current) => ({ ...current, text, saved: false }))
+      },
+      save(againstLatest = false) {
+        if (!canSave || !instanceId || !selected || !draft || (conflict && !againstLatest)) return
+        const revision = (againstLatest ? draft.latest : draft.base)?.revision
+        if (draft.isNew) void run(instanceId, { kind: 'create', id: selected, text: draft.text })
+        else if (revision !== undefined)
+          void run(instanceId, { kind: 'update', id: selected, text: draft.text, revision })
+      },
+      read() {
+        if (instanceId && selected) void run(instanceId, { kind: 'read', id: selected }, true)
+      },
+      useSaved() {
+        const latest = draft?.latest
+        if (instanceId && selected && latest)
+          updateDraft(selected, () => fromNote(latest, instanceId))
+      },
+    },
+  }
+}

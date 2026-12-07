@@ -15,6 +15,7 @@ import type {
 } from './contracts/desktop-dictation-contract'
 import type {
   CreateDictionaryEntryInput,
+  DictationDestination,
   DictationDictionaryEntry,
   DictationPostProcessingSettings,
   DictationResult,
@@ -71,6 +72,7 @@ export type {
   ConfigFieldType,
   CreateDictionaryEntryInput,
   DictationConnectionState,
+  DictationDestination,
   DictationDictionary,
   DictationDictionaryEntry,
   DictationModelSelection,
@@ -234,6 +236,7 @@ export const IPC_CHANNEL = {
   pluginsSaveSlots: 'plugins:saveSlots',
   pluginsInvokeAction: 'plugins:invokeAction',
   pluginsSetQuickNotesQuitWarning: 'plugins:setQuickNotesQuitWarning',
+  pluginsQuickNotes: 'plugins:quickNotes',
   pluginsOpenLink: 'plugins:openLink',
   pluginsEnvironmentOptions: 'plugins:environmentOptions',
   pluginsInstall: 'plugins:install',
@@ -286,7 +289,10 @@ export interface AppApi {
     dictionaryList(projectId?: string): Promise<DictationDictionaryEntry[]>
     getSettings(): Promise<DictationSettings>
     setSettings(settings: DictationSettings): Promise<DictationSettings>
-    start(chatId: string, retrySessionId: string | null): Promise<DictationStart>
+    start(
+      target: string | DictationDestination,
+      retrySessionId: string | null,
+    ): Promise<DictationStart>
     audio(sessionId: string, wav: ArrayBuffer): Promise<void>
     cancel(sessionId: string): Promise<void>
     onResult(callback: (result: DictationResult) => void): Unsubscribe

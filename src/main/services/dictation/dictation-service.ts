@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
   CreateDictionaryEntryInput,
+  DictationDestination,
   DictationDictionaryEntry,
   DictationError,
   DictationPostProcessingSettings,
@@ -13,7 +14,7 @@ import type {
   SttProviderSummary,
   UpdateDictionaryEntryInput,
 } from '@shared/contracts/dictation-contract'
-import { isDictationWav } from '@shared/contracts/dictation-contract'
+import { dictationDestinationOf, isDictationWav } from '@shared/contracts/dictation-contract'
 import { APP_STATE_KEY, dictationProviderConfigKey } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import type { AppStateService } from '../app-state-service'
@@ -34,6 +35,7 @@ import {
 interface Session {
   id: string
   chatId: string
+  destination: DictationDestination
   providerId: string
   state: 'recording' | 'transcribing'
   settings: DictationSettings
@@ -473,11 +475,14 @@ export class DictationService {
     }
   }
 
-  start(chatId: string, retrySessionId: string | null): DictationStart {
+  start(target: string | DictationDestination, retrySessionId: string | null): DictationStart {
     if (this.closed || this.active) return { sessionId: null, error: null }
+    const destination = dictationDestinationOf(target)
+    const chatId = destination.kind === 'chat' ? destination.chatId : ''
     const previous =
       retrySessionId !== null &&
       this.retry?.id === retrySessionId &&
+      this.retry.destination.kind === destination.kind &&
       this.retry.chatId === chatId &&
       !this.retry.retried
         ? this.retry
@@ -540,6 +545,7 @@ export class DictationService {
     const session: Session = {
       id: randomUUID(),
       chatId,
+      destination,
       providerId: activeProviderId,
       state: 'recording',
       settings: previous?.settings ?? settings,
@@ -588,7 +594,10 @@ export class DictationService {
 
     try {
       const config = this.getDecryptedConfig(activeProviderId)
-      const chatProjectId = this.resolveChatProjectId?.(session.chatId) ?? null
+      const isQuickNotes = session.destination.kind === 'quick-notes'
+      const chatProjectId = isQuickNotes
+        ? null
+        : (this.resolveChatProjectId?.(session.chatId) ?? null)
       const effectiveDict = this.dictionaryService.getEffectiveDictionary(
         chatProjectId ?? undefined,
       )
@@ -640,7 +649,10 @@ export class DictationService {
         let finalWarning =
           [session.warning, transcription.warning].filter(Boolean).join('\n') || null
 
-        if (ppSettings.mode !== 'disabled') {
+        if (
+          ppSettings.mode !== 'disabled' &&
+          !(isQuickNotes && ppSettings.mode === 'external_llm')
+        ) {
           let ppApiKey: string | undefined
           if (ppSettings.hasApiKey) {
             const rawKey = this.state.get(APP_STATE_KEY.dictationPostProcessingApiKey)
@@ -801,6 +813,7 @@ export class DictationService {
     return {
       sessionId: session.id,
       chatId: session.chatId,
+      destination: session.destination,
       outcome,
       error,
       text: '',

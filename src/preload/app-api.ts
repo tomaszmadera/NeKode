@@ -115,6 +115,7 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
           targetId,
           ...(editor ? [editor] : []),
         ),
+      quickNotes: (instanceId, action) => invoke(IPC_CHANNEL.pluginsQuickNotes, instanceId, action),
       setQuickNotesQuitWarning: (atRisk) =>
         invoke<void>(IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, atRisk),
       openLink: (pluginId, href) => invoke<void>(IPC_CHANNEL.pluginsOpenLink, pluginId, href),
@@ -168,8 +169,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       getSettings: () => invoke<DictationSettings>(IPC_CHANNEL.dictationGetSettings),
       setSettings: (settings) =>
         invoke<DictationSettings>(IPC_CHANNEL.dictationSetSettings, settings),
-      start: (chatId, retrySessionId) =>
-        invoke<DictationStart>(IPC_CHANNEL.dictationStart, chatId, retrySessionId),
+      start: (target, retrySessionId) =>
+        invoke<DictationStart>(IPC_CHANNEL.dictationStart, target, retrySessionId),
       audio: (sessionId, wav) => invoke<void>(IPC_CHANNEL.dictationAudio, sessionId, wav),
       cancel: (sessionId) => invoke<void>(IPC_CHANNEL.dictationCancel, sessionId),
       onResult: (callback) => {

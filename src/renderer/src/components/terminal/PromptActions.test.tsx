@@ -275,4 +275,53 @@ describe('terminal actions', () => {
     expect(screen.getByRole('alert').textContent).toBe('Check the provider key.')
     expect(screen.getByRole('status').textContent).toContain('preserved original transcript')
   })
+
+  it('disables chat dictation while Quick notes is dictating and never pastes Quick notes results into chat', () => {
+    const onPasteToTerminal = vi.fn()
+    const start = vi.fn(async () => {})
+    const cancel = vi.fn(async () => {})
+    const activeQuickNotes = control({
+      state: 'recording',
+      destination: { kind: 'quick-notes' },
+      isRecording: true,
+      isBusy: true,
+      start,
+      cancel,
+    })
+    const view = render(
+      <PromptActions
+        onSend={vi.fn()}
+        chatId="chat-1"
+        onPasteToTerminal={onPasteToTerminal}
+        dictationControl={activeQuickNotes}
+      />,
+    )
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Dictation' })
+    expect(button.disabled).toBe(true)
+    expect(button.title).toContain('Quick notes')
+    fireEvent.click(button)
+    expect(start).not.toHaveBeenCalled()
+    fireEvent.keyDown(button, { key: 'Escape' })
+    expect(cancel).not.toHaveBeenCalled()
+
+    view.rerender(
+      <PromptActions
+        onSend={vi.fn()}
+        chatId="chat-1"
+        onPasteToTerminal={onPasteToTerminal}
+        dictationControl={control({
+          result: {
+            ...result,
+            sessionId: 'qn-1',
+            chatId: '',
+            destination: { kind: 'quick-notes' },
+            text: 'Quick note text',
+          },
+          error: 'Quick notes error',
+        })}
+      />,
+    )
+    expect(onPasteToTerminal).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })

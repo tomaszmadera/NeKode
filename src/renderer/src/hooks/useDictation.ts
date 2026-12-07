@@ -1,4 +1,4 @@
-import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { DictationDestination, DictationResult } from '@shared/contracts/dictation-contract'
 import type { AppApi } from '@shared/ipc-contract'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -13,11 +13,13 @@ export interface UseDictationOptions {
   api?: AppApi['dictation']
   recorder?: DictationRecorder
   chatId?: string
+  enabled?: boolean
 }
 
 export interface UseDictationReturn {
   state: DictationState
   chatId: string | null
+  destination: DictationDestination | null
   result: DictationResult | null
   durationSeconds: number
   orphanedTranscripts: DictationResult[]
@@ -30,7 +32,7 @@ export interface UseDictationReturn {
   text: string | null
   hasModifiedTranscript: boolean
   reverted: boolean
-  start: (chatId?: string, retrySessionId?: string | null) => Promise<void>
+  start: (target?: string | DictationDestination, retrySessionId?: string | null) => Promise<void>
   stop: () => Promise<void>
   cancel: () => Promise<void>
   reset: () => void
@@ -49,7 +51,12 @@ export interface UseDictationReturn {
 }
 
 export function useDictation(options?: UseDictationOptions): UseDictationReturn {
-  const [view, setView] = useState<DictationView>({ state: 'idle', chatId: null, result: null })
+  const [view, setView] = useState<DictationView>({
+    state: 'idle',
+    chatId: null,
+    destination: null,
+    result: null,
+  })
   const [reverted, setReverted] = useState(false)
   const controller = useRef<DictationController | null>(null)
   const insertedSessionIds = useRef(new Set<string>())
@@ -61,7 +68,10 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
   const optionsRef = useRef(options)
   optionsRef.current = options
 
+  const enabled = options?.enabled ?? true
+
   useEffect(() => {
+    if (!enabled) return
     const api = options?.api ?? (typeof window !== 'undefined' ? window.app?.dictation : undefined)
     const recorder = options?.recorder ?? microphoneRecorder
     if (!api) return
@@ -93,7 +103,7 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
       }
       controller.current = null
     }
-  }, [options?.api, options?.recorder])
+  }, [enabled, options?.api, options?.recorder])
 
   useEffect(() => {
     if (options?.chatId && controller.current) {
@@ -125,6 +135,7 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
   return {
     state: view.state,
     chatId: view.chatId,
+    destination: view.destination ?? null,
     result: view.result,
     durationSeconds: view.durationSeconds ?? 0,
     orphanedTranscripts: view.orphanedTranscripts ?? [],
@@ -137,9 +148,9 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
     text: activeText,
     hasModifiedTranscript,
     reverted,
-    start: async (chatId?: string, retrySessionId: string | null = null) => {
-      const target = chatId ?? optionsRef.current?.chatId ?? ''
-      await controller.current?.start(target, retrySessionId)
+    start: async (target?: string | DictationDestination, retrySessionId: string | null = null) => {
+      const resolved = target ?? optionsRef.current?.chatId ?? ''
+      await controller.current?.start(resolved, retrySessionId)
     },
     stop: async () => {
       await controller.current?.stop()
