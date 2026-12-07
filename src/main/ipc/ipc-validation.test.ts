@@ -71,6 +71,7 @@ function fakeServices(): AppServices {
       create: () => ({ id: 't1', projectId: 'p1', name: 'n' }),
       createWithAgent: vi.fn(() => ({ id: 't1', projectId: 'p1', name: 'n' })),
       remove: vi.fn(),
+      rename: (chatId: string) => ({ id: chatId, projectId: 'p1', name: 'n' }),
       contextUsage: () => ({}),
     },
     state: { get: vi.fn(() => null), set: vi.fn(), delete: vi.fn() },
@@ -160,6 +161,24 @@ function channelMap() {
 }
 
 describe('ipc payload validation', () => {
+  it('accepts chats:rename with a chat id and a string or null name only', () => {
+    const rename = channelMap().get(IPC_CHANNEL.chatsRename)
+    if (rename === undefined) throw new Error('Missing chats:rename')
+    expect(rename.parse(['t1', 'Login bug'])).toEqual(['t1', 'Login bug'])
+    expect(rename.parse(['t1', null])).toEqual(['t1', null])
+    expect(rename.parse(['t1', ''])).toEqual(['t1', ''])
+    for (const bad of [
+      [],
+      ['t1'],
+      ['', 'x'],
+      [1, 'x'],
+      ['t1', 7],
+      ['t1', undefined],
+      ['t1', 'x', 'extra'],
+    ])
+      expect(() => rename.parse(bad)).toThrow()
+  })
+
   it('strictly validates saved Resume templates, revisions, Test ids and protected storage', () => {
     const map = channelMap()
     const parse = (name: string, args: unknown[]) => {

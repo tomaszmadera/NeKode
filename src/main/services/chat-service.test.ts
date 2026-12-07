@@ -138,6 +138,55 @@ describe('ChatService', () => {
     },
   )
 
+  it('sets, trims, round-trips and clears a manual session name (session-titles)', () => {
+    const { db, projects, chats } = createServices({ chatName: () => 'bash' })
+    const project = projects.add(demoPath)
+    const chat = chats.createNamed(project.id, 'Claude', NAMED_CHANNEL, { taskRef: 'NEKODE-7' })
+    expect(chat.customName).toBeUndefined()
+
+    const renamed = chats.rename(chat.id, '  Login bug  ')
+    expect(renamed).toEqual({ ...chat, customName: 'Login bug' })
+    const reopened = new ChatService({ db, chatName: () => 'zsh' })
+    expect(reopened.get(chat.id)).toEqual(renamed)
+    expect(reopened.list(project.id)).toEqual([renamed])
+
+    expect(chats.rename(chat.id, '   ')).toEqual(chat)
+    expect(chats.rename(chat.id, 'Again').customName).toBe('Again')
+    expect(chats.rename(chat.id, null)).toEqual(chat)
+    expect(chats.get(chat.id)).toEqual(chat)
+  })
+
+  it.each([
+    ['over 120 characters', 'x'.repeat(121)],
+    ['a control character', 'bad\u0007name'],
+    ['a newline', 'two\nlines'],
+  ])('rejects a manual name with %s without writing', (_label, name) => {
+    const { projects, chats } = createServices()
+    const project = projects.add(demoPath)
+    const chat = chats.create(project.id)
+    chats.rename(chat.id, 'Keep')
+    const error = expectAppError(() => chats.rename(chat.id, name), 'validation')
+    expect(error.channel).toBe('chats:rename')
+    expect(chats.get(chat.id)?.customName).toBe('Keep')
+  })
+
+  it('accepts a manual name of exactly 120 characters, counted as code points', () => {
+    const { projects, chats } = createServices()
+    const project = projects.add(demoPath)
+    const chat = chats.create(project.id)
+    expect(chats.rename(chat.id, 'y'.repeat(120)).customName).toBe('y'.repeat(120))
+    const emoji = '\u{1F600}'.repeat(120)
+    expect(chats.rename(chat.id, emoji).customName).toBe(emoji)
+    expectAppError(() => chats.rename(chat.id, `${emoji}x`), 'validation')
+  })
+
+  it('renaming an unknown chat is not_found and creates no row', () => {
+    const { projects, chats } = createServices()
+    const project = projects.add(demoPath)
+    expectAppError(() => chats.rename('missing', 'Name'), 'not_found')
+    expect(chats.list(project.id)).toEqual([])
+  })
+
   it('uses each project shell and preserves the name after the shell setting changes', () => {
     const { db, projects } = createServices()
     const project = projects.add(demoPath)

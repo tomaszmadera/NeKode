@@ -15,6 +15,9 @@ interface ChatState {
   // Attention and activity last for this renderer run and are never persisted.
   chatAttention: Record<string, ChatAttention>
   chatActivity: ReadonlySet<string>
+  // Cleaned OSC 0/2 titles of live chat terminals (spec session-titles
+  // Behaviour 3-6): renderer memory only, never persisted.
+  chatTerminalTitles: Record<string, string>
   taskSnapshots: Record<string, TaskProgressSnapshot>
 }
 
@@ -27,6 +30,8 @@ interface ChatActions {
   setChatAttention: (update: StoreUpdate<ChatState['chatAttention']>) => void
   setChatActivity: (update: StoreUpdate<ChatState['chatActivity']>) => void
   setTaskSnapshots: (update: StoreUpdate<ChatState['taskSnapshots']>) => void
+  /** Stores one chat's cleaned terminal title; an empty title removes it. */
+  setChatTerminalTitle: (chatId: string, title: string) => void
 }
 
 function initialState(): ChatState {
@@ -38,6 +43,7 @@ function initialState(): ChatState {
     liveChatIds: new Set(),
     chatAttention: {},
     chatActivity: new Set(),
+    chatTerminalTitles: {},
     taskSnapshots: {},
   }
 }
@@ -83,11 +89,31 @@ export function createChatStore() {
       set((state) => ({ chatActivity: resolveUpdate(update, state.chatActivity) })),
     setTaskSnapshots: (update) =>
       set((state) => ({ taskSnapshots: resolveUpdate(update, state.taskSnapshots) })),
+    // Unchanged titles return the same state, so navigation does not re-render.
+    setChatTerminalTitle: (chatId, title) =>
+      set((state) => {
+        const current = state.chatTerminalTitles[chatId]
+        if (title.length === 0) {
+          if (current === undefined) return state
+          const next = { ...state.chatTerminalTitles }
+          delete next[chatId]
+          return { chatTerminalTitles: next }
+        }
+        if (current === title) return state
+        return { chatTerminalTitles: { ...state.chatTerminalTitles, [chatId]: title } }
+      }),
   }))
 }
 
 export type ChatStoreApi = ReturnType<typeof createChatStore>
 export const ChatStoreContext = createContext<ChatStoreApi | null>(null)
+
+/** The store itself, for event handlers that read current state once. */
+export function useChatStoreApi(): ChatStoreApi {
+  const store = useContext(ChatStoreContext)
+  if (store === null) throw new Error('useChatStoreApi requires ProjectChatStoresProvider.')
+  return store
+}
 
 export function useChatStore<T>(selector: (state: ChatStore) => T): T {
   const store = useContext(ChatStoreContext)

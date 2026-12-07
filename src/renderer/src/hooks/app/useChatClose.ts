@@ -2,7 +2,8 @@ import type { ChatInfo } from '@shared/ipc-contract'
 import type React from 'react'
 import { useCallback, useState } from 'react'
 import { errorMessage } from '../../lib/app-error-message'
-import { useChatStore } from '../../stores/useChatStore'
+import { resolveChatLabel } from '../../lib/session-title'
+import { useChatStore, useChatStoreApi } from '../../stores/useChatStore'
 import type { WorkspaceRuntime } from './useWorkspaceRuntime'
 
 /** Whether a chat id still exists in any project's chat list. */
@@ -31,6 +32,7 @@ export function useChatClose(
   } = runtime
   const { dropHeldLaunch, setTerminalCwds } = options
   const setSelectedChatId = useChatStore((state) => state.setSelectedChatId)
+  const chatStore = useChatStoreApi()
   // Close-chat control on a chat row (user request 2026-10-04): the row's X
   // requests the close; the confirmation dialog owns the destructive action.
   const [chatToClose, setChatToClose] = useState<{ id: string; name: string } | null>(null)
@@ -133,14 +135,17 @@ export function useChatClose(
       for (const chats of Object.values(chatsByProjectRef.current)) {
         const chat = chats.find((item) => item.id === chatId)
         if (chat !== undefined) {
-          setChatToClose({ id: chat.id, name: chat.name })
+          // The dialog names the chat by its tile label (spec session-titles
+          // Behaviour 11).
+          const terminalTitle = chatStore.getState().chatTerminalTitles[chat.id]
+          setChatToClose({ id: chat.id, name: resolveChatLabel(chat, terminalTitle).label })
           return
         }
       }
       // The chat vanished (a parallel close flow): nothing to confirm.
       setChatToClose(null)
     },
-    [chatsByProjectRef],
+    [chatsByProjectRef, chatStore],
   )
 
   const handleCloseChatConfirmed = useCallback((): void => {

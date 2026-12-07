@@ -6,15 +6,18 @@ import type {
   SessionStatus,
   SessionTaskProgress,
 } from '@shared/ipc-contract'
+import { parseAppErrorPayload } from '@shared/ipc-error'
 import { projectEnvironment, sshEnvironmentTarget } from '@shared/project-environment'
 import type React from 'react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useContextUsage } from '../../hooks/app/useContextUsage'
+import { errorMessage } from '../../lib/app-error-message'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
 import { getProjectColor, getProjectInitials } from '../../lib/project-avatar'
+import { resolveChatLabel } from '../../lib/session-title'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
@@ -22,7 +25,7 @@ import { useSessionTasks } from '../../stores/useSessionTasks'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { NoticeBanner } from './NoticeBanner'
 import { ProjectGitLabel } from './ProjectGitLabel'
-import { SessionTile } from './SessionTile'
+import { SessionTile, type SessionTileRename } from './SessionTile'
 import './LeftNavigation.css'
 
 export type SidebarView = 'projects' | 'sessions'
@@ -51,6 +54,11 @@ export interface LeftNavigationProps {
   onConfigureAgents: (projectId: string) => void
   onOpenInFileExplorer: (projectId: string) => void
   onRequestCloseChat?: (chatId: string) => void
+  /**
+   * Stores a manual session name; null clears it (spec session-titles).
+   * Rejects with the typed IPC error, which the rename editor shows.
+   */
+  onRenameChat?: (chatId: string, name: string | null) => Promise<void>
   onOpenAppSettings?: (options?: { scrollToUpdate?: boolean }) => void
   notice: string | null
   children?: React.ReactNode
@@ -70,13 +78,23 @@ interface NewChatMenuState {
 
 interface SessionMenuState {
   projectId: string
+  chatId: string
   label: string
+  /** Sessions view tiles keep the project actions; project-tree tiles only rename. */
+  flat: boolean
   x: number
   y: number
 }
 
-export function getChatLabel(chat: ChatInfo): string {
-  return chat.taskRef?.trim() || chat.name.replace(/^\[[^\]]+\](?:\s+|$)/, '').trim() || 'Terminal'
+interface RenameState {
+  chatId: string
+  initialValue: string
+  /** Whether the chat had a manual name when editing started. */
+  hadCustomName: boolean
+  error: string | null
+  busy: boolean
+  /** Identifies the save in flight; a result for another save is ignored. */
+  saveToken: number | null
 }
 
 function resolveChatStatus(
@@ -122,6 +140,7 @@ export function LeftNavigation({
   onConfigureAgents,
   onOpenInFileExplorer,
   onRequestCloseChat,
+  onRenameChat,
   onOpenAppSettings,
   notice,
   children,
@@ -137,14 +156,17 @@ export function LeftNavigation({
         selectedProjectId: state.selectedProjectId,
       })),
     )
-  const { chatsByProject, selectedChatId, attention, activity } = useChatStore(
+  const { chatsByProject, selectedChatId, attention, activity, terminalTitles } = useChatStore(
     useShallow((state) => ({
       chatsByProject: state.chatsByProject,
       selectedChatId: state.selectedChatId,
       attention: state.chatAttention,
       activity: state.chatActivity,
+      terminalTitles: state.chatTerminalTitles,
     })),
   )
+  const [renaming, setRenaming] = useState<RenameState | null>(null)
+  const renameSaveTokenRef = useRef(0)
   const sessionTasks = useSessionTasks()
   const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
   // Keep polling while the count is hidden so main can maintain session claims.
@@ -199,6 +221,8 @@ export function LeftNavigation({
       status: SessionStatus
       task?: SessionTaskProgress
       label: string
+      taskHint?: string
+      terminalHint?: string
       projectColor: string
       initials: string
       folderName: string
@@ -223,7 +247,7 @@ export function LeftNavigation({
 
         const task = sessionTasks?.[chat.id]
         const status = resolveChatStatus(chat, sessionStatuses, activity, badgeVisible)
-        const label = getChatLabel(chat)
+        const { label, taskHint, terminalHint } = resolveChatLabel(chat, terminalTitles[chat.id])
 
         list.push({
           project,
@@ -231,6 +255,8 @@ export function LeftNavigation({
           status,
           task,
           label,
+          taskHint,
+          terminalHint,
           projectColor,
           initials,
           folderName,
@@ -253,17 +279,93 @@ export function LeftNavigation({
     attentionBadgeEnabled,
     sessionStatuses,
     sessionTasks,
+    terminalTitles,
   ])
 
-  function openSessionMenu(item: (typeof allSessions)[number], x: number, y: number): void {
+  function openSessionMenu(
+    item: (typeof allSessions)[number],
+    flat: boolean,
+    x: number,
+    y: number,
+  ): void {
     setContextMenu(null)
     setNewChatMenu(null)
     setSessionMenu({
       projectId: item.project.id,
+      chatId: item.chat.id,
       label: item.label,
+      flat,
       x,
       y,
     })
+  }
+
+  // Rename editor (spec session-titles Behaviour 8-9): prefilled with the
+  // manual name, or the current label when none is set.
+  function startRename(chatId: string): void {
+    const item = allSessions.find((session) => session.chat.id === chatId)
+    if (item === undefined) return
+    setRenaming({
+      chatId,
+      initialValue: item.chat.customName ?? item.label,
+      hadCustomName: item.chat.customName !== undefined,
+      error: null,
+      busy: false,
+      saveToken: null,
+    })
+  }
+
+  function renameEditor(item: (typeof allSessions)[number]): SessionTileRename | undefined {
+    if (renaming === null || renaming.chatId !== item.chat.id || onRenameChat === undefined) {
+      return undefined
+    }
+    const current = renaming
+    return {
+      initialValue: current.initialValue,
+      error: current.error,
+      busy: current.busy,
+      onCancel: () => setRenaming(null),
+      onSubmit: (value) => {
+        const trimmed = value.trim()
+        const chatId = item.chat.id
+        // An unchanged value writes nothing (Behaviour 8): the prefilled text,
+        // or a cleared field when no manual name was stored.
+        if (
+          trimmed === current.initialValue.trim() ||
+          (trimmed.length === 0 && !current.hadCustomName)
+        ) {
+          setRenaming(null)
+          return
+        }
+        renameSaveTokenRef.current += 1
+        const saveToken = renameSaveTokenRef.current
+        setRenaming({ ...current, busy: true, error: null, saveToken })
+        // A completion touches only the editor of its own save: the user may
+        // have cancelled, reopened this editor, or opened another tile's
+        // editor while the write was in flight.
+        const settle = (next: (state: RenameState) => RenameState | null): void =>
+          setRenaming((previous) =>
+            previous !== null && previous.saveToken === saveToken ? next(previous) : previous,
+          )
+        onRenameChat(chatId, trimmed.length === 0 ? null : trimmed).then(
+          () => settle(() => null),
+          (error: unknown) => {
+            // A vanished chat closes the editor; other failures keep it open
+            // with the message and the previous label (spec Errors).
+            if (parseAppErrorPayload(error)?.code === 'not_found') {
+              settle(() => null)
+              return
+            }
+            settle((previous) => ({
+              ...previous,
+              busy: false,
+              saveToken: null,
+              error: errorMessage(error, 'Failed to rename the session.'),
+            }))
+          },
+        )
+      },
+    }
   }
 
   function renderSession(item: (typeof allSessions)[number], flat = false): React.JSX.Element {
@@ -275,6 +377,9 @@ export function LeftNavigation({
       <SessionTile
         chat={item.chat}
         label={item.label}
+        taskHint={item.taskHint}
+        terminalHint={item.terminalHint}
+        rename={renameEditor(item)}
         projectName={item.project.name}
         folderName={item.folderName}
         projectColor={item.projectColor}
@@ -291,9 +396,9 @@ export function LeftNavigation({
         onSelect={() => onSelectChat(item.project.id, item.chat.id)}
         onClose={onRequestCloseChat ? () => onRequestCloseChat(item.chat.id) : undefined}
         onOpenContextMenu={
-          flat
+          flat || onRenameChat !== undefined
             ? (x, y) => {
-                openSessionMenu(item, x, y)
+                openSessionMenu(item, flat, x, y)
               }
             : undefined
         }
@@ -983,6 +1088,7 @@ export function LeftNavigation({
           onCreateChat={onCreateChat}
           onCreateAgentChat={onCreateAgentChat}
           onOpenInFileExplorer={onOpenInFileExplorer}
+          onRename={onRenameChat === undefined ? undefined : startRename}
           onClose={() => setSessionMenu(null)}
         />
       ) : null}
@@ -1164,14 +1270,15 @@ function ContextMenuOverlay({
 
 type AgentProfilesPhase = 'loading' | 'ready' | 'error'
 
-/** Loads a project's agent profiles for a menu. */
+/** Loads a project's agent profiles for a menu; a null project loads nothing. */
 function useAgentProfiles(
-  projectId: string,
+  projectId: string | null,
   loadProfiles: (projectId: string) => Promise<AgentProfilesDocument>,
 ): { phase: AgentProfilesPhase; profiles: AgentProfile[] } {
-  const [phase, setPhase] = useState<AgentProfilesPhase>('loading')
+  const [phase, setPhase] = useState<AgentProfilesPhase>(projectId === null ? 'ready' : 'loading')
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   useEffect(() => {
+    if (projectId === null) return
     let active = true
     void loadProfiles(projectId)
       .then((document) => {
@@ -1200,6 +1307,7 @@ function SessionContextMenu({
   onCreateChat,
   onCreateAgentChat,
   onOpenInFileExplorer,
+  onRename,
   onClose,
 }: {
   state: SessionMenuState
@@ -1207,9 +1315,11 @@ function SessionContextMenu({
   onCreateChat: (projectId: string) => Promise<boolean>
   onCreateAgentChat: (projectId: string, profileId: string) => Promise<boolean>
   onOpenInFileExplorer: (projectId: string) => void
+  onRename?: (chatId: string) => void
   onClose: () => void
 }): React.JSX.Element {
-  const { phase, profiles } = useAgentProfiles(state.projectId, loadProfiles)
+  // Project-tree tiles show only Rename, so they load no agent profiles.
+  const { phase, profiles } = useAgentProfiles(state.flat ? state.projectId : null, loadProfiles)
   const menuRef = useRef<HTMLDivElement>(null)
   const firstActionRef = useRef<HTMLButtonElement>(null)
   const position = clampMenuPosition(state.x, state.y, { menuWidth: 200, menuHeight: 220 })
@@ -1267,57 +1377,116 @@ function SessionContextMenu({
         style={position}
         data-testid={TEST_ID.sessionContextMenu}
       >
-        <button
-          ref={firstActionRef}
-          type="button"
-          role="menuitem"
-          className={itemClass}
-          onClick={() => {
-            onClose()
-            onOpenInFileExplorer(state.projectId)
-          }}
-        >
-          Open in file explorer
-        </button>
-        <hr className="my-1 border-edge" />
-        <button
-          type="button"
-          role="menuitem"
-          className={itemClass}
-          onClick={() => {
-            onClose()
-            void onCreateChat(state.projectId)
-          }}
-        >
-          Shell
-        </button>
-        {phase === 'loading' ? (
-          <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">Loading…</p>
+        {onRename !== undefined ? (
+          <button
+            ref={firstActionRef}
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              onClose()
+              onRename(state.chatId)
+            }}
+          >
+            Rename session
+          </button>
         ) : null}
-        {phase === 'error' ? (
-          <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">
-            Failed to load agent profiles.
-          </p>
+        {state.flat ? (
+          <SessionProjectActions
+            state={state}
+            phase={phase}
+            profiles={profiles}
+            itemClass={itemClass}
+            firstActionRef={onRename === undefined ? firstActionRef : undefined}
+            separatorBefore={onRename !== undefined}
+            onCreateChat={onCreateChat}
+            onCreateAgentChat={onCreateAgentChat}
+            onOpenInFileExplorer={onOpenInFileExplorer}
+            onClose={onClose}
+          />
         ) : null}
-        {phase === 'ready'
-          ? profiles.map((profile) => (
-              <button
-                key={profile.id}
-                type="button"
-                role="menuitem"
-                className={itemClass}
-                onClick={() => {
-                  onClose()
-                  void onCreateAgentChat(state.projectId, profile.id)
-                }}
-              >
-                {profile.name}
-              </button>
-            ))
-          : null}
       </div>
     </div>,
     document.body,
+  )
+}
+
+/** Sessions view tile actions on the session's project (left-panel spec). */
+function SessionProjectActions({
+  state,
+  phase,
+  profiles,
+  itemClass,
+  firstActionRef,
+  separatorBefore,
+  onCreateChat,
+  onCreateAgentChat,
+  onOpenInFileExplorer,
+  onClose,
+}: {
+  state: SessionMenuState
+  phase: AgentProfilesPhase
+  profiles: AgentProfile[]
+  itemClass: string
+  firstActionRef?: React.RefObject<HTMLButtonElement | null>
+  separatorBefore: boolean
+  onCreateChat: (projectId: string) => Promise<boolean>
+  onCreateAgentChat: (projectId: string, profileId: string) => Promise<boolean>
+  onOpenInFileExplorer: (projectId: string) => void
+  onClose: () => void
+}): React.JSX.Element {
+  return (
+    <>
+      {separatorBefore ? <hr className="my-1 border-edge" /> : null}
+      <button
+        ref={firstActionRef}
+        type="button"
+        role="menuitem"
+        className={itemClass}
+        onClick={() => {
+          onClose()
+          onOpenInFileExplorer(state.projectId)
+        }}
+      >
+        Open in file explorer
+      </button>
+      <hr className="my-1 border-edge" />
+      <button
+        type="button"
+        role="menuitem"
+        className={itemClass}
+        onClick={() => {
+          onClose()
+          void onCreateChat(state.projectId)
+        }}
+      >
+        Shell
+      </button>
+      {phase === 'loading' ? (
+        <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">Loading…</p>
+      ) : null}
+      {phase === 'error' ? (
+        <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">
+          Failed to load agent profiles.
+        </p>
+      ) : null}
+      {phase === 'ready'
+        ? profiles.map((profile) => (
+            <button
+              key={profile.id}
+              type="button"
+              role="menuitem"
+              className={itemClass}
+              onClick={() => {
+                onClose()
+                void onCreateAgentChat(state.projectId, profile.id)
+              }}
+            >
+              {profile.name}
+            </button>
+          ))
+        : null}
+    </>
   )
 }
 

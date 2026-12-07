@@ -52,6 +52,7 @@ import { ChatWorkspace } from './components/workspace/ChatWorkspace'
 import { useBottomTerminals } from './hooks/app/useBottomTerminals'
 import { useChatChords } from './hooks/app/useChatChords'
 import { useChatClose } from './hooks/app/useChatClose'
+import { useChatRename } from './hooks/app/useChatRename'
 import { useChatSelection } from './hooks/app/useChatSelection'
 import { useChatTerminals } from './hooks/app/useChatTerminals'
 import { useKanbanHome } from './hooks/app/useKanbanHome'
@@ -75,7 +76,7 @@ import { sessionTaskProgress } from './lib/task-progress'
 import { TEST_ID } from './lib/test-ids'
 import { THEMES } from './lib/theme'
 import { AppStoresProvider } from './stores/AppStoresProvider'
-import { useChatStore } from './stores/useChatStore'
+import { useChatStore, useChatStoreApi } from './stores/useChatStore'
 import { useProjectStore } from './stores/useProjectStore'
 import { useSettingsStore, useSettingsStoreApi } from './stores/useSettingsStore'
 import { useTabsStore } from './stores/useTabsStore'
@@ -159,6 +160,7 @@ function AppContent({
       kanbanBindingsError: state.kanbanBindingsError,
     })),
   )
+  const chatStoreApi = useChatStoreApi()
   const chat = useChatStore(
     useShallow((state) => ({
       chatsByProject: state.chatsByProject,
@@ -169,6 +171,7 @@ function AppContent({
       chatAttention: state.chatAttention,
       setChatAttention: state.setChatAttention,
       setChatActivity: state.setChatActivity,
+      setChatTerminalTitle: state.setChatTerminalTitle,
     })),
   )
   const { tabsByProject, markdownViewByKey, updateTabsSession, setMarkdownView } = useTabsStore(
@@ -181,6 +184,7 @@ function AppContent({
   )
 
   const runtime = useWorkspaceRuntime(app, setNotice)
+  const handleRenameChat = useChatRename(app, runtime.applyChatsUpdate)
   const { actions, refreshActions } = useActionsList(app, setNotice)
   const kanban = useKanbanHome(runtime)
   const taskProgress = useTaskProgressObservation(app, setNotice)
@@ -508,6 +512,7 @@ function AppContent({
                 loadAgentProfiles={selection.loadAgentProfiles}
                 onConfigureAgents={projectSettings.openAgentsSettings}
                 onRequestCloseChat={closing.handleRequestCloseChat}
+                onRenameChat={handleRenameChat}
                 onOpenAppSettings={appSettings.openAppSettings}
                 notice={layout.leftOpen && !treeInLeft && !treeInRight ? notice : null}
               >
@@ -608,6 +613,8 @@ function AppContent({
               attention={chat.chatAttention}
               onActivityChange={chat.setChatActivity}
               onAttentionChange={chat.setChatAttention}
+              onTerminalTitleChange={chat.setChatTerminalTitle}
+              terminalTitle={(chatId) => chatStoreApi.getState().chatTerminalTitles[chatId]}
               attentionSettings={settings.attentionSettings}
               terminalCwds={terminals.terminalCwds}
               terminalFontSize={settings.terminalFontSize}

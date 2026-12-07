@@ -1,6 +1,6 @@
 # Session labels and agent badges
 
-Status: Delivered (Kanban and session-name labels, agent badges and WSL project badges in left navigation; approved by the user on 2026-10-18). Amended by [project environment clarity](../project-environment-clarity/spec.md) on 2026-11-08: an SSH project shows an environment badge next to the WSL one.
+Status: Delivered (Kanban and session-name labels, agent badges and WSL project badges in left navigation; approved by the user on 2026-10-18). Amended by [project environment clarity](../project-environment-clarity/spec.md) on 2026-11-08: an SSH project shows an environment badge next to the WSL one. Amended by [session titles](../session-titles/spec.md) (NEKODE-215): a manual session name outranks the Kanban ref, a cleaned terminal title outranks the session-name rule of Behaviour 2, and chat renaming is no longer a non-goal.
 Path: `docs/features/session-labels/spec.md`.
 
 ## Goal
@@ -21,7 +21,7 @@ Left-navigation labels, agent badges, WSL project badges, persisted launch ident
 
 ## Non-goals
 
-Chat renaming controls, detecting agents manually started inside a shell, new agent profile settings, terminal lifecycle changes, new Kanban requests for rendering, and changes to bottom-terminal labels.
+Detecting agents manually started inside a shell, new agent profile settings, terminal lifecycle changes, new Kanban requests for rendering, and changes to bottom-terminal labels.
 
 ## Behaviour
 

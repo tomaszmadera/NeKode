@@ -101,6 +101,7 @@ export class MockTerminal {
   // --- Parser state for the bell/OSC callbacks (chat attention detection) ---
   private bellListeners = new Set<() => void>()
   private oscHandlers = new Map<number, (data: string) => boolean>()
+  private titleListeners = new Set<(title: string) => void>()
   // A tiny VT parser slice over the written stream: ground text, ESC-prefixed
   // sequences and OSC strings. It exists so tests can trust the SAME semantics
   // the production detector relies on: a BEL that the parser reports as a bell
@@ -259,7 +260,22 @@ export class MockTerminal {
     if (handler !== undefined) {
       handler(body)
     }
+    // Real xterm turns OSC 0 and OSC 2 into title changes; OSC 1 (icon name)
+    // never reaches onTitleChange.
+    if (id === 0 || id === 2) {
+      for (const listener of this.titleListeners) listener(body)
+    }
   }
+
+  /** Title changes from OSC 0 / OSC 2 (spec session-titles Behaviour 3). */
+  onTitleChange = vi.fn((listener: (title: string) => void): { dispose(): void } => {
+    this.titleListeners.add(listener)
+    return {
+      dispose: () => {
+        this.titleListeners.delete(listener)
+      },
+    }
+  })
 
   /** Fires after written data has been parsed into the buffer. */
   onWriteParsed = vi.fn((listener: () => void): { dispose(): void } => {

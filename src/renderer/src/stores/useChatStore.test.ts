@@ -1,5 +1,6 @@
 import type { ChatInfo } from '@shared/ipc-contract'
 import { describe, expect, it } from 'vitest'
+import { withCustomName } from '../hooks/app/useChatRename'
 import { createChatStore, mergeFetchedChats } from './useChatStore'
 
 const chat: ChatInfo = { id: 'c1', projectId: 'p1', name: 'First' }
@@ -19,5 +20,33 @@ describe('chat store', () => {
     }))
     expect(store.getState().chatsByProject.p1).toEqual([fetched, created])
     expect(store.getState().chatsByProject.p2[0].id).toBe('other')
+  })
+})
+
+describe('session titles state (spec session-titles)', () => {
+  it('stores terminal titles only on change and removes them when cleared', () => {
+    const store = createChatStore()
+    store.getState().setChatTerminalTitle('c1', 'Fix login bug')
+    const first = store.getState()
+    expect(first.chatTerminalTitles).toEqual({ c1: 'Fix login bug' })
+    store.getState().setChatTerminalTitle('c1', 'Fix login bug')
+    expect(store.getState()).toBe(first)
+    store.getState().setChatTerminalTitle('c1', '')
+    expect(store.getState().chatTerminalTitles).toEqual({})
+    const cleared = store.getState()
+    store.getState().setChatTerminalTitle('c1', '')
+    expect(store.getState()).toBe(cleared)
+  })
+
+  it('applies a confirmed rename while keeping renderer-only fields', () => {
+    const chat: ChatInfo = { id: 'c1', projectId: 'p1', name: '[bash]', status: 'running' }
+    const renamed = withCustomName(chat, {
+      id: 'c1',
+      projectId: 'p1',
+      name: '[bash]',
+      customName: 'Build',
+    })
+    expect(renamed).toEqual({ ...chat, customName: 'Build' })
+    expect(withCustomName(renamed, { id: 'c1', projectId: 'p1', name: '[bash]' })).toEqual(chat)
   })
 })

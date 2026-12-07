@@ -789,6 +789,21 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     // Terminal-exit close flow (spec Behaviour 11): the renderer-driven chat
     // removal; never invoked on application quit.
     serviceChannel(IPC_CHANNEL.chatsRemove, ['string'], (args) => services.chats.remove(args[0])),
+    // Manual session name (spec session-titles): main trims and validates the
+    // value; null clears it.
+    {
+      channel: IPC_CHANNEL.chatsRename,
+      parse: (payload) => {
+        requireArgs(payload, 2, IPC_CHANNEL.chatsRename)
+        assertString(payload[0], `${IPC_CHANNEL.chatsRename} arg[0]`)
+        if ((payload[0] as string).length === 0) {
+          fail(IPC_CHANNEL.chatsRename, 'requires a non-empty chatId')
+        }
+        if (payload[1] !== null) assertString(payload[1], `${IPC_CHANNEL.chatsRename} arg[1]`)
+        return payload
+      },
+      invoke: (args) => services.chats.rename(args[0] as string, args[1] as string | null),
+    },
     serviceChannel(IPC_CHANNEL.chatsContextUsage, [], () => services.chats.contextUsage()),
     serviceChannel(IPC_CHANNEL.stateGet, ['stateKey'], (args) => services.state.get(args[0])),
     serviceChannel(IPC_CHANNEL.stateSet, ['stateKey', 'string'], (args) =>

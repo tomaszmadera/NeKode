@@ -620,6 +620,7 @@ export function createServices(
       remove: (chatId) => {
         agentChats.removeChat(chatId)
       },
+      rename: (chatId, name) => chats.rename(chatId, name),
       contextUsage: () => contextUsage.usage(),
     },
     state: {

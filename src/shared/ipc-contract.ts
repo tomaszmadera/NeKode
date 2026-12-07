@@ -163,6 +163,8 @@ export const IPC_CHANNEL = {
   /** Creates a chat with one agent profile running in its terminal. */
   chatsCreateWithAgent: 'chats:createWithAgent',
   chatsRemove: 'chats:remove',
+  /** Sets or clears a chat's manual session name (spec session-titles). */
+  chatsRename: 'chats:rename',
   /** Current context tokens per agent chat (left-panel session tiles). */
   chatsContextUsage: 'chats:contextUsage',
   stateGet: 'state:get',
@@ -361,6 +363,12 @@ export interface AppApi {
      * Application quit never goes through this path.
      */
     remove(chatId: string): Promise<void>
+    /**
+     * Sets the manual session name (spec session-titles Behaviour 8-10);
+     * null or a blank name clears it. Rejects with a typed `validation`,
+     * `not_found` or `sqlite` error.
+     */
+    rename(chatId: string, name: string | null): Promise<ChatInfo>
     /**
      * Context tokens currently in use per agent chat (spec left-panel
      * Behaviour): read from the agent CLI's own transcript, keyed by chat id.

@@ -313,6 +313,16 @@ export const MIGRATIONS: readonly Migration[] = [
       `)
     },
   },
+  {
+    // Session titles (NEKODE-215): optional user-given session name. Existing
+    // rows keep NULL, so no stored chat is renamed by the migration.
+    version: 12,
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE chats ADD COLUMN custom_name TEXT CHECK (custom_name IS NULL OR length(trim(custom_name)) > 0);
+      `)
+    },
+  },
 ]
 
 export function assertValidMigrations(migrations: readonly Migration[]): void {

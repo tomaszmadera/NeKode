@@ -207,6 +207,8 @@ export interface AppServices {
     createWithAgent(projectId: string, profileId: string): ChatInfo | Promise<ChatInfo>
     /** Removes one chat row (terminal-exit close flow, spec Behaviour 11). */
     remove(chatId: string): void
+    /** Sets or clears the manual session name (spec session-titles). */
+    rename(chatId: string, name: string | null): ChatInfo
     /**
      * Context tokens in use per agent chat, read from the agent's transcript
      * (spec left-panel Behaviour). Chats with no readable transcript are

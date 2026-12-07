@@ -55,6 +55,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [quick-notes](quick-notes/spec.md) | Quick notes | Delivered (multiple notes and in-app dictation) |
 | [renderer-interaction-correctness](renderer-interaction-correctness/spec.md) | Renderer interaction correctness | Not delivered |
 | [session-labels](session-labels/spec.md) | Session labels and agent badges | Delivered |
+| [session-titles](session-titles/spec.md) | Session titles: terminal title and manual rename | Delivered (NEKODE-215) |
 | [ssh-projects](ssh-projects/spec.md) | SSH projects: opening a project on a remote host | Delivered (registration, terminals, agent launches, remote files, read-only Git and typed errors; transport ADR: [ssh-project-transport](../architecture/ssh-project-transport.md)) |
 | [task-progress-adapters](task-progress-adapters/spec.md) | Step progress przez adaptery | Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192) |
 | [terminal-font-settings](terminal-font-settings/spec.md) | Terminal font settings | Delivered |

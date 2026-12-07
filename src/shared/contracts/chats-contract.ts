@@ -26,5 +26,7 @@ export interface ChatInfo extends ChatLaunchIdentity {
   id: string
   projectId: string
   name: string
+  /** User-given session name (spec session-titles); outranks every other label. */
+  customName?: string
   status?: SessionStatus
 }

@@ -14,6 +14,7 @@ import { isNewChatChord } from '../../lib/new-chat-chord'
 import { createOsc99Attention } from '../../lib/osc99-attention'
 import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
 import { writeSubmitLine } from '../../lib/pty-submit'
+import { cleanTerminalTitle } from '../../lib/session-title'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -118,6 +119,12 @@ interface ChatTerminalProps {
   /** Delivered input to THIS chat's PTY (attention spec Behaviour 6 / AC6). */
   onInputDelivered?: () => void
   onReady?: () => void
+  /**
+   * Terminal title (spec session-titles Behaviour 3-5): OSC 0/2 titles,
+   * cleaned, reported only when the cleaned value changes; an empty string
+   * clears the title. Passive: the stream is never consumed or rewritten.
+   */
+  onTitleChange?: (title: string) => void
   /** Optional chat-only observer, registered for this exact stream subscription. */
   registerActivity?: (chatId: string) => ActivitySession
 }
@@ -173,6 +180,7 @@ export function ChatTerminal({
   onAttention,
   onInputDelivered,
   onReady,
+  onTitleChange,
   registerActivity,
   injected = null,
   onInjected,
@@ -225,6 +233,7 @@ export function ChatTerminal({
   const onAttentionRef = useRef(onAttention)
   const onInputDeliveredRef = useRef(onInputDelivered)
   const onReadyRef = useRef(onReady)
+  const onTitleChangeRef = useRef(onTitleChange)
   const registerActivityRef = useRef(registerActivity)
   const terminalCtrlVPasteRef = useRef(terminalCtrlVPaste)
   // Read inside the mount effect. A change does not respawn; the host remounts.
@@ -246,6 +255,7 @@ export function ChatTerminal({
   onAttentionRef.current = onAttention
   onInputDeliveredRef.current = onInputDelivered
   onReadyRef.current = onReady
+  onTitleChangeRef.current = onTitleChange
   registerActivityRef.current = registerActivity
   terminalCtrlVPasteRef.current = terminalCtrlVPaste
   suppressSpawnRef.current = suppressSpawn
@@ -348,6 +358,18 @@ export function ChatTerminal({
     // escape sequence (spec AC2), and delivers OSC 9 strings with their
     // message text for the tooltip. The subscriptions are passive — the data
     // path above stays untouched and never observes or rewrites these bytes.
+    // --- Terminal title (spec session-titles Behaviour 3-5) -----------------
+    // xterm reports OSC 0 and OSC 2 titles here (OSC 1, the icon name, never
+    // reaches it). Spinner frames clean to the same title, so the host hears
+    // only real changes.
+    let lastTitle: string | null = null
+    const titleSubscription = terminal.onTitleChange((rawTitle) => {
+      const title = cleanTerminalTitle(rawTitle)
+      if (title === lastTitle) return
+      lastTitle = title
+      onTitleChangeRef.current?.(title)
+    })
+
     const unsubscribeBell = terminal.onBell(() => {
       onAttentionRef.current?.({ message: null })
     })
@@ -776,6 +798,10 @@ export function ChatTerminal({
       cleanupResize()
       unsubscribeData()
       unsubscribeExit()
+      titleSubscription.dispose()
+      // The title belongs to this terminal view (spec session-titles
+      // Behaviour 6): exit, retry or eviction clears it.
+      if (lastTitle !== null && lastTitle.length > 0) onTitleChangeRef.current?.('')
       unsubscribeBell.dispose()
       unsubscribeOsc9.dispose()
       unsubscribeOsc99.dispose()

@@ -92,6 +92,12 @@ function fakeChats(rows: Array<{ id: string; projectId: string; name: string }> 
     create: vi.fn(() => rows[0]),
     createWithAgent: vi.fn(() => rows[0]),
     remove: vi.fn(),
+    rename: vi.fn((chatId: string, name: string | null) => ({
+      id: chatId,
+      projectId: 'p1',
+      name: 'n',
+      ...(name ? { customName: name } : {}),
+    })),
     contextUsage: vi.fn(() => ({})),
   }
 }
@@ -252,6 +258,12 @@ function createHarness(
     create: vi.fn(() => ({ id: 't1', projectId: 'p1', name: 'n' })),
     createWithAgent: vi.fn(() => ({ id: 't1', projectId: 'p1', name: 'n' })),
     remove: vi.fn(),
+    rename: vi.fn((chatId: string, name: string | null) => ({
+      id: chatId,
+      projectId: 'p1',
+      name: 'n',
+      ...(name ? { customName: name } : {}),
+    })),
     contextUsage: vi.fn(() => ({})),
   }
   const terminals: AppServices['terminals'] = overrides.terminals ?? {

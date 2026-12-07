@@ -1,5 +1,5 @@
 import type { ChatInfo, ProjectInfo, TaskProgressSnapshot } from '@shared/ipc-contract'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -967,5 +967,340 @@ describe('LeftNavigation session tile context menu', () => {
     expect(sshRow.textContent).not.toContain('pwsh')
     const sshBadge = within(sshRow).getByText('SSH')
     expect(sshBadge.getAttribute('title')).toBe('SSH: tomek@minipc')
+  })
+})
+
+// Session titles (docs/features/session-titles/spec.md): label priority,
+// hover hints, the project-tree menu and the inline rename editor.
+describe('LeftNavigation session titles', () => {
+  function titled(
+    chats: ChatInfo[],
+    terminalTitles: Record<string, string> = {},
+    overrides: Partial<React.ComponentProps<typeof LeftNavigation>> = {},
+  ) {
+    const props = {
+      ...defaultProps(),
+      chatsByProject: { p1: chats },
+      onRenameChat: vi.fn().mockResolvedValue(undefined),
+      ...overrides,
+    }
+    const chatStore = createChatStore()
+    chatStore.setState({ chatTerminalTitles: terminalTitles })
+    render(navigation(props, createProjectStore(), chatStore))
+    return { props, chatStore }
+  }
+
+  it('shows the terminal title for a plain shell and hints it under a Kanban ref', () => {
+    titled(
+      [
+        { id: 'shell', projectId: 'p1', name: '[bash]' },
+        { id: 'task', projectId: 'p1', name: '[bash] Claude', taskRef: 'NEKODE-42' },
+      ],
+      { shell: 'user@host: ~/src', task: 'Fix login bug' },
+    )
+    const shell = screen.getByTestId(testIdFor.chatRow('shell'))
+    expect(within(shell).getByText('user@host: ~/src')).toBeTruthy()
+    const task = screen.getByTestId(testIdFor.chatRow('task'))
+    expect(within(task).getByText('NEKODE-42')).toBeTruthy()
+    expect(task.getAttribute('title')).toContain('Terminal title: Fix login bug')
+  })
+
+  it('puts a manual name above the Kanban ref and keeps the ref in the accessible name', () => {
+    titled(
+      [
+        {
+          id: 'task',
+          projectId: 'p1',
+          name: '[bash] Claude',
+          taskRef: 'NEKODE-42',
+          agentName: 'Claude',
+          customName: 'Login work',
+        },
+      ],
+      { task: 'Fix login bug' },
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('task'))
+    expect(within(row).getByText('Login work')).toBeTruthy()
+    expect(row.getAttribute('aria-label')).toBe('Login work, Task NEKODE-42, Claude, NEKODE, idle')
+    expect(row.getAttribute('title')).toBe(
+      'Login work, Task NEKODE-42, Claude, NEKODE, idle. Terminal title: Fix login bug',
+    )
+  })
+
+  it('opens a Rename-only menu on project-tree tiles and saves a trimmed name', async () => {
+    const { props } = titled([
+      { id: 'task', projectId: 'p1', name: '[bash] Claude', taskRef: 'NEKODE-42' },
+    ])
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('task')))
+    const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rename session'])
+    expect(props.loadAgentProfiles).not.toHaveBeenCalled()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename session' }))
+
+    const input = screen.getByTestId(testIdFor.chatRenameInput('task')) as HTMLInputElement
+    expect(input.value).toBe('NEKODE-42')
+    expect(document.activeElement).toBe(input)
+    fireEvent.change(input, { target: { value: '  Login work  ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(props.onRenameChat).toHaveBeenCalledWith('task', 'Login work')
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.chatRenameInput('task'))).toBeNull())
+  })
+
+  it('adds Rename above the project actions in the Sessions view', async () => {
+    titled([{ id: 'c1', projectId: 'p1', name: '[bash]' }])
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
+    const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
+    await waitFor(() =>
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Rename session', 'Open in file explorer', 'Shell']),
+    )
+    expect(document.activeElement?.textContent).toBe('Rename session')
+  })
+
+  it('clears with an empty value, writes nothing when unchanged, and cancels on Escape', () => {
+    const { props } = titled([{ id: 'c1', projectId: 'p1', name: '[bash]', customName: 'Build' }])
+    const open = () => {
+      fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename session' }))
+      return screen.getByTestId(testIdFor.chatRenameInput('c1')) as HTMLInputElement
+    }
+
+    let input = open()
+    expect(input.value).toBe('Build')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull()
+
+    input = open()
+    fireEvent.blur(input)
+    expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull()
+    expect(props.onRenameChat).not.toHaveBeenCalled()
+
+    input = open()
+    fireEvent.change(input, { target: { value: '   ' } })
+    fireEvent.blur(input)
+    expect(props.onRenameChat).toHaveBeenCalledWith('c1', null)
+  })
+
+  it('keeps the editor open with the error and the old label after a rejected rename', async () => {
+    const rejection = {
+      nekodeAppError: true,
+      code: 'validation',
+      kind: 'user',
+      message: 'Session name must be at most 120 characters.',
+    }
+    titled(
+      [{ id: 'c1', projectId: 'p1', name: '[bash]' }],
+      {},
+      {
+        onRenameChat: vi.fn().mockRejectedValue(rejection),
+      },
+    )
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename session' }))
+    const input = screen.getByTestId(testIdFor.chatRenameInput('c1'))
+    fireEvent.change(input, { target: { value: 'x'.repeat(121) } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Session name must be at most 120 characters.',
+    )
+    expect(screen.getByTestId(testIdFor.chatRenameInput('c1'))).toBeTruthy()
+  })
+
+  // Behaviour 8 focus rules: back to the tile after save or cancel, back to
+  // the field after a failed save, never taken from where the user moved it.
+  function openRename(chatId: string): HTMLInputElement {
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow(chatId)))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename session' }))
+    return screen.getByTestId(testIdFor.chatRenameInput(chatId)) as HTMLInputElement
+  }
+
+  function deferred() {
+    let resolve!: () => void
+    let reject!: (error: unknown) => void
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  const validationError = {
+    nekodeAppError: true,
+    code: 'validation',
+    kind: 'user',
+    message: 'Session name is invalid.',
+  }
+
+  it('returns focus to the tile after save and after cancel', async () => {
+    titled([{ id: 'c1', projectId: 'p1', name: '[bash]' }])
+    let input = openRename('c1')
+    fireEvent.change(input, { target: { value: 'Build' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId(testIdFor.chatRow('c1'))),
+    )
+
+    input = openRename('c1')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.chatRow('c1')))
+  })
+
+  it('returns focus to the field after a failed save', async () => {
+    const save = deferred()
+    titled(
+      [{ id: 'c1', projectId: 'p1', name: '[bash]' }],
+      {},
+      { onRenameChat: vi.fn().mockReturnValueOnce(save.promise) },
+    )
+    const input = openRename('c1')
+    fireEvent.change(input, { target: { value: 'Build' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    // A browser drops focus from the disabled field; jsdom keeps it there and
+    // ignores blur() on it, so focus moves to a temporary element and back
+    // to nothing.
+    expect(input.disabled).toBe(true)
+    const temporary = document.createElement('button')
+    document.body.appendChild(temporary)
+    act(() => temporary.focus())
+    temporary.remove()
+    expect(document.activeElement).toBe(document.body)
+    await act(async () => save.reject(validationError))
+    await screen.findByRole('alert')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('leaves focus on the element the user moved to after an unchanged blur-save', () => {
+    const { props } = titled([{ id: 'c1', projectId: 'p1', name: '[bash]', customName: 'Build' }])
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    try {
+      const input = openRename('c1')
+      // Chromium closes the editor inside this focusout, before focus lands
+      // on the clicked element; the unmounted field leaves activeElement on
+      // body, as it is in that moment.
+      fireEvent.focusOut(input, { relatedTarget: outside })
+      expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull()
+      expect(props.onRenameChat).not.toHaveBeenCalled()
+      expect(document.activeElement).not.toBe(screen.getByTestId(testIdFor.chatRow('c1')))
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('returns focus to the tile when the user comes back to the field after a failed blur-save', async () => {
+    const onRenameChat = vi
+      .fn()
+      .mockRejectedValueOnce(validationError)
+      .mockResolvedValueOnce(undefined)
+    titled([{ id: 'c1', projectId: 'p1', name: '[bash]' }], {}, { onRenameChat })
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    try {
+      const input = openRename('c1')
+      fireEvent.change(input, { target: { value: 'Build' } })
+      act(() => outside.focus())
+      await screen.findByRole('alert')
+      expect(document.activeElement).toBe(outside)
+
+      act(() => input.focus())
+      fireEvent.keyDown(input, { key: 'Enter' })
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByTestId(testIdFor.chatRow('c1'))),
+      )
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('leaves focus where the user moved it after a blur-save, whether it succeeds or fails', async () => {
+    const saves = [deferred(), deferred()]
+    const onRenameChat = vi
+      .fn()
+      .mockReturnValueOnce(saves[0].promise)
+      .mockReturnValueOnce(saves[1].promise)
+    titled([{ id: 'c1', projectId: 'p1', name: '[bash]' }], {}, { onRenameChat })
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    try {
+      let input = openRename('c1')
+      fireEvent.change(input, { target: { value: 'Build' } })
+      act(() => outside.focus())
+      expect(onRenameChat).toHaveBeenCalledWith('c1', 'Build')
+      await act(async () => saves[0].resolve())
+      expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull()
+      expect(document.activeElement).toBe(outside)
+
+      input = openRename('c1')
+      fireEvent.change(input, { target: { value: 'Deploy' } })
+      act(() => outside.focus())
+      await act(async () => saves[1].reject(validationError))
+      expect((await screen.findByRole('alert')).textContent).toBe('Session name is invalid.')
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('ignores a late result from a save whose editor was replaced', async () => {
+    const first = deferred()
+    const onRenameChat = vi.fn().mockReturnValueOnce(first.promise)
+    titled(
+      [
+        { id: 'c1', projectId: 'p1', name: '[bash]' },
+        { id: 'c2', projectId: 'p1', name: '[zsh]' },
+      ],
+      {},
+      { onRenameChat },
+    )
+    const input = openRename('c1')
+    fireEvent.change(input, { target: { value: 'Build' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onRenameChat).toHaveBeenCalledWith('c1', 'Build')
+
+    // While the write is in flight, another tile's editor replaces this one,
+    // then the user reopens this tile's editor.
+    fireEvent.keyDown(openRename('c2'), { key: 'Escape' })
+    const reopened = openRename('c1')
+    await act(async () => first.reject(validationError))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByTestId(testIdFor.chatRenameInput('c1'))).toBe(reopened)
+    expect(reopened.disabled).toBe(false)
+
+    const second = deferred()
+    onRenameChat.mockReturnValueOnce(second.promise)
+    fireEvent.change(reopened, { target: { value: 'Deploy' } })
+    fireEvent.keyDown(reopened, { key: 'Enter' })
+    await act(async () => second.resolve())
+    expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull()
+  })
+
+  it('closes the editor when the chat no longer exists', async () => {
+    titled(
+      [{ id: 'c1', projectId: 'p1', name: '[bash]' }],
+      {},
+      {
+        onRenameChat: vi.fn().mockRejectedValue({
+          nekodeAppError: true,
+          code: 'not_found',
+          kind: 'user',
+          message: 'Chat not found.',
+        }),
+      },
+    )
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename session' }))
+    const input = screen.getByTestId(testIdFor.chatRenameInput('c1'))
+    fireEvent.change(input, { target: { value: 'New' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.chatRenameInput('c1'))).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

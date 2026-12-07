@@ -65,6 +65,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
       create: vi.fn().mockResolvedValue({ id: 't1', projectId: 'p1', name: 'n' }),
       createWithAgent: vi.fn().mockResolvedValue({ id: 't1', projectId: 'p1', name: 'n' }),
       remove: vi.fn().mockResolvedValue(undefined),
+      rename: vi.fn(),
       contextUsage: vi.fn().mockResolvedValue({}),
     },
     state: {
@@ -1768,6 +1769,65 @@ describe('ChatTerminal lifecycle', () => {
       })
       expect(onAttention).toHaveBeenCalledTimes(1)
       expect(onAttention).toHaveBeenCalledWith({ message: 'done' })
+    })
+
+    it('session-titles: reports cleaned OSC 0/2 titles once per change and ignores OSC 1', () => {
+      const onTitleChange = vi.fn()
+      const bundle = createAppMock()
+      render(
+        <ChatTerminal
+          app={bundle.app}
+          chatId="t1"
+          cwd="D:/code/demo"
+          visible
+          onExit={() => undefined}
+          onSpawnError={() => undefined}
+          onTitleChange={onTitleChange}
+        />,
+      )
+      const terminal = mockTerminalInstances[mockTerminalInstances.length - 1]
+      const stream = '\x1b]2;\u2802 Fix login bug\x07\x1b]0;\u2810 Fix login bug\x07'
+      act(() => {
+        bundle.emitData(stream)
+      })
+      expect(onTitleChange).toHaveBeenCalledTimes(1)
+      expect(onTitleChange).toHaveBeenLastCalledWith('Fix login bug')
+
+      act(() => {
+        bundle.emitData('\x1b]1;icon name\x07')
+      })
+      expect(onTitleChange).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        bundle.emitData('\x1b]2;C:\\Windows\\System32\\cmd.exe\x07')
+      })
+      expect(onTitleChange).toHaveBeenCalledTimes(2)
+      expect(onTitleChange).toHaveBeenLastCalledWith('')
+      // Passive: the title bytes reach the view unchanged.
+      expect(terminal.written).toContain(stream)
+    })
+
+    it('session-titles: unmounting a view with a title clears it; one without a title stays silent', () => {
+      const onTitleChange = vi.fn()
+      const bundle = createAppMock()
+      const props = {
+        app: bundle.app,
+        cwd: 'D:/code/demo',
+        visible: true,
+        onExit: () => undefined,
+        onSpawnError: () => undefined,
+        onTitleChange,
+      }
+      const titled = render(<ChatTerminal {...props} chatId="t1" />)
+      act(() => {
+        bundle.emitData('\x1b]2;vim notes.md\x07')
+      })
+      titled.unmount()
+      expect(onTitleChange.mock.calls).toEqual([['vim notes.md'], ['']])
+
+      onTitleChange.mockClear()
+      render(<ChatTerminal {...props} chatId="t2" />).unmount()
+      expect(onTitleChange).not.toHaveBeenCalled()
     })
 
     it('detection is passive: BEL and OSC bytes reach the terminal view unchanged', () => {

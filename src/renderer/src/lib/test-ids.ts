@@ -440,6 +440,7 @@ export const testIdFor = {
   projectFiles: (projectId: string): string => `project-files-${projectId}`,
   removeProject: (projectId: string): string => `remove-project-${projectId}`,
   chatRow: (chatId: string): string => `chat-row-${chatId}`,
+  chatRenameInput: (chatId: string): string => `chat-rename-input-${chatId}`,
   /** Hover close control on a chat row (opens the close-chat confirmation). */
   chatClose: (chatId: string): string => `chat-close-${chatId}`,
   /** Attention badge dot on a chat row (chat attention badge spec). */

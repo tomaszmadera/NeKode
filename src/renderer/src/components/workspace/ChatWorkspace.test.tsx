@@ -85,6 +85,7 @@ function createAppMock(): AppMockBundle {
       create: vi.fn().mockResolvedValue(chatTwo),
       createWithAgent: vi.fn().mockResolvedValue(chatTwo),
       remove: vi.fn().mockResolvedValue(undefined),
+      rename: vi.fn(),
       contextUsage: vi.fn().mockResolvedValue({}),
     },
     state: {
@@ -305,6 +306,24 @@ describe('ChatWorkspace session host', () => {
       bundle.emitData('t1', 'background output')
     })
     expect(firstTerminal.written).toContain('background output')
+  })
+
+  it('session-titles: reports each terminal title under its chat id and clears it on unmount', async () => {
+    const bundle = createAppMock()
+    const onTerminalTitleChange = vi.fn()
+    const view = render(
+      <ChatWorkspace
+        {...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 })}
+        onTerminalTitleChange={onTerminalTitleChange}
+      />,
+    )
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(1))
+    act(() => {
+      bundle.emitData('t1', '\x1b]2;\u2802 Fix login bug\x07')
+    })
+    expect(onTerminalTitleChange).toHaveBeenCalledWith('t1', 'Fix login bug')
+    view.unmount()
+    expect(onTerminalTitleChange).toHaveBeenLastCalledWith('t1', '')
   })
 
   it('terminal exit disposes the view and hands the chat-close flow to the host', async () => {
@@ -971,6 +990,41 @@ describe('ChatWorkspace dictation (AC-013)', () => {
     expect(mockTerminalInstances[1].paste).toHaveBeenCalledWith('git status')
     expect(screen.queryByTestId('orphaned-transcript-banner')).toBeNull()
   })
+
+  // Spec session-titles Behaviour 11: the recovered-transcript label is the
+  // tile's resolved label (manual name, then terminal title here).
+  it.each([
+    {
+      source: 'manual name',
+      chats: { p1: [{ ...chatOne, customName: 'Login work' }, chatTwo] },
+      terminalTitle: () => 'vim notes.md',
+      expected: 'Recovered transcript for Login work in Demo',
+    },
+    {
+      source: 'terminal title',
+      chats: { p1: [chatOne, chatTwo] },
+      terminalTitle: (chatId: string) => (chatId === 't1' ? 'vim notes.md' : undefined),
+      expected: 'Recovered transcript for vim notes.md in Demo',
+    },
+  ])(
+    'labels a recovered transcript with the $source',
+    async ({ chats, terminalTitle, expected }) => {
+      const bundle = createAppMock()
+      const { view, emit } = await dictateInChatOne(bundle)
+
+      view.rerender(
+        <ChatWorkspace
+          {...workspaceProps(bundle, { chatId: 't2', selectionNonce: 2, chatsByProject: chats })}
+          terminalTitle={terminalTitle}
+        />,
+      )
+      await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(2))
+      emit()
+
+      const visible = within(screen.getByTestId(testIdFor.terminalView('t2')))
+      expect(visible.getByTestId('orphaned-transcript-banner').textContent).toContain(expected)
+    },
+  )
 
   it('does not abort an in-flight take when its chat tab closes', async () => {
     const bundle = createAppMock()

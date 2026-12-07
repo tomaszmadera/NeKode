@@ -1135,6 +1135,29 @@ describe('action row and settings', () => {
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', projectA.path))
   }
 
+  it('session-titles: renames from the project tree and names the close dialog by the label', async () => {
+    vi.mocked(app.chats.rename).mockResolvedValue({ ...chatOne, customName: 'Login work' })
+    await renderSelectedChat()
+    const row = await screen.findByTestId(testIdFor.chatRow('t1'))
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename session' }))
+    const input = screen.getByTestId(testIdFor.chatRenameInput('t1'))
+    fireEvent.change(input, { target: { value: 'Login work' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId(testIdFor.chatRow('t1'))).getByText('Login work'),
+      ).toBeTruthy(),
+    )
+    expect(app.chats.rename).toHaveBeenCalledWith('t1', 'Login work')
+
+    fireEvent.mouseOver(screen.getByTestId(testIdFor.chatRow('t1')))
+    fireEvent.click(screen.getByTestId(testIdFor.chatClose('t1')))
+    expect((await screen.findByText(/Its terminal session ends/)).textContent).toContain(
+      'Close "Login work"?',
+    )
+  })
+
   it('writes contractual bytes only for a live terminal; Handoff pastes English into the console', async () => {
     await renderSelectedChat()
     const buttons = ['Handoff', 'Resume', 'Stop', 'Continue']

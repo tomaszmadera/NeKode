@@ -11,6 +11,7 @@ import {
   pruneAttention,
 } from '../../lib/chat-attention'
 import { playAttentionChime } from '../../lib/chime'
+import { resolveChatLabel } from '../../lib/session-title'
 import type { TerminalFontFamilies } from '../../lib/terminal-font'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { EMPTY_HELD_LAUNCHES, type HeldLaunch } from '../kanban/held-launch'
@@ -37,12 +38,13 @@ function recoveredTranscriptLabel(
   chatId: string,
   chatsByProject: Record<string, ChatInfo[]>,
   projects: readonly ProjectInfo[],
+  terminalTitle: string | undefined,
 ): string {
   for (const [projectId, chats] of Object.entries(chatsByProject)) {
     const chat = chats.find((item) => item.id === chatId)
     if (chat === undefined) continue
-    const name = chat.name.trim()
-    if (name.length === 0) return chatId
+    // Same label as the session tile (spec session-titles Behaviour 11).
+    const name = resolveChatLabel(chat, terminalTitle).label
     const projectName = projects.find((project) => project.id === projectId)?.name.trim() ?? ''
     return projectName.length > 0 ? `${name} in ${projectName}` : name
   }
@@ -130,6 +132,10 @@ interface ChatWorkspaceProps {
   attention: Record<string, ChatAttention>
   /** Reports attention-state changes so the host can render the badges. */
   onAttentionChange: (attention: Record<string, ChatAttention>) => void
+  /** Cleaned OSC title per chat terminal; empty clears (spec session-titles). */
+  onTerminalTitleChange?: (chatId: string, title: string) => void
+  /** Current cleaned terminal title of a chat, read when a label is built. */
+  terminalTitle?: (chatId: string) => string | undefined
   onActivityChange?: (active: ReadonlySet<string>) => void
   /**
    * Attention alert settings (attention-alert-settings spec): the chime
@@ -181,6 +187,8 @@ export function ChatWorkspace({
   onPromptInjected,
   attention,
   onAttentionChange,
+  onTerminalTitleChange,
+  terminalTitle,
   onActivityChange,
   attentionSettings,
   heldLaunches = EMPTY_HELD_LAUNCHES,
@@ -546,7 +554,9 @@ export function ChatWorkspace({
               <ChatTerminal
                 dictation={dictation}
                 dictationControl={dictationControl}
-                chatLabel={(id) => recoveredTranscriptLabel(id, chatsByProject, projects)}
+                chatLabel={(id) =>
+                  recoveredTranscriptLabel(id, chatsByProject, projects, terminalTitle?.(id))
+                }
                 app={app}
                 chatId={chatId}
                 cwd={record.cwd}
@@ -563,6 +573,11 @@ export function ChatWorkspace({
                 onSpawnError={(message) => handleSpawnError(chatId, message)}
                 onAttention={(signal) => handleAttention(chatId, signal.message)}
                 onInputDelivered={() => clearChatAttention(chatId)}
+                onTitleChange={
+                  onTerminalTitleChange
+                    ? (title) => onTerminalTitleChange(chatId, title)
+                    : undefined
+                }
                 onReady={() => {
                   onSessionStatusRef.current?.(chatId, true)
                   onSessionReadyRef.current?.(chatId)

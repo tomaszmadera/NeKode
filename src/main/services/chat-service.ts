@@ -30,8 +30,16 @@ interface ChatRow {
   name: string
   task_ref: string | null
   agent_name: string | null
+  custom_name: string | null
   created_at: string
 }
+
+/** Manual session name limit (spec session-titles Business rules). */
+export const CHAT_CUSTOM_NAME_MAX_LENGTH = 120
+
+// Control characters (C0, DEL, C1) are not allowed in a manual session name.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule rejects exactly these characters
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 
 function toInfo(row: ChatRow): ChatInfo {
   return {
@@ -40,6 +48,7 @@ function toInfo(row: ChatRow): ChatInfo {
     name: row.name,
     ...(row.task_ref === null ? {} : { taskRef: row.task_ref }),
     ...(row.agent_name === null ? {} : { agentName: row.agent_name }),
+    ...(row.custom_name === null ? {} : { customName: row.custom_name }),
   }
 }
 
@@ -57,7 +66,7 @@ export class ChatService {
   list(projectId: string): ChatInfo[] {
     const rows = this.db
       .prepare(
-        'SELECT id, project_id, name, task_ref, agent_name FROM chats WHERE project_id = ? ORDER BY created_at, name',
+        'SELECT id, project_id, name, task_ref, agent_name, custom_name FROM chats WHERE project_id = ? ORDER BY created_at, name',
       )
       .all(projectId) as ChatRow[]
     return rows.map(toInfo)
@@ -144,9 +153,45 @@ export class ChatService {
 
   get(chatId: string): ChatInfo | null {
     const row = this.db
-      .prepare('SELECT id, project_id, name, task_ref, agent_name FROM chats WHERE id = ?')
+      .prepare(
+        'SELECT id, project_id, name, task_ref, agent_name, custom_name FROM chats WHERE id = ?',
+      )
       .get(chatId) as ChatRow | undefined
     return row ? toInfo(row) : null
+  }
+
+  /**
+   * Sets or clears the user-given session name (spec session-titles
+   * Behaviour 8-10). The value is trimmed; null or an empty string clears it.
+   * An invalid value is rejected, never truncated.
+   */
+  rename(chatId: string, name: string | null, channel = 'chats:rename'): ChatInfo {
+    const trimmed = name === null ? '' : name.trim()
+    // Characters are code points, as in the terminal-title limit.
+    if (Array.from(trimmed).length > CHAT_CUSTOM_NAME_MAX_LENGTH) {
+      throw new AppError(
+        'validation',
+        `Session name must be at most ${CHAT_CUSTOM_NAME_MAX_LENGTH} characters.`,
+        channel,
+      )
+    }
+    if (CONTROL_CHARACTERS.test(trimmed)) {
+      throw new AppError('validation', 'Session name must not contain control characters.', channel)
+    }
+    let changes: number
+    try {
+      changes = this.db
+        .prepare('UPDATE chats SET custom_name = ? WHERE id = ?')
+        .run(trimmed.length === 0 ? null : trimmed, chatId).changes
+    } catch (error) {
+      console.error(`[sqlite] ${channel} failed:`, error)
+      throw new AppError('sqlite', 'Database error.', channel)
+    }
+    const chat = changes === 0 ? null : this.get(chatId)
+    if (chat === null) {
+      throw new AppError('not_found', 'Chat not found.', channel)
+    }
+    return chat
   }
 
   /**
