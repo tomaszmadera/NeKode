@@ -167,6 +167,40 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
 }
 
 describe('ChatTerminal lifecycle', () => {
+  it('passes the complete OSC 8 link to Electron only after confirmation', () => {
+    const { app } = createAppMock()
+    const url = 'https://example.com/authorize?scope=one%20two&state=fixture'
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/code/demo"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+
+    try {
+      const { linkHandler } = mockTerminalInstances[0].options as ITerminalOptions
+      expect(linkHandler).toBeDefined()
+      const click = new MouseEvent('click')
+      const range = { start: { x: 1, y: 1 }, end: { x: 12, y: 1 } }
+      linkHandler?.activate(click, url, range)
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining(url))
+      expect(open).not.toHaveBeenCalled()
+
+      linkHandler?.activate(click, url, range)
+      expect(open).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer')
+    } finally {
+      confirm.mockRestore()
+      open.mockRestore()
+    }
+  })
+
   it('changes font size without replacing the xterm view, stream or PTY', () => {
     const { app, emitData } = createAppMock()
     const props = {

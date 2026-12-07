@@ -260,6 +260,16 @@ export function ChatTerminal({
       // PTY output already owns line endings. A bare LF can move down at
       // the same column during a TUI redraw; adding CR corrupts that frame.
       convertEol: false,
+      linkHandler: {
+        activate: (_event, url) => {
+          const confirmed = window.confirm(
+            `Do you want to navigate to ${url}?\n\nWARNING: This link could potentially be dangerous`,
+          )
+          if (!confirmed) return
+          // Electron's external link handler needs the URL in the initial open request.
+          window.open(url, '_blank', 'noopener,noreferrer')
+        },
+      },
       cursorBlink: true,
       fontSize: initialFontSizeRef.current,
       // A distinct initial stack ensures xterm remeasures after font loading,
