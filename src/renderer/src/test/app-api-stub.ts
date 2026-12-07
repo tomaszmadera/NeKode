@@ -181,6 +181,8 @@ export function createAppApiStub(): AppApi {
       setQuickNotesQuitWarning: vi.fn().mockResolvedValue(undefined),
       quickNotes: vi.fn().mockResolvedValue({ kind: 'list', notes: [], hasMore: false }),
       openLink: vi.fn().mockResolvedValue(undefined),
+      pickFile: vi.fn().mockResolvedValue(null),
+      legacyAdapters: vi.fn().mockResolvedValue([]),
       environmentOptions: vi.fn().mockResolvedValue([{ value: 'local', label: 'This computer' }]),
       install: vi.fn().mockResolvedValue({ status: 'canceled' }),
       confirmInstall: vi.fn().mockResolvedValue(undefined),

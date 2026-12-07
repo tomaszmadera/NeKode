@@ -1105,6 +1105,12 @@ describe('ipc payload validation', () => {
         ['docker', 'javascript:alert(1)'],
         'plugins:openLink arg[1] must be an http(s) URL',
       ],
+      ['plugins:pickFile', ['/tmp/a'], 'plugins:pickFile: expected 0 argument(s), got 1'],
+      [
+        'plugins:legacyAdapters',
+        ['usage'],
+        'plugins:legacyAdapters: expected 0 argument(s), got 1',
+      ],
     ]
     for (const [channel, payload, message] of cases)
       expect(() => channels.get(channel)?.parse(payload), channel).toThrow(

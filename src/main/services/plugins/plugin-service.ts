@@ -5,8 +5,10 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   isPluginEditorRevision,
   isPluginEditorText,
+  type LegacyUserAdapterNotice,
   PLUGIN_API_VERSIONS,
   PLUGIN_SLOT_LABEL,
+  type PluginCapability,
   type PluginConfigInput,
   type PluginConfigValue,
   type PluginEditorAction,
@@ -35,14 +37,23 @@ import { AppError } from '@shared/ipc-error'
 import type { SafeStorageLike } from '../kanban/kanban-service'
 import { HostExecRunner, parseExecParams, RPC_METHOD_NOT_FOUND } from './host-exec'
 import {
+  detectLegacyAdapterManifest,
+  legacyAdapterMigrationMessage,
+  scanLegacyUserAdapters,
+} from './legacy-adapters'
+import {
   type DiscoveredPlugin,
   discoverPlugins,
   PLUGIN_MANIFEST_FILE,
+  type PluginManifest,
   readPluginDirectory,
 } from './manifest'
 import {
+  createAbortError,
   type KillTreeFn,
   killPluginTree,
+  PLUGIN_DOMAIN_MAX_LINE_BYTES,
+  PLUGIN_MAX_LINE_BYTES,
   PluginConnection,
   PluginRpcError,
   RpcRequestError,
@@ -99,6 +110,10 @@ export interface PluginServiceDeps {
   listWslDistributions(): Promise<string[]>
   /** Native folder picker for `Install plugin…` (spec rule 25); null on cancel. */
   pickFolder?: () => Promise<string | null>
+  /** Native file picker for API 3 `file` config fields; null on cancel. */
+  pickFile?: () => Promise<string | null>
+  /** `<userData>` directory used to scan legacy `*-adapters` folders for migration notices. */
+  userDataPath?: string
   /** Whether a project id names an existing project (project overrides, rule 23). */
   projectExists?: (projectId: string) => boolean
   /** Project selected at app start; the renderer reports later changes. */
@@ -112,6 +127,24 @@ export interface PluginServiceDeps {
 
 type Phase = 'stopped' | 'starting' | 'running' | 'backoff' | 'crashed'
 
+/** Descriptor returned by `PluginService.listByCapability` for domain services. */
+export interface DomainPluginDescriptor {
+  id: string
+  name: string
+  version: string
+  source: DiscoveredPlugin['source']
+  directory: string
+  manifest: PluginManifest
+  status: PluginStatus
+  enabled: boolean
+  running: boolean
+}
+
+export interface DomainInvokeOptions {
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
 interface Runtime {
   plugin: DiscoveredPlugin
   phase: Phase
@@ -121,6 +154,9 @@ interface Runtime {
   generation: number
   instanceId: string
   initialized: boolean
+  readyPromise: Promise<void> | null
+  resolveReady: (() => void) | null
+  rejectReady: ((error: Error) => void) | null
   view: PluginView | null
   viewError: string | null
   pluginError: string | null
@@ -408,6 +444,124 @@ export class PluginService {
         IPC_CHANNEL.pluginsOpenLink,
       )
     await this.deps.openExternal(href)
+  }
+
+  /** Native file picker for API 3 `file` config fields; returns null on cancel. */
+  async pickFile(): Promise<string | null> {
+    if (!this.deps.pickFile)
+      throw new AppError(
+        'unsupported',
+        'Choosing files is not available.',
+        IPC_CHANNEL.pluginsPickFile,
+      )
+    return this.deps.pickFile()
+  }
+
+  /** User-installed legacy adapters detected under `<userData>/*-adapters` (NEKODE-208). */
+  legacyAdapters(): LegacyUserAdapterNotice[] {
+    if (!this.deps.userDataPath) return []
+    return scanLegacyUserAdapters(this.deps.userDataPath)
+  }
+
+  /** Main-process API: list valid plugins declaring a domain capability (NEKODE-208). */
+  listByCapability(capability: PluginCapability): DomainPluginDescriptor[] {
+    let state: StoredPluginsState = {}
+    let stateError = false
+    try {
+      state = this.readState()
+    } catch {
+      stateError = true
+    }
+    const result: DomainPluginDescriptor[] = []
+    for (const runtime of this.runtimes.values()) {
+      const manifest = runtime.plugin.manifest
+      if (runtime.plugin.status !== 'ok' || !manifest?.capabilities.includes(capability)) continue
+      if (stateError) {
+        result.push({
+          id: runtime.plugin.id,
+          name: runtime.plugin.name,
+          version: runtime.plugin.version,
+          source: runtime.plugin.source,
+          directory: runtime.plugin.directory,
+          manifest,
+          status: 'error',
+          enabled: false,
+          running: false,
+        })
+        continue
+      }
+      const globalEnabled = storedEnabled(state[settingsKey(runtime.plugin)])
+      let projectOn = false
+      let projectError = false
+      try {
+        projectOn = overrideEnablement(this.activeOverride(runtime)) === 'on'
+      } catch {
+        projectError = true
+      }
+      const effectiveEnabled = globalEnabled || projectOn
+      result.push({
+        id: runtime.plugin.id,
+        name: runtime.plugin.name,
+        version: runtime.plugin.version,
+        source: runtime.plugin.source,
+        directory: runtime.plugin.directory,
+        manifest,
+        status: projectError ? 'error' : this.status(runtime, effectiveEnabled),
+        enabled: effectiveEnabled,
+        running: runtime.phase === 'running' && runtime.initialized && runtime.connection !== null,
+      })
+    }
+    return result
+  }
+
+  /**
+   * Main-process API: send a JSON-RPC request to a domain plugin declaring `capability`.
+   * Awaits in-flight initialization when `phase === 'starting'` (or a queued start),
+   * bounding total wait + request time by `timeoutMs`, and preserves `PluginRpcError`
+   * and `AbortError` for domain-level mapping.
+   */
+  async invokeDomain<T = unknown>(
+    pluginId: string,
+    capability: PluginCapability,
+    method: string,
+    params: unknown,
+    options?: DomainInvokeOptions,
+  ): Promise<T> {
+    if (options?.signal?.aborted) throw createAbortError()
+    const runtime = this.runtimes.get(pluginId)
+    if (!runtime) throw new AppError('not_found', `Plugin "${pluginId}" not found.`)
+    if (runtime.plugin.status !== 'ok' || !runtime.plugin.manifest)
+      throw new AppError('validation', `Plugin "${pluginId}" cannot run.`)
+    if (!runtime.plugin.manifest.capabilities.includes(capability))
+      throw new AppError(
+        'unsupported',
+        `Plugin "${pluginId}" does not declare capability "${capability}".`,
+      )
+    const timeoutMs = options?.timeoutMs ?? PLUGIN_ACTION_DEADLINE_MS
+    const deadline = this.now() + timeoutMs
+    const remainingMs = (): number => Math.max(0, deadline - this.now())
+    if (runtime.phase === 'stopped') {
+      // A start queued by startAll() runs on a microtask; let it enter `starting` before checking.
+      await waitForReady(runtime.lifecycle, remainingMs(), options?.signal)
+    }
+    if (runtime.phase === 'starting' && runtime.readyPromise) {
+      const left = remainingMs()
+      if (left <= 0) throw new AppError('timeout', 'The plugin did not finish starting in time.')
+      await waitForReady(runtime.readyPromise, left, options?.signal)
+    }
+    if (options?.signal?.aborted) throw createAbortError()
+    if (runtime.phase !== 'running' || !runtime.connection || !runtime.initialized)
+      throw new AppError('conflict', `Plugin "${pluginId}" is not running.`)
+    const requestTimeoutMs = remainingMs()
+    if (requestTimeoutMs <= 0)
+      throw new AppError('timeout', `The plugin did not answer ${method} in time.`)
+    return (await runtime.connection.request(
+      method,
+      params,
+      requestTimeoutMs,
+      undefined,
+      options?.signal,
+    )) as T
   }
 
   /** `environment` field options (spec rule 27). */
@@ -718,6 +872,9 @@ export class PluginService {
       generation: 0,
       instanceId: '',
       initialized: false,
+      readyPromise: null,
+      resolveReady: null,
+      rejectReady: null,
       view: null,
       viewError: null,
       pluginError: null,
@@ -774,8 +931,11 @@ export class PluginService {
         'Choose a plugin folder outside the NeKode plugins folder.',
         channel,
       )
-    if (!existsSync(join(source, PLUGIN_MANIFEST_FILE)))
+    if (!existsSync(join(source, PLUGIN_MANIFEST_FILE))) {
+      const legacy = detectLegacyAdapterManifest(source)
+      if (legacy) throw new AppError('validation', legacyAdapterMigrationMessage(legacy), channel)
       throw new AppError('validation', `The chosen folder has no ${PLUGIN_MANIFEST_FILE}.`, channel)
+    }
     const plugin = readPluginDirectory(source, 'user', false)
     if (plugin.status !== 'ok' || !plugin.manifest)
       throw new AppError('validation', plugin.error ?? 'Invalid plugin.json.', channel)
@@ -1024,6 +1184,7 @@ export class PluginService {
       enabled,
       slots: plugin.manifest?.slots ?? [],
       displaySlots,
+      capabilities: plugin.manifest?.capabilities ?? [],
       configSchema: schema,
       config,
       secretsSet,
@@ -1077,9 +1238,20 @@ export class PluginService {
     runtime.stableTimer = null
   }
 
+  private settleReady(runtime: Runtime, error?: Error): void {
+    const resolve = runtime.resolveReady
+    const reject = runtime.rejectReady
+    runtime.readyPromise = null
+    runtime.resolveReady = null
+    runtime.rejectReady = null
+    if (error) reject?.(error)
+    else resolve?.()
+  }
+
   private async stop(runtime: Runtime): Promise<void> {
     runtime.generation++
     this.clearTimers(runtime)
+    this.settleReady(runtime, new AppError('conflict', 'The plugin was stopped.'))
     const { connection, exec, initialized } = runtime
     runtime.connection = null
     runtime.exec = null
@@ -1102,6 +1274,13 @@ export class PluginService {
     this.clearTimers(runtime)
     runtime.phase = 'starting'
     runtime.initialized = false
+    this.settleReady(runtime, new AppError('conflict', 'The plugin restarted.'))
+    runtime.readyPromise = new Promise<void>((resolve, reject) => {
+      runtime.resolveReady = resolve
+      runtime.rejectReady = reject
+    })
+    // Avoid unhandledRejection when no domain caller awaits startup.
+    runtime.readyPromise.catch(() => undefined)
     runtime.view = null
     runtime.viewError = null
     runtime.pluginError = null
@@ -1123,12 +1302,14 @@ export class PluginService {
     if (plugin.bundled && plugin.id === QUICK_NOTES_PLUGIN_ID && this.deps.quickNotesDirectory)
       env[QUICK_NOTES_DIRECTORY_ENV] = this.deps.quickNotesDirectory
     const current = () => runtime.generation === generation
+    const maxLineBytes =
+      manifest.capabilities.length > 0 ? PLUGIN_DOMAIN_MAX_LINE_BYTES : PLUGIN_MAX_LINE_BYTES
     let connection: PluginConnection
     try {
       connection = new PluginConnection(
         plugin.command,
         plugin.args,
-        { cwd: plugin.directory, env },
+        { cwd: plugin.directory, env, maxLineBytes },
         {
           onRequest: (method, params) => this.onRequest(runtime, generation, method, params),
           onNotification: (method, params) => {
@@ -1192,6 +1373,7 @@ export class PluginService {
             connection.notify('visibility/changed', { visible: this.visible })
           runtime.phase = 'running'
           runtime.lastError = null
+          this.settleReady(runtime)
           // A run of 5 minutes without a crash resets the counter (spec rule 9).
           runtime.stableTimer = setTimeout(() => {
             runtime.crashTimes = []
@@ -1222,6 +1404,7 @@ export class PluginService {
     runtime.generation++
     this.log(`${runtime.plugin.id}: ${message}`)
     this.clearTimers(runtime)
+    this.settleReady(runtime, new AppError('protocol', message))
     runtime.connection?.kill()
     runtime.exec?.dispose()
     runtime.connection = null
@@ -1285,11 +1468,13 @@ export class PluginService {
     if (!runtime.initialized) throw new Error(`${method} before initialize completed`)
     const p = (params ?? {}) as Record<string, unknown>
     if (method === 'view/update') {
+      const manifest = runtime.plugin.manifest
+      if ((manifest?.slots.length ?? 0) === 0)
+        throw new Error('view/update is not allowed for a plugin without UI slots')
       try {
-        const manifest = runtime.plugin.manifest
         runtime.view = validateView(
           p.view,
-          manifest?.apiVersion === 2 && manifest.slots.includes('titleBar'),
+          (manifest?.apiVersion ?? 0) >= 2 && (manifest?.slots.includes('titleBar') ?? false),
         )
         runtime.viewError = null
       } catch (error) {
@@ -1376,6 +1561,40 @@ function pathExists(path: string): boolean {
 function isWithin(path: string, parent: string): boolean {
   const fromParent = relative(parent, path)
   return fromParent === '' || (!fromParent.startsWith('..') && !isAbsolute(fromParent))
+}
+
+/** Awaits an in-flight plugin initialize, bounded by timeoutMs and AbortSignal. */
+function waitForReady(
+  readyPromise: Promise<void>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return Promise.reject(createAbortError())
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(createAbortError())
+    }
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new AppError('timeout', 'The plugin did not finish starting in time.'))
+    }, timeoutMs)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    readyPromise.then(
+      () => {
+        cleanup()
+        resolve()
+      },
+      (error: unknown) => {
+        cleanup()
+        reject(error)
+      },
+    )
+  })
 }
 
 /** Same directory, source and manifest: a rescan keeps the running process. */

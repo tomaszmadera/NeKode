@@ -288,6 +288,13 @@ function startApplication(): void {
               })
               return result.canceled ? null : (result.filePaths[0] ?? null)
             },
+            pickPluginFile: async () => {
+              const result = await dialog.showOpenDialog({
+                title: 'Choose File',
+                properties: ['openFile'],
+              })
+              return result.canceled ? null : (result.filePaths[0] ?? null)
+            },
             desktopShortcut: (handle) => desktopSender.send(handle),
             dbPath: join(app.getPath('userData'), 'nekode.db'),
             userDataPath: app.getPath('userData'),

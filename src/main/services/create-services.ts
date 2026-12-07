@@ -103,6 +103,7 @@ export interface CreateServicesOptions {
    * Resolves the chosen absolute path, or null when the user cancels.
    */
   pickDirectory: (defaultPath: string | null) => Promise<string | null>
+  pickPluginFile?: () => Promise<string | null>
   pickUsageFile?: (output: boolean) => Promise<string | null>
   safeStorage?: SafeStorageLike
   /** `app.isPackaged` (main/index.ts); gates development-only seams such as the usage test URL. */
@@ -172,6 +173,7 @@ export function createServices(
   const plugins = new PluginService({
     state,
     userPluginsDir: join(options.userDataPath, 'plugins'),
+    userDataPath: options.userDataPath,
     quickNotesDirectory: join(options.userDataPath, 'plugin-data', 'quick-notes'),
     bundledDirectories: options.bundledPluginDirectories ?? [],
     safeStorage: options.safeStorage,
@@ -184,6 +186,7 @@ export function createServices(
     listWslDistributions: () => listWslDistributionsAsync(),
     // `Install plugin…` uses the same native directory picker (spec rule 25).
     pickFolder: () => options.pickDirectory(null),
+    pickFile: options.pickPluginFile,
     projectExists: (projectId) => projects.get(projectId) !== null,
     activeProjectId: state.get(APP_STATE_KEY.selectedProjectId),
   })

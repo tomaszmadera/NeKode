@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
-import { killPluginTree } from './plugin-connection'
+import { killPluginTree, PLUGIN_DOMAIN_MAX_LINE_BYTES, PluginConnection } from './plugin-connection'
+import { fakeSpawner } from './plugin-test-support'
 
 function child(fields: Partial<Record<'pid' | 'exitCode' | 'signalCode', unknown>>) {
   return {
@@ -44,5 +45,65 @@ describe('killPluginTree', () => {
     killPluginTree(target, 'win32', kill, windows)
     expect(windows).toHaveBeenCalledWith(target)
     expect(kill).not.toHaveBeenCalled()
+  })
+})
+
+describe('PluginConnection API 3 transport', () => {
+  function connect(maxLineBytes?: number) {
+    const spawner = fakeSpawner()
+    const onProtocolError = vi.fn()
+    const onExit = vi.fn()
+    const connection = new PluginConnection(
+      'node',
+      ['index.cjs'],
+      { cwd: '.', env: {}, ...(maxLineBytes === undefined ? {} : { maxLineBytes }) },
+      {
+        onRequest: async () => ({}),
+        onNotification: () => undefined,
+        onProtocolError,
+        onExit,
+        onStderr: () => undefined,
+      },
+      spawner.spawn,
+      spawner.killTree,
+    )
+    return { connection, child: spawner.children[0], onProtocolError, onExit }
+  }
+
+  it('accepts > 1 MiB payloads when maxLineBytes is 10 MiB and rejects above the limit', async () => {
+    const { connection, child, onProtocolError } = connect(PLUGIN_DOMAIN_MAX_LINE_BYTES)
+    const big = 'x'.repeat(2 * 1024 * 1024)
+    const pending = connection.request('domain/read', {}, 5000)
+    const id = child.received[0].id
+    child.send({ id, result: { data: big } })
+    await expect(pending).resolves.toEqual({ data: big })
+    expect(onProtocolError).not.toHaveBeenCalled()
+
+    child.raw(`${'a'.repeat(PLUGIN_DOMAIN_MAX_LINE_BYTES + 1)}\n`)
+    expect(onProtocolError).toHaveBeenCalledWith('a line exceeds 10 MiB')
+  })
+
+  it('cancels an in-flight request on AbortSignal, notifies $/cancelRequest, and ignores late replies', async () => {
+    const { connection, child, onProtocolError } = connect()
+    const preAborted = new AbortController()
+    preAborted.abort()
+    await expect(
+      connection.request('domain/read', {}, 5000, undefined, preAborted.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(child.received).toHaveLength(0)
+
+    const controller = new AbortController()
+    const pending = connection.request('domain/read', { n: 1 }, 5000, undefined, controller.signal)
+    const reqId = child.received[0].id
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(child.received[1]).toEqual({
+      jsonrpc: '2.0',
+      method: '$/cancelRequest',
+      params: { id: reqId },
+    })
+    // A late answer for the canceled request id is ignored without protocol error.
+    child.send({ id: reqId, result: { late: true } })
+    expect(onProtocolError).not.toHaveBeenCalled()
   })
 })

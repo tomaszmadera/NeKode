@@ -19,6 +19,7 @@ import {
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
+  secondaryClass,
   textClass,
 } from '../settings/settings-ui'
 
@@ -256,6 +257,49 @@ function ProjectPluginForm({
           </SettingsSelect>
         )
       }
+      case 'file':
+        return (
+          <div className="flex w-full items-center gap-2">
+            <input
+              id={id}
+              type="text"
+              maxLength={4096}
+              value={value}
+              placeholder={inherit(field)}
+              aria-invalid={invalid || undefined}
+              onChange={(event) => set(field.key, event.target.value)}
+              className={cn(textClass, 'min-w-0 flex-1', invalid && 'border-error')}
+            />
+            <button
+              type="button"
+              aria-label={`Browse ${field.label}`}
+              className={secondaryClass}
+              onClick={() => {
+                void api
+                  .pickFile()
+                  .then((picked) => {
+                    if (picked !== null) {
+                      set(field.key, picked)
+                      setFieldErrors((current) => {
+                        if (!(field.key in current)) return current
+                        const next = { ...current }
+                        delete next[field.key]
+                        return next
+                      })
+                    }
+                  })
+                  .catch((reason: unknown) => {
+                    setFieldErrors((current) => ({
+                      ...current,
+                      [field.key]: formatErrorMessage(reason, 'Cannot choose a file.'),
+                    }))
+                  })
+              }}
+            >
+              Browse…
+            </button>
+          </div>
+        )
       default:
         return (
           <input

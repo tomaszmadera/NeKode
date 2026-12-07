@@ -8,7 +8,17 @@ import type { Unsubscribe } from '../ipc-contract'
 import type { QuickNotesAction, QuickNotesResult } from './quick-notes-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
-export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2]
+export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3]
+
+/** Domain capabilities available in host API 3 (NEKODE-208). */
+export const PLUGIN_CAPABILITIES = ['usage', 'kanban', 'task-progress'] as const
+export type PluginCapability = (typeof PLUGIN_CAPABILITIES)[number]
+
+export const PLUGIN_CAPABILITY_LABEL: Record<PluginCapability, string> = {
+  usage: 'Usage',
+  kanban: 'Kanban',
+  'task-progress': 'Task progress',
+}
 
 export const PLUGIN_EDITOR_MAX_BYTES = 16 * 1024
 export const QUICK_NOTES_PLUGIN_ID = 'quick-notes'
@@ -70,6 +80,7 @@ export type PluginConfigFieldType =
   | 'number'
   | 'choice'
   | 'environment'
+  | 'file'
 
 export interface PluginConfigField {
   key: string
@@ -179,6 +190,8 @@ export interface PluginInfo {
   slots: PluginSlot[]
   /** Slots chosen in settings (`Display in`); initially `defaultSlots`. */
   displaySlots: PluginSlot[]
+  /** Domain capabilities declared by API 3+ manifests; empty for pure UI plugins. */
+  capabilities: PluginCapability[]
   configSchema: PluginConfigField[]
   /** Saved non-secret values; fields without a saved value are absent. */
   config: Record<string, PluginConfigValue>
@@ -255,6 +268,16 @@ export interface PluginEnvironmentOption {
   label: string
 }
 
+/** One user-installed legacy adapter detected in `<userData>/*-adapters` (NEKODE-208). */
+export interface LegacyUserAdapterNotice {
+  domain: PluginCapability
+  id: string
+  name: string
+  directory: string
+  manifestFile: 'usage-adapter.json' | 'adapter.json'
+  message: string
+}
+
 export interface PluginsChangedEvent {
   plugins: PluginInfo[]
 }
@@ -278,6 +301,10 @@ export interface PluginsApi {
   setQuickNotesQuitWarning(atRisk: boolean): Promise<void>
   /** Opens a badge link of the plugin's current view in the default browser. */
   openLink(pluginId: string, href: string): Promise<void>
+  /** Opens a native file picker in main for `file` config fields (API 3). */
+  pickFile(): Promise<string | null>
+  /** User-installed legacy adapters detected under `<userData>/*-adapters`. */
+  legacyAdapters(): Promise<LegacyUserAdapterNotice[]>
   environmentOptions(): Promise<PluginEnvironmentOption[]>
   /** Opens the folder picker in main and validates the chosen plugin (spec rule 25). */
   install(): Promise<PluginInstallPreview>

@@ -110,6 +110,61 @@ describe('parsePluginManifest', () => {
     expect(
       configValueProblem({ key: 't', label: 'T', type: 'text', maxLength: 3 }, 'abcd'),
     ).toContain('at most 3')
+    expect(configValueProblem({ key: 'f', label: 'F', type: 'file' }, '/tmp/data.json')).toBeNull()
+    expect(configValueProblem({ key: 'f', label: 'F', type: 'file' }, 'bad\0path')).toContain(
+      'file path',
+    )
+    expect(configValueProblem({ key: 'f', label: 'F', type: 'file' }, 'a'.repeat(4097))).toContain(
+      '4096',
+    )
+  })
+
+  it('supports API 3 headless domain manifests and file config fields while rejecting them on API 1 and 2', () => {
+    const headless = parsePluginManifest(
+      JSON.stringify({
+        id: 'tp-domain',
+        name: 'Task Progress Domain',
+        version: '1.0.0',
+        apiVersion: 3,
+        invocation: { command: 'node', args: ['index.cjs'] },
+        capabilities: ['task-progress'],
+        configSchema: [{ key: 'sourceFile', label: 'Source file', type: 'file', default: '/a/b' }],
+      }),
+    )
+    expect(headless.capabilities).toEqual(['task-progress'])
+    expect(headless.slots).toEqual([])
+    expect(headless.defaultSlots).toEqual([])
+    expect(headless.configSchema[0].type).toBe('file')
+
+    const hybrid = parse({
+      apiVersion: 3,
+      capabilities: ['usage', 'kanban'],
+      slots: ['titleBar'],
+      defaultSlots: ['titleBar'],
+    })
+    expect(hybrid.capabilities).toEqual(['usage', 'kanban'])
+    expect(hybrid.slots).toEqual(['titleBar'])
+
+    // API 3 still rejects empty slots when no capabilities are declared.
+    expect(reason({ apiVersion: 3, slots: [] })).toContain('slots must be a non-empty')
+    expect(reason({ apiVersion: 3, capabilities: ['unknown'] })).toContain('unknown capability')
+    expect(reason({ apiVersion: 3, capabilities: ['usage', 'usage'] })).toContain(
+      'duplicate capability',
+    )
+
+    // API 1 and 2 continue to reject API 3 additions.
+    expect(reason({ apiVersion: 1, capabilities: ['usage'] })).toContain(
+      'unknown field "capabilities"',
+    )
+    expect(reason({ apiVersion: 2, capabilities: ['kanban'] })).toContain(
+      'unknown field "capabilities"',
+    )
+    expect(
+      reason({
+        apiVersion: 2,
+        configSchema: [{ key: 'f', label: 'File', type: 'file' }],
+      }),
+    ).toContain('type must be one of')
   })
 })
 
@@ -137,11 +192,27 @@ describe('discoverPlugins', () => {
 
   it('lists an unsupported apiVersion as Incompatible with the required version', () => {
     const { bundled, user } = setup()
-    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 3 }))
+    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 4 }))
     const [plugin] = discoverPlugins(user, [dir])
     expect(plugin.status).toBe('incompatible')
-    expect(plugin.error).toBe('Requires plugin API 3; NeKode supports 1, 2')
+    expect(plugin.error).toBe('Requires plugin API 4; NeKode supports 1, 2, 3')
     expect(plugin.manifest).toBeNull()
+  })
+
+  it('flags legacy user adapters inside the plugins directory with an explicit migration message', () => {
+    const { bundled, user } = setup()
+    const legacyDir = join(user, 'old-usage')
+    writeManifest(join(bundled, 'sample'), manifest())
+    writeFileSync(join(writeManifest(legacyDir, {}), 'usage-adapter.json'), '{}')
+    rmSync(join(legacyDir, 'plugin.json'))
+    const list = discoverPlugins(user, [join(bundled, 'sample')])
+    const legacy = list.find((p) => p.id === 'user:old-usage')
+    expect(legacy).toMatchObject({
+      status: 'incompatible',
+      manifest: null,
+    })
+    expect(legacy?.error).toContain('usage-adapter.json')
+    expect(legacy?.error).toContain('plugin.json')
   })
 
   it('lets a valid user plugin replace the bundled one, never an invalid one', () => {

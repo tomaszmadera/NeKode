@@ -81,6 +81,8 @@ export interface AppServices {
     | 'quickNotesQuitWarning'
     | 'setQuickNotesQuitWarning'
     | 'openLink'
+    | 'pickFile'
+    | 'legacyAdapters'
     | 'environmentOptions'
     | 'install'
     | 'confirmInstall'

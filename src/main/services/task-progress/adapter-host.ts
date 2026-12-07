@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import type { TaskProgressEnvironment, TaskProgressErrorCode } from '@shared/ipc-contract'
-import { killTree } from '../kanban/adapter-host'
+import { killTree } from '../process-tree'
 
 // Task progress adapter host (spec task-progress-adapters Behaviour 3-6). One
 // process per request, argv from the manifest without a shell, cwd = adapter

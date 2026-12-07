@@ -291,11 +291,15 @@ describe('preload app api', () => {
     await api.plugins.setEnabled('docker', false)
     await api.plugins.invokeAction('docker', 'stop', 'c1')
     await api.plugins.openLink('docker', 'http://localhost:80')
+    await api.plugins.pickFile()
+    await api.plugins.legacyAdapters()
     await api.plugins.saveSlots('docker', ['tab'])
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.pluginsSetEnabled, args: ['docker', false] },
       { channel: IPC_CHANNEL.pluginsInvokeAction, args: ['docker', 'stop', 'c1'] },
       { channel: IPC_CHANNEL.pluginsOpenLink, args: ['docker', 'http://localhost:80'] },
+      { channel: IPC_CHANNEL.pluginsPickFile, args: [] },
+      { channel: IPC_CHANNEL.pluginsLegacyAdapters, args: [] },
       { channel: IPC_CHANNEL.pluginsSaveSlots, args: ['docker', ['tab']] },
     ])
     ipc.invocations.length = 0

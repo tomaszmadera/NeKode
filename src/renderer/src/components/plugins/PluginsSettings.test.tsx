@@ -261,4 +261,52 @@ describe('PluginsSettings', () => {
     expect(api.reload).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Plugins reloaded.')).toBeTruthy()
   })
+
+  it('hides Display in for headless domain plugins, supports file fields, and renders legacy adapter notices', async () => {
+    const saveConfig = vi.fn().mockResolvedValue(undefined)
+    const pickFile = vi.fn().mockResolvedValue('/path/to/creds.json')
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          id: 'tp-domain',
+          name: 'Task Progress Domain',
+          slots: [],
+          displaySlots: [],
+          capabilities: ['task-progress'],
+          configSchema: [{ key: 'dataFile', label: 'Data file', type: 'file' }],
+        }),
+      ]),
+      legacyAdapters: vi.fn().mockResolvedValue([
+        {
+          domain: 'usage',
+          id: 'custom-usage',
+          name: 'Custom Usage',
+          directory: '/userData/usage-adapters/custom-usage',
+          manifestFile: 'usage-adapter.json',
+          message: 'Legacy adapter manifest "usage-adapter.json" (usage) is not supported.',
+        },
+      ]),
+      saveConfig,
+      pickFile,
+    })
+    render(<PluginsSettings api={api} />)
+    expect(await screen.findByText(/Task progress/)).toBeTruthy()
+    expect(await screen.findByText('Legacy adapters')).toBeTruthy()
+    expect(
+      screen.getByText('Legacy adapter manifest "usage-adapter.json" (usage) is not supported.'),
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Task Progress Domain' }))
+    expect(screen.queryByRole('group', { name: 'Task Progress Domain display places' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Browse Data file' }))
+    await waitFor(() =>
+      expect((screen.getByLabelText('Data file') as HTMLInputElement).value).toBe(
+        '/path/to/creds.json',
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() =>
+      expect(saveConfig).toHaveBeenCalledWith('tp-domain', { dataFile: '/path/to/creds.json' }),
+    )
+  })
 })

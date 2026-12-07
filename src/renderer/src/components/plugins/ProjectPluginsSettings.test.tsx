@@ -131,3 +131,40 @@ describe('pluginsInSlot', () => {
     expect(pluginsInSlot([hidden, onForProject], 'titleBar')).toEqual([])
   })
 })
+
+describe('ProjectPluginsSettings file field', () => {
+  it('picks and saves a project-overridable file field', async () => {
+    const saveProjectOverrides = vi.fn().mockResolvedValue(undefined)
+    const pickFile = vi.fn().mockResolvedValue('/repo/override.json')
+    const plugin = pluginInfo({
+      id: 'domain-file',
+      name: 'Domain File',
+      projectScoped: true,
+      slots: [],
+      displaySlots: [],
+      capabilities: ['kanban'],
+      configSchema: [
+        { key: 'configFile', label: 'Config file', type: 'file', projectOverridable: true },
+      ],
+    })
+    const api = pluginsApi({
+      projectOverrides: vi.fn().mockResolvedValue({}),
+      saveProjectOverrides,
+      pickFile,
+    })
+    render(<ProjectPluginsSettings api={api} projectId="p1" plugins={[plugin]} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Browse Config file' }))
+    await waitFor(() =>
+      expect((screen.getByLabelText('Config file') as HTMLInputElement).value).toBe(
+        '/repo/override.json',
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save project settings' }))
+    await waitFor(() =>
+      expect(saveProjectOverrides).toHaveBeenCalledWith('p1', 'domain-file', {
+        enabled: 'inherit',
+        config: { configFile: '/repo/override.json' },
+      }),
+    )
+  })
+})

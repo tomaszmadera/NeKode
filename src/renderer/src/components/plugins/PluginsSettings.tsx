@@ -1,4 +1,6 @@
 import {
+  type LegacyUserAdapterNotice,
+  PLUGIN_CAPABILITY_LABEL,
   PLUGIN_SLOT_LABEL,
   PLUGIN_SLOTS,
   PLUGIN_SOURCE_LABEL,
@@ -53,6 +55,20 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
     { status: 'confirm' }
   > | null>(null)
   const [removing, setRemoving] = useState<PluginInfo | null>(null)
+  const [legacyAdapters, setLegacyAdapters] = useState<LegacyUserAdapterNotice[]>([])
+
+  useEffect(() => {
+    let alive = true
+    api.legacyAdapters().then(
+      (items) => {
+        if (alive) setLegacyAdapters(items)
+      },
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [api])
 
   /** Install plugin, Reload plugins and Remove (spec rules 25-26); one at a time. */
   async function manage(call: () => Promise<string | null>, failure: string): Promise<void> {
@@ -129,6 +145,7 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                 onClick={() =>
                   void manage(async () => {
                     await api.reload()
+                    setLegacyAdapters(await api.legacyAdapters().catch(() => []))
                     return 'Plugins reloaded.'
                   }, 'Cannot reload plugins.')
                 }
@@ -184,6 +201,9 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                         {plugin.name}{' '}
                         <span className="font-normal text-ink-muted">
                           {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
+                          {plugin.capabilities.length > 0
+                            ? ` - ${plugin.capabilities.map((cap) => PLUGIN_CAPABILITY_LABEL[cap]).join(', ')}`
+                            : ''}
                         </span>
                       </span>
                       <span className={cn('text-xs', statusClass(plugin.status))}>
@@ -224,7 +244,9 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                       {runnable && plugin.configSchema.length > 0 ? (
                         <PluginConfigForm plugin={plugin} api={api} />
                       ) : null}
-                      {runnable ? <PluginDisplayIn plugin={plugin} api={api} /> : null}
+                      {runnable && plugin.slots.length > 0 ? (
+                        <PluginDisplayIn plugin={plugin} api={api} />
+                      ) : null}
                       <div className="flex flex-col gap-1">
                         <span className="text-xs font-medium text-ink">Last error</span>
                         <span
@@ -266,6 +288,27 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
           )}
         </GroupBox>
       </SettingsGroup>
+      {legacyAdapters.length > 0 ? (
+        <SettingsGroup label="Legacy adapters">
+          <SectionLabel title="Legacy adapters" />
+          <GroupBox>
+            {legacyAdapters.map((adapter, index) => (
+              <div
+                key={`${adapter.domain}:${adapter.directory}`}
+                className={cn('flex flex-col gap-1 px-4 py-3', index > 0 && 'border-t border-edge')}
+              >
+                <span className="text-[13px] font-medium text-ink">
+                  {adapter.name}{' '}
+                  <span className="font-normal text-ink-muted">
+                    {PLUGIN_CAPABILITY_LABEL[adapter.domain]} - {adapter.manifestFile}
+                  </span>
+                </span>
+                <p className="text-xs text-ink-secondary">{adapter.message}</p>
+              </div>
+            ))}
+          </GroupBox>
+        </SettingsGroup>
+      ) : null}
       {installing ? (
         <ConfirmDialog
           title={`Install ${installing.name} ${installing.version}?`}
@@ -550,6 +593,48 @@ export function PluginConfigForm({
           </SettingsSelect>
         )
       }
+      case 'file':
+        return (
+          <div className="flex w-full items-center gap-2">
+            <input
+              id={id}
+              type="text"
+              maxLength={4096}
+              value={String(value ?? '')}
+              aria-invalid={invalid || undefined}
+              onChange={(event) => set(field.key, event.target.value)}
+              className={cn(textClass, 'min-w-0 flex-1', invalid && 'border-error')}
+            />
+            <button
+              type="button"
+              aria-label={`Browse ${field.label}`}
+              className={secondaryClass}
+              onClick={() => {
+                void api
+                  .pickFile()
+                  .then((picked) => {
+                    if (picked !== null) {
+                      set(field.key, picked)
+                      setFieldErrors((current) => {
+                        if (!(field.key in current)) return current
+                        const next = { ...current }
+                        delete next[field.key]
+                        return next
+                      })
+                    }
+                  })
+                  .catch((reason: unknown) => {
+                    setFieldErrors((current) => ({
+                      ...current,
+                      [field.key]: formatErrorMessage(reason, 'Cannot choose a file.'),
+                    }))
+                  })
+              }}
+            >
+              Browse…
+            </button>
+          </div>
+        )
       case 'number':
         return (
           <input

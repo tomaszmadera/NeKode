@@ -10,6 +10,7 @@ import {
 } from '@shared/contracts/dictation-contract'
 import {
   isPluginsChangedEvent,
+  type LegacyUserAdapterNotice,
   type PluginEnvironmentOption,
   type PluginInfo,
   type PluginInstallPreview,
@@ -119,6 +120,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       setQuickNotesQuitWarning: (atRisk) =>
         invoke<void>(IPC_CHANNEL.pluginsSetQuickNotesQuitWarning, atRisk),
       openLink: (pluginId, href) => invoke<void>(IPC_CHANNEL.pluginsOpenLink, pluginId, href),
+      pickFile: () => invoke<string | null>(IPC_CHANNEL.pluginsPickFile),
+      legacyAdapters: () => invoke<LegacyUserAdapterNotice[]>(IPC_CHANNEL.pluginsLegacyAdapters),
       environmentOptions: () =>
         invoke<PluginEnvironmentOption[]>(IPC_CHANNEL.pluginsEnvironmentOptions),
       install: () => invoke<PluginInstallPreview>(IPC_CHANNEL.pluginsInstall),

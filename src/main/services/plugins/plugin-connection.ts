@@ -1,9 +1,11 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { AppError } from '@shared/ipc-error'
-import { killTree as sharedKillTree } from '../kanban/adapter-host'
+import { killTree as sharedKillTree } from '../process-tree'
 
-/** Spec rule 12: one JSON-RPC message per line, at most 1 MiB. */
+/** Spec rule 12: one JSON-RPC message per line, at most 1 MiB for UI plugins. */
 export const PLUGIN_MAX_LINE_BYTES = 1024 * 1024
+/** Host API 3: domain plugins (usage, kanban, task-progress) allow up to 10 MiB per line. */
+export const PLUGIN_DOMAIN_MAX_LINE_BYTES = 10 * 1024 * 1024
 /** Spec rule 12: the stderr tail kept for status details. */
 export const PLUGIN_STDERR_TAIL_BYTES = 8 * 1024
 /** Spec rules 8 and 13. */
@@ -13,31 +15,24 @@ export const PLUGIN_EXIT_GRACE_MS = 2000
 export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => ChildProcess
 export type KillTreeFn = (child: ChildProcess) => void
 
+export function createAbortError(message = 'The plugin request was aborted.'): Error {
+  return new DOMException(message, 'AbortError')
+}
+
 /**
- * Kills a plugin or `host/exec` process tree. On POSIX the process leads its
- * own group (spawned detached), so the group is killed by pid even after the
- * leader exited: grandchildren keep the group alive. Windows keeps the shared
- * `taskkill /T` behavior.
+ * Kills a plugin or `host/exec` process tree via the shared process-tree helper.
  */
 export function killPluginTree(
   child: ChildProcess,
   platform: NodeJS.Platform = process.platform,
   kill: (pid: number, signal: NodeJS.Signals) => void = (pid, signal) => process.kill(pid, signal),
-  windowsKillTree: KillTreeFn = (target) => sharedKillTree(target),
+  windowsKillTree: KillTreeFn = (target) => sharedKillTree(target, undefined, 'win32'),
 ): void {
   if (platform === 'win32') {
     windowsKillTree(child)
     return
   }
-  if (child.pid === undefined) return
-  try {
-    kill(-child.pid, 'SIGKILL')
-    return
-  } catch (error) {
-    // ESRCH: the whole group is already gone.
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
-  }
-  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  sharedKillTree(child, undefined, platform, kill)
 }
 
 export interface RpcError {
@@ -82,6 +77,7 @@ interface Pending {
   resolve(value: unknown): void
   reject(error: Error): void
   timer: ReturnType<typeof setTimeout>
+  cleanup?: () => void
 }
 
 const JSON_RPC = '2.0'
@@ -105,15 +101,22 @@ export class PluginConnection {
   private failed = false
   private readonly closedPromise: Promise<void>
   private markClosed: () => void = () => undefined
+  private readonly maxLineBytes: number
+  private readonly maxLineLabel: string
 
   constructor(
     command: string,
     args: string[],
-    options: { cwd: string; env: NodeJS.ProcessEnv },
+    options: { cwd: string; env: NodeJS.ProcessEnv; maxLineBytes?: number },
     private readonly handlers: ConnectionHandlers,
     spawn: SpawnFn,
     private readonly killTree: KillTreeFn,
   ) {
+    this.maxLineBytes = options.maxLineBytes ?? PLUGIN_MAX_LINE_BYTES
+    this.maxLineLabel =
+      this.maxLineBytes % (1024 * 1024) === 0
+        ? `${this.maxLineBytes / (1024 * 1024)} MiB`
+        : `${this.maxLineBytes} bytes`
     this.closedPromise = new Promise((resolve) => {
       this.markClosed = resolve
     })
@@ -171,15 +174,29 @@ export class PluginConnection {
     params: unknown,
     timeoutMs: number,
     answered?: (result: unknown) => void,
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    if (signal?.aborted) return Promise.reject(createAbortError())
     if (this.closed) return Promise.reject(new AppError('protocol', 'The plugin is not running.'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort)
+      }
+      const onAbort = () => {
+        if (!this.pending.delete(id)) return
+        clearTimeout(timer)
+        cleanup()
+        this.notify('$/cancelRequest', { id })
+        reject(createAbortError())
+      }
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        cleanup()
         reject(new AppError('timeout', `The plugin did not answer ${method} in time.`))
       }, timeoutMs)
-      this.pending.set(id, { answered, resolve, reject, timer })
+      signal?.addEventListener('abort', onAbort, { once: true })
+      this.pending.set(id, { answered, resolve, reject, timer, cleanup })
       this.send({ jsonrpc: JSON_RPC, id, method, ...(params === undefined ? {} : { params }) })
     })
   }
@@ -237,6 +254,7 @@ export class PluginConnection {
     this.closed = true
     for (const [id, entry] of this.pending) {
       clearTimeout(entry.timer)
+      entry.cleanup?.()
       entry.reject(new AppError('protocol', 'The plugin stopped before it answered.'))
       this.pending.delete(id)
     }
@@ -258,11 +276,13 @@ export class PluginConnection {
       if (newline < 0) break
       const line = this.buffer.subarray(0, newline)
       this.buffer = this.buffer.subarray(newline + 1)
-      if (line.length > PLUGIN_MAX_LINE_BYTES) return this.protocolError('a line exceeds 1 MiB')
+      if (line.length > this.maxLineBytes)
+        return this.protocolError(`a line exceeds ${this.maxLineLabel}`)
       this.handleLine(line)
       if (this.failed || this.closed) return
     }
-    if (this.buffer.length > PLUGIN_MAX_LINE_BYTES) this.protocolError('a line exceeds 1 MiB')
+    if (this.buffer.length > this.maxLineBytes)
+      this.protocolError(`a line exceeds ${this.maxLineLabel}`)
   }
 
   private handleLine(raw: Buffer): undefined {
@@ -348,6 +368,7 @@ export class PluginConnection {
     }
     this.pending.delete(message.id)
     clearTimeout(entry.timer)
+    entry.cleanup?.()
     if (rpcError) {
       entry.reject(new PluginRpcError(rpcError))
       return

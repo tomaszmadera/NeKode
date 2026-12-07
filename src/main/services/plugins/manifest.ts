@@ -2,14 +2,17 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 import {
   PLUGIN_API_VERSIONS,
+  PLUGIN_CAPABILITIES,
   PLUGIN_CONFIG_KEY_PATTERN,
   PLUGIN_ID_PATTERN,
   PLUGIN_SLOTS,
+  type PluginCapability,
   type PluginConfigField,
   type PluginConfigFieldType,
   type PluginSlot,
   type PluginSource,
 } from '@shared/contracts/plugins-contract'
+import { detectLegacyAdapterManifest, legacyAdapterMigrationMessage } from './legacy-adapters'
 
 /** Plugins shipped with NeKode (spec rule 1); `plugins/<name>` in the repository. */
 export const BUNDLED_PLUGINS = ['docker', 'quick-notes']
@@ -26,6 +29,7 @@ export interface PluginManifest {
   invocation: { command: string; args: string[] }
   slots: PluginSlot[]
   defaultSlots: PluginSlot[]
+  capabilities: PluginCapability[]
   configSchema: PluginConfigField[]
   projectScoped: boolean
 }
@@ -79,6 +83,7 @@ const MANIFEST_KEYS = new Set([
   'configSchema',
   'projectScoped',
 ])
+const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities'])
 const FIELD_KEYS = new Set([
   'key',
   'label',
@@ -101,6 +106,7 @@ const FIELD_TYPES: PluginConfigFieldType[] = [
   'choice',
   'environment',
 ]
+const FIELD_TYPES_V3: PluginConfigFieldType[] = [...FIELD_TYPES, 'file']
 /** Type-specific field properties; any other one is an unknown field for that type. */
 const TYPE_KEYS: Record<PluginConfigFieldType, string[]> = {
   text: ['maxLength'],
@@ -109,6 +115,7 @@ const TYPE_KEYS: Record<PluginConfigFieldType, string[]> = {
   number: ['min', 'max', 'step'],
   choice: ['choices'],
   environment: [],
+  file: [],
 }
 
 function fail(message: string): never {
@@ -146,15 +153,29 @@ function slotList(value: unknown, label: string, allowEmpty: boolean): PluginSlo
   return value as PluginSlot[]
 }
 
-function parseField(raw: unknown, index: number, projectScoped: boolean): PluginConfigField {
+function capabilityList(value: unknown, label: string): PluginCapability[] {
+  if (!Array.isArray(value)) fail(`${label} must be an array of capabilities`)
+  if (value.some((cap) => !(PLUGIN_CAPABILITIES as readonly unknown[]).includes(cap)))
+    fail(`${label} contains an unknown capability`)
+  if (new Set(value).size !== value.length) fail(`${label} contains a duplicate capability`)
+  return value as PluginCapability[]
+}
+
+function parseField(
+  raw: unknown,
+  index: number,
+  projectScoped: boolean,
+  allowFileField: boolean,
+): PluginConfigField {
   const label = `configSchema[${index}]`
   const f = object(raw, label)
   rejectUnknown(f, FIELD_KEYS, label)
   if (typeof f.key !== 'string' || !PLUGIN_CONFIG_KEY_PATTERN.test(f.key))
     fail(`${label}.key must match [a-zA-Z][a-zA-Z0-9_]{0,63}`)
   const at = `configSchema.${f.key}`
-  if (!FIELD_TYPES.includes(f.type as PluginConfigFieldType))
-    fail(`${at}.type must be one of ${FIELD_TYPES.join(', ')}`)
+  const allowedTypes = allowFileField ? FIELD_TYPES_V3 : FIELD_TYPES
+  if (!allowedTypes.includes(f.type as PluginConfigFieldType))
+    fail(`${at}.type must be one of ${allowedTypes.join(', ')}`)
   const type = f.type as PluginConfigFieldType
   for (const key of ['maxLength', 'min', 'max', 'step', 'choices'])
     if (key in f && !TYPE_KEYS[type].includes(key)) fail(`${at} has unknown field "${key}"`)
@@ -228,6 +249,9 @@ export function configValueProblem(field: PluginConfigField, value: unknown): st
       return typeof value === 'string' && isEnvironmentValue(value)
         ? null
         : 'must be "local" or "wsl:<distribution>"'
+    case 'file':
+      if (typeof value !== 'string' || value.includes('\0')) return 'must be a file path'
+      return value.length > 4096 ? 'must be at most 4096 characters' : null
     default: {
       if (typeof value !== 'string' || value.includes('\0')) return 'must be text'
       const max = field.type === 'text' ? (field.maxLength ?? 10_000) : 10_000
@@ -250,14 +274,15 @@ export function parsePluginManifest(source: string): PluginManifest {
     fail('plugin.json is not valid JSON')
   }
   const m = object(parsed, 'plugin.json')
-  rejectUnknown(m, MANIFEST_KEYS, 'plugin.json')
+  if (typeof m.apiVersion !== 'number' || !Number.isInteger(m.apiVersion))
+    fail('apiVersion must be an integer')
+  const isApi3 = m.apiVersion >= 3
+  rejectUnknown(m, isApi3 ? MANIFEST_KEYS_V3 : MANIFEST_KEYS, 'plugin.json')
   if (typeof m.id !== 'string' || !PLUGIN_ID_PATTERN.test(m.id))
     fail('id must match [a-z][a-z0-9-]{0,63}')
   const name = text(m.name, 'name', 80)
   if (typeof m.version !== 'string' || !SEMVER.test(m.version))
     fail('version must be a semantic version')
-  if (typeof m.apiVersion !== 'number' || !Number.isInteger(m.apiVersion))
-    fail('apiVersion must be an integer')
   const description =
     m.description === undefined ? undefined : text(m.description, 'description', 500)
   const inv = object(m.invocation, 'invocation')
@@ -269,8 +294,15 @@ export function parsePluginManifest(source: string): PluginManifest {
     inv.args.some((a) => typeof a !== 'string' || a.length > 4096 || a.includes('\0'))
   )
     fail('invocation.args must be an array of at most 50 strings')
-  const slots = slotList(m.slots, 'slots', false)
-  const defaultSlots = slotList(m.defaultSlots, 'defaultSlots', true)
+  const capabilities =
+    isApi3 && m.capabilities !== undefined ? capabilityList(m.capabilities, 'capabilities') : []
+  const hasCapabilities = capabilities.length > 0
+  const slots =
+    hasCapabilities && m.slots === undefined ? [] : slotList(m.slots, 'slots', hasCapabilities)
+  const defaultSlots =
+    hasCapabilities && m.defaultSlots === undefined
+      ? []
+      : slotList(m.defaultSlots, 'defaultSlots', true)
   if (defaultSlots.some((slot) => !slots.includes(slot)))
     fail('defaultSlots must be a subset of slots')
   if (m.projectScoped !== undefined && typeof m.projectScoped !== 'boolean')
@@ -278,7 +310,9 @@ export function parsePluginManifest(source: string): PluginManifest {
   const projectScoped = m.projectScoped === true
   if (!Array.isArray(m.configSchema) || m.configSchema.length > 50)
     fail('configSchema must be an array of at most 50 fields')
-  const configSchema = m.configSchema.map((raw, index) => parseField(raw, index, projectScoped))
+  const configSchema = m.configSchema.map((raw, index) =>
+    parseField(raw, index, projectScoped, isApi3),
+  )
   const keys = new Set<string>()
   for (const field of configSchema) {
     if (keys.has(field.key)) fail(`configSchema has a duplicate key "${field.key}"`)
@@ -293,6 +327,7 @@ export function parsePluginManifest(source: string): PluginManifest {
     invocation: { command, args: inv.args as string[] },
     slots,
     defaultSlots,
+    capabilities,
     configSchema,
     projectScoped,
   }
@@ -403,8 +438,30 @@ export function discoverPlugins(
         .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
         .sort((a, b) => a.name.localeCompare(b.name))
         .slice(0, 100)
-        .filter((entry) => existsSync(join(userDirectory, entry.name, PLUGIN_MANIFEST_FILE)))
-        .map((entry) => readPluginDirectory(join(userDirectory, entry.name), 'user', false))
+        .flatMap((entry): DiscoveredPlugin[] => {
+          const dir = join(userDirectory, entry.name)
+          if (existsSync(join(dir, PLUGIN_MANIFEST_FILE)))
+            return [readPluginDirectory(dir, 'user', false)]
+          const legacy = detectLegacyAdapterManifest(dir)
+          if (legacy) {
+            return [
+              {
+                id: `user:${entry.name}`,
+                directory: dir,
+                source: 'user',
+                manifest: null,
+                name: entry.name,
+                version: '',
+                status: 'incompatible',
+                error: legacyAdapterMigrationMessage(legacy),
+                command: '',
+                args: [],
+                bundled: false,
+              },
+            ]
+          }
+          return []
+        })
     : []
   const userCounts = new Map<string, number>()
   for (const plugin of user)

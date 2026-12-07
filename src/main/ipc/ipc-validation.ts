@@ -1363,6 +1363,8 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       },
       invoke: (args) => services.plugins.openLink(args[0] as string, args[1] as string),
     },
+    serviceChannel(IPC_CHANNEL.pluginsPickFile, [], () => services.plugins.pickFile()),
+    serviceChannel(IPC_CHANNEL.pluginsLegacyAdapters, [], () => services.plugins.legacyAdapters()),
     serviceChannel(IPC_CHANNEL.pluginsEnvironmentOptions, [], () =>
       services.plugins.environmentOptions(),
     ),

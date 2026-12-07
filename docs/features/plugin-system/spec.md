@@ -10,8 +10,9 @@ Let NeKode show and act on information from sources outside its core, through pl
 ## Related requirements
 
 - NEKODE-195 (Plane): plugin system with a configurable Docker plugin. Maintainer decisions from 2026-12-01 are recorded in the task record `.agents/tasks/nekode-195/task.md`, section `Decisions`, and summarized in this contract.
-- NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. It is out of scope here.
+- NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. Split into NEKODE-208 (foundation), NEKODE-209 (task-progress), NEKODE-210 (kanban) and NEKODE-211 (usage).
 - NEKODE-207 adds host API 2 and the bundled [Quick notes](../quick-notes/spec.md) plugin.
+- NEKODE-208 adds host API 3 (domain/headless plugins, `file` config field, 10 MiB line limit for domain plugins, per-request cancellation, main-process domain invocation API), extracts shared process-tree termination (`src/main/services/process-tree.ts`), and adds explicit migration notices for legacy user adapters.
 - [Product requirements](../../product/requirements.md): English UI.
 - [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
 
@@ -39,6 +40,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - Plugin host: process lifecycle, JSON-RPC transport, restart with backoff, shutdown.
 - Host API version 1: initialize, configuration, visibility, view publication, actions, command execution in an environment, error reporting.
 - Host API version 2: an optional multiline editor in the title-bar popover.
+- Host API version 3: domain/headless plugins (`capabilities` without mandatory UI `slots`), `file` config field type, 10 MiB JSON-RPC line limit for domain plugins, per-request cancellation (`$/cancelRequest`), main-process domain invocation API, and explicit migration notices for legacy user adapters.
 - A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
 - Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
 - Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
@@ -164,6 +166,31 @@ The optional editor is `{id, label, saveActionId, text, revision}`. Its ids foll
 
 An editor save sends `action/invoke` with `{actionId, targetId, editor: {kind: 'save', text, revision}}`. Main checks the current visible editor and running instance. The plugin checks the submitted revision against the committed revision at the write boundary, publishes the committed view and answers `{text, revision}` with a newer revision only after the commit. The host can request a read with the same action and target and `editor: {kind: 'read'}`. The plugin serializes that read with saves, publishes the current view and returns the committed snapshot. A read never writes. Both operations use the existing action deadline.
 
+### Host API version 3
+
+API 3 inherits API 2 and adds support for headless and hybrid domain plugins (NEKODE-208), preparing the host for `task-progress` (NEKODE-209), `kanban` (NEKODE-210) and `usage` (NEKODE-211). API 1 and API 2 manifests continue to require non-empty `slots`, reject `capabilities` and `type: "file"`, and use the 1 MiB JSON-RPC line limit.
+
+1. **Domain capabilities and headless manifests**:
+   - Optional manifest field `capabilities`: an array of unique values from `usage`, `kanban`, `task-progress`.
+   - An API 3 manifest must declare at least one UI slot in `slots` or at least one domain capability in `capabilities`. When `capabilities` is non-empty, `slots` and `defaultSlots` may be omitted or empty (`[]`). A manifest with both empty `slots` and empty or omitted `capabilities` is `Invalid`.
+   - A plugin with no UI slots (`slots: []`) cannot publish `view/update` (protocol error), shows no `Display in` section in App settings > `Plugins`, and exposes its `capabilities` in `PluginInfo`.
+2. **`file` config field type**:
+   - Available in API 3 (`type: "file"`). Supports the common field properties (`key`, `label`, `description`, `default`, `required`, `projectOverridable`) and no extra type-specific properties.
+   - Values are UTF-8 strings without NUL bytes, at most 4096 characters.
+   - Rendered in App settings > `Plugins` and Project settings > `Plugins` as a text input with a `Browse…` button backed by `plugins:pickFile` (native file picker in main, returning the selected path or `null` on cancel).
+3. **Domain transport limits and per-request cancellation**:
+   - A plugin declaring at least one domain capability gets a 10 MiB (`10 * 1024 * 1024` bytes) JSON-RPC stdout line limit; pure UI plugins keep the 1 MiB limit.
+   - Host-to-plugin requests accept an optional `AbortSignal`. When aborted before or during a request, main removes the pending entry, rejects the caller with an `AbortError`, and sends JSON-RPC notification `$/cancelRequest` with `{id}` so the plugin can abort in-flight work without restarting the process. Late answers for a canceled request id are ignored.
+4. **Main-process domain invocation API**:
+   - `PluginService` exposes main-process methods for domain services: listing discovered plugins by capability (`listByCapability(capability)`) and invoking a JSON-RPC method on a plugin declaring that capability (`invokeDomain(pluginId, capability, method, params, options)` with optional `timeoutMs` and `signal`).
+   - If the target plugin is currently initializing (`phase === 'starting'`), `invokeDomain` awaits initialization completion (bounded by `signal` and `timeoutMs`) before sending the request. If the plugin is not found, invalid, disabled, crashed, or lacks the requested capability, `invokeDomain` rejects with a typed error. Plugin JSON-RPC errors (`PluginRpcError` with `code`, `message`, `data`) are preserved for domain error mapping.
+5. **Shared process-tree termination**:
+   - Process-tree termination lives in a shared main-process module (`src/main/services/process-tree.ts`), used by `PluginConnection`, `HostExecRunner`, `src/main/services/kanban/adapter-host.ts` and `src/main/services/task-progress/adapter-host.ts`. On Windows, live trees are killed with `taskkill /PID <pid> /T /F` (`windowsHide: true`, error listener, `unref()`). On POSIX, the detached process group (`-pid`) is signaled with `SIGKILL` even after leader exit (treating `ESRCH` as gone and falling back to `child.kill('SIGKILL')` only while the leader is alive).
+6. **Legacy user-adapter migration notices (decided 2026-12-07)**:
+   - NeKode does not run a compatibility shim for one-shot legacy adapters (`usage-adapter.json`, `adapter.json`). Instead, it surfaces explicit migration notices:
+   - In `<userData>/plugins/<dir>` (discovery) and during `Install plugin…`: a directory without `plugin.json` that contains `usage-adapter.json` or `adapter.json` is detected as a legacy adapter (`status: 'incompatible'` on discovery, validation error on install) with a message naming the legacy manifest file and explaining that NeKode plugins use `plugin.json` with JSON-RPC 2.0 over stdio (linking `docs/features/plugin-system/authoring.md`).
+   - Across legacy user-adapter directories (`<userData>/usage-adapters`, `<userData>/kanban-adapters`, `<userData>/task-progress-adapters`): NeKode scans one level deep for user adapters containing `usage-adapter.json` or `adapter.json` and exposes structured migration notices through `plugins:legacyAdapters` so App settings > `Plugins` can inform the user which legacy adapters need migration. Existing legacy adapters in those directories keep working through their current domain hosts until NEKODE-209, NEKODE-210 and NEKODE-211 migrate each domain.
+
 ### Bundled Quick notes
 
 The host provides the [Quick notes collection](../quick-notes/spec.md) popover and grants collection access only while the bundled plugin is running and enabled for the title bar. Main checks the renderer sender, running instance and action before forwarding it as `quickNotes/invoke`. Main supplies the storage directory only to the bundled process. API 1 and 2 plugins continue to publish declarative views and receive their existing action payloads. A user override of the `quick-notes` id uses that same declarative API.
@@ -257,7 +284,7 @@ The renderer reaches plugin features only through typed IPC with the existing tr
   - `list`.
   - `setEnabled`, `restart`, `saveConfig`, `saveSlots`.
   - `setActiveProject` (the selected project id or null), `projectOverrides` (read one project's overrides), `saveProjectOverrides`.
-  - `invokeAction`, `openLink`.
+  - `invokeAction`, `openLink`, `pickFile`, `legacyAdapters`.
   - `install` (folder picker and validation in main; returns a preview with a one-time token, never takes a path from the renderer), `confirmInstall` (token), `remove`, `reload`.
   - `environmentOptions`.
   - Push event `plugins:changed` with plugin status, views and each `projectScoped` plugin's per-project `On` and `Off` overrides (for rule 21 tab closing), broadcast to trusted windows like `taskProgressChanged`.
@@ -287,15 +314,19 @@ Every failure appears in plugin status or next to the affected control, with a r
 5. Disabling Docker in `Plugins` stops its process (verified by process listing) and removes its title-bar item. Enabling it brings it back.
 6. Changing `Display in` moves the Docker plugin between title bar, right panel and left navigation without restart.
 7. A plugin that crashes on start is restarted with backoff. After 5 crashes it shows `Crashed`, and `Restart` starts it again.
-8. A manifest with `apiVersion` 3 shows `Incompatible` with the required version and never starts.
+8. A manifest with `apiVersion` 4 shows `Incompatible` with the required version and never starts.
 9. Installing the example plugin from a folder copies it to `<userData>/plugins/example`, shows it disabled, and after enabling it shows its views. Removing it deletes the directory and its settings.
 10. Project override `Off` for a `projectScoped` plugin hides its views while that project is active.
 11. App quit stops every plugin process, and no plugin process remains afterwards.
+12. An API 3 headless domain plugin (`capabilities: ["task-progress"]`, `slots: []`) is discovered, starts, answers domain JSON-RPC requests up to 10 MiB, honors `AbortSignal` cancellation via `$/cancelRequest`, hides `Display in` in settings, and rejects `view/update` as a protocol error, without regressing API 1 (`docker`) or API 2 (`quick-notes`) plugins.
+13. An API 3 `file` config field validates paths, saves and restores values, and renders a path input with `Browse…` in App and Project settings.
+14. A legacy user adapter (`usage-adapter.json` or `adapter.json`) placed in `<userData>/plugins/<dir>`, selected in `Install plugin…`, or present in `<userData>/{usage,kanban,task-progress}-adapters` surfaces an explicit migration notice naming the legacy manifest and pointing to the plugin migration path.
 
 ## Required tests
 
-- Manifest parser: every field and type, `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement.
-- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, line limit, crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
+- Manifest parser: every field and type (including API 3 `capabilities`, headless empty `slots`, and `file` config field; API 1/2 rejection of API 3 fields), `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement, legacy adapter detection in `<userData>/plugins` and `<userData>/{usage,kanban,task-progress}-adapters`.
+- Shared process-tree kill (`src/main/services/process-tree.test.ts`): Windows `taskkill` spawn/error/unref and exited-child guard, POSIX post-exit group kill, `ESRCH`, and `EPERM` fallback.
+- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, 1 MiB UI vs 10 MiB domain line limit, per-request `AbortSignal` cancellation and `$/cancelRequest` notification, `invokeDomain` (including awaiting in-flight initialize and preserving `PluginRpcError`), headless `view/update` rejection, crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
 - `host/exec`: local and WSL argv construction, caps, timeout kill, concurrency limit, unsupported environment.
 - View validation: limits, ids, tones, href schemes, rejection keeps the last view.
 - Action routing: unknown action or target rejected in main, busy state cleared on success, error, timeout and exit.

@@ -50,10 +50,11 @@ The example runs with `node` from `PATH`. Only bundled plugins run on the NeKode
 | `id` | `[a-z][a-z0-9-]{0,63}`. A user plugin with a bundled plugin's id replaces it (`Overrides bundled`). Two user plugins with one id are both `Duplicate` and never start. |
 | `name` | 1-80 characters. |
 | `version` | Semantic version, for example `1.2.0`. |
-| `apiVersion` | Integer. NeKode supports `1` and `2`. Another value lists the plugin as `Incompatible`. |
+| `apiVersion` | Integer. NeKode supports `1`, `2` and `3`. Another value lists the plugin as `Incompatible`. |
 | `invocation` | `command` is `node` or a path. `args` are strings; a relative path that exists in the plugin folder resolves against it. No shell is used. |
-| `slots` | Non-empty subset of `titleBar`, `rightPanel`, `leftNavigation`, `tab`. |
-| `defaultSlots` | Subset of `slots`; the initial `Display in` choice. |
+| `slots` | Subset of `titleBar`, `rightPanel`, `leftNavigation`, `tab`. Must be non-empty in API 1 and 2; in API 3 it may be omitted or empty when `capabilities` is non-empty. |
+| `defaultSlots` | Subset of `slots`; the initial `Display in` choice. May be omitted in API 3 when `capabilities` is non-empty. |
+| `capabilities` | Optional (API 3 only). Subset of `usage`, `kanban`, `task-progress` for domain/headless plugins. |
 | `configSchema` | Up to 50 fields (below). |
 | `projectScoped` | Optional, default `false`. Enables per-project overrides. |
 
@@ -71,6 +72,7 @@ Every field has `key` (`[a-zA-Z][a-zA-Z0-9_]{0,63}`), `label`, `type`, and optio
 | `number` | `min`, `max`, optional `step` | number |
 | `choice` | `choices`: 1-100 unique strings | one of `choices` |
 | `environment` | none | `local` or `wsl:<distribution>`; use it as `host/exec` `environment` |
+| `file` | none (API 3 only) | string file path (at most 4096 characters, no NUL bytes); rendered with a `Browse…` file picker |
 
 The plugin receives the effective configuration: saved values over manifest defaults, merged with the active project's overrides. A field without a saved value or default is absent.
 
@@ -85,7 +87,7 @@ When the selected project changes and the effective configuration changes, the p
 
 ## Protocol
 
-One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON or a message that is not JSON-RPC is a protocol error: NeKode kills the plugin and restarts it with backoff (1, 2, 4, 8 s). The 5th crash within 5 minutes stops it as `Crashed` until you choose `Restart`. stdout is protocol only; write logs to stderr.
+One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB (or 10 MiB for API 3 plugins declaring domain `capabilities`), invalid JSON or a message that is not JSON-RPC is a protocol error: NeKode kills the plugin and restarts it with backoff (1, 2, 4, 8 s). The 5th crash within 5 minutes stops it as `Crashed` until you choose `Restart`. stdout is protocol only; write logs to stderr.
 
 ### Start and stop
 
@@ -103,6 +105,7 @@ One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB, invalid JSON
 | `config/changed` | notification | `{config}` | |
 | `visibility/changed` | notification | `{visible}`; pause polling while hidden | |
 | `action/invoke` | request | `{actionId, targetId}`; 60 s deadline | `{}` or a JSON-RPC error whose `message` (at most 200 characters) NeKode shows next to the item |
+| `$/cancelRequest` | notification | `{id}` (API 3): host canceled an in-flight request; abort work without exiting | |
 | `shutdown` | request | none | `{}` |
 | `exit` | notification | none; exit the process | |
 
@@ -162,6 +165,16 @@ An action on an item is invoked with that item's id as `targetId`; a section act
 | `rightPanel` | A collapsible section in the right panel, expanded at first. |
 | `leftNavigation` | A collapsible section above the left panel footer; collapsed it shows the name and `summary`. |
 | `tab` | An `Open <name>` entry in the selected project's tab strip; one tab per plugin. |
+
+## Migrating legacy adapters
+
+NeKode's older one-shot adapters (`usage-adapter.json` under `<userData>/usage-adapters`, or `adapter.json` under `<userData>/kanban-adapters` and `<userData>/task-progress-adapters`) use a process-per-request stdin/stdout protocol and are not executed by the plugin host. If a legacy adapter folder is placed in `<userData>/plugins` or chosen in `Install plugin…`, NeKode flags it with a migration message.
+
+To migrate a legacy adapter to a NeKode plugin (API 3):
+
+1. Replace `usage-adapter.json` or `adapter.json` with `plugin.json` using `"apiVersion": 3`, `"capabilities": ["usage" | "kanban" | "task-progress"]`, and `"slots": []` (for a headless plugin).
+2. Convert the adapter process from one-shot stdin-to-EOF execution to a long-lived JSON-RPC 2.0 loop over stdin and stdout handling `initialize`, `initialized`, domain requests, `$/cancelRequest`, `shutdown`, and `exit`.
+3. Install the folder through App settings > `Plugins` > `Install plugin…`.
 
 ## Packaging your plugin
 

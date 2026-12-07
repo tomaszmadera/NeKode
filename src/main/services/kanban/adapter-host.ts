@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { AppError } from '@shared/ipc-error'
+import { killTree } from '../process-tree'
+
+export { killTree }
 
 // Adapter host (spec kanban-adapter-interface Behaviour 3, 5): one process
 // per request. The request is a single JSON object written to stdin (stdin
@@ -73,41 +76,6 @@ export function toAppError(error: unknown, channel: string): AppError {
     return new AppError(error.code, error.message, channel)
   }
   throw error
-}
-
-/**
- * Kills the whole process tree. On Windows child.kill() hits only the direct
- * child (adapters may shell out), so taskkill /T /F takes the tree. Elsewhere
- * the adapter leads its own process group (spawned detached), so SIGKILL on
- * the negative pid takes the tree; the direct child is the fallback.
- */
-export function killTree(child: ChildProcess, spawner: typeof spawn = spawn): void {
-  if (child.pid === undefined || child.exitCode !== null) {
-    return
-  }
-  if (process.platform === 'win32') {
-    try {
-      const killer = spawner('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-      })
-      killer.on('error', () => {})
-      killer.unref?.()
-    } catch {
-      // Ignore synchronous spawn failure during process tree cleanup.
-    }
-    return
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL')
-    return
-  } catch {
-    // No such group (already gone, or not a group leader): fall back below.
-  }
-  try {
-    child.kill('SIGKILL')
-  } catch {
-    // Ignore synchronous kill failure during process tree cleanup.
-  }
 }
 
 function stderrTail(stderr: string): string {

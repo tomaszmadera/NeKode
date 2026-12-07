@@ -238,6 +238,8 @@ export const IPC_CHANNEL = {
   pluginsSetQuickNotesQuitWarning: 'plugins:setQuickNotesQuitWarning',
   pluginsQuickNotes: 'plugins:quickNotes',
   pluginsOpenLink: 'plugins:openLink',
+  pluginsPickFile: 'plugins:pickFile',
+  pluginsLegacyAdapters: 'plugins:legacyAdapters',
   pluginsEnvironmentOptions: 'plugins:environmentOptions',
   pluginsInstall: 'plugins:install',
   pluginsConfirmInstall: 'plugins:confirmInstall',
