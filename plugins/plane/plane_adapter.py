@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Plane (Community Edition) reference adapter for NeKode kanban protocol v1.
+"""Plane (Community Edition) Kanban plugin for NeKode (plugin host API 3).
 
-One process per request. stdin carries exactly one JSON request object followed
-by EOF; stdout carries exactly one JSON response object and nothing else; the
-process exits 0 for `ok: true` and 1 for `ok: false`. Diagnostics go to stderr,
-which the host never parses. All configuration arrives in the request `config`
-object -- nothing is read from argv or the environment (spec Behaviour 6).
+One long-lived process speaking JSON-RPC 2.0, one UTF-8 message per line on
+stdin and stdout (docs/features/kanban-adapter-interface/spec.md, section
+"Kanban adapters as plugins (NEKODE-210)"). NeKode sends `kanban/<action>`
+requests with `{config, project, params}`; each runs on its own thread, so
+`kanban/listStates` and `kanban/listItems` are answered concurrently. A failure
+is a JSON-RPC error whose `data.code` is auth|network|notFound|config|internal.
+Diagnostics go to stderr, which NeKode shows as plugin output and never parses.
+All configuration arrives in the request `config` object -- nothing is read
+from argv or the environment.
 
 Endpoints, state-group handling and alias semantics mirror the harness
 `.agents/skills/kanban/scripts/kanban_cli.py` reference. Standard library only
@@ -18,6 +22,7 @@ import html
 import json
 import re
 import sys
+import threading
 import traceback
 import urllib.error
 import urllib.parse
@@ -26,7 +31,7 @@ from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Any
 
-PROTOCOL_VERSION = 1
+API_VERSION = 3
 HTTP_TIMEOUT = 20
 PER_PAGE = 100
 
@@ -61,14 +66,23 @@ PLANE_URL_PATTERN = re.compile(
     r"^(?P<base>https?://[^/]+)/(?P<ws>[^/]+)/projects/(?P<project>[0-9a-fA-F-]+)(?:/.*)?$"
 )
 
-# Per-process memo (one process = one request); never shared across requests.
-_cache: dict[str, Any] = {}
+# Per-request memo (states, identifiers, members). Each request runs on its own
+# thread and starts with an empty memo, so Plane data is never shared across
+# requests or configurations in the long-lived process.
+_REQUEST = threading.local()
+
+
+def _request_cache() -> dict[str, Any]:
+    cache = getattr(_REQUEST, "cache", None)
+    if cache is None:
+        cache = {}
+        _REQUEST.cache = cache
+    return cache
 
 
 # Protocol stream encodings, pinned to UTF-8 once at startup (see
-# pin_utf8_streams). stdout must carry the exact UTF-8 bytes of the single
-# response object -- the host decodes stdout with a fatal UTF-8 decoder -- and
-# a stderr diagnostic must never raise on a character the locale code page
+# pin_utf8_streams). stdout must carry the exact UTF-8 bytes of each JSON-RPC
+# message, and a stderr diagnostic must never raise on a character the locale code page
 # cannot encode. `ensure_ascii=False` stays, so the stdout bytes are real
 # UTF-8 rather than \uXXXX escapes.
 _STDOUT_UTF8 = False
@@ -473,12 +487,12 @@ def issue_url(cfg: dict[str, Any], project_id: str, issue_id: Any) -> str | None
 
 
 # ---------------------------------------------------------------------------
-# Plane reads (cached per process)
+# Plane reads (cached per request)
 # ---------------------------------------------------------------------------
 
 
 def states_for(cfg: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
-    cache = _cache.setdefault("states", {})
+    cache = _request_cache().setdefault("states", {})
     if project_id not in cache:
         _, data = api_request(
             cfg,
@@ -492,7 +506,7 @@ def states_for(cfg: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
 
 
 def identifier_for(cfg: dict[str, Any], project_id: str) -> str:
-    cache = _cache.setdefault("identifiers", {})
+    cache = _request_cache().setdefault("identifiers", {})
     if project_id not in cache:
         identifier = ""
         try:
@@ -508,7 +522,8 @@ def identifier_for(cfg: dict[str, Any], project_id: str) -> str:
 
 
 def member_map(cfg: dict[str, Any]) -> dict[str, str]:
-    if "members" not in _cache:
+    cache = _request_cache()
+    if "members" not in cache:
         mapping: dict[str, str] = {}
         try:
             _, data = api_request(
@@ -521,8 +536,8 @@ def member_map(cfg: dict[str, Any]) -> dict[str, str]:
                     )
         except AdapterError as exc:
             eprint(f"warning: could not read workspace members: {exc.message}")
-        _cache["members"] = mapping
-    return _cache["members"]
+        cache["members"] = mapping
+    return cache["members"]
 
 
 def fetch_items(cfg: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
@@ -820,79 +835,122 @@ ACTIONS = {
 
 
 # ---------------------------------------------------------------------------
-# Protocol framing
+# JSON-RPC 2.0 over stdio (plugin host API 3)
 # ---------------------------------------------------------------------------
 
+METHOD_PREFIX = "kanban/"
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+DOMAIN_FAILURE = -32000
 
-def read_request() -> dict[str, Any]:
-    raw = sys.stdin.buffer.read()
-    if not raw:
-        raise AdapterError("internal", "protocol error: no request received on stdin")
+# One whole line per message: concurrent request threads never interleave.
+_STDOUT_LOCK = threading.Lock()
+
+
+def send(message: dict[str, Any]) -> None:
+    line = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n"
+    with _STDOUT_LOCK:
+        _write_text(sys.stdout, line, _STDOUT_UTF8)
+
+
+def send_error(request_id: Any, code: int, message: str, data: Any = None) -> None:
+    error: dict[str, Any] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    send({"id": request_id, "error": error})
+
+
+def run_action(action: str, params: Any) -> Any:
+    """Runs one Kanban action from `{config, project, params}`."""
+    if not isinstance(params, dict):
+        raise AdapterError("config", "request params must be an object")
+    action_params = params.get("params")
+    if action_params is None:
+        action_params = {}
+    if not isinstance(action_params, dict):
+        raise AdapterError("config", "request params.params must be an object")
+    cfg = load_config(params.get("config"))
+    return ACTIONS[action](cfg, action_params)
+
+
+def handle_action(request_id: Any, action: str, params: Any) -> None:
+    """Thread body of one `kanban/<action>` request."""
+    _REQUEST.cache = {}
     try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise AdapterError("internal", f"protocol error: stdin is not valid UTF-8 ({exc})") from None
-    text = text.strip()
-    if not text:
-        raise AdapterError("internal", "protocol error: empty request on stdin")
-    try:
-        request = json.loads(text)
-    except ValueError as exc:
-        raise AdapterError("internal", f"protocol error: stdin is not valid JSON ({exc})") from None
-    if not isinstance(request, dict):
-        raise AdapterError("internal", "protocol error: request must be a JSON object")
-    return request
+        result = run_action(action, params)
+        # Encode here so an unserializable result is an `internal` error, not a
+        # missing answer that NeKode can only report as a timeout.
+        json.dumps(result, ensure_ascii=False)
+    except AdapterError as exc:
+        eprint(f"error: {action}: {exc.message}")
+        send_error(request_id, DOMAIN_FAILURE, exc.message, {"code": exc.code})
+        return
+    except Exception as exc:  # noqa: BLE001 - last-resort typed internal error
+        eprint(traceback.format_exc())
+        send_error(
+            request_id, DOMAIN_FAILURE, f"unexpected adapter error: {exc}", {"code": "internal"}
+        )
+        return
+    send({"id": request_id, "result": result})
 
 
-def emit(response: dict[str, Any]) -> None:
-    _write_text(sys.stdout, json.dumps(response, ensure_ascii=False), _STDOUT_UTF8)
-
-
-def respond_ok(data: Any) -> int:
-    emit({"ok": True, "data": data})
-    return 0
-
-
-def respond_err(code: str, message: str) -> int:
-    eprint(f"error: {message}")
-    emit({"ok": False, "error": {"code": code, "message": message}})
-    return 1
+def handle_message(message: Any) -> bool:
+    """Handles one parsed message; returns False when the process must exit."""
+    if not isinstance(message, dict):
+        send_error(None, INVALID_REQUEST, "message must be a JSON object")
+        return True
+    method = message.get("method")
+    if not isinstance(method, str):
+        # A response to a request this plugin never sends: nothing to do.
+        return True
+    params = message.get("params")
+    if "id" not in message:
+        # Notifications: `initialized`, `config/changed`, `visibility/changed`
+        # and `$/cancelRequest` need no action. A cancelled request still
+        # finishes; NeKode drops its late answer.
+        return method != "exit"
+    request_id = message["id"]
+    if method == "initialize":
+        version = params.get("apiVersion") if isinstance(params, dict) else None
+        if version != API_VERSION:
+            send_error(request_id, INVALID_PARAMS, f"Unsupported API version {version!r}.")
+        else:
+            send({"id": request_id, "result": {"apiVersion": API_VERSION}})
+        return True
+    if method == "shutdown":
+        send({"id": request_id, "result": {}})
+        return True
+    action = method[len(METHOD_PREFIX):] if method.startswith(METHOD_PREFIX) else None
+    if action not in ACTIONS:
+        send_error(request_id, METHOD_NOT_FOUND, f"Unknown method {method}")
+        return True
+    threading.Thread(
+        target=handle_action, args=(request_id, action, params), daemon=True
+    ).start()
+    return True
 
 
 def main() -> int:
     pin_utf8_streams()
-    try:
-        request = read_request()
-    except AdapterError as exc:
-        return respond_err(exc.code, exc.message)
-
-    version = request.get("protocolVersion")
-    if version != PROTOCOL_VERSION:
-        return respond_err(
-            "internal",
-            f"protocol error: unsupported protocolVersion {version!r} (expected {PROTOCOL_VERSION})",
-        )
-
-    action = request.get("action")
-    if not isinstance(action, str) or action not in ACTIONS:
-        return respond_err("internal", f"protocol error: unknown action {action!r}")
-
-    params = request.get("params")
-    if params is None:
-        params = {}
-    if not isinstance(params, dict):
-        return respond_err("config", "request params must be an object")
-
-    try:
-        cfg = load_config(request.get("config"))
-        data = ACTIONS[action](cfg, params)
-    except AdapterError as exc:
-        return respond_err(exc.code, exc.message)
-    except Exception as exc:  # noqa: BLE001 - last-resort typed internal error
-        eprint(traceback.format_exc())
-        return respond_err("internal", f"unexpected adapter error: {exc}")
-
-    return respond_ok(data)
+    for raw in sys.stdin.buffer:
+        try:
+            text = raw.decode("utf-8").strip()
+        except UnicodeDecodeError as exc:
+            send_error(None, PARSE_ERROR, f"message is not valid UTF-8 ({exc})")
+            continue
+        if not text:
+            continue
+        try:
+            message = json.loads(text)
+        except ValueError as exc:
+            send_error(None, PARSE_ERROR, f"message is not valid JSON ({exc})")
+            continue
+        if not handle_message(message):
+            break
+    # `exit` or the end of stdin: daemon request threads end with the process.
+    return 0
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ An agent-first desktop workspace for Windows 11 (Linux: experimental). CLI codin
 | Markdown preview | Kanban | Usage panel |
 | --- | --- | --- |
 | ![A README.md open in a file tab as a rendered Markdown preview with a diagram and a table, with the project file tree in the left panel](docs/images/nekode-file-tree-markdown.png) | ![Kanban list of work items grouped by status: Backlog, Todo, In Progress, In Review, and Done](docs/images/nekode-kanban.png) | ![Usage panel open over the main window, with 5-hour, 7-day, and monthly quota bars for two subscriptions and a balance for a model router](docs/images/nekode-usage-quota-panel.png) |
-| Markdown opens in a file tab; the project file tree replaces the chat list in the left panel. | Needs a Kanban adapter, such as the [Plane adapter](adapters/plane/README.md), installed separately. | Quota and balance for the configured usage sources. |
+| Markdown opens in a file tab; the project file tree replaces the chat list in the left panel. | Needs a Kanban source: a local task file or a plugin, such as the bundled [Plane (CE) plugin](plugins/plane/README.md), enabled in App settings > Plugins. | Quota and balance for the configured usage sources. |
 
 <details>
 <summary>More screenshots</summary>
@@ -79,7 +79,7 @@ An installed Windows build can update from App Settings when a newer release is 
 - Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`
 - pnpm 12.5.1 (pinned via `packageManager`; use Corepack or a global install)
 - Git >= 2.40
-- Optional: Python 3.11+ for the [Plane adapter](adapters/plane/README.md); the [OpenWhispr](https://docs.openwhispr.com/) desktop app for dictation
+- Optional: Python 3.11+ for the [Plane (CE) plugin](plugins/plane/README.md); the [OpenWhispr](https://docs.openwhispr.com/) desktop app for dictation
 
 Visual Studio C++ Build Tools are not required: the native modules (better-sqlite3, node-pty) use N-API prebuilds.
 
@@ -120,7 +120,7 @@ Release files are built by the release workflow, not locally; see [Releases](doc
 
 - `pnpm run verify`: lint (Biome), typecheck, and tests (Vitest)
 - `pnpm run format`: format with Biome
-- `pnpm run test:adapters`: Plane adapter tests (Python)
+- `pnpm run test:adapters`: Plane (CE) plugin tests (Python)
 
 CI runs `pnpm run verify` on `windows-latest` (the required check) for every pull request and every push to `main`, plus an advisory `verify-linux` job on `ubuntu-24.04`.
 
@@ -150,7 +150,7 @@ Dictation is not available on Linux. Details and troubleshooting: [Desktop dicta
 - `src/main`: Electron main process, domain services, SQLite, PTY
 - `src/preload`: typed IPC bridge (`contextBridge`)
 - `src/renderer`: React 19, Tailwind CSS, xterm.js, Monaco Editor
-- `adapters/plane/`: optional Kanban adapter (separate Python toolchain)
+- `plugins/`: bundled plugins; `plugins/plane/` is the Plane (CE) Kanban plugin (separate Python toolchain)
 
 Details: [`docs/architecture/sdd.md`](docs/architecture/sdd.md).
 

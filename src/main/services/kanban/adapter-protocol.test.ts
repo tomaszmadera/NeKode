@@ -1,7 +1,7 @@
 import { KANBAN_PRIORITIES, KANBAN_STATE_GROUPS } from '@shared/ipc-contract'
 import { describe, expect, it } from 'vitest'
-import { AdapterHostError } from './adapter-host'
 import {
+  KanbanProtocolError,
   normalizeComments,
   normalizeItem,
   normalizeItems,
@@ -14,61 +14,61 @@ describe('adapter-protocol', () => {
       const invalid = [null, undefined, 42, 'not-array', {}, true]
       for (const payload of invalid) {
         expect(() => normalizeStates(payload)).toThrowError(
-          new AdapterHostError('protocol', 'listStates data must be an array'),
+          new KanbanProtocolError('listStates data must be an array'),
         )
       }
     })
 
     it('rejects non-object entries in listStates', () => {
       expect(() => normalizeStates([null])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0] must be an object'),
+        new KanbanProtocolError('listStates[0] must be an object'),
       )
       expect(() => normalizeStates(['string-entry'])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0] must be an object'),
+        new KanbanProtocolError('listStates[0] must be an object'),
       )
       expect(() => normalizeStates([[]])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0] must be an object'),
+        new KanbanProtocolError('listStates[0] must be an object'),
       )
     })
 
     it('rejects missing or non-integer order', () => {
       const base = { id: 's1', name: 'Todo', group: 'unstarted' }
       expect(() => normalizeStates([{ ...base }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "order" must be an integer'),
+        new KanbanProtocolError('listStates[0]: "order" must be an integer'),
       )
       expect(() => normalizeStates([{ ...base, order: '0' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "order" must be an integer'),
+        new KanbanProtocolError('listStates[0]: "order" must be an integer'),
       )
       expect(() => normalizeStates([{ ...base, order: 1.5 }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "order" must be an integer'),
+        new KanbanProtocolError('listStates[0]: "order" must be an integer'),
       )
       expect(() => normalizeStates([{ ...base, order: Number.NaN }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "order" must be an integer'),
+        new KanbanProtocolError('listStates[0]: "order" must be an integer'),
       )
       expect(() => normalizeStates([{ ...base, order: Number.POSITIVE_INFINITY }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "order" must be an integer'),
+        new KanbanProtocolError('listStates[0]: "order" must be an integer'),
       )
     })
 
     it('rejects missing, non-string, or empty id and name', () => {
       const base = { group: 'unstarted', order: 0 }
       expect(() => normalizeStates([{ ...base, name: 'Todo' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "id" must be a string'),
+        new KanbanProtocolError('listStates[0]: "id" must be a string'),
       )
       expect(() => normalizeStates([{ ...base, id: 123, name: 'Todo' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "id" must be a string'),
+        new KanbanProtocolError('listStates[0]: "id" must be a string'),
       )
       expect(() => normalizeStates([{ ...base, id: '', name: 'Todo' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "id" must be non-empty'),
+        new KanbanProtocolError('listStates[0]: "id" must be non-empty'),
       )
       expect(() => normalizeStates([{ ...base, id: 's1' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "name" must be a string'),
+        new KanbanProtocolError('listStates[0]: "name" must be a string'),
       )
       expect(() => normalizeStates([{ ...base, id: 's1', name: 123 }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "name" must be a string'),
+        new KanbanProtocolError('listStates[0]: "name" must be a string'),
       )
       expect(() => normalizeStates([{ ...base, id: 's1', name: '' }])).toThrowError(
-        new AdapterHostError('protocol', 'listStates[0]: "name" must be non-empty'),
+        new KanbanProtocolError('listStates[0]: "name" must be non-empty'),
       )
     })
 
@@ -76,13 +76,13 @@ describe('adapter-protocol', () => {
       const base = { id: 's1', name: 'Todo', order: 0 }
       const expectedMessage = `listStates[0]: "group" must be one of ${KANBAN_STATE_GROUPS.join('|')}`
       expect(() => normalizeStates([{ ...base }])).toThrowError(
-        new AdapterHostError('protocol', expectedMessage),
+        new KanbanProtocolError(expectedMessage),
       )
       expect(() => normalizeStates([{ ...base, group: 'in_progress' }])).toThrowError(
-        new AdapterHostError('protocol', expectedMessage),
+        new KanbanProtocolError(expectedMessage),
       )
       expect(() => normalizeStates([{ ...base, group: 123 }])).toThrowError(
-        new AdapterHostError('protocol', expectedMessage),
+        new KanbanProtocolError(expectedMessage),
       )
     })
 
@@ -117,13 +117,13 @@ describe('adapter-protocol', () => {
 
     it('rejects non-object entries', () => {
       expect(() => normalizeItem(null, 'getItem')).toThrowError(
-        new AdapterHostError('protocol', 'getItem must be an object'),
+        new KanbanProtocolError('getItem must be an object'),
       )
       expect(() => normalizeItem('string', 'getItem')).toThrowError(
-        new AdapterHostError('protocol', 'getItem must be an object'),
+        new KanbanProtocolError('getItem must be an object'),
       )
       expect(() => normalizeItem([], 'getItem')).toThrowError(
-        new AdapterHostError('protocol', 'getItem must be an object'),
+        new KanbanProtocolError('getItem must be an object'),
       )
     })
 
@@ -133,17 +133,17 @@ describe('adapter-protocol', () => {
         const missing = { ...validItem }
         delete (missing as Record<string, unknown>)[field]
         expect(() => normalizeItem(missing, 'testItem')).toThrowError(
-          new AdapterHostError('protocol', `testItem: "${field}" must be a string`),
+          new KanbanProtocolError(`testItem: "${field}" must be a string`),
         )
 
         const nonString = { ...validItem, [field]: 999 }
         expect(() => normalizeItem(nonString, 'testItem')).toThrowError(
-          new AdapterHostError('protocol', `testItem: "${field}" must be a string`),
+          new KanbanProtocolError(`testItem: "${field}" must be a string`),
         )
 
         const empty = { ...validItem, [field]: '' }
         expect(() => normalizeItem(empty, 'testItem')).toThrowError(
-          new AdapterHostError('protocol', `testItem: "${field}" must be non-empty`),
+          new KanbanProtocolError(`testItem: "${field}" must be non-empty`),
         )
       }
     })
@@ -153,12 +153,12 @@ describe('adapter-protocol', () => {
       const missing = { ...validItem }
       delete (missing as { stateGroup?: unknown }).stateGroup
       expect(() => normalizeItem(missing, 'getItem')).toThrowError(
-        new AdapterHostError('protocol', expectedMessage),
+        new KanbanProtocolError(expectedMessage),
       )
 
       const invalid = { ...validItem, stateGroup: 'doing' }
       expect(() => normalizeItem(invalid, 'getItem')).toThrowError(
-        new AdapterHostError('protocol', expectedMessage),
+        new KanbanProtocolError(expectedMessage),
       )
     })
 
@@ -167,7 +167,7 @@ describe('adapter-protocol', () => {
       const invalidValues = ['critical', 'lowest', 1, {}, true, undefined]
       for (const priority of invalidValues) {
         expect(() => normalizeItem({ ...validItem, priority }, 'getItem')).toThrowError(
-          new AdapterHostError('protocol', expectedMessage),
+          new KanbanProtocolError(expectedMessage),
         )
       }
     })
@@ -184,11 +184,11 @@ describe('adapter-protocol', () => {
       const optionals = ['assignee', 'url', 'updatedAt'] as const
       for (const field of optionals) {
         expect(() => normalizeItem({ ...validItem, [field]: 123 }, 'getItem')).toThrowError(
-          new AdapterHostError('protocol', `getItem: "${field}" must be a string or null`),
+          new KanbanProtocolError(`getItem: "${field}" must be a string or null`),
         )
       }
       expect(() => normalizeItem({ ...validItem, description: 123 }, 'getItem')).toThrowError(
-        new AdapterHostError('protocol', 'getItem: "description" must be a string or null'),
+        new KanbanProtocolError('getItem: "description" must be a string or null'),
       )
     })
 
@@ -227,10 +227,10 @@ describe('adapter-protocol', () => {
   describe('normalizeItems', () => {
     it('rejects non-array payloads with typed protocol error', () => {
       expect(() => normalizeItems(null)).toThrowError(
-        new AdapterHostError('protocol', 'listItems data must be an array'),
+        new KanbanProtocolError('listItems data must be an array'),
       )
       expect(() => normalizeItems({})).toThrowError(
-        new AdapterHostError('protocol', 'listItems data must be an array'),
+        new KanbanProtocolError('listItems data must be an array'),
       )
     })
 
@@ -254,8 +254,7 @@ describe('adapter-protocol', () => {
         priority: null,
       }
       expect(() => normalizeItems([valid, invalid])).toThrowError(
-        new AdapterHostError(
-          'protocol',
+        new KanbanProtocolError(
           `listItems[1]: "stateGroup" must be one of ${KANBAN_STATE_GROUPS.join('|')}`,
         ),
       )
@@ -284,37 +283,37 @@ describe('adapter-protocol', () => {
   describe('normalizeComments', () => {
     it('rejects non-array payloads with typed protocol error', () => {
       expect(() => normalizeComments(null, 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments must be an array'),
+        new KanbanProtocolError('listComments must be an array'),
       )
       expect(() => normalizeComments({}, 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments must be an array'),
+        new KanbanProtocolError('listComments must be an array'),
       )
     })
 
     it('rejects non-object entries in listComments', () => {
       expect(() => normalizeComments([null], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0] must be an object'),
+        new KanbanProtocolError('listComments[0] must be an object'),
       )
       expect(() => normalizeComments(['string-entry'], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0] must be an object'),
+        new KanbanProtocolError('listComments[0] must be an object'),
       )
     })
 
     it('rejects missing or empty id', () => {
       expect(() => normalizeComments([{}], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0]: "id" must be a string'),
+        new KanbanProtocolError('listComments[0]: "id" must be a string'),
       )
       expect(() => normalizeComments([{ id: '' }], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0]: "id" must be non-empty'),
+        new KanbanProtocolError('listComments[0]: "id" must be non-empty'),
       )
     })
 
     it('rejects invalid author or createdAt types', () => {
       expect(() => normalizeComments([{ id: 'c1', author: 123 }], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0]: "author" must be a string or null'),
+        new KanbanProtocolError('listComments[0]: "author" must be a string or null'),
       )
       expect(() => normalizeComments([{ id: 'c1', createdAt: 456 }], 'listComments')).toThrowError(
-        new AdapterHostError('protocol', 'listComments[0]: "createdAt" must be a string or null'),
+        new KanbanProtocolError('listComments[0]: "createdAt" must be a string or null'),
       )
     })
 

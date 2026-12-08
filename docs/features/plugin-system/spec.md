@@ -50,7 +50,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 
 ## Non-goals
 
-- Migrating the usage and kanban adapters (NEKODE-210, NEKODE-211). The task-progress domain is migrated by NEKODE-209 (host API 3, rule 7 below).
+- Migrating the usage adapters (NEKODE-211). The task-progress domain is migrated by NEKODE-209 (host API 3, rule 7 below) and the kanban domain by NEKODE-210 (rule 8 below).
 - Plugin-provided React components, HTML, CSS or scripts in the renderer.
 - Sandboxing or permission prompts. User plugins are trusted and run with the user's permissions.
 - Marketplace, download, update or signing of plugins.
@@ -185,17 +185,22 @@ API 3 inherits API 2 and adds support for headless and hybrid domain plugins (NE
    - `PluginService` exposes main-process methods for domain services: listing discovered plugins by capability (`listByCapability(capability)`) and invoking a JSON-RPC method on a plugin declaring that capability (`invokeDomain(pluginId, capability, method, params, options)` with optional `timeoutMs` and `signal`).
    - If the target plugin is currently initializing (`phase === 'starting'`), `invokeDomain` awaits initialization completion (bounded by `signal` and `timeoutMs`) before sending the request. If the plugin is not found, invalid, disabled, crashed, or lacks the requested capability, `invokeDomain` rejects with a typed error. Plugin JSON-RPC errors (`PluginRpcError` with `code`, `message`, `data`) are preserved for domain error mapping.
 5. **Shared process-tree termination**:
-   - Process-tree termination lives in a shared main-process module (`src/main/services/process-tree.ts`), used by `PluginConnection`, `HostExecRunner` and `src/main/services/kanban/adapter-host.ts` (the task-progress host is removed by NEKODE-209). On Windows, live trees are killed with `taskkill /PID <pid> /T /F` (`windowsHide: true`, error listener, `unref()`). On POSIX, the detached process group (`-pid`) is signaled with `SIGKILL` even after leader exit (treating `ESRCH` as gone and falling back to `child.kill('SIGKILL')` only while the leader is alive).
+   - Process-tree termination lives in a shared main-process module (`src/main/services/process-tree.ts`), used by `PluginConnection`, `HostExecRunner` and the resume-source command runner (the task-progress host is removed by NEKODE-209 and the kanban host by NEKODE-210). On Windows, live trees are killed with `taskkill /PID <pid> /T /F` (`windowsHide: true`, error listener, `unref()`). On POSIX, the detached process group (`-pid`) is signaled with `SIGKILL` even after leader exit (treating `ESRCH` as gone and falling back to `child.kill('SIGKILL')` only while the leader is alive).
 6. **Legacy user-adapter migration notices (decided 2026-12-07)**:
    - NeKode does not run a compatibility shim for one-shot legacy adapters (`usage-adapter.json`, `adapter.json`). Instead, it surfaces explicit migration notices:
    - In `<userData>/plugins/<dir>` (discovery) and during `Install plugin…`: a directory without `plugin.json` that contains `usage-adapter.json` or `adapter.json` is detected as a legacy adapter (`status: 'incompatible'` on discovery, validation error on install) with a message naming the legacy manifest file and explaining that NeKode plugins use `plugin.json` with JSON-RPC 2.0 over stdio (linking `docs/features/plugin-system/authoring.md`).
-   - Across legacy user-adapter directories (`<userData>/usage-adapters`, `<userData>/kanban-adapters`, `<userData>/task-progress-adapters`): NeKode scans one level deep for user adapters containing `usage-adapter.json` or `adapter.json` and exposes structured migration notices through `plugins:legacyAdapters` so App settings > `Plugins` can inform the user which legacy adapters need migration. Existing legacy adapters in those directories keep working through their current domain hosts until NEKODE-210 and NEKODE-211 migrate each domain; task-progress legacy adapters stop running with NEKODE-209.
+   - Across legacy user-adapter directories (`<userData>/usage-adapters`, `<userData>/kanban-adapters`, `<userData>/task-progress-adapters`): NeKode scans one level deep for user adapters containing `usage-adapter.json` or `adapter.json` and exposes structured migration notices through `plugins:legacyAdapters` so App settings > `Plugins` can inform the user which legacy adapters need migration. Existing legacy usage adapters keep working through their current domain host until NEKODE-211 migrates that domain; task-progress legacy adapters stop running with NEKODE-209 and kanban legacy adapters with NEKODE-210.
 
 7. **Domain sections and the task-progress domain (NEKODE-209)**:
    - An API 3 manifest declaring capability `task-progress` may add a `taskProgress` section `{environments?, configSchema?}`. Its contract, the methods `taskProgress/test` and `taskProgress/snapshot`, the error mapping and the bundled `nekode-work-record` and `agent-harness` plugins belong to [task-progress-adapters](../task-progress-adapters/spec.md). The section without that capability, or in an API 1 or 2 manifest, is `Invalid`.
    - A domain section describes per-project configuration owned by the domain service. It is not rendered in App settings > `Plugins` and is not merged with plugin `configSchema` or project overrides.
    - Domain plugins follow rule 22: they are disabled by default and run only when the user enables them. A domain service never starts a plugin on demand.
    - Legacy task-progress adapters in `<userData>/task-progress-adapters` no longer run through a domain host; the migration notice of rule 6 stays.
+
+8. **The kanban domain (NEKODE-210)**:
+   - An API 3 manifest declaring capability `kanban` may add a `kanban` section `{configSchema?, agentSkill?, requiresProjectDirectory?}`. Its contract, the methods `kanban/<action>`, the error mapping and the bundled `plane` plugin belong to [kanban-adapter-interface](../kanban-adapter-interface/spec.md), section "Kanban adapters as plugins (NEKODE-210)". The section without that capability, or in an API 1 or 2 manifest, is `Invalid`. Like `taskProgress`, it is owned by the domain service and not rendered in App settings > `Plugins`.
+   - The bundled `plane` plugin runs `python` from `PATH`. It is the first bundled plugin whose command is not `node`; the command is spawned as declared, without a shell.
+   - Legacy kanban adapters in `<userData>/kanban-adapters` no longer run; the migration notice of rule 6 stays.
 
 ### Bundled Quick notes
 

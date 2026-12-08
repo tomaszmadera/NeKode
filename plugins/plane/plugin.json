@@ -1,0 +1,35 @@
+{
+  "id": "plane",
+  "name": "Plane (CE)",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Plane Community Edition work items on the project board. Needs Python 3.11 or newer on PATH.",
+  "invocation": { "command": "python", "args": ["plane_adapter.py"] },
+  "capabilities": ["kanban"],
+  "slots": [],
+  "configSchema": [],
+  "kanban": {
+    "configSchema": [
+      { "key": "PLANE_API_KEY", "label": "API key", "type": "secret", "required": true },
+      {
+        "key": "PLANE_WORKSPACE_SLUG",
+        "label": "Workspace slug",
+        "type": "string",
+        "required": true
+      },
+      {
+        "key": "PLANE_BASE_URL",
+        "label": "Plane base URL",
+        "type": "string",
+        "required": false,
+        "default": "http://localhost"
+      },
+      {
+        "key": "PLANE_PROJECT_ID",
+        "label": "Project id or Plane URL",
+        "type": "string",
+        "required": true
+      }
+    ]
+  }
+}

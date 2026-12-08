@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
+import type { KanbanConfigField } from '@shared/contracts/kanban-contract'
 import {
   PLUGIN_API_VERSIONS,
   PLUGIN_CAPABILITIES,
@@ -9,6 +10,7 @@ import {
   type PluginCapability,
   type PluginConfigField,
   type PluginConfigFieldType,
+  type PluginKanbanSection,
   type PluginSlot,
   type PluginSource,
   type PluginTaskProgressSection,
@@ -25,6 +27,7 @@ export const BUNDLED_PLUGINS = [
   'quick-notes',
   'task-progress-nekode-work-record',
   'task-progress-agent-harness',
+  'plane',
 ]
 
 export const PLUGIN_MANIFEST_FILE = 'plugin.json'
@@ -44,6 +47,8 @@ export interface PluginManifest {
   projectScoped: boolean
   /** API 3 domain section, only with capability `task-progress` (spec rule 7). */
   taskProgress?: PluginTaskProgressSection
+  /** API 3 domain section, only with capability `kanban` (spec rule 8). */
+  kanban?: PluginKanbanSection
 }
 
 /** One discovered plugin directory. `manifest` is null when it cannot start. */
@@ -100,11 +105,18 @@ const MANIFEST_KEYS = new Set([
   'configSchema',
   'projectScoped',
 ])
-const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities', 'taskProgress'])
+const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities', 'taskProgress', 'kanban'])
 const TASK_PROGRESS_KEYS = new Set(['environments', 'configSchema'])
-const TASK_PROGRESS_FIELD_KEYS = new Set(['key', 'label', 'type', 'required', 'options', 'default'])
+const KANBAN_KEYS = new Set(['configSchema', 'agentSkill', 'requiresProjectDirectory'])
+const DOMAIN_FIELD_KEYS = new Set(['key', 'label', 'type', 'required', 'options', 'default'])
 const TASK_PROGRESS_FIELD_TYPES: readonly TaskProgressConfigField['type'][] = [
   'string',
+  'select',
+  'boolean',
+]
+const KANBAN_FIELD_TYPES: readonly KanbanConfigField['type'][] = [
+  'string',
+  'secret',
   'select',
   'boolean',
 ]
@@ -186,18 +198,30 @@ function capabilityList(value: unknown, label: string): PluginCapability[] {
   return value as PluginCapability[]
 }
 
-/** One `taskProgress.configSchema` field; the rules of the former adapter manifest. */
-function parseTaskProgressField(raw: unknown, index: number): TaskProgressConfigField {
-  const at = `taskProgress.configSchema[${index}]`
+/**
+ * One field of a domain section `configSchema` (`taskProgress`, `kanban`): the
+ * rules of the former one-shot adapter manifests.
+ */
+function parseDomainField<T extends string>(
+  raw: unknown,
+  at: string,
+  types: readonly T[],
+): {
+  key: string
+  label: string
+  type: T
+  required: boolean
+  options?: string[]
+  default?: string | boolean
+} {
   const f = object(raw, at)
-  rejectUnknown(f, TASK_PROGRESS_FIELD_KEYS, at)
+  rejectUnknown(f, DOMAIN_FIELD_KEYS, at)
   if (typeof f.key !== 'string' || !/^[A-Za-z0-9_]+$/.test(f.key))
     fail(`${at}.key must be a non-empty alphanumeric/underscore string`)
   if (typeof f.label !== 'string' || f.label.trim().length === 0)
     fail(`${at}.label must be a non-empty string`)
-  const type = f.type as TaskProgressConfigField['type']
-  if (!TASK_PROGRESS_FIELD_TYPES.includes(type))
-    fail(`${at}.type must be one of ${TASK_PROGRESS_FIELD_TYPES.join('|')}`)
+  const type = f.type as T
+  if (!types.includes(type)) fail(`${at}.type must be one of ${types.join('|')}`)
   if (f.required !== undefined && typeof f.required !== 'boolean')
     fail(`${at}.required must be a boolean`)
   if (type === 'select') {
@@ -219,15 +243,36 @@ function parseTaskProgressField(raw: unknown, index: number): TaskProgressConfig
       fail(`${at}.default must be one of the options`)
     }
   }
-  const field: TaskProgressConfigField = {
-    key: f.key,
-    label: f.label,
-    type,
-    required: f.required === true,
-  }
+  const field: {
+    key: string
+    label: string
+    type: T
+    required: boolean
+    options?: string[]
+    default?: string | boolean
+  } = { key: f.key, label: f.label, type, required: f.required === true }
   if (type === 'select') field.options = f.options as string[]
   if (f.default !== undefined) field.default = f.default as string | boolean
   return field
+}
+
+/** A domain section `configSchema`: at most 50 fields with unique keys. */
+function parseDomainSchema<T extends string>(
+  raw: unknown,
+  section: string,
+  types: readonly T[],
+): ReturnType<typeof parseDomainField<T>>[] {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || raw.length > 50)
+    fail(`${section}.configSchema must be an array of at most 50 fields`)
+  const keys = new Set<string>()
+  return raw.map((entry, index) => {
+    const at = `${section}.configSchema[${index}]`
+    const field = parseDomainField(entry, at, types)
+    if (keys.has(field.key)) fail(`${at}.key duplicates "${field.key}"`)
+    keys.add(field.key)
+    return field
+  })
 }
 
 /** The API 3 `taskProgress` section (task-progress-adapters spec Behaviour 2). */
@@ -246,20 +291,51 @@ function parseTaskProgressSection(raw: unknown): PluginTaskProgressSection {
       fail('taskProgress.environments must be a non-empty list of unique "local" | "wsl"')
     environments = value as TaskProgressEnvironment[]
   }
-  let configSchema: TaskProgressConfigField[] = []
-  if (section.configSchema !== undefined) {
-    if (!Array.isArray(section.configSchema) || section.configSchema.length > 50)
-      fail('taskProgress.configSchema must be an array of at most 50 fields')
-    const keys = new Set<string>()
-    configSchema = section.configSchema.map((entry, index) => {
-      const field = parseTaskProgressField(entry, index)
-      if (keys.has(field.key))
-        fail(`taskProgress.configSchema[${index}].key duplicates "${field.key}"`)
-      keys.add(field.key)
-      return field
-    })
-  }
+  const configSchema: TaskProgressConfigField[] = parseDomainSchema(
+    section.configSchema,
+    'taskProgress',
+    TASK_PROGRESS_FIELD_TYPES,
+  )
   return { environments, configSchema }
+}
+
+/**
+ * Optional `kanban.agentSkill` (NEKODE-169): a relative POSIX path inside the
+ * plugin directory, without a leading `/`, a drive letter, a backslash, or an
+ * empty, `.` or `..` segment.
+ */
+function parseAgentSkillPath(value: unknown): string {
+  const rule = 'kanban.agentSkill must be a relative path inside the plugin folder'
+  if (typeof value !== 'string' || value.length === 0) fail(rule)
+  if (value.startsWith('/') || value.includes('\\') || /^[A-Za-z]:/.test(value)) fail(rule)
+  for (const segment of value.split('/'))
+    if (segment === '' || segment === '.' || segment === '..') fail(rule)
+  return value
+}
+
+/** The API 3 `kanban` section (kanban-adapter-interface spec, NEKODE-210 Behaviour 1). */
+function parseKanbanSection(raw: unknown): PluginKanbanSection {
+  const section = object(raw, 'kanban')
+  rejectUnknown(section, KANBAN_KEYS, 'kanban')
+  const configSchema: KanbanConfigField[] = parseDomainSchema(
+    section.configSchema,
+    'kanban',
+    KANBAN_FIELD_TYPES,
+  )
+  if (
+    section.requiresProjectDirectory !== undefined &&
+    typeof section.requiresProjectDirectory !== 'boolean'
+  )
+    fail('kanban.requiresProjectDirectory must be a boolean')
+  return {
+    configSchema,
+    ...(section.agentSkill === undefined
+      ? {}
+      : { agentSkill: parseAgentSkillPath(section.agentSkill) }),
+    ...(section.requiresProjectDirectory === true
+      ? { requiresProjectDirectory: true as const }
+      : {}),
+  }
 }
 
 function parseField(
@@ -425,6 +501,11 @@ export function parsePluginManifest(source: string): PluginManifest {
       fail('taskProgress requires the "task-progress" capability')
     taskProgress = parseTaskProgressSection(m.taskProgress)
   }
+  let kanban: PluginKanbanSection | undefined
+  if (m.kanban !== undefined) {
+    if (!capabilities.includes('kanban')) fail('kanban requires the "kanban" capability')
+    kanban = parseKanbanSection(m.kanban)
+  }
   return {
     id: m.id,
     name,
@@ -438,6 +519,7 @@ export function parsePluginManifest(source: string): PluginManifest {
     configSchema,
     projectScoped,
     ...(taskProgress === undefined ? {} : { taskProgress }),
+    ...(kanban === undefined ? {} : { kanban }),
   }
 }
 

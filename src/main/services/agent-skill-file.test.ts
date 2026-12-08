@@ -20,13 +20,13 @@ import {
   buildAgentSkill,
   buildWorkRecordSkill,
 } from './agent-skill-file'
-import type { AdapterInvocation, AdapterRequest } from './kanban/adapter-host'
 import { KanbanService } from './kanban/kanban-service'
+import { fakeKanbanSources, pluginSource } from './kanban/kanban-test-support'
 import { LocalTaskFile, parseLocalTaskDocument } from './kanban/local-task-file'
 
 // `Teach agents` (project-home spec Behaviour 11-13, AC8, AC10-12, Business
 // rules, Errors). Real temp directories stand in for a project root and the
-// adapters directory; the adapter host is a spy that must never run.
+// plugin directories; the plugin request is a spy that must never run.
 
 let root: string
 let adaptersRoot: string
@@ -55,13 +55,10 @@ interface TestAdapter {
 function discovered(adapter: TestAdapter) {
   const dir = join(adaptersRoot, adapter.id)
   mkdirSync(dir, { recursive: true })
-  return {
-    info: { id: adapter.id, name: adapter.name, configSchema: [] },
-    id: adapter.id,
-    dir,
-    invocation: { command: 'node', args: ['adapter.cjs'] },
+  return pluginSource(adapter.id, adapter.name, {
+    directory: dir,
     ...(adapter.agentSkill === undefined ? {} : { agentSkill: adapter.agentSkill }),
-  }
+  })
 }
 
 function makeService(
@@ -74,11 +71,8 @@ function makeService(
     set: vi.fn((key: string, value: string) => void values.set(key, value)),
     delete: vi.fn((key: string) => void values.delete(key)),
   }
-  const invoke = vi.fn(async (_adapter: AdapterInvocation, _request: AdapterRequest) => {
-    throw new Error('the adapter host must not run for Teach agents')
-  })
-  const list = adapters.map(discovered)
-  const discover = vi.fn(() => ({ adapters: list, warnings: [] }))
+  const sources = fakeKanbanSources(adapters.map(discovered))
+  const { invoke, list: discover } = sources
   const projects = {
     get: (projectId: string) => (projectId === 'p1' && projectExists ? { path: root } : null),
   }
@@ -86,9 +80,7 @@ function makeService(
   const service = new KanbanService({
     projects,
     state,
-    adaptersDir: () => adaptersRoot,
-    host: { invoke } as unknown as ConstructorParameters<typeof KanbanService>[0]['host'],
-    discoverAdapters: discover,
+    sources,
     localFile: new LocalTaskFile({ projects }),
     skillFile: new AgentSkillFile({ projects, newId: () => `tmp-${++counter}` }),
   })

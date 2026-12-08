@@ -11,7 +11,7 @@ import type {
 } from '@shared/contracts/resume-sources-contract'
 import { AppError } from '@shared/ipc-error'
 import { z } from 'zod'
-import { killTree } from '../kanban/adapter-host'
+import { killTree } from '../process-tree'
 import {
   abortableResumeInspection,
   checkResumeCancelled,

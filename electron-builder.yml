@@ -52,6 +52,13 @@ extraResources:
     filter:
       - plugin.json
       - dist/index.cjs
+  # Kanban plugin (kanban-adapter-interface spec, NEKODE-210). It runs `python`
+  # from PATH, so its Python source ships as is; nothing is built.
+  - from: plugins/plane
+    to: plugins/plane
+    filter:
+      - plugin.json
+      - plane_adapter.py
 
 # Windows application icon (added 2026-10-01, user request): the branded cat
 # rasterized from src/renderer/src/assets/brand/cat-icon.svg, a rounded tile

@@ -177,6 +177,12 @@ export interface KanbanAdapterInfo {
   id: string
   name: string
   configSchema: KanbanConfigField[]
+  /** Plugin sources only (NEKODE-210): the plugin is enabled in Settings > Plugins. */
+  enabled?: boolean
+  /** Plugin sources only: the plugin process is running. */
+  running?: boolean
+  /** Plugin sources only: shipped with NeKode. */
+  bundled?: true
 }
 
 /** kanban:getConfig result: secret values never leave main (spec Business rules). */

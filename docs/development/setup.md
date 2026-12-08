@@ -33,13 +33,14 @@ deb, rpm, Snap and Flatpak packages are out of scope.
 Additional requirements on top of section 1:
 
 - `build-essential` and `python3`: compiling `node-pty` from source (section 5);
+- `python-is-python3`: `pnpm run verify` starts the bundled Plane (CE) plugin with `python`;
 - `libsecret-1-0` plus a working keyring (for example `gnome-keyring`): secret encryption
   (the Plane token) through Electron `safeStorage`. Without a keyring, NeKode keeps the secret only
   in memory until the app closes, never writes it to disk as plain text,
   and shows a warning about this in the Kanban settings.
 
 ```
-sudo apt-get install build-essential python3 libsecret-1-0
+sudo apt-get install build-essential python3 python-is-python3 libsecret-1-0
 pnpm install
 pnpm rebuild node-pty
 pnpm run dev

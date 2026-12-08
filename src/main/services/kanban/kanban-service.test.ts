@@ -1,10 +1,6 @@
 import type { KanbanState, WorkItem } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { describe, expect, it, vi } from 'vitest'
-import type { AdapterInvocation } from './adapter-host'
-import { AdapterError, AdapterHostError, type AdapterRequest } from './adapter-host'
-import type { DiscoveredAdapter } from './adapter-manifest'
-import { discoverAdapters } from './adapter-manifest'
 import {
   DEFAULT_KANBAN_STORED_CONFIG,
   KanbanService,
@@ -13,47 +9,29 @@ import {
   type SafeStorageLike,
   serializeKanbanStoredConfig,
 } from './kanban-service'
+import { fakeKanbanSources, pluginSource } from './kanban-test-support'
+import type { KanbanPluginRequest, KanbanPluginSource } from './plugin-client'
 
 // KanbanService behavior (spec kanban-adapter-interface Business rules,
-// Acceptance criteria 4–9, 12). The adapter host is a vi.fn standing in for
-// the process transport; manifest/persistence rules are asserted through the
-// service surface.
+// Acceptance criteria 4–9, 12; NEKODE-210). `invoke` is a vi.fn standing in
+// for the plugin request (KanbanPluginClient has its own tests); persistence
+// rules are asserted through the service surface.
 
-const DEMO_SCHEMA_ADAPTER: DiscoveredAdapter = {
-  id: 'demo',
-  dir: 'mock-demo-dir',
-  info: {
-    id: 'demo',
-    name: 'Demo',
-    configSchema: [
-      { key: 'base_url', label: 'Base URL', type: 'string', required: true },
-      { key: 'api_key', label: 'API Key', type: 'secret', required: true },
-    ],
-  },
-  invocation: { command: 'node', args: ['a.js'] },
-}
+/** One recorded plugin request: the action plus the `kanban/<action>` params. */
+type AdapterRequest = { action: string } & KanbanPluginRequest
 
-const DEMO_EMPTY_SCHEMA_ADAPTER: DiscoveredAdapter = {
-  id: 'demo',
-  dir: 'mock-demo-dir',
-  info: {
-    id: 'demo',
-    name: 'Demo',
-    configSchema: [],
-  },
-  invocation: { command: 'node', args: ['a.js'] },
-}
+const DEMO_SCHEMA_ADAPTER: KanbanPluginSource = pluginSource('demo', 'Demo', {
+  configSchema: [
+    { key: 'base_url', label: 'Base URL', type: 'string', required: true },
+    { key: 'api_key', label: 'API Key', type: 'secret', required: true },
+  ],
+})
 
-const DEMO_SECRET_ONLY_ADAPTER: DiscoveredAdapter = {
-  id: 'demo',
-  dir: 'mock-demo-dir',
-  info: {
-    id: 'demo',
-    name: 'Demo',
-    configSchema: [{ key: 'api_key', label: 'API Key', type: 'secret', required: true }],
-  },
-  invocation: { command: 'node', args: ['a.js'] },
-}
+const DEMO_EMPTY_SCHEMA_ADAPTER: KanbanPluginSource = pluginSource('demo', 'Demo')
+
+const DEMO_SECRET_ONLY_ADAPTER: KanbanPluginSource = pluginSource('demo', 'Demo', {
+  configSchema: [{ key: 'api_key', label: 'API Key', type: 'secret', required: true }],
+})
 
 function fakeSafeStorage(available = true): SafeStorageLike {
   return {
@@ -79,36 +57,36 @@ function stateStore(initial: Record<string, string> = {}) {
 
 function makeService(
   options: {
-    adaptersDir?: string
     store?: Record<string, string>
     hostResult?: unknown
     hostError?: Error
     safeStorage?: SafeStorageLike
-    adapters?: DiscoveredAdapter[]
+    adapters?: KanbanPluginSource[]
     projectPath?: string
   } = {},
 ) {
   const state = stateStore(options.store)
-  const invoke = vi.fn(async (_adapter: AdapterInvocation, _request: AdapterRequest) => {
-    if (options.hostError !== undefined) {
-      throw options.hostError
-    }
-    return options.hostResult
-  })
+  const invoke = vi.fn(
+    async (_adapter: { id: string }, _request: AdapterRequest): Promise<unknown> => {
+      if (options.hostError !== undefined) {
+        throw options.hostError
+      }
+      return options.hostResult
+    },
+  )
+  const sources = fakeKanbanSources(options.adapters ?? [], (id, action, request) =>
+    invoke({ id }, { action, ...request }),
+  )
   const service = new KanbanService({
     projects: {
       get: (projectId: string) =>
         projectId === 'p1' ? { path: options.projectPath ?? 'D:/code/demo' } : null,
     },
     state,
-    adaptersDir: () => options.adaptersDir ?? 'unused-dir',
-    host: { invoke } as unknown as ConstructorParameters<typeof KanbanService>[0]['host'],
+    sources,
     safeStorage: options.safeStorage,
-    ...(options.adapters !== undefined
-      ? { discoverAdapters: () => ({ adapters: options.adapters ?? [], warnings: [] }) }
-      : {}),
   })
-  return { service, state, invoke }
+  return { service, state, invoke, sources }
 }
 
 const state: KanbanState = {
@@ -176,52 +154,29 @@ describe('parseKanbanStoredConfig and serializeKanbanStoredConfig', () => {
 })
 
 describe('KanbanService adaptersList', () => {
-  it('returns adapter infos from discovery (fresh scan each call)', () => {
-    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } =
-      require('node:fs') as typeof import('node:fs')
-    const { tmpdir } = require('node:os') as typeof import('node:os')
-    const { join } = require('node:path') as typeof import('node:path')
-    const dir = mkdtempSync(join(tmpdir(), 'nekode-ksvc-list-'))
-    const writeAdapter = (name: string, id: string): void => {
-      const adapterDir = join(dir, name)
-      mkdirSync(adapterDir)
-      writeFileSync(
-        join(adapterDir, 'adapter.json'),
-        JSON.stringify({
-          id,
-          name: id,
-          protocolVersion: 1,
-          invocation: { command: 'node', args: ['a.js'] },
-          configSchema: [{ key: 'base_url', label: 'Base URL', type: 'string', required: true }],
-        }),
-      )
+  it('lists local-file first, then the current Kanban plugins with their state', () => {
+    const disabled: KanbanPluginSource = {
+      ...pluginSource('plane', 'Plane (CE)'),
+      info: {
+        id: 'plane',
+        name: 'Plane (CE)',
+        configSchema: [],
+        enabled: false,
+        running: false,
+        bundled: true,
+      },
     }
-    try {
-      writeAdapter('demo', 'demo')
-      const { service } = makeService({ adaptersDir: dir })
-      // The built-in local-file source always leads (project-home spec
-      // Behaviour 6-7), labeled Local file, without config fields.
-      expect(service.adaptersList()).toEqual([
-        { id: 'local-file', name: 'Local file', configSchema: [] },
-        expect.objectContaining({ id: 'demo' }),
-      ])
-      // Fresh scan each call: an adapter added after the first call shows up.
-      writeAdapter('extra', 'extra')
-      expect(
-        service
-          .adaptersList()
-          .map((info) => info.id)
-          .slice(1)
-          .sort(),
-      ).toEqual(['demo', 'extra'])
-      // A discovered adapter cannot claim the built-in id.
-      writeAdapter('impostor', 'local-file')
-      expect(service.adaptersList().filter((info) => info.id === 'local-file')).toEqual([
-        { id: 'local-file', name: 'Local file', configSchema: [] },
-      ])
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+    const { service, sources } = makeService({ adapters: [disabled, DEMO_SCHEMA_ADAPTER] })
+    // The built-in local-file source always leads (project-home spec
+    // Behaviour 6-7), labeled Local file, without config fields.
+    expect(service.adaptersList()).toEqual([
+      { id: 'local-file', name: 'Local file', configSchema: [] },
+      disabled.info,
+      DEMO_SCHEMA_ADAPTER.info,
+    ])
+    // Every call asks the plugin system again (NEKODE-210 Behaviour 2).
+    service.adaptersList()
+    expect(sources.list).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -618,7 +573,7 @@ describe('KanbanService actions', () => {
     expect(invoke).toHaveBeenCalledTimes(2)
   })
 
-  it('sends protocolVersion, action, project, config and params on each request', async () => {
+  it('sends the action with project, config and params to the bound plugin', async () => {
     const stored = {
       'project.kanbanAdapter:p1': 'demo',
       'project.kanbanConfig:p1': JSON.stringify({ api_key: 'tok' }),
@@ -629,15 +584,14 @@ describe('KanbanService actions', () => {
     })
     invoke.mockResolvedValue(undefined)
     await service.test('p1')
-    const [adapter, request] = invoke.mock.calls[0] as unknown as [{ dir: string }, AdapterRequest]
+    const [adapter, request] = invoke.mock.calls[0] as unknown as [{ id: string }, AdapterRequest]
     expect(request).toEqual({
-      protocolVersion: 1,
       action: 'test',
       project: { root: 'D:/code/demo' },
       config: { api_key: 'tok' },
       params: {},
     })
-    expect(adapter.dir).toContain('demo')
+    expect(adapter.id).toBe('demo')
   })
 
   it('test with unsaved values merges stored config under the override', async () => {
@@ -698,27 +652,31 @@ describe('KanbanService actions', () => {
     })
   })
 
-  it('maps AdapterHostError timeout and protocol kinds onto typed codes', async () => {
-    const timeout = makeService({
+  it('passes typed plugin errors through unchanged', async () => {
+    const error = new AppError('network', 'Kanban plugin "demo" (listStates): dns failed', 'x')
+    const { service } = makeService({
       adapters: [DEMO_EMPTY_SCHEMA_ADAPTER],
       store: { 'project.kanbanAdapter:p1': 'demo' },
-      hostError: new AdapterHostError('timeout', 'boom'),
+      hostError: error,
     })
-    await expect(timeout.service.listBoard('p1')).rejects.toMatchObject({ code: 'timeout' })
-    const protocol = makeService({
+    await expect(service.listBoard('p1')).rejects.toBe(error)
+  })
+
+  it('a result outside the normalized shapes is protocol naming the plugin and the action', async () => {
+    const { service, invoke } = makeService({
       adapters: [DEMO_EMPTY_SCHEMA_ADAPTER],
       store: { 'project.kanbanAdapter:p1': 'demo' },
-      hostError: new AdapterHostError('protocol', 'bad framing'),
     })
-    await expect(protocol.service.listBoard('p1')).rejects.toMatchObject({ code: 'protocol' })
-    const adapter = makeService({
-      adapters: [DEMO_EMPTY_SCHEMA_ADAPTER],
-      store: { 'project.kanbanAdapter:p1': 'demo' },
-      hostError: new AdapterError('network', 'dns failed'),
-    })
-    // The adapter's own code is surfaced verbatim (spec Errors), not
-    // collapsed into the generic 'adapter' code.
-    await expect(adapter.service.listBoard('p1')).rejects.toMatchObject({ code: 'network' })
+    invoke.mockResolvedValue([{ id: 5 }])
+    await expect(service.getComments('p1', 'DEMO-1')).rejects.toMatchObject({ code: 'protocol' })
+    invoke.mockResolvedValue({ ...item, stateGroup: 'review' })
+    await expect(service.getItem('p1', 'DEMO-1')).rejects.toEqual(
+      new AppError(
+        'protocol',
+        'Kanban plugin "demo" (getItem): getItem data: "stateGroup" must be one of backlog|unstarted|started|completed|cancelled',
+        'kanban:getItem',
+      ),
+    )
   })
 })
 
@@ -737,7 +695,6 @@ describe('KanbanService getItem', () => {
     invoke.mockResolvedValue(item)
     await expect(service.getItem('p1', 'DEMO-1')).resolves.toEqual(item)
     const request = invoke.mock.calls[0]?.[1] as AdapterRequest
-    expect(request.protocolVersion).toBe(1)
     expect(request.action).toBe('getItem')
     expect(request.params).toEqual({ ref: 'DEMO-1' })
   })
@@ -761,7 +718,6 @@ describe('KanbanService getComments', () => {
     invoke.mockResolvedValue(comments)
     await expect(service.getComments('p1', 'DEMO-1')).resolves.toEqual(comments)
     const request = invoke.mock.calls[0]?.[1] as AdapterRequest
-    expect(request.protocolVersion).toBe(1)
     expect(request.action).toBe('listComments')
     expect(request.params).toEqual({ ref: 'DEMO-1' })
   })
@@ -780,13 +736,9 @@ describe('KanbanService cleanup', () => {
   })
 })
 
-// Silence the unused-import guard: discoverAdapters is exercised through
-// real directories above; keep the reference for future direct assertions.
-void discoverAdapters
-
 describe('SSH projects and adapters that need the project directory (NEKODE-198)', () => {
   const SSH_PATH = 'ssh://dev@example.com:22/home/dev/demo'
-  const DIRECTORY_ADAPTER: DiscoveredAdapter = {
+  const DIRECTORY_ADAPTER: KanbanPluginSource = {
     ...DEMO_EMPTY_SCHEMA_ADAPTER,
     info: { ...DEMO_EMPTY_SCHEMA_ADAPTER.info, name: 'Agent Harness' },
     requiresProjectDirectory: true,

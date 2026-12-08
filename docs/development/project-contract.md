@@ -17,7 +17,7 @@ This document owns contribution rules for NeKode. It applies to human and agent-
 | Branches and contribution integration | [Branching model](../operations/branching-model.md) |
 | Version commits, tags, and publication | [Releases](../operations/releases.md) |
 | Action-button configuration | [Action runbook](../operations/custom-action-buttons.md) |
-| Optional Plane adapter installation and protocol usage | [Plane adapter guide](../../adapters/plane/README.md) and [adapter contract](../features/kanban-adapter-interface/spec.md) |
+| Bundled Plane (CE) Kanban plugin: enabling, configuration, and protocol | [Plane plugin guide](../../plugins/plane/README.md) and [Kanban source contract](../features/kanban-adapter-interface/spec.md) |
 | Building a personal `AGENTS.md` | [Your own AGENTS.md](agents-md.md) |
 
 Resolve behavioral requirements in this order: an explicit current user decision, an accepted product decision or ADR, a canonical product document, a feature specification, an execution plan, a task record, a handoff, then an analytical/reference document. Record contributor-relevant decisions in their public owner, with their date and consequences. A private chat or local execution record must not be needed to understand the accepted behavior. A lower source cannot silently change a higher one: resolve the conflict and update the affected contract before implementation. There is no separate ADR register today; accepted dated decisions can live in the relevant public contract.

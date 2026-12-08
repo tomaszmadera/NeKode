@@ -27,7 +27,7 @@
     "test:runner": "node --test scripts/test-runner.test.mjs",
     "test:package": "node --test scripts/check-package.test.cjs",
     "check:package": "node scripts/check-package.cjs",
-    "test:adapters": "python3 -m unittest discover -s adapters/plane -p test_description_text.py",
+    "test:adapters": "python3 -m unittest discover -s plugins/plane -p \"test_*.py\"",
     "test:release": "node --test scripts/release.test.mjs",
     "test:verify": "node --test scripts/verify.test.mjs",
     "test:watch": "vitest",

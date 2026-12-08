@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
-    "plane_adapter", ROOT / "adapters/plane/plane_adapter.py"
+    "plane_adapter", ROOT / "plugins/plane/plane_adapter.py"
 )
 ADAPTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ADAPTER)

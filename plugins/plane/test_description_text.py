@@ -26,9 +26,9 @@ def load_module(name, path):
     return module
 
 
-ADAPTER = load_module("plane_adapter", "adapters/plane/plane_adapter.py")
+ADAPTER = load_module("plane_adapter", "plugins/plane/plane_adapter.py")
 if ADAPTER is None:
-    raise RuntimeError("adapters/plane/plane_adapter.py is missing")
+    raise RuntimeError("plugins/plane/plane_adapter.py is missing")
 MODULES = [ADAPTER]
 
 

@@ -16,8 +16,9 @@ afterEach(cleanup)
 // KanbanSettings unit tests (spec kanban-adapter-interface Behaviour 7–8,
 // 12–13, renderer level): the fresh-scan adapter select, the manifest-driven
 // config form with the secret keep/clear save rules, Test connection's inline
-// result, the "(missing)" binding, and the fixed adapters directory (no
-// override). The app.kanban/state boundary is the typed AppApi.
+// result, the "(missing)" binding, the disabled Kanban plugin hint
+// (NEKODE-210), and no directory choice. The app.kanban/state boundary is the
+// typed AppApi.
 
 const PLANE_SCHEMA: KanbanConfigField[] = [
   { key: 'workspace', label: 'Workspace slug', type: 'string', required: true },
@@ -120,11 +121,11 @@ describe('KanbanSettings', () => {
     expect(screen.queryByText(/kanban/i)).toBeNull()
   })
 
-  it('shows the fixed install folder in the empty state and offers no directory choice', async () => {
+  it('points the empty state to Settings > Plugins and offers no directory choice', async () => {
     const app = appMock()
     await renderLoaded(app)
     expect(screen.getByTestId(TEST_ID.settingsKanbanEmpty).textContent).toContain(
-      'kanban-adapters folder of the NeKode application data directory',
+      'Install a plugin with the Kanban capability in Settings > Plugins',
     )
     const select = screen.getByTestId(TEST_ID.settingsKanbanAdapterSelect) as HTMLSelectElement
     expect(Array.from(select.options).map((option) => option.value)).toEqual([''])
@@ -312,6 +313,40 @@ describe('KanbanSettings', () => {
       ),
     )
     expect(screen.getByRole('alert').textContent).toContain('Invalid API key.')
+  })
+
+  it('lists a disabled Kanban plugin with "(disabled)" and the hint while it is selected', async () => {
+    const setConfig = vi.fn().mockResolvedValue(undefined)
+    const disabled: KanbanAdapterInfo = {
+      ...SECOND,
+      id: 'plane',
+      name: 'Plane (CE)',
+      enabled: false,
+      running: false,
+      bundled: true,
+    }
+    const app = appMock({
+      adaptersList: vi.fn().mockResolvedValue([disabled, { ...SECOND, enabled: true }]),
+      setConfig,
+    })
+    await renderLoaded(app)
+    const select = screen.getByTestId(TEST_ID.settingsKanbanAdapterSelect) as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      '(none)',
+      'Plane (CE) · plane (disabled)',
+      'Second · second',
+    ])
+    expect(screen.queryByTestId(TEST_ID.settingsKanbanPluginDisabled)).toBeNull()
+    fireEvent.change(select, { target: { value: 'plane' } })
+    expect(screen.getByTestId(TEST_ID.settingsKanbanPluginDisabled).textContent).toBe(
+      'Enable it in Settings > Plugins.',
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanSave))
+    await waitFor(() =>
+      expect(setConfig).toHaveBeenCalledWith('p1', { adapterId: 'plane', values: {} }),
+    )
+    fireEvent.change(select, { target: { value: 'second' } })
+    expect(screen.queryByTestId(TEST_ID.settingsKanbanPluginDisabled)).toBeNull()
   })
 
   it('marks a stored binding whose adapter is gone "(missing)" and still allows clearing it', async () => {

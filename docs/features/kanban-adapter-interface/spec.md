@@ -12,6 +12,62 @@ Adapter zadań ma `adapter.json` bez pola `kind`. Manifest z polem `kind` (na pr
 
 Adaptery zadań są wykrywane tylko w stałym katalogu `<userData>/kanban-adapters`. Nie ma ustawienia ani nadpisania katalogu: klucz app_state `kanban.adaptersDir` nie jest czytany ani zapisywany, a sekcja `Tasks` w Project Settings nie pokazuje katalogu ani przycisku `Browse...`. Pusty stan listy podaje folder instalacji (`kanban-adapters` w katalogu danych aplikacji NeKode). Ta poprawka zastępuje wcześniejsze zachowanie nadpisania z Behaviour 1, 12 i AC13.
 
+## Kanban adapters as plugins (NEKODE-210)
+
+Maintainer decisions of 2026-12-08. This section replaces the one-process-per-request host: Behaviour 1-3, 5 and 12, the manifest-kind and fixed-directory section above (NEKODE-132), the non-goals "Long-lived adapter daemons" and "Bundling adapters with the app", the Authorization sentence about the adapters directory, and the adapter-host and manifest items of Required tests. Behaviour 4 (actions and params), 6-11, 13-14, the Business rules (except protocol version and spawning), the normalized shapes, the storage keys, the IPC channels and every amendment below stay in force.
+
+### Goal and scope
+
+Kanban sources run on the [plugin system](../plugin-system/spec.md) (host API 3, rule 8), like the task-progress domain (NEKODE-209). The Plane adapter becomes the bundled `plane` plugin, the first bundled plugin written in Python. The built-in `local-file` source does not change. The board, the review, Start, Resume, New task, the settings form, secret handling and the stored binding keep their behaviour.
+
+### Behaviour
+
+1. A Kanban source is a plugin whose `plugin.json` has `apiVersion: 3` and `capabilities` containing `kanban`, with an optional section `kanban: { configSchema?, agentSkill?, requiresProjectDirectory? }`. `configSchema` fields follow Behaviour 2 (`key`, `label`, `type` from `string | secret | select | boolean`, `required?`, `options?` only for `select`, `default?` of the field's type, unique keys). `agentSkill` and `requiresProjectDirectory` keep the rules of Behaviour 2 (NEKODE-169, NEKODE-198), with the path relative to the plugin directory. `configSchema` defaults to `[]`. A `kanban` section without the capability, an unknown key in the section or in a field, or an invalid field gives the plugin status `Invalid` with a message naming the field. The section is per-project configuration owned by the Kanban service: it is not rendered in App settings > `Plugins` and is not merged with plugin `configSchema` or project overrides.
+2. `kanban:adaptersList` returns, on every call, `local-file` first, then the plugins with status `ok` in plugin discovery that declare `kanban` (`PluginService.listByCapability("kanban")`), bundled before user, each group by name. A plugin with id `local-file` is skipped with a main-log warning. Each entry adds `enabled` and `running` from the plugin system and `bundled: true` for a bundled plugin. Invalid or incompatible plugins that declare `kanban` and legacy adapters in `<userData>/kanban-adapters` are logged in main; the legacy notices stay visible in App settings > `Plugins` (plugin-system rule 6).
+3. The Tasks section lists a disabled plugin with the suffix ` (disabled)` and the hint `Enable it in Settings > Plugins.` under the select while it is selected. It can be selected and saved.
+4. Invocation: NeKode sends one JSON-RPC request to the running plugin through `invokeDomain`, method `kanban/<action>` for each action of Behaviour 4 (`kanban/test`, `kanban/listStates`, `kanban/listItems`, `kanban/getItem`, `kanban/createItem`, `kanban/updateItem`, `kanban/listComments`). Params are `{ config, project: { root }, params }` with the values of Behaviour 3 and 6: `config` carries all stored values, secrets decrypted, or the unsaved values of Test connection. The result is the former `data` and goes through the same normalization (Business rules). Config values never go to argv or environment variables.
+5. The plugin must be enabled and running. A disabled plugin fails with `validation` and the message `Kanban plugin "<name>" is disabled. Enable it in Settings > Plugins.`, without a request. An enabled plugin that is not running (`Error`, `Crashed`, failed start) fails with `conflict` naming the plugin and its status. A starting plugin is awaited inside the request deadline. The Kanban service never starts a plugin.
+6. The request deadline is 30 s. A missed deadline fails with `timeout` naming the plugin id and the action, and sends `$/cancelRequest`. The plugin process keeps running. A plugin must answer concurrent requests: `listBoard` sends `kanban/listStates` and `kanban/listItems` at the same time.
+7. Errors: a JSON-RPC error whose `data.code` is `auth | network | notFound | config | internal` surfaces with that code and the error `message`. Any other error object with a `message` surfaces as `internal`. Method not found (`-32601`), a result that fails normalization, or a process that exits or breaks the protocol during the request gives `protocol`. Every message names the plugin id and the action. stderr is plugin output in the plugin status, never part of an error message.
+8. A binding whose id names no discovered `kanban` plugin fails with `not_found` and the message `Kanban plugin "<id>" is not installed.`. When `<userData>/kanban-adapters` holds a legacy adapter with that id, the message adds the migration notice. The settings section still marks the stored adapter `(missing)` (Edge cases).
+9. Legacy one-shot adapters in `<userData>/kanban-adapters` no longer run. NeKode never executes their `invocation`.
+10. An SSH project bound to a plugin whose `kanban` section declares `requiresProjectDirectory: true` fails with `unsupported` before any request (NEKODE-198 text unchanged).
+
+### Bundled Plane plugin
+
+11. `plugins/plane`: id `plane` and name `Plane (CE)` (the legacy id and name, so stored bindings and values resolve without migration), `apiVersion` 3, `capabilities: ["kanban"]`, `slots: []`, empty plugin `configSchema`, not `projectScoped`. `invocation` is `{ "command": "python", "args": ["plane_adapter.py"] }`. The `kanban.configSchema` keeps the four `PLANE_*` fields of the current manifest with their labels, types, `required` flags and the `PLANE_BASE_URL` default.
+12. Like every domain plugin it is disabled by default. Enabling it starts `python` from `PATH`. Python 3.11 or newer is needed only then. A missing interpreter is a failed start shown in the plugin status, and Kanban requests get the error of rule 5.
+13. The adapter is one long-lived process speaking JSON-RPC 2.0, one message per line, UTF-8 on stdin and stdout. It answers `initialize` with `apiVersion: 3`, handles `initialized`, `config/changed`, `visibility/changed`, `shutdown` and `exit`, runs Kanban requests concurrently, and ignores or honours `$/cancelRequest` without exiting. Plane REST behaviour (state groups, alias resolution, priority mapping, `html_to_plain_text`, `text_to_html`, comments, error codes) does not change.
+14. A user plugin with id `plane` overrides the bundled one (plugin-system rule 2).
+15. Packaging copies `plugins/plane/plugin.json` and `plugins/plane/plane_adapter.py` to `<resources>/plugins/plane`; the bundled list in code names `plane`. `adapters/plane` is removed from the repository; its README and Python tests move to `plugins/plane`.
+
+### Contracts that must not change
+
+- IPC channel names and payloads of the `kanban` domain, except the added `enabled`, `running` and `bundled` fields of `KanbanAdapterInfo`.
+- `app_state` keys `project.kanbanAdapter:<projectId>` and `project.kanbanConfig:<projectId>`, secret encryption and masking, keep-secret and clear-on-empty rules.
+- Normalized `KanbanState`, `WorkItem` and `KanbanComment` shapes and their protocol violations.
+- The `local-file` source, its revision rules, and `kanban:bindLocalFile`.
+- `Teach agents` preview and skill text, sourced from the plugin's `kanban.agentSkill`.
+
+### Acceptance criteria
+
+1. With the bundled `Plane (CE)` plugin enabled and Python on `PATH`, a project bound to `plane` before the update shows its board, saves Status, Priority, title and description, creates an item and shows comments, without re-entering settings.
+2. With the plugin disabled, the board and Test connection show `Kanban plugin "Plane (CE)" is disabled. Enable it in Settings > Plugins.` and no Python process runs.
+3. The Tasks section lists `Plane (CE) · plane (disabled)` while the plugin is disabled and shows the hint under the select.
+4. A fixture plugin that returns an item outside the `stateGroup` enum gives `protocol`; one that answers past 30 s gives `timeout` and receives `$/cancelRequest`; one that returns `data.code: "auth"` gives `auth` with its message.
+5. A legacy adapter in `<userData>/kanban-adapters` is not executed, and a binding to its id fails with `not_found` carrying the migration notice.
+6. The packaged app contains `plugins/plane/plugin.json` and `plane_adapter.py`, and no `adapters/plane`.
+
+### Required verification
+
+- Manifest parser: the `kanban` section, its field rules, `agentSkill` and `requiresProjectDirectory`, rejection without the capability and in API 1 and 2.
+- Kanban plugin client with a fake plugin host: method names and params, disabled, not running, starting, timeout with cancellation, error mapping, normalization failures, missing plugin with and without a legacy notice.
+- `KanbanService`: list order and fields, reserved `local-file` id, SSH `requiresProjectDirectory`, Test with unsaved values, skill preview from the plugin directory; existing service tests keep passing on the plugin client.
+- One real-process test that starts `plugins/plane/plane_adapter.py` through the plugin host and checks `initialize`, a concurrent pair of requests answered by id, an error with `data.code`, and `shutdown`, without network.
+- Python unit tests under `plugins/plane` (moved), run by `test:adapters`.
+- Renderer: the ` (disabled)` suffix and hint in `KanbanSettings`.
+- Manual check against the maintainer's Plane instance in the running app, recorded in the task record.
+
 ## Filtrowanie tytułów (NEKODE-117, decyzja użytkownika 2026-10-23)
 
 Pole `Search titles` filtruje lokalnie wszystkie pozycje już pobrane dla aktywnego projektu, także poza obszarem przewijania i w zwiniętych grupach. Wyniki zmieniają się od pierwszego znaku, bez Entera, debounce ani dodatkowych wywołań IPC/API. Dopasowanie sprawdza dosłowny fragment tytułu bez rozróżniania wielkości liter, po usunięciu skrajnych spacji zapytania. Ref i opis nie uczestniczą w dopasowaniu.

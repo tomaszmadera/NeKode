@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 import type { Unsubscribe } from '../ipc-contract'
+import type { KanbanConfigField } from './kanban-contract'
 import type { QuickNotesAction, QuickNotesResult } from './quick-notes-contract'
 import type { TaskProgressConfigField, TaskProgressEnvironment } from './task-progress-contract'
 
@@ -93,6 +94,20 @@ export interface PluginTaskProgressSection {
   environments: TaskProgressEnvironment[]
   /** Defaults to `[]`. */
   configSchema: TaskProgressConfigField[]
+}
+
+/**
+ * API 3 `kanban` manifest section (kanban-adapter-interface spec, NEKODE-210
+ * Behaviour 1): per-project configuration owned by the Kanban service. It is
+ * not part of the App settings > Plugins form.
+ */
+export interface PluginKanbanSection {
+  /** Defaults to `[]`. */
+  configSchema: KanbanConfigField[]
+  /** Relative POSIX path inside the plugin directory (NEKODE-169). */
+  agentSkill?: string
+  /** Present only when the manifest declares `true` (NEKODE-198). */
+  requiresProjectDirectory?: true
 }
 
 export interface PluginConfigField {

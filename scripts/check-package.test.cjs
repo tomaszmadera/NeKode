@@ -93,12 +93,21 @@ test('afterPack hook checks the archive in the target output directory', async (
   cpSync(`${archive}.unpacked`, join(appOutDir, 'resources/app.asar.unpacked'), { recursive: true })
   const context = { appOutDir, arch: 1, electronPlatformName: process.platform }
   assert.throws(() => require('./check-package.cjs')(context), /Missing bundled plugin directory/)
-  for (const plugin of ['docker', 'quick-notes']) {
+  for (const plugin of [
+    'docker',
+    'quick-notes',
+    'task-progress-nekode-work-record',
+    'task-progress-agent-harness',
+  ]) {
     const pluginDir = join(appOutDir, 'resources/plugins', plugin)
     mkdirSync(join(pluginDir, 'dist'), { recursive: true })
     writeFileSync(join(pluginDir, 'plugin.json'), '{}')
     writeFileSync(join(pluginDir, 'dist/index.cjs'), 'fixture')
   }
+  assert.throws(() => require('./check-package.cjs')(context), /plugin directory: plugins\/plane/)
+  mkdirSync(join(appOutDir, 'resources/plugins/plane'))
+  writeFileSync(join(appOutDir, 'resources/plugins/plane/plugin.json'), '{}')
+  writeFileSync(join(appOutDir, 'resources/plugins/plane/plane_adapter.py'), 'fixture')
   assert.equal(require('./check-package.cjs')(context).files, required.length)
   writeFileSync(join(appOutDir, 'resources/plugins/docker/vite.config.ts'), 'source')
   assert.throws(() => require('./check-package.cjs')(context), /must contain exactly/)

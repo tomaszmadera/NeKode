@@ -319,6 +319,136 @@ describe('taskProgress manifest section', () => {
   })
 })
 
+describe('kanban manifest section (NEKODE-210)', () => {
+  const domain = (kanban: unknown, extra: Record<string, unknown> = {}) =>
+    manifest({
+      apiVersion: 3,
+      capabilities: ['kanban'],
+      slots: [],
+      defaultSlots: [],
+      kanban,
+      ...extra,
+    })
+  const parseSection = (kanban: unknown) =>
+    parsePluginManifest(JSON.stringify(domain(kanban))).kanban
+  const sectionReason = (kanban: unknown, extra: Record<string, unknown> = {}) => {
+    try {
+      parsePluginManifest(JSON.stringify(domain(kanban, extra)))
+    } catch (error) {
+      expect(error).toBeInstanceOf(ManifestError)
+      return (error as Error).message
+    }
+    throw new Error('manifest was accepted')
+  }
+
+  it('parses every field type, agentSkill and requiresProjectDirectory', () => {
+    expect(
+      parseSection({
+        configSchema: [
+          { key: 'PLANE_API_KEY', label: 'API key', type: 'secret', required: true },
+          { key: 'base', label: 'Base', type: 'string', default: 'http://localhost' },
+          { key: 'mode', label: 'Mode', type: 'select', options: ['a', 'b'], default: 'b' },
+          { key: 'flag', label: 'Flag', type: 'boolean', default: true },
+        ],
+        agentSkill: 'skills/SKILL.md',
+        requiresProjectDirectory: true,
+      }),
+    ).toEqual({
+      configSchema: [
+        { key: 'PLANE_API_KEY', label: 'API key', type: 'secret', required: true },
+        {
+          key: 'base',
+          label: 'Base',
+          type: 'string',
+          required: false,
+          default: 'http://localhost',
+        },
+        {
+          key: 'mode',
+          label: 'Mode',
+          type: 'select',
+          required: false,
+          options: ['a', 'b'],
+          default: 'b',
+        },
+        { key: 'flag', label: 'Flag', type: 'boolean', required: false, default: true },
+      ],
+      agentSkill: 'skills/SKILL.md',
+      requiresProjectDirectory: true,
+    })
+  })
+
+  it('defaults configSchema to empty and keeps requiresProjectDirectory false absent', () => {
+    expect(parseSection({})).toEqual({ configSchema: [] })
+    expect(parseSection({ requiresProjectDirectory: false })).toEqual({ configSchema: [] })
+    const without = parsePluginManifest(JSON.stringify(domain(undefined)))
+    expect(without.kanban).toBeUndefined()
+  })
+
+  it('requires the kanban capability and API 3', () => {
+    expect(sectionReason({}, { capabilities: ['task-progress'] })).toBe(
+      'kanban requires the "kanban" capability',
+    )
+    expect(reason({ apiVersion: 2, kanban: {} })).toBe('plugin.json has unknown field "kanban"')
+    expect(reason({ apiVersion: 1, kanban: {} })).toBe('plugin.json has unknown field "kanban"')
+  })
+
+  it.each([
+    [{ extra: true }, 'kanban has unknown field "extra"'],
+    [[], 'kanban must be an object'],
+    [{ configSchema: {} }, 'kanban.configSchema must be an array'],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'number' }] },
+      'kanban.configSchema[0].type must be one of string|secret|select|boolean',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', hint: 'x' }] },
+      'kanban.configSchema[0] has unknown field "hint"',
+    ],
+    [
+      {
+        configSchema: [
+          { key: 'p', label: 'P', type: 'string' },
+          { key: 'p', label: 'Q', type: 'secret' },
+        ],
+      },
+      'kanban.configSchema[1].key duplicates "p"',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', options: ['a'] }] },
+      'kanban.configSchema[0].options is only valid for select fields',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'secret', default: 1 }] },
+      'kanban.configSchema[0].default must be a string',
+    ],
+    [{ agentSkill: '../SKILL.md' }, 'kanban.agentSkill must be a relative path'],
+    [{ agentSkill: '/abs/SKILL.md' }, 'kanban.agentSkill must be a relative path'],
+    [{ agentSkill: 'C:/SKILL.md' }, 'kanban.agentSkill must be a relative path'],
+    [{ agentSkill: 'a\\b.md' }, 'kanban.agentSkill must be a relative path'],
+    [{ agentSkill: '' }, 'kanban.agentSkill must be a relative path'],
+    [{ requiresProjectDirectory: 'yes' }, 'kanban.requiresProjectDirectory must be a boolean'],
+  ])('rejects %j naming the field', (kanban, message) => {
+    expect(sectionReason(kanban)).toContain(message)
+  })
+
+  it('lists an invalid section as Invalid with its declared capability', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekode-kanban-section-'))
+    try {
+      const dir = writeManifest(join(root, 'bundled', 'kb'), domain({ extra: 1 }))
+      const [plugin] = discoverPlugins(join(root, 'user'), [dir])
+      expect(plugin).toMatchObject({
+        status: 'invalid',
+        error: 'Invalid plugin.json: kanban has unknown field "extra"',
+        declaredCapabilities: ['kanban'],
+        manifest: null,
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('discoverPlugins', () => {
   let root: string
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -421,6 +551,7 @@ describe('discoverPlugins', () => {
       'quick-notes',
       'task-progress-nekode-work-record',
       'task-progress-agent-harness',
+      'plane',
     ]
     expect(bundledPluginDirectories(true, '/app', '/res')).toEqual(
       names.map((name) => join('/res', 'plugins', name)),
@@ -435,11 +566,21 @@ describe('discoverPlugins', () => {
     const packaging = readFileSync(join(repo, 'electron-builder.yml'), 'utf8')
     const copied = [
       ...packaging.matchAll(
-        /- from: plugins\/([\w-]+)\r?\n\s+to: plugins\/\1\r?\n\s+filter:\r?\n\s+- plugin\.json\r?\n\s+- dist\/index\.cjs/g,
+        /- from: plugins\/([\w-]+)\r?\n\s+to: plugins\/\1\r?\n\s+filter:\r?\n((?:\s+- [\w./-]+\r?\n)+)/g,
       ),
-    ].map((match) => match[1])
-    expect(copied).toEqual(BUNDLED_PLUGINS)
+    ].map((match) => ({
+      name: match[1],
+      files: [...(match[2] ?? '').matchAll(/- ([\w./-]+)/g)].map((file) => file[1]),
+    }))
+    expect(copied.map((entry) => entry.name)).toEqual(BUNDLED_PLUGINS)
+    // The Python Plane plugin ships its source; node plugins ship the built file.
+    for (const { name, files } of copied) {
+      expect(files).toEqual(
+        name === 'plane' ? ['plugin.json', 'plane_adapter.py'] : ['plugin.json', 'dist/index.cjs'],
+      )
+    }
     expect(packaging).not.toMatch(/to: task-progress-adapters\//)
+    expect(packaging).not.toMatch(/adapters\/plane/)
     for (const directory of bundledPluginDirectories(false, repo, 'unused')) {
       expect(readPluginDirectory(directory, 'bundled', true)).toMatchObject({ status: 'ok' })
     }

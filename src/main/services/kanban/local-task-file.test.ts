@@ -13,13 +13,13 @@ import { join } from 'node:path'
 import { LOCAL_TASK_FILE_MISSING } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AdapterInvocation, AdapterRequest } from './adapter-host'
 import { KanbanService } from './kanban-service'
+import { fakeKanbanSources } from './kanban-test-support'
 import { LocalTaskFile, parseLocalTaskDocument } from './local-task-file'
 
 // Built-in `local-file` source (project-home spec Behaviour 7-10, 12, AC5-7
 // and AC9, Edge cases, Errors). Real temp directories stand in for a project
-// root; the adapter host and discovery are spies that must never run.
+// root; the plugin request and the plugin list are spies that must never run.
 
 const CHANNEL = 'kanban:test-channel'
 
@@ -49,10 +49,8 @@ function stateStore(initial: Record<string, string> = {}) {
 
 function makeService(store: Record<string, string> = {}) {
   const state = stateStore(store)
-  const invoke = vi.fn(async (_adapter: AdapterInvocation, _request: AdapterRequest) => {
-    throw new Error('the adapter host must not run for local-file')
-  })
-  const discover = vi.fn(() => ({ adapters: [], warnings: [] }))
+  const sources = fakeKanbanSources()
+  const { invoke, list: discover } = sources
   let counter = 0
   const projects = {
     get: (projectId: string) => {
@@ -64,9 +62,7 @@ function makeService(store: Record<string, string> = {}) {
   const service = new KanbanService({
     projects,
     state,
-    adaptersDir: () => 'unused-dir',
-    host: { invoke } as unknown as ConstructorParameters<typeof KanbanService>[0]['host'],
-    discoverAdapters: discover,
+    sources,
     localFile: new LocalTaskFile({
       projects,
       now: () => new Date('2026-10-24T10:00:00.000Z'),

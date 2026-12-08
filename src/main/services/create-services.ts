@@ -56,6 +56,7 @@ import { createSshGitRunner } from './git/git-ssh-runner'
 import { ResumeSourcesService } from './handoffs/resume-sources-service'
 import { ResumeTemplateService } from './handoffs/resume-template-service'
 import { KanbanService, type SafeStorageLike } from './kanban/kanban-service'
+import { KanbanPluginClient } from './kanban/plugin-client'
 import { TaskLaunchService } from './kanban/task-launch-service'
 import { PluginService } from './plugins/plugin-service'
 import { ProjectService } from './project-service'
@@ -375,9 +376,10 @@ export function createServices(
   const kanban = new KanbanService({
     projects,
     state,
-    // One fixed adapters directory under userData, without an override (spec
-    // kanban-adapter-interface Behaviour 1).
-    adaptersDir: () => join(options.userDataPath, 'kanban-adapters'),
+    // Kanban sources are plugins with the `kanban` capability (spec
+    // kanban-adapter-interface, NEKODE-210); `<userData>/kanban-adapters`
+    // holds legacy one-shot adapters that only get migration notices.
+    sources: new KanbanPluginClient({ plugins, userDataPath: options.userDataPath }),
     safeStorage: options.safeStorage,
   })
   // Task progress adapters are plugins with the `task-progress` capability

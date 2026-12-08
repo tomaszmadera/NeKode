@@ -135,11 +135,16 @@ function checkPackage(archivePath, { platform = process.platform, arch = process
 }
 
 // Bundled plugins (plugin-system spec Data/API): each ships exactly its
-// manifest and its built file. Keep in sync with BUNDLED_PLUGINS in
+// manifest and its built file (its script for a Python plugin). Keep in sync with BUNDLED_PLUGINS in
 // src/main/services/plugins/manifest.ts and electron-builder.yml.
 const bundledPlugins = {
   docker: ['dist/index.cjs', 'plugin.json'],
   'quick-notes': ['dist/index.cjs', 'plugin.json'],
+  // Task progress plugins (NEKODE-209).
+  'task-progress-nekode-work-record': ['dist/index.cjs', 'plugin.json'],
+  'task-progress-agent-harness': ['dist/index.cjs', 'plugin.json'],
+  // The Python Kanban plugin ships its source (NEKODE-210).
+  plane: ['plane_adapter.py', 'plugin.json'],
 }
 
 function listFiles(directory, prefix = '') {

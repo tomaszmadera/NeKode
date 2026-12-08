@@ -34,8 +34,10 @@ import {
 } from './settings-ui'
 
 // Kanban tab of the Project Settings modal (spec kanban-adapter-interface
-// Behaviour 7–8, 12–13). The adapter select lists the fresh discovery scan;
-// selecting one renders its manifest `configSchema` as a form. Secret fields
+// Behaviour 7–8, 12–13). The adapter select lists the current Kanban
+// plugins; a disabled one keeps its entry with ` (disabled)` and a hint to
+// enable it (NEKODE-210 Behaviour 3). Selecting one renders its `kanban`
+// `configSchema` as a form. Secret fields
 // are write-only: `kanban:getConfig` returns null for them plus `secretKeys`,
 // so the form shows "stored" and never renders a stored value. Save forwards
 // { adapterId, values } through the Stage 1 channel only; an empty secret is
@@ -700,7 +702,7 @@ export function KanbanSettings({
                         <option key={adapter.id} value={adapter.id}>
                           {adapter.id === LOCAL_FILE_ADAPTER_ID
                             ? adapter.name
-                            : `${adapter.name} · ${adapter.id}`}
+                            : `${adapter.name} · ${adapter.id}${adapter.enabled === false ? ' (disabled)' : ''}`}
                         </option>
                       ))}
                       {missing ? (
@@ -708,6 +710,15 @@ export function KanbanSettings({
                       ) : null}
                     </SettingsSelect>
                   </FieldRow>
+                  {selectedAdapter?.enabled === false ? (
+                    <p
+                      role="status"
+                      className="border-t border-edge px-4 py-3 text-xs text-warning"
+                      data-testid={TEST_ID.settingsKanbanPluginDisabled}
+                    >
+                      Enable it in Settings &gt; Plugins.
+                    </p>
+                  ) : null}
                   {isLocalFile ? (
                     <InfoStrip>
                       Task file:{' '}
@@ -725,9 +736,8 @@ export function KanbanSettings({
                       className="border-t border-edge px-4 py-3 text-xs text-ink-muted"
                       data-testid={TEST_ID.settingsKanbanEmpty}
                     >
-                      No external work item sources are installed. Copy an adapter folder with its
-                      adapter.json into the kanban-adapters folder of the NeKode application data
-                      directory, then reopen this tab.
+                      No external work item sources are installed. Install a plugin with the Kanban
+                      capability in Settings &gt; Plugins, then reopen this tab.
                     </p>
                   ) : null}
                   {missing ? (
@@ -735,7 +745,7 @@ export function KanbanSettings({
                       className="border-t border-edge px-4 py-3 text-xs text-error"
                       data-testid={TEST_ID.settingsKanbanAdapterMissing}
                     >
-                      The selected adapter “{adapterId}” is not installed in the adapters directory.
+                      The selected source “{adapterId}” is not installed as a Kanban plugin.
                       Requests through it will fail until it is restored; you can clear or re-bind
                       here.
                     </p>

@@ -22,6 +22,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup Python 3.11 (`python` for the Plane plugin test, `python3` for test:adapters)
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
       - name: Install pnpm (version from packageManager field)
         uses: pnpm/action-setup@v6
 
@@ -52,6 +57,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential python3
+
+      - name: Setup Python 3.11 (`python` for the Plane plugin test, `python3` for test:adapters)
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
 
       - name: Install pnpm (version from packageManager field)
         uses: pnpm/action-setup@v6

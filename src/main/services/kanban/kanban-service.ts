@@ -20,8 +20,6 @@ import {
 import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import { AgentSkillFile, buildAgentSkill, readAdapterSkillBody } from '../agent-skill-file'
-import { AdapterHost, toAppError } from './adapter-host'
-import { type DiscoveredAdapter, type DiscoveryResult, discoverAdapters } from './adapter-manifest'
 import {
   normalizeComments,
   normalizeItem,
@@ -29,15 +27,21 @@ import {
   normalizeStates,
 } from './adapter-protocol'
 import { LocalTaskFile } from './local-task-file'
+import {
+  type KanbanAction,
+  type KanbanPluginSource,
+  type KanbanSources,
+  normalizationError,
+} from './plugin-client'
 
 // KanbanService (spec kanban-adapter-interface Behaviour 4–11): the single
 // main-process facade behind the kanban:* channels. Binding and config live
 // in the flat app_state store under per-project keys; secret values are
-// write-only through getConfig. Every backend call goes through the adapter
-// host (one process per request); errors map to typed codes — never silent
-// fallbacks (spec Errors). The built-in `local-file` source (project-home
-// spec Behaviour 7-10) is served in main by LocalTaskFile: it never reaches
-// discovery, the adapter host, or the stored adapter config and secrets.
+// write-only through getConfig. Every backend call goes to a running plugin
+// with the `kanban` capability (NEKODE-210); errors map to typed codes, never
+// silent fallbacks (spec Errors). The built-in `local-file` source
+// (project-home spec Behaviour 7-10) is served in main by LocalTaskFile: it
+// never reaches the plugin system or the stored adapter config and secrets.
 
 const CHANNEL = {
   adaptersList: 'kanban:adaptersList',
@@ -83,11 +87,9 @@ export interface SafeStorageLike {
 export interface KanbanServiceDeps {
   projects: KanbanProjectLookup
   state: KanbanStateStore
-  /** Absolute adapters directory (userData default or the stored override). */
-  adaptersDir: () => string
-  host?: AdapterHost
+  /** Kanban plugins (KanbanPluginClient in the app). */
+  sources: KanbanSources
   safeStorage?: SafeStorageLike
-  discoverAdapters?: (dir: string) => DiscoveryResult
   localFile?: LocalTaskFile
   skillFile?: AgentSkillFile
 }
@@ -141,10 +143,8 @@ export function serializeKanbanStoredConfig(config: KanbanStoredConfig): string 
 export class KanbanService {
   readonly #projects: KanbanProjectLookup
   readonly #state: KanbanStateStore
-  readonly #adaptersDir: () => string
-  readonly #host: AdapterHost
+  readonly #sources: KanbanSources
   readonly #safeStorage: SafeStorageLike | undefined
-  readonly #discoverAdapters: (dir: string) => DiscoveryResult
   readonly #localFile: LocalTaskFile
   readonly #skillFile: AgentSkillFile
   /**
@@ -163,10 +163,8 @@ export class KanbanService {
   constructor(deps: KanbanServiceDeps) {
     this.#projects = deps.projects
     this.#state = deps.state
-    this.#adaptersDir = deps.adaptersDir
-    this.#host = deps.host ?? new AdapterHost()
+    this.#sources = deps.sources
     this.#safeStorage = deps.safeStorage
-    this.#discoverAdapters = deps.discoverAdapters ?? discoverAdapters
     this.#localFile = deps.localFile ?? new LocalTaskFile({ projects: deps.projects })
     this.#skillFile = deps.skillFile ?? new AgentSkillFile({ projects: deps.projects })
   }
@@ -269,26 +267,12 @@ export class KanbanService {
   }
 
   /**
-   * The built-in `local-file` source first, then a fresh one-level scan;
-   * warnings go to the main log, never to the UI. A discovered adapter that
-   * claims the built-in id is skipped: that id always means the local file.
+   * The built-in `local-file` source first, then the current `kanban` plugins
+   * (NEKODE-210 Behaviour 2). The client skips a plugin claiming the built-in
+   * id and logs its notices in main, never in the UI.
    */
   adaptersList(): KanbanAdapterInfo[] {
-    const { adapters, warnings } = this.#discoverAdapters(this.#adaptersDir())
-    for (const warning of warnings) {
-      console.warn(`[kanban] ${warning}`)
-    }
-    const discovered: KanbanAdapterInfo[] = []
-    for (const adapter of adapters) {
-      if (adapter.info.id === LOCAL_FILE_ADAPTER_ID) {
-        console.warn(
-          `[kanban] Adapter in "${adapter.dir}" uses the reserved id "${LOCAL_FILE_ADAPTER_ID}"; skipped.`,
-        )
-        continue
-      }
-      discovered.push(adapter.info)
-    }
-    return [LOCAL_FILE_ADAPTER_INFO, ...discovered]
+    return [LOCAL_FILE_ADAPTER_INFO, ...this.#sources.list().map((source) => source.info)]
   }
 
   /**
@@ -360,16 +344,8 @@ export class KanbanService {
         text: buildAgentSkill({ kind: 'local-file' }),
       }
     }
-    const adapter = this.#discoverAdapters(this.#adaptersDir()).adapters.find(
-      (candidate) => candidate.info.id === adapterId,
-    )
-    if (adapter === undefined) {
-      throw new AppError(
-        'not_found',
-        `Kanban adapter "${adapterId}" is not installed in the adapters directory.`,
-        channel,
-      )
-    }
+    const adapter = this.#sources.find(adapterId)
+    if (adapter === null) throw this.#sources.missingError(adapterId, channel)
     const sourceName = adapter.info.name
     if (adapter.agentSkill === undefined) {
       return {
@@ -378,7 +354,11 @@ export class KanbanService {
         text: buildAgentSkill({ kind: 'default', adapterName: sourceName }),
       }
     }
-    const body = await readAdapterSkillBody(adapter, adapter.agentSkill, channel)
+    const body = await readAdapterSkillBody(
+      { id: adapter.info.id, dir: adapter.directory },
+      adapter.agentSkill,
+      channel,
+    )
     return { origin: 'adapter', sourceName, text: buildAgentSkill({ kind: 'adapter', body }) }
   }
 
@@ -533,18 +513,19 @@ export class KanbanService {
       await this.#localFile.read(projectId, CHANNEL.test)
       return
     }
-    await this.invoke(projectId, 'test', values, {})
+    await this.invoke(projectId, 'test', values, {}, () => undefined)
   }
 
   async listBoard(projectId: string): Promise<KanbanBoard> {
     if (this.boundToLocalFile(projectId)) {
       return await this.#localFile.listBoard(projectId, CHANNEL.listBoard)
     }
+    // Both requests go to the plugin at the same time (NEKODE-210 Behaviour 6).
     const [states, items] = await Promise.all([
-      this.invoke<unknown>(projectId, 'listStates', undefined, {}),
-      this.invoke<unknown>(projectId, 'listItems', undefined, {}),
+      this.invoke(projectId, 'listStates', undefined, {}, normalizeStates),
+      this.invoke(projectId, 'listItems', undefined, {}, normalizeItems),
     ])
-    return { states: normalizeStates(states), items: normalizeItems(items) }
+    return { states, items }
   }
 
   /** `revision` applies to `local-file` only; process adapters never receive it. */
@@ -556,13 +537,18 @@ export class KanbanService {
     if (this.boundToLocalFile(projectId)) {
       return await this.#localFile.createItem(projectId, input, revision, CHANNEL.createItem)
     }
-    const data = await this.invoke<unknown>(projectId, 'createItem', undefined, {
-      title: input.title,
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      ...(input.stateRef !== undefined ? { stateRef: input.stateRef } : {}),
-      ...(input.priority !== undefined ? { priority: input.priority } : {}),
-    })
-    return normalizeItem(data, 'createItem data')
+    return await this.invoke(
+      projectId,
+      'createItem',
+      undefined,
+      {
+        title: input.title,
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.stateRef !== undefined ? { stateRef: input.stateRef } : {}),
+        ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      },
+      (data) => normalizeItem(data, 'createItem data'),
+    )
   }
 
   async updateItem(
@@ -601,11 +587,9 @@ export class KanbanService {
     if (this.boundToLocalFile(projectId)) {
       return await this.#localFile.updateItem(projectId, ref, patch, revision, CHANNEL.updateItem)
     }
-    const data = await this.invoke<unknown>(projectId, 'updateItem', undefined, {
-      ref,
-      ...patchRecord,
-    })
-    return normalizeItem(data, 'updateItem data')
+    return await this.invoke(projectId, 'updateItem', undefined, { ref, ...patchRecord }, (data) =>
+      normalizeItem(data, 'updateItem data'),
+    )
   }
 
   /** Live item for task launch. Adapter action `getItem` with `{ ref }`. */
@@ -622,8 +606,9 @@ export class KanbanService {
       // adapter spec's); for the local file that is the document on disk.
       return await this.#localFile.getItem(projectId, ref, CHANNEL.getItem)
     }
-    const data = await this.invoke<unknown>(projectId, 'getItem', undefined, { ref })
-    return normalizeItem(data, 'getItem data')
+    return await this.invoke(projectId, 'getItem', undefined, { ref }, (data) =>
+      normalizeItem(data, 'getItem data'),
+    )
   }
 
   /** Comments for one work item. Adapter action `listComments` with `{ ref }`. */
@@ -640,8 +625,9 @@ export class KanbanService {
       await this.#localFile.getItem(projectId, ref, CHANNEL.getComments)
       return []
     }
-    const data = await this.invoke<unknown>(projectId, 'listComments', undefined, { ref })
-    return normalizeComments(data, 'listComments data')
+    return await this.invoke(projectId, 'listComments', undefined, { ref }, (data) =>
+      normalizeComments(data, 'listComments data'),
+    )
   }
 
   /**
@@ -662,21 +648,15 @@ export class KanbanService {
     return project
   }
 
-  /** Manifest of the bound adapter; not_found names the missing id. */
+  /** Config fields of a source; none for `local-file` or a missing plugin. */
   private schemaFor(adapterId: string | null) {
     if (adapterId === null || adapterId === LOCAL_FILE_ADAPTER_ID) {
       return []
     }
-    const found = this.#discoverAdapters(this.#adaptersDir()).adapters.find(
-      (candidate) => candidate.info.id === adapterId,
-    )
-    if (found === undefined) {
-      return []
-    }
-    return found.info.configSchema
+    return this.#sources.find(adapterId)?.info.configSchema ?? []
   }
 
-  private boundAdapter(projectId: string): DiscoveredAdapter {
+  private boundAdapter(projectId: string, channel: string): KanbanPluginSource {
     const adapterId = this.#state.get(projectKanbanAdapterKey(projectId))
     if (adapterId === null || adapterId.trim().length === 0) {
       throw new AppError(
@@ -685,16 +665,8 @@ export class KanbanService {
         'kanban',
       )
     }
-    const found = this.#discoverAdapters(this.#adaptersDir()).adapters.find(
-      (candidate) => candidate.info.id === adapterId,
-    )
-    if (found === undefined) {
-      throw new AppError(
-        'not_found',
-        `Kanban adapter "${adapterId}" is not installed in the adapters directory.`,
-        'kanban',
-      )
-    }
+    const found = this.#sources.find(adapterId)
+    if (found === null) throw this.#sources.missingError(adapterId, channel)
     return found
   }
 
@@ -716,21 +688,21 @@ export class KanbanService {
     return decryptedStored
   }
 
+  /**
+   * One `kanban/<action>` request to the bound plugin; `normalize` turns its
+   * result into the contract shape, and a result outside it is `protocol`
+   * naming the plugin and the action (NEKODE-210 Behaviour 4-10).
+   */
   private async invoke<T>(
     projectId: string,
-    action:
-      | 'test'
-      | 'listStates'
-      | 'listItems'
-      | 'createItem'
-      | 'updateItem'
-      | 'getItem'
-      | 'listComments',
+    action: KanbanAction,
     valuesOverride: Record<string, string> | undefined,
     params: Record<string, unknown>,
+    normalize: (data: unknown) => T,
   ): Promise<T> {
+    const channel = `kanban:${action}`
     const project = this.assertProject(projectId)
-    const adapter = this.boundAdapter(projectId)
+    const adapter = this.boundAdapter(projectId, channel)
     if (
       adapter.requiresProjectDirectory === true &&
       projectEnvironment(project.path).kind === 'ssh'
@@ -740,20 +712,19 @@ export class KanbanService {
       throw new AppError(
         'unsupported',
         `The "${adapter.info.name}" task source needs the project directory, which is not available for SSH projects. Manage the board through the agent or the Kanban CLI in the SSH terminal.`,
-        `kanban:${action}`,
+        channel,
       )
     }
     const config = this.effectiveConfig(projectId, valuesOverride)
+    const data = await this.#sources.invoke(adapter.info.id, action, {
+      config,
+      project: { root: project.path },
+      params,
+    })
     try {
-      return await this.#host.invoke<T>(adapter, {
-        protocolVersion: 1,
-        action,
-        project: { root: project.path },
-        config,
-        params,
-      })
+      return normalize(data)
     } catch (error) {
-      throw toAppError(error, `kanban:${action}`)
+      throw normalizationError(adapter.info.id, action, error)
     }
   }
 }
