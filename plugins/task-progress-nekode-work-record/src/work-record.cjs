@@ -1,5 +1,10 @@
 'use strict'
 
+// NeKode work record task-progress plugin logic (docs/features/task-progress-adapters/spec.md,
+// "Adaptery dostarczane z aplikacją"; mapping in docs/features/work-record-progress/spec.md).
+// src/index.ts serves it over JSON-RPC; the scan is synchronous, so a
+// `$/cancelRequest` arrives after the answer and needs no handling here.
+
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -214,17 +219,15 @@ function scan(root) {
   return { tasks: [...tasks.values()], watch, duplicates }
 }
 
-function handle(request) {
-  if (request.protocolVersion !== 1)
-    throw new AdapterFailure('internal', 'Unsupported protocolVersion')
-  if (!object(request.project) || !nonblank(request.project.root))
+/** `action` is `test` or `snapshot`; `params` is `{ config, project }` (spec Behaviour 4). */
+function handle(action, params) {
+  if (!object(params) || !object(params.project) || !nonblank(params.project.root))
     throw new AdapterFailure('config', 'Request has no project.root')
-  if (request.project.environment !== 'local')
+  if (params.project.environment !== 'local')
     throw new AdapterFailure('config', 'Only local projects are supported')
-  if (!['test', 'snapshot'].includes(request.action))
-    throw new AdapterFailure('internal', 'Unknown action')
-  const { tasks, watch, duplicates } = scan(request.project.root)
-  if (request.action === 'test') {
+  if (!['test', 'snapshot'].includes(action)) throw new AdapterFailure('internal', 'Unknown action')
+  const { tasks, watch, duplicates } = scan(params.project.root)
+  if (action === 'test') {
     const invalid = tasks.filter((task) => task.recordState === 'invalid').length
     const unsupported = tasks.filter((task) => task.recordState === 'unsupported').length
     return {
@@ -234,28 +237,4 @@ function handle(request) {
   return { schemaVersion: 1, generatedAt: new Date().toISOString(), tasks, watch }
 }
 
-if (require.main === module) {
-  let raw = ''
-  process.stdin.setEncoding('utf8')
-  process.stdin.on('data', (chunk) => {
-    raw += chunk
-  })
-  process.stdin.on('end', () => {
-    let response
-    try {
-      response = { ok: true, data: handle(JSON.parse(raw)) }
-    } catch (error) {
-      if (!(error instanceof AdapterFailure)) console.error(error.stack ?? String(error))
-      response = {
-        ok: false,
-        error: {
-          code: error instanceof AdapterFailure ? error.code : 'internal',
-          message: error.message ?? String(error),
-        },
-      }
-    }
-    process.stdout.write(JSON.stringify(response))
-    process.exitCode = response.ok ? 0 : 1
-  })
-}
-module.exports = { parseRecord, handle }
+module.exports = { AdapterFailure, parseRecord, handle }

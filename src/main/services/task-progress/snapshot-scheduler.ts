@@ -32,9 +32,8 @@ const RETRY_CODES: ReadonlySet<TaskProgressErrorCode> = new Set([
 ])
 /**
  * Stale at once and no automatic reads until a binding change, a manual
- * Test, or the next watched change (spec Behaviour 19). `adapter_missing` and
- * `spawn` cannot heal without user action either. Any other code (`internal`)
- * is stale at once and keeps regular polling.
+ * Test, the next watched change, or a plugin state change (spec Behaviour 6b,
+ * 19). Any other code (`internal`) is stale at once and keeps regular polling.
  */
 const PAUSE_CODES: ReadonlySet<TaskProgressErrorCode> = new Set([
   'config',
@@ -42,7 +41,8 @@ const PAUSE_CODES: ReadonlySet<TaskProgressErrorCode> = new Set([
   'unsupported_source',
   'environment_unsupported',
   'adapter_missing',
-  'spawn',
+  'plugin_disabled',
+  'plugin_unavailable',
 ])
 
 /** What a runtime reads: fixed for its lifetime; a binding change starts a new runtime. */
@@ -167,6 +167,27 @@ export class TaskProgressScheduler {
     if (runtime === undefined || !runtime.paused) return
     runtime.paused = false
     this.#request(runtime)
+  }
+
+  /**
+   * A plugin changed state (spec Behaviour 6b): one read for every observed
+   * project bound to it, lifting a pause. `cancelInFlight` (the plugin was
+   * disabled or removed) aborts a running read without a visible state; the
+   * new read then reports the plugin state. Otherwise a running read gets one
+   * follow-up read.
+   */
+  pluginChanged(adapterId: string, cancelInFlight: boolean): void {
+    if (this.#shutdown) return
+    for (const runtime of this.#runtimes.values()) {
+      if (runtime.target.adapterId !== adapterId) continue
+      runtime.paused = false
+      if (cancelInFlight && runtime.controller !== null) {
+        runtime.controller.abort()
+        runtime.controller = null
+        runtime.followUp = false
+      }
+      this.#request(runtime)
+    }
   }
 
   /** projects:remove: stop without any event for the removed project. */

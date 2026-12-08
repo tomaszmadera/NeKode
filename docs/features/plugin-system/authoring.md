@@ -57,6 +57,7 @@ The example runs with `node` from `PATH`. Only bundled plugins run on the NeKode
 | `capabilities` | Optional (API 3 only). Subset of `usage`, `kanban`, `task-progress` for domain/headless plugins. |
 | `configSchema` | Up to 50 fields (below). |
 | `projectScoped` | Optional, default `false`. Enables per-project overrides. |
+| `taskProgress` | Optional (API 3 only, requires capability `task-progress`). Per-project form of the task-progress domain: `{environments?, configSchema?}`. See [Task progress plugins](#task-progress-plugins). |
 
 Unknown fields are rejected, and the plugin is listed as `Invalid` with a message that names the field.
 
@@ -166,9 +167,13 @@ An action on an item is invoked with that item's id as `targetId`; a section act
 | `leftNavigation` | A collapsible section above the left panel footer; collapsed it shows the name and `summary`. |
 | `tab` | An `Open <name>` entry in the selected project's tab strip; one tab per plugin. |
 
+## Task progress plugins
+
+A plugin with the `task-progress` capability is a step progress adapter for Project Settings > `Step progress`. It answers `taskProgress/test` and `taskProgress/snapshot`, reports failures in `error.data.code`, handles `$/cancelRequest`, and may declare a `taskProgress` manifest section. NeKode never starts it on demand: the user enables it in App settings > `Plugins`. The runnable example and the full protocol are in [`plugins/task-progress-example/README.md`](../../../plugins/task-progress-example/README.md); the behavior contract is [task-progress-adapters](../task-progress-adapters/spec.md).
+
 ## Migrating legacy adapters
 
-NeKode's older one-shot adapters (`usage-adapter.json` under `<userData>/usage-adapters`, or `adapter.json` under `<userData>/kanban-adapters` and `<userData>/task-progress-adapters`) use a process-per-request stdin/stdout protocol and are not executed by the plugin host. If a legacy adapter folder is placed in `<userData>/plugins` or chosen in `Install plugin…`, NeKode flags it with a migration message.
+NeKode's older one-shot adapters (`usage-adapter.json` under `<userData>/usage-adapters`, or `adapter.json` under `<userData>/kanban-adapters` and `<userData>/task-progress-adapters`) use a process-per-request stdin/stdout protocol and are not executed by the plugin host. If a legacy adapter folder is placed in `<userData>/plugins` or chosen in `Install plugin…`, NeKode flags it with a migration message. Task progress adapters in `<userData>/task-progress-adapters` no longer run at all; the `Step progress` tab shows a migration notice for each, and the [task-progress example README](../../../plugins/task-progress-example/README.md#migrating-a-one-shot-adapterjson-adapter) lists the steps.
 
 To migrate a legacy adapter to a NeKode plugin (API 3):
 

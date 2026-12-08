@@ -6,6 +6,7 @@
 
 import type { Unsubscribe } from '../ipc-contract'
 import type { QuickNotesAction, QuickNotesResult } from './quick-notes-contract'
+import type { TaskProgressConfigField, TaskProgressEnvironment } from './task-progress-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
 export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3]
@@ -81,6 +82,18 @@ export type PluginConfigFieldType =
   | 'choice'
   | 'environment'
   | 'file'
+
+/**
+ * API 3 `taskProgress` manifest section (task-progress-adapters spec Behaviour
+ * 2): per-project configuration owned by the task-progress domain service. It
+ * is not part of the App settings > Plugins form.
+ */
+export interface PluginTaskProgressSection {
+  /** Defaults to `["local"]`. */
+  environments: TaskProgressEnvironment[]
+  /** Defaults to `[]`. */
+  configSchema: TaskProgressConfigField[]
+}
 
 export interface PluginConfigField {
   key: string

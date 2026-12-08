@@ -28,6 +28,8 @@ const EXAMPLE: TaskProgressAdapterInfo = {
     { key: 'mode', label: 'Mode', type: 'select', required: false, options: ['fast', 'full'] },
     { key: 'archived', label: 'Include archived', type: 'boolean', required: false },
   ],
+  enabled: true,
+  running: true,
 }
 
 const OTHER: TaskProgressAdapterInfo = {
@@ -35,6 +37,8 @@ const OTHER: TaskProgressAdapterInfo = {
   name: 'Other',
   environments: ['local', 'wsl'],
   configSchema: [],
+  enabled: true,
+  running: true,
 }
 
 const PROJECTS: ProjectInfo[] = [
@@ -146,6 +150,8 @@ describe('TaskProgressSettings', () => {
           environments: ['local'],
           configSchema: [],
           bundled: true,
+          enabled: true,
+          running: true,
         },
         {
           id: 'agent-harness',
@@ -153,6 +159,8 @@ describe('TaskProgressSettings', () => {
           environments: ['local'],
           configSchema: [],
           bundled: true,
+          enabled: true,
+          running: true,
         },
         OTHER,
       ],
@@ -336,23 +344,64 @@ describe('TaskProgressSettings', () => {
     )
   })
 
-  it('explains where adapters are installed when none are discovered, without a directory picker', async () => {
+  it('explains that adapters are plugins when none are listed, without a directory picker', async () => {
     await renderLoaded(appMock({ adapters: [] }))
     const empty = screen.getByTestId(TEST_ID.settingsTaskProgressEmpty)
-    expect(empty.textContent).toContain('task-progress-adapters')
-    expect(empty.textContent).toContain('Bundled adapters are included with NeKode')
-    expect(empty.textContent).toContain('adapters/task-progress-example/README.md')
+    expect(empty.textContent).toContain(
+      'The NeKode work record and Agent Harness adapters are included with NeKode as plugins.',
+    )
+    expect(empty.textContent).toContain('Install plugin…')
+    expect(empty.textContent).toContain('App settings > Plugins')
+    expect(empty.textContent).toContain('plugins/task-progress-example/README.md')
+    expect(empty.textContent).not.toContain('task-progress-adapters')
     expect(screen.queryByText(/Browse/)).toBeNull()
     expect(screen.queryByRole('button', { name: /directory|folder/i })).toBeNull()
   })
 
-  it('shows skipped manifest warnings', async () => {
-    await renderLoaded(
-      appMock({ warnings: ['X/adapter.json: field "kind" must be "task-progress"'] }),
+  it('shows migration and plugin notices', async () => {
+    const notice =
+      'Legacy task progress adapter "Old" (/data/task-progress-adapters/old) no longer runs. Legacy adapter manifest "adapter.json" (task-progress) is not supported by the plugin system.'
+    await renderLoaded(appMock({ warnings: [notice] }))
+    const warnings = screen.getByTestId(TEST_ID.settingsTaskProgressWarnings)
+    expect(warnings.textContent).toContain('Adapter notices:')
+    expect(warnings.textContent).toContain(notice)
+  })
+
+  it('keeps a disabled plugin selectable and savable with a hint to enable it', async () => {
+    const saveBinding = vi.fn().mockResolvedValue(undefined)
+    const app = appMock({
+      adapters: [{ ...OTHER, enabled: false, running: false }, EXAMPLE],
+      saveBinding,
+    })
+    await renderLoaded(app)
+    expect([...select().options].map((option) => option.textContent)).toEqual([
+      'None',
+      'Other · other · Disabled',
+      'Example · example',
+    ])
+    expect(screen.queryByTestId(TEST_ID.settingsTaskProgressAdapterDisabled)).toBeNull()
+    fireEvent.change(select(), { target: { value: 'other' } })
+    expect(screen.getByTestId(TEST_ID.settingsTaskProgressAdapterDisabled).textContent).toBe(
+      '"Other" is disabled. Enable it in Settings > Plugins.',
     )
-    expect(screen.getByTestId(TEST_ID.settingsTaskProgressWarnings).textContent).toContain(
-      'X/adapter.json',
-    )
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsTaskProgressSave))
+    await waitFor(() => expect(saveBinding).toHaveBeenCalledWith('p1', 'other', {}))
+    fireEvent.change(select(), { target: { value: 'example' } })
+    expect(screen.queryByTestId(TEST_ID.settingsTaskProgressAdapterDisabled)).toBeNull()
+  })
+
+  it.each([
+    ['plugin_disabled', 'Adapter "other" (test): Enable "Other" in Settings > Plugins.'],
+    [
+      'plugin_unavailable',
+      'Adapter "other" (test): plugin "Other" is not running (status: Crashed). Check it in Settings > Plugins.',
+    ],
+  ] as const)('shows the %s Test error in the tab', async (code, message) => {
+    const test = vi.fn().mockResolvedValue({ ok: false, error: { code, message } })
+    await renderLoaded(appMock({ test }))
+    fireEvent.change(select(), { target: { value: 'other' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsTaskProgressTest))
+    expect((await screen.findByRole('alert')).textContent).toBe(`${code}: ${message}`)
   })
 
   it('marks a bound adapter that is no longer installed', async () => {

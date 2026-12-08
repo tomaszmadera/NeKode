@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import workRecordAdapter from '../adapters/task-progress-nekode-work-record/adapter.cjs'
+import workRecord from '../plugins/task-progress-nekode-work-record/src/work-record.cjs'
 import { seedDemo } from './seed-demo.mjs'
 
 function fixture(t) {
@@ -75,7 +75,7 @@ test('seeds usable project directories, sessions, and a restored selection once'
   assert.equal(readFileSync(join(root, 'Atlas Web', 'README.md'), 'utf8'), 'My edited project')
 })
 
-test('upgrades the existing demo session with progress readable by the bundled adapter', (t) => {
+test('upgrades the existing demo session with progress readable by the bundled plugin', (t) => {
   const { db, root } = fixture(t)
   const directory = existingAtlasDemo(db, root)
   db.prepare('INSERT INTO app_state VALUES (?, ?)').run('selection.chatId', 'other-session')
@@ -88,9 +88,7 @@ test('upgrades the existing demo session with progress readable by the bundled a
   assert.equal(state.get('project.taskProgressAdapter:demo-atlas').value, 'nekode-work-record')
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM projects').get().count, 1)
 
-  const snapshot = workRecordAdapter.handle({
-    protocolVersion: 1,
-    action: 'snapshot',
+  const snapshot = workRecord.handle('snapshot', {
     project: { root: directory, environment: 'local' },
     config: {},
   })

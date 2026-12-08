@@ -569,7 +569,7 @@ export interface AppApi {
     launchTask(input: KanbanLaunchTaskInput): Promise<KanbanLaunchResult>
   }
   taskProgress: {
-    /** Fresh one-level scan of the fixed `<userData>/task-progress-adapters` directory. */
+    /** Plugins with the `task-progress` capability, plus legacy adapter and plugin notices. */
     adaptersList(): Promise<TaskProgressAdapterList>
     /** Stored binding; `adapterId` null keeps the saved field values. */
     getBinding(projectId: string): Promise<TaskProgressBinding>

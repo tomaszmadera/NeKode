@@ -26,12 +26,6 @@ extraResources:
     to: usage-adapters/usage-claude
   - from: adapters/usage-codex
     to: usage-adapters/usage-codex
-  # Keep in sync with BUNDLED_TASK_PROGRESS_ADAPTERS. Uses ELECTRON_RUN_AS_NODE,
-  # so the RunAsNode fuse must remain enabled.
-  - from: adapters/task-progress-nekode-work-record
-    to: task-progress-adapters/task-progress-nekode-work-record
-  - from: adapters/task-progress-agent-harness
-    to: task-progress-adapters/task-progress-agent-harness
   # Bundled plugins (plugin-system spec rule 1, Data/API). Keep in sync with
   # BUNDLED_PLUGINS in src/main/services/plugins/manifest.ts. Only the manifest
   # and the built file ship; `pnpm run build` compiles dist/index.cjs first.
@@ -44,6 +38,17 @@ extraResources:
       - dist/index.cjs
   - from: plugins/quick-notes
     to: plugins/quick-notes
+    filter:
+      - plugin.json
+      - dist/index.cjs
+  # Task progress plugins (task-progress-adapters spec, NEKODE-209).
+  - from: plugins/task-progress-nekode-work-record
+    to: plugins/task-progress-nekode-work-record
+    filter:
+      - plugin.json
+      - dist/index.cjs
+  - from: plugins/task-progress-agent-harness
+    to: plugins/task-progress-agent-harness
     filter:
       - plugin.json
       - dist/index.cjs

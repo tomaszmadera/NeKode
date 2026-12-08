@@ -1,0 +1,12 @@
+{
+  "id": "nekode-work-record",
+  "name": "NeKode work record",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Step progress from progress.md work records in work/ and work-completed/ (nekode-state block).",
+  "invocation": { "command": "node", "args": ["dist/index.cjs"] },
+  "capabilities": ["task-progress"],
+  "slots": [],
+  "configSchema": [],
+  "taskProgress": { "configSchema": [] }
+}

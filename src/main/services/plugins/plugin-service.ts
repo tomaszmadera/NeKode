@@ -140,6 +140,15 @@ export interface DomainPluginDescriptor {
   running: boolean
 }
 
+/** A discovered plugin that declares a capability but cannot start (`invalid`, `incompatible`). */
+export interface UnavailableDomainPlugin {
+  id: string
+  name: string
+  directory: string
+  status: 'invalid' | 'incompatible'
+  error: string
+}
+
 export interface DomainInvokeOptions {
   timeoutMs?: number
   signal?: AbortSignal
@@ -514,6 +523,23 @@ export class PluginService {
     return result
   }
 
+  /** Main-process API: invalid or incompatible plugins whose raw manifest lists `capability`. */
+  unavailableByCapability(capability: PluginCapability): UnavailableDomainPlugin[] {
+    const result: UnavailableDomainPlugin[] = []
+    for (const { plugin } of this.runtimes.values()) {
+      if (plugin.status !== 'invalid' && plugin.status !== 'incompatible') continue
+      if (!plugin.declaredCapabilities?.includes(capability)) continue
+      result.push({
+        id: plugin.id,
+        name: plugin.name,
+        directory: plugin.directory,
+        status: plugin.status,
+        error: plugin.error ?? 'The plugin cannot start.',
+      })
+    }
+    return result
+  }
+
   /**
    * Main-process API: send a JSON-RPC request to a domain plugin declaring `capability`.
    * Awaits in-flight initialization when `phase === 'starting'` (or a queued start),
@@ -540,14 +566,25 @@ export class PluginService {
     const timeoutMs = options?.timeoutMs ?? PLUGIN_ACTION_DEADLINE_MS
     const deadline = this.now() + timeoutMs
     const remainingMs = (): number => Math.max(0, deadline - this.now())
-    if (runtime.phase === 'stopped') {
-      // A start queued by startAll() runs on a microtask; let it enter `starting` before checking.
-      await waitForReady(runtime.lifecycle, remainingMs(), options?.signal)
-    }
-    if (runtime.phase === 'starting' && runtime.readyPromise) {
-      const left = remainingMs()
-      if (left <= 0) throw new AppError('timeout', 'The plugin did not finish starting in time.')
-      await waitForReady(runtime.readyPromise, left, options?.signal)
+    try {
+      if (runtime.phase === 'stopped') {
+        // A start queued by startAll() runs on a microtask; let it enter `starting` before checking.
+        await waitForReady(runtime.lifecycle, remainingMs(), options?.signal)
+      }
+      if (runtime.phase === 'starting' && runtime.readyPromise) {
+        const left = remainingMs()
+        if (left <= 0) throw new AppError('timeout', 'The plugin did not finish starting in time.')
+        await waitForReady(runtime.readyPromise, left, options?.signal)
+      }
+    } catch (error) {
+      // A failed or stopped start never sent the request: `conflict`, unlike a
+      // `protocol` failure of a request the plugin received.
+      if ((error as Error).name === 'AbortError') throw error
+      if (error instanceof AppError && error.code === 'timeout') throw error
+      throw new AppError(
+        'conflict',
+        `Plugin "${pluginId}" did not start: ${(error as Error).message}`,
+      )
     }
     if (options?.signal?.aborted) throw createAbortError()
     if (runtime.phase !== 'running' || !runtime.connection || !runtime.initialized)

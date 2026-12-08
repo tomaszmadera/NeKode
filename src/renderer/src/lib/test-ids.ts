@@ -284,6 +284,7 @@ export const TEST_ID = {
   settingsTaskProgressWarnings: 'settings-task-progress-warnings',
   settingsTaskProgressAdapterSelect: 'settings-task-progress-adapter-select',
   settingsTaskProgressAdapterMissing: 'settings-task-progress-adapter-missing',
+  settingsTaskProgressAdapterDisabled: 'settings-task-progress-adapter-disabled',
   settingsTaskProgressSave: 'settings-task-progress-save',
   settingsTaskProgressSaved: 'settings-task-progress-saved',
   settingsTaskProgressFormError: 'settings-task-progress-form-error',

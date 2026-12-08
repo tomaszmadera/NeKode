@@ -1,37 +1,49 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import type { TaskProgressChangedEvent } from '@shared/ipc-contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TaskProgressHost } from './adapter-host'
-import { discoverTaskProgressAdapters } from './adapter-manifest'
+import type { PluginService } from '../plugins/plugin-service'
+import { TaskProgressPluginClient } from './plugin-client'
 import { TaskProgressService } from './task-progress-service'
+import { APP_ROOT, realPluginService } from './task-progress-test-support'
 
 // Integration (spec task-progress-adapters Required tests): the shipped example
-// adapter is copied into a temp adapters directory, discovered through its real
-// manifest, and run as a real `node` process through the host.
+// plugin is copied into a temp user plugins directory, read through its real
+// manifest by a real PluginService, and run as a real `node` process over
+// JSON-RPC.
 
-const EXAMPLE_DIR = resolve(__dirname, '../../../../adapters/task-progress-example')
+const EXAMPLE_DIR = join(APP_ROOT, 'plugins/task-progress-example')
+const ID = 'task-progress-example'
 
 let root: string
-let adaptersDir: string
 let projectDir: string
+let plugins: PluginService
+let userDataPath: string
+let service: TaskProgressService | null = null
 
-beforeEach(() => {
+beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'nekode-progress-example-'))
-  adaptersDir = join(root, 'task-progress-adapters')
   projectDir = join(root, 'project with spaces')
-  cpSync(EXAMPLE_DIR, join(adaptersDir, 'example'), { recursive: true })
+  const host = realPluginService({ root, bundledDirectories: [] })
+  plugins = host.plugins
+  userDataPath = host.userDataPath
+  cpSync(EXAMPLE_DIR, join(host.userPluginsDir, 'example'), { recursive: true })
   mkdirSync(join(projectDir, '.nekode'), { recursive: true })
+  plugins.startAll()
+  await plugins.setEnabled(ID, true)
 })
 
-afterEach(() => {
+afterEach(async () => {
+  service?.shutdown()
+  service = null
+  await plugins.shutdown()
   rmSync(root, { recursive: true, force: true })
 })
 
 function createService(): TaskProgressService {
   const store = new Map<string, string>()
-  return new TaskProgressService({
+  service = new TaskProgressService({
     projects: { get: (id) => (id === 'p1' ? { path: projectDir } : null) },
     state: {
       get: (key) => store.get(key) ?? null,
@@ -42,21 +54,23 @@ function createService(): TaskProgressService {
         store.delete(key)
       },
     },
-    adaptersDir,
+    plugins,
+    userDataPath,
   })
+  return service
 }
 
 function writeSnapshot(content: string): void {
   writeFileSync(join(projectDir, '.nekode', 'task-progress.json'), content)
 }
 
-describe('example task progress adapter', () => {
-  it('is discovered from its real manifest', () => {
-    const { adapters, warnings } = discoverTaskProgressAdapters(adaptersDir)
+describe('example task progress plugin', () => {
+  it('is listed from its real manifest as an enabled user plugin', () => {
+    const { adapters, warnings } = createService().adaptersList()
     expect(warnings).toEqual([])
-    expect(adapters.map((adapter) => adapter.info)).toEqual([
+    expect(adapters).toEqual([
       {
-        id: 'task-progress-example',
+        id: ID,
         name: 'Example: JSON snapshot file',
         environments: ['local', 'wsl'],
         configSchema: [
@@ -68,70 +82,63 @@ describe('example task progress adapter', () => {
             default: '.nekode/task-progress.json',
           },
         ],
+        enabled: true,
+        running: expect.any(Boolean),
       },
     ])
   })
 
-  it('passes Test with the bundled example snapshot', async () => {
+  it('passes Test with the example snapshot', async () => {
     writeSnapshot(readFileSync(join(EXAMPLE_DIR, 'example-snapshot.json'), 'utf8'))
-    const result = await createService().test('p1', 'task-progress-example', {
-      path: '.nekode/task-progress.json',
-    })
+    const result = await createService().test('p1', ID, { path: '.nekode/task-progress.json' })
     expect(result).toEqual({ ok: true, summary: 'Found 1 task in .nekode/task-progress.json.' })
   })
 
   it('reports a missing snapshot file as a config error', async () => {
-    const result = await createService().test('p1', 'task-progress-example', {
-      path: '.nekode/missing.json',
-    })
+    const result = await createService().test('p1', ID, { path: '.nekode/missing.json' })
     expect(result).toEqual({
       ok: false,
       error: {
         code: 'config',
-        message:
-          'Adapter "task-progress-example" (test): Snapshot file not found: .nekode/missing.json',
+        message: `Adapter "${ID}" (test): Snapshot file not found: .nekode/missing.json`,
       },
     })
   })
 
   it('reports a path outside the project as a config error', async () => {
     // The escaping path exists, so a missing-file failure cannot satisfy the row:
-    // only the adapter's containment guard can produce this message.
+    // only the plugin's containment guard can produce this message.
     writeFileSync(join(root, 'x.json'), '{}')
-    const result = await createService().test('p1', 'task-progress-example', { path: '../x.json' })
+    const result = await createService().test('p1', ID, { path: '../x.json' })
     expect(result).toEqual({
       ok: false,
       error: {
         code: 'config',
-        message:
-          'Adapter "task-progress-example" (test): Field "path" must stay inside the project: ../x.json',
+        message: `Adapter "${ID}" (test): Field "path" must stay inside the project: ../x.json`,
       },
     })
   })
 
   it('reports a file of another format as unsupported_source', async () => {
     writeSnapshot('{"tasks": "nope"}')
-    const result = await createService().test('p1', 'task-progress-example', {
-      path: '.nekode/task-progress.json',
-    })
+    const result = await createService().test('p1', ID, { path: '.nekode/task-progress.json' })
     expect(result).toMatchObject({ ok: false, error: { code: 'unsupported_source' } })
   })
 
-  it('answers the snapshot action with the file and a default watch entry', async () => {
+  it('answers taskProgress/snapshot with the file and a default watch entry', async () => {
     const { schemaVersion, generatedAt, tasks } = JSON.parse(
       readFileSync(join(EXAMPLE_DIR, 'example-snapshot.json'), 'utf8'),
     ) as Record<string, unknown>
     writeSnapshot(JSON.stringify({ schemaVersion, generatedAt, tasks }))
-    const adapter = discoverTaskProgressAdapters(adaptersDir).adapters[0]
-    if (adapter === undefined) throw new Error('example adapter not discovered')
-    const data = await new TaskProgressHost().invoke(
-      { id: adapter.info.id, dir: adapter.dir, invocation: adapter.invocation },
+    const client = new TaskProgressPluginClient({ plugins, userDataPath })
+    const data = await client.invoke(
+      ID,
+      'snapshot',
       {
-        protocolVersion: 1,
-        action: 'snapshot',
         config: { path: '.nekode/task-progress.json' },
         project: { root: projectDir, environment: 'local' },
       },
+      new AbortController().signal,
     )
     expect(data).toEqual({
       schemaVersion,
@@ -142,7 +149,7 @@ describe('example task progress adapter', () => {
   })
 })
 
-describe('example task progress adapter observed through the service', () => {
+describe('example task progress plugin observed through the service', () => {
   it('reads the snapshot as a real process and refreshes after a watched file change', async () => {
     const snapshot = JSON.parse(
       readFileSync(join(EXAMPLE_DIR, 'example-snapshot.json'), 'utf8'),
@@ -152,7 +159,7 @@ describe('example task progress adapter observed through the service', () => {
     const events: TaskProgressChangedEvent[] = []
     service.onChanged((event) => events.push(event))
     service.setVisible(true)
-    service.saveBinding('p1', 'task-progress-example', { path: '.nekode/task-progress.json' })
+    service.saveBinding('p1', ID, { path: '.nekode/task-progress.json' })
     service.observe(['p1'])
     try {
       await vi.waitFor(() => expect(service.get('p1')?.status).toBe('ok'), { timeout: 10_000 })

@@ -14,15 +14,10 @@ import { projectWslLocation } from '@shared/project-environment'
 import {
   type TaskProgressAction,
   TaskProgressAdapterError,
-  TaskProgressHost,
+  TaskProgressPluginClient,
+  type TaskProgressPluginHost,
   type TaskProgressProjectContext,
-} from './adapter-host'
-import {
-  type DiscoveredTaskProgressAdapter,
-  discoverTaskProgressAdapters,
-  TASK_PROGRESS_PROTOCOL_VERSION,
-  type TaskProgressDiscovery,
-} from './adapter-manifest'
+} from './plugin-client'
 import { validateTaskProgressSnapshot } from './snapshot'
 import {
   type TaskProgressReadOutcome,
@@ -32,10 +27,10 @@ import {
 } from './snapshot-scheduler'
 
 // TaskProgressService (spec task-progress-adapters): the main-process facade
-// behind the taskProgress:* channels: discovery, the persisted project
-// binding, the `test` action, and the observed `snapshot` reads driven by
-// TaskProgressScheduler. The renderer only names an adapter id; command and
-// directory always come from the discovered manifest.
+// behind the taskProgress:* channels: the task-progress plugin list, the
+// persisted project binding, the `test` action, and the observed `snapshot`
+// reads driven by TaskProgressScheduler. The renderer only names an adapter
+// id; the plugin system owns discovery and the plugin process.
 
 const CHANNEL = {
   getBinding: 'taskProgress:getBinding',
@@ -48,9 +43,7 @@ const MAX_SUMMARY_CHARS = 500
 
 type Failure = { ok: false; error: TaskProgressError }
 
-type Prepared =
-  | { ok: true; adapter: DiscoveredTaskProgressAdapter; context: TaskProgressProjectContext }
-  | Failure
+type Prepared = { ok: true; context: TaskProgressProjectContext } | Failure
 
 export interface TaskProgressServiceDeps {
   projects: { get(projectId: string): { path: string } | null }
@@ -59,11 +52,12 @@ export interface TaskProgressServiceDeps {
     set(key: string, value: string): void
     delete(key: string): void
   }
-  /** The fixed `<userData>/task-progress-adapters` directory (spec Behaviour 1). */
-  adaptersDir: string
-  bundledAdapterDirectories?: readonly string[]
-  host?: TaskProgressHost
-  discover?: (dir: string) => TaskProgressDiscovery
+  /** PluginService: lists and invokes plugins with the `task-progress` capability. */
+  plugins: TaskProgressPluginHost
+  /** `<userData>`, for migration notices of legacy one-shot adapters (spec Behaviour 6a). */
+  userDataPath: string | null
+  /** Request deadline; the spec value (15 s) by default. */
+  timeoutMs?: number
   /** Directory watcher seam for the scheduler; defaults to fs.watch. */
   watch?: TaskProgressWatchFactory
   log?: (message: string) => void
@@ -72,11 +66,10 @@ export interface TaskProgressServiceDeps {
 export class TaskProgressService {
   readonly #projects: TaskProgressServiceDeps['projects']
   readonly #state: TaskProgressServiceDeps['state']
-  readonly #adaptersDir: string
-  readonly #host: TaskProgressHost
-  readonly #discover: (dir: string) => TaskProgressDiscovery
+  readonly #client: TaskProgressPluginClient
   readonly #log: (message: string) => void
   readonly #scheduler: TaskProgressScheduler
+  readonly #unsubscribePlugins: () => void
   readonly #listeners = new Set<(event: TaskProgressChangedEvent) => void>()
   /** In-flight Test invocations, killed on app quit (spec Behaviour 18). */
   readonly #tests = new Set<AbortController>()
@@ -84,11 +77,12 @@ export class TaskProgressService {
   constructor(deps: TaskProgressServiceDeps) {
     this.#projects = deps.projects
     this.#state = deps.state
-    this.#adaptersDir = deps.adaptersDir
     this.#log = deps.log ?? ((message) => console.warn(message))
-    this.#host = deps.host ?? new TaskProgressHost({ log: this.#log })
-    this.#discover =
-      deps.discover ?? ((dir) => discoverTaskProgressAdapters(dir, deps.bundledAdapterDirectories))
+    this.#client = new TaskProgressPluginClient({
+      plugins: deps.plugins,
+      userDataPath: deps.userDataPath,
+      timeoutMs: deps.timeoutMs,
+    })
     this.#scheduler = new TaskProgressScheduler({
       target: (projectId) => this.target(projectId),
       read: (projectId, target, signal) => this.readSnapshot(projectId, target, signal),
@@ -98,12 +92,20 @@ export class TaskProgressService {
       watch: deps.watch,
       log: this.#log,
     })
+    // Spec Behaviour 6b: a plugin state change reads every observed project
+    // bound to it; disabling or removing it cancels a running read.
+    this.#unsubscribePlugins = this.#client.onStateChanged(({ pluginId, available }) =>
+      this.#scheduler.pluginChanged(pluginId, !available),
+    )
   }
 
-  /** Fresh one-level scan on every call; warnings are logged and returned. */
+  /** Current task-progress plugins on every call; notices are logged and returned. */
   adaptersList(): TaskProgressAdapterList {
-    const { adapters, warnings } = this.scan()
-    return { adapters: adapters.map((adapter) => adapter.info), warnings }
+    const list = this.#client.list()
+    for (const warning of list.warnings) {
+      this.#log(`[task-progress] ${warning}`)
+    }
+    return list
   }
 
   getBinding(projectId: string): TaskProgressBinding {
@@ -128,7 +130,8 @@ export class TaskProgressService {
       this.#scheduler.rebind(projectId)
       return
     }
-    const adapter = this.find(adapterId)
+    // A disabled plugin can be bound; reads then report plugin_disabled (Behaviour 7).
+    const adapter = this.#client.find(adapterId)
     if (adapter === null) {
       throw new AppError(
         'not_found',
@@ -136,7 +139,7 @@ export class TaskProgressService {
         CHANNEL.saveBinding,
       )
     }
-    const invalid = configError(adapter.info, config)
+    const invalid = configError(adapter, config)
     if (invalid !== null) {
       throw new AppError('validation', invalid, CHANNEL.saveBinding)
     }
@@ -188,8 +191,9 @@ export class TaskProgressService {
     this.#scheduler.setVisible(visible)
   }
 
-  /** App quit: stop observations and kill running adapter processes. */
+  /** App quit: stop observations and cancel running requests; plugins stop in the plugin system. */
   shutdown(): void {
+    this.#unsubscribePlugins()
     this.#scheduler.shutdown()
     for (const controller of this.#tests) controller.abort()
     this.#tests.clear()
@@ -210,21 +214,12 @@ export class TaskProgressService {
   ): Promise<TaskProgressTestResult> {
     const prepared = this.prepare(root, adapterId, config, 'test')
     if (!prepared.ok) return prepared
-    let data: unknown
+    let data: Record<string, unknown>
     try {
-      data = await this.#host.invoke(
-        {
-          id: prepared.adapter.info.id,
-          dir: prepared.adapter.dir,
-          invocation: prepared.adapter.invocation,
-          ...(prepared.adapter.info.bundled ? { bundled: true as const } : {}),
-        },
-        {
-          protocolVersion: TASK_PROGRESS_PROTOCOL_VERSION,
-          action: 'test',
-          config,
-          project: prepared.context,
-        },
+      data = await this.#client.invoke(
+        adapterId,
+        'test',
+        { config, project: prepared.context },
         signal,
       )
     } catch (error) {
@@ -233,7 +228,7 @@ export class TaskProgressService {
       }
       throw error
     }
-    const summary = (data as { summary?: unknown } | null)?.summary
+    const summary = data.summary
     if (
       typeof summary !== 'string' ||
       summary.trim().length === 0 ||
@@ -282,19 +277,10 @@ export class TaskProgressService {
     const prepared = this.prepare(target.root, target.adapterId, config, 'snapshot')
     if (!prepared.ok) return prepared
     try {
-      const data = await this.#host.invoke(
-        {
-          id: prepared.adapter.info.id,
-          dir: prepared.adapter.dir,
-          invocation: prepared.adapter.invocation,
-          ...(prepared.adapter.info.bundled ? { bundled: true as const } : {}),
-        },
-        {
-          protocolVersion: TASK_PROGRESS_PROTOCOL_VERSION,
-          action: 'snapshot',
-          config,
-          project: prepared.context,
-        },
+      const data = await this.#client.invoke(
+        target.adapterId,
+        'snapshot',
+        { config, project: prepared.context },
         signal,
       )
       return { ok: true, snapshot: validateTaskProgressSnapshot(data, label, target.root) }
@@ -306,7 +292,7 @@ export class TaskProgressService {
     }
   }
 
-  /** Checks shared by Test and snapshot before any process starts (spec Behaviour 14). */
+  /** Checks shared by Test and snapshot before any request (spec Behaviour 6a, 14). */
   private prepare(
     root: string,
     adapterId: string,
@@ -314,37 +300,22 @@ export class TaskProgressService {
     action: TaskProgressAction,
   ): Prepared {
     const label = actionLabel(adapterId, action)
-    const adapter = this.find(adapterId)
+    const adapter = this.#client.find(adapterId)
     if (adapter === null) {
-      return failure(
-        'adapter_missing',
-        `${label}: not installed in the task progress adapters directory.`,
-      )
+      return failure('adapter_missing', `${label}: ${this.#client.missingDetail(adapterId)}`)
     }
     const context = projectContext(root)
-    if (!adapter.info.environments.includes(context.environment)) {
+    if (!adapter.environments.includes(context.environment)) {
       return failure(
         'environment_unsupported',
         `${label}: does not support ${context.environment === 'wsl' ? 'WSL' : 'local'} projects.`,
       )
     }
-    const invalid = configError(adapter.info, config)
+    const invalid = configError(adapter, config)
     if (invalid !== null) {
       return failure('config', `${label}: ${invalid}`)
     }
-    return { ok: true, adapter, context }
-  }
-
-  private scan(): TaskProgressDiscovery {
-    const result = this.#discover(this.#adaptersDir)
-    for (const warning of result.warnings) {
-      this.#log(`[task-progress] ${warning}`)
-    }
-    return result
-  }
-
-  private find(adapterId: string): DiscoveredTaskProgressAdapter | null {
-    return this.scan().adapters.find((adapter) => adapter.info.id === adapterId) ?? null
+    return { ok: true, context }
   }
 
   private project(projectId: string, channel: string): { path: string } {

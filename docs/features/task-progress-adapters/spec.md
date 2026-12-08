@@ -1,6 +1,8 @@
 # Step progress przez adaptery
 
-Status: Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192).
+Status: Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192). Amendment approved for NEKODE-209: adapters become domain plugins with the `task-progress` capability (rules 1-6, bundled adapters, 10, 14, 18, Errors, Data / API, acceptance criteria 10, 11, 13-16).
+
+W tym kontrakcie "adapter" oznacza plugin [systemu pluginów](../plugin-system/spec.md) z capability `task-progress`. Nazwy kanałów IPC, kluczy `app_state` i typów (`adapterId`, `TaskProgressAdapterInfo`) pozostają bez zmian.
 Path: `docs/features/task-progress-adapters/spec.md`.
 
 Reguły 26-30 opisują panel aktywnej sesji, reguły 31-37 opisują listę zadań projektu, a reguły 38-44 opisują checkpointy i dostępne pomiary (NEKODE-82).
@@ -19,10 +21,11 @@ Pokazać postęp zadań agentów w projekcie na podstawie danych z adaptera, kt�
 - Projekty WSL: [project-environments](../project-environments/spec.md) (reguła 9) i [ADR WSL](../../architecture/project-environment-adapters.md).
 - Etykiety sesji: [session-labels](../session-labels/spec.md) (reguła 6: zachować wyświetlanie postępu; `task_ref` zapisany przy starcie z kanbanu).
 - Kontrakt źródłowy dla zewnętrznego adaptera: `task-status --json`, `schema_version: 2`.
+- NEKODE-209 (część NEKODE-201): migracja na [system pluginów](../plugin-system/spec.md), host API 3 (NEKODE-208). Decyzje maintainera z 2026-12-08: (1) plugin task-progress działa tylko wtedy, gdy użytkownik włączył go w App settings > `Plugins`; NeKode nie uruchamia go na żądanie, a powiązanie z wyłączonym pluginem daje typowany błąd z instrukcją włączenia; (2) konfiguracja projektu zostaje w obecnych kluczach `app_state` i trafia do pluginu w parametrach każdego żądania, a formularz opisuje sekcja `taskProgress` w `plugin.json`; (3) jednorazowe adaptery użytkownika w `<userData>/task-progress-adapters` przestają działać i dostają jawny komunikat migracji; stary host procesu na żądanie znika.
 
 ## Scope
 
-- Odkrywanie dwóch adapterów dostarczanych z aplikacją oraz adapterów użytkownika w stałym katalogu, walidacja manifestu i niezmieniony protokół procesu v1.
+- Adaptery jako pluginy z capability `task-progress`: lista z odkrywania pluginów, sekcja `taskProgress` manifestu, metody JSON-RPC `taskProgress/test` i `taskProgress/snapshot`, komunikaty migracji dla jednorazowych adapterów użytkownika.
 - Zakładka `Step progress` w Project Settings: wybór adaptera albo `None`, formularz pól z manifestu, `Test`, kopiowanie konfiguracji z innego projektu, stan ostatniego odczytu.
 - Usługa w procesie głównym: odczyt snapshotu, walidacja modelu, stany błędów, znacznik nieaktualności, obserwacja plików, odpytywanie zapasowe, sprzątanie.
 - Znormalizowany model postępu w kontrakcie IPC i zdarzenie aktualizacji dla renderera.
@@ -43,50 +46,57 @@ Pokazać postęp zadań agentów w projekcie na podstawie danych z adaptera, kt�
 - Wybór, nadpisanie lub przeglądanie katalogu adapterów oraz pola konfiguracji wybierające katalog (decyzja użytkownika 2026-10-23).
 - Serwer, demon adaptera, obowiązkowa baza danych dla snapshotów (snapshoty żyją w pamięci procesu głównego).
 - Uruchamianie adaptera wewnątrz WSL przez NeKode. Adapter działa na hoście; komendy w WSL uruchamia sam (Behaviour 14).
+- Uruchamianie pluginu task-progress na żądanie albo domyślne włączenie dołączonych pluginów (decyzja 2026-12-08).
+- Wypychanie snapshotów z pluginu notyfikacją, `host/exec` dla task-progress i widoki pluginu dla tej domeny. Odczyt pozostaje sterowany harmonogramem NeKode.
+- Warstwa zgodności uruchamiająca jednorazowe adaptery `adapter.json` (decyzja NEKODE-208 z 2026-12-07).
+- Migracja domen kanban (NEKODE-210) i usage (NEKODE-211).
 
 ## Behaviour
 
 ### Adaptery i protokół
 
-1. Odkrywanie przy każdym `taskProgress:adaptersList` czyta najpierw adaptery dostarczane z aplikacją, potem jeden poziom stałego katalogu użytkownika `<userData>/task-progress-adapters`. Nie ma ustawienia ani wyboru katalogu. Poprawny `adapter.json` użytkownika o tym samym `id` zastępuje adapter dostarczony z aplikacją. Niepoprawny manifest jest pomijany z ostrzeżeniem wskazującym ścieżkę i nie zastępuje poprawnego adaptera. Duplikaty użytkownika zachowują pierwszy katalog w porządku leksykograficznym. Brak katalogu użytkownika nie jest błędem i nie usuwa adapterów dostarczanych z aplikacją.
-2. Manifest: `{ id, name, kind: "task-progress", protocolVersion: 1, invocation: { command, args? }, environments?: ["local" | "wsl"], configSchema: [ { key, label, type, required?, options?, default? } ] }`. `type` to `string | select | boolean`. `environments` domyślnie `["local"]`. Manifest z innym `kind` lub `protocolVersion` jest odrzucany. Pól `secret` nie ma w v1.
-3. Wywołanie: jeden proces na żądanie, `invocation.command` i `invocation.args` jako argv bez powłoki, cwd to katalog adaptera. NeKode pisze jeden obiekt JSON na stdin i zamyka stdin, czyta stdout do EOF i oczekuje jednego obiektu JSON. stderr służy tylko diagnostyce. Limit czasu 15 s z zabiciem drzewa procesów, limit stdout 10 MB. Kod wyjścia 0 przy `ok: true`, 1 przy `ok: false`. Każde inne zachowanie to błąd protokołu.
-4. Żądanie: `{ protocolVersion: 1, action, config, project }`, gdzie `project` to `{ root, environment: "local" | "wsl", distribution?, linuxRoot? }`. `root` to ścieżka projektu na hoście (dla WSL ścieżka UNC). Wartości konfiguracji nigdy nie trafiają do argv ani zmiennych środowiskowych.
-5. Akcje:
-   - `test`: sprawdza konfigurację wobec projektu i zwraca `{ summary }` (krótki tekst, na przykład liczba znalezionych rekordów).
-   - `snapshot`: zwraca `{ schemaVersion: 1, generatedAt, watch, tasks }` według Data / API.
-6. Odpowiedź błędu: `{ ok: false, error: { code, message } }`, gdzie `code` to `config | runtime | unsupported_source | transient | internal`. `runtime` oznacza brak programu, interpretera lub komendy źródła. `unsupported_source` oznacza format lub wersję źródła, której adapter nie obsługuje. `transient` oznacza chwilowy stan, na przykład wyścig z przenoszeniem rekordu do archiwum.
+1. `taskProgress:adaptersList` przy każdym wywołaniu zwraca pluginy ze stanem `ok` w odkrywaniu systemu pluginów (`PluginService.listByCapability("task-progress")`), najpierw dołączone, potem użytkownika, w kolejności nazw. Reguły nadpisania, duplikatów i niepoprawnych manifestów należą do [systemu pluginów](../plugin-system/spec.md) (reguły 2 i 4): poprawny plugin użytkownika o id dołączonego zastępuje go, a niepoprawny go nie ukrywa. Każdy wpis ma `enabled` i `running` z systemu pluginów. `warnings` zawiera jeden komunikat migracji na każdy jednorazowy adapter w `<userData>/task-progress-adapters` (reguła 6a) oraz komunikat dla pluginu `Invalid` lub `Incompatible`, który deklaruje `task-progress`.
+2. Manifest: `plugin.json` z `apiVersion: 3` i `capabilities` zawierającym `task-progress`, z opcjonalną sekcją `taskProgress: { environments?: ["local" | "wsl"], configSchema?: [ { key, label, type, required?, options?, default? } ] }`. `type` to `string | select | boolean`, a reguły pól są takie same jak dotąd (klucz, unikalność, `options` tylko dla `select`, typ `default`), z jedną zmianą: nieznany klucz w polu albo w sekcji daje `Invalid`, zgodnie z polityką `plugin.json` (decyzja 2026-12-08). `environments` domyślnie `["local"]`, `configSchema` domyślnie `[]`. Sekcja `taskProgress` bez capability `task-progress`, nieznane pole sekcji albo zły typ pola daje status `Invalid` z komunikatem wskazującym pole. Sekcja nie trafia do formularza App settings > `Plugins`; ten formularz nadal pochodzi z `configSchema` pluginu.
+3. Wywołanie: NeKode wysyła żądanie JSON-RPC do działającego, długożyjącego procesu pluginu przez `invokeDomain`. Plugin musi być włączony w App settings > `Plugins` i mieć stan `Running`. Wyłączony plugin daje błąd `plugin_disabled` z komunikatem `Enable "<name>" in Settings > Plugins.` bez żadnego żądania. Plugin włączony, ale nieuruchomiony (`Error`, `Crashed`, nieudany start) daje `plugin_unavailable` z bieżącym statusem pluginu. Gdy plugin startuje, NeKode czeka na koniec inicjalizacji w ramach terminu żądania. Termin żądania to 15 s; przekroczenie daje `timeout` i wysyła `$/cancelRequest`. Anulowanie (zmiana powiązania, koniec obserwacji, usunięcie projektu, zamknięcie aplikacji) wysyła `$/cancelRequest` i odrzuca wynik bez widocznego stanu. Limit linii stdout to 10 MiB (host API 3). stderr służy tylko diagnostyce w statusie pluginu.
+4. Parametry obu metod: `{ config, project }`, gdzie `config` to zapisane albo bieżące niezapisane wartości pól projektu (`Record<string, string>`), a `project` to `{ root, environment: "local" | "wsl", distribution?, linuxRoot? }`. `root` to ścieżka projektu na hoście (dla WSL ścieżka UNC). Wartości konfiguracji nigdy nie trafiają do argv ani zmiennych środowiskowych. Plugin obsługuje równoległe żądania dla różnych projektów.
+5. Metody:
+   - `taskProgress/test`: sprawdza konfigurację wobec projektu i zwraca `{ summary }` (krótki tekst, na przykład liczba znalezionych rekordów).
+   - `taskProgress/snapshot`: zwraca `{ schemaVersion: 1, generatedAt, watch, tasks }` według Data / API.
+6. Błąd metody to błąd JSON-RPC z `data: { code }`, gdzie `code` to `config | runtime | unsupported_source | transient | internal | protocol`, a `message` jest komunikatem. `protocol` zgłoszony przez plugin oznacza wadliwe dane źródła (na przykład zły JSON lub duplikaty z `task-status`) i daje ten sam kod co błąd protokołu wykryty przez NeKode (decyzja 2026-12-08). `runtime` oznacza brak programu, interpretera lub komendy źródła. `unsupported_source` oznacza format lub wersję źródła, której adapter nie obsługuje. `transient` oznacza chwilowy stan, na przykład wyścig z przenoszeniem rekordu do archiwum. Błąd bez poprawnego `data.code`, wynik niebędący obiektem, nieznana metoda (`-32601`) albo zerwanie procesu w trakcie żądania daje `protocol`.
+
+6a. Jednorazowe adaptery użytkownika (`<userData>/task-progress-adapters/<dir>/adapter.json`) nie są uruchamiane. Każdy taki katalog daje w `warnings` komunikat migracji z NEKODE-208 (nazwa katalogu, plik `adapter.json`, odesłanie do `docs/features/plugin-system/authoring.md`). Zapisane powiązanie z id, którego nie ma wśród pluginów, daje `adapter_missing`; gdy id odpowiada `id` jednorazowego adaptera w tym katalogu, komunikat jest komunikatem migracji zamiast ogólnego braku. Zapisane klucze `app_state` nie są zmieniane ani usuwane.
+6b. Zmiana włączenia, uruchomienia lub zestawu pluginów (`plugins:changed` w procesie głównym, `Reload plugins`, instalacja, usunięcie) wykonuje jeden odczyt dla każdego obserwowanego projektu powiązanego z pluginem, którego dotyczy zmiana. Dzięki temu włączenie pluginu usuwa błąd `plugin_disabled` bez ręcznego `Test`. Wyłączenie pluginu w trakcie odczytu anuluje ten odczyt; następny odczyt daje `plugin_disabled`.
 
 ### Adaptery dostarczane z aplikacją
 
-NeKode dostarcza `NeKode work record` (id `nekode-work-record`, katalog `task-progress-nekode-work-record`) oraz opcjonalny `Agent Harness` (id `agent-harness`, katalog `task-progress-agent-harness`). Oba mają `kind: "task-progress"`, protokół v1, `node adapter.cjs`, pusty `configSchema` i domyślne `environments: ["local"]`. Powiązanie projektu WSL kończy się `environment_unsupported` bez procesu.
+NeKode dostarcza dwa pluginy: `NeKode work record` (id `nekode-work-record`, katalog `plugins/task-progress-nekode-work-record`) oraz `Agent Harness` (id `agent-harness`, katalog `plugins/task-progress-agent-harness`). Oba mają `apiVersion: 3`, `capabilities: ["task-progress"]`, `slots: []`, brak `configSchema` pluginu, sekcję `taskProgress` z pustym `configSchema` i domyślnymi `environments: ["local"]`, oraz `invocation` `node dist/index.cjs`. Jak każdy plugin są domyślnie wyłączone (plugin-system, reguła 22). Powiązanie projektu WSL kończy się `environment_unsupported` bez żądania. Id pozostają te same, więc zapisane powiązania działają po włączeniu pluginu bez migracji danych.
 
-W checkoutcie są w `<appPath>/adapters/<name>`; `electron-builder.yml` kopiuje je przez `extraResources` do `<resources>/task-progress-adapters/<name>`. Proces używa `process.execPath` z `ELECTRON_RUN_AS_NODE=1`; bezpiecznik RunAsNode pozostaje włączony. Lista IPC oznacza je opcjonalnym `bundled: true`. Poprawne nadpisanie użytkownika zachowuje własne wywołanie i nie jest oznaczone jako bundled.
+Pakowanie i uruchomienie należą do systemu pluginów: nazwy są w `BUNDLED_PLUGINS`, `electron-builder.yml` kopiuje `plugin.json` i `dist/index.cjs` do `<resources>/plugins/<name>`, a proces używa `process.execPath` z `ELECTRON_RUN_AS_NODE=1`; bezpiecznik RunAsNode pozostaje włączony. Wpisy `extraResources` dla `task-progress-adapters` znikają. Lista IPC oznacza dołączone pluginy opcjonalnym `bundled: true`. Poprawne nadpisanie użytkownika nie jest oznaczone jako bundled.
 
 `NeKode work record` skanuje rekurencyjnie literalne `progress.md` w `work/` i `work-completed/`, bez symlinków i junctions. Pełny ref to nazwa bezpośredniego katalogu nadrzędnego. Jeden aktywny work record wygrywa ze zarchiwizowanym duplikatem; Test liczy pominięte duplikaty. Brak katalogów daje pusty snapshot, nie błąd. Odczytuje wyłącznie blok `nekode-state`; brak bloku, niepoprawny blok lub nieobsługiwana wersja pozostają widoczne jako błędy rekordu bez wskaźnika. Istniejące pliki bez bloku nadal działają w Resume. [Lokalny workflow](../local-task-workflow/spec.md#work-record-state-block) dokumentuje blok, a [kontrakt work record progress](../work-record-progress/spec.md) posiada pełną walidację i mapowanie.
 
-`Agent Harness` odkrywa w katalogu projektu ścieżki regularnych plików `.agents/tasks/*/task.md` oraz `.agents/tasks/archive/*/task.md` (bez parsowania ich treści i bez podążania za symlinkami ani junctions) i przekazuje je bez powłoki do `python .agents/scripts/task-status --json <paths...>`. Brak obu katalogów lub brak plików `task.md` daje pusty snapshot bez uruchamiania Pythona. Wymaga `schema_version: 2` oraz tablicy `tasks` i mapuje zewnętrzny format na snapshot, w tym `createdAt`, `completedAt`, `reviews`, `corrections`, `checkpoints` oraz opcjonalne `timing`. Nie parsuje `.agents/tasks` samodzielnie. Brak Python, skryptu lub błąd komendy daje typowany błąd runtime; wadliwy JSON, duplikaty lub wadliwe rekordy dają błąd protokołu, nieobsługiwana wersja daje `unsupported_source`. Nie ma fallbacku. Snapshot zachowuje zakończone rekordy z archiwum, a archiwalny niezakończony rekord pozostaje `active` lub `blocked` z `location: "archived"`. Obserwuje rekurencyjnie `.agents/tasks`; lokalny adapter obserwuje istniejące `work/` oraz `work-completed/`. Test zwraca krótki opis liczby odczytanych rekordów i problemów.
+`Agent Harness` odkrywa w katalogu projektu ścieżki regularnych plików `.agents/tasks/*/task.md` oraz `.agents/tasks/archive/*/task.md` (bez parsowania ich treści i bez podążania za symlinkami ani junctions) i przekazuje je bez powłoki do `python .agents/scripts/task-status --json <paths...>`. Brak obu katalogów lub brak plików `task.md` daje pusty snapshot bez uruchamiania Pythona. Wymaga `schema_version: 2` oraz tablicy `tasks` i mapuje zewnętrzny format na snapshot, w tym `createdAt`, `completedAt`, `reviews`, `corrections`, `checkpoints` oraz opcjonalne `timing`. Nie parsuje `.agents/tasks` samodzielnie. Brak Python, skryptu lub błąd komendy daje typowany błąd runtime; wadliwy JSON, duplikaty lub wadliwe rekordy dają błąd protokołu, nieobsługiwana wersja daje `unsupported_source`. Nie ma fallbacku. Snapshot zachowuje zakończone rekordy z archiwum, a archiwalny niezakończony rekord pozostaje `active` lub `blocked` z `location: "archived"`. Obserwuje rekurencyjnie `.agents/tasks`; lokalny adapter obserwuje istniejące `work/` oraz `work-completed/`. Test zwraca krótki opis liczby odczytanych rekordów i problemów. `$/cancelRequest` dla trwającego żądania zabija drzewo procesu `task-status` tego żądania; proces pluginu działa dalej.
 
-Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie instalują workflow i nie wykonują przejść lifecycle. Rdzeń waliduje wyłącznie snapshot. Scheduler, dopasowanie, pauza, nieaktualność, zewnętrzny protokół v1, kanały IPC i zapisane klucze pozostają bez zmian.
+Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie instalują workflow i nie wykonują przejść lifecycle. Rdzeń waliduje wyłącznie snapshot. Mapowanie źródeł, format snapshotu, scheduler, dopasowanie, pauza, nieaktualność, kanały IPC i zapisane klucze pozostają bez zmian.
 
 ### Ustawienia projektu
 
-7. Project Settings ma zakładkę `Step progress` obok `Work items`. Opis mówi, że odczytuje opcjonalne dane kroków przez adapter postępu. Lista zawiera `None` (domyślnie), adaptery dostarczane z aplikacją, a potem adaptery użytkownika (nazwa, id). Nie ma biblioteki szablonów, `New template` ani zapisu jako szablon. Wybór adaptera pokazuje formularz z `configSchema`; pola wymagane są oznaczone. `Save` zapisuje id adaptera i wartości pól. `None` usuwa powiązanie i zachowuje zapisane wartości pól.
+7. Project Settings ma zakładkę `Step progress` obok `Work items`. Opis mówi, że odczytuje opcjonalne dane kroków przez adapter postępu. Lista zawiera `None` (domyślnie), adaptery dostarczane z aplikacją, a potem adaptery użytkownika (nazwa, id). Wyłączony plugin pozostaje na liście z dopiskiem `Disabled` i wskazówką `Enable it in Settings > Plugins`; można go wybrać i zapisać, a odczyt daje `plugin_disabled` (reguła 3). Nie ma biblioteki szablonów, `New template` ani zapisu jako szablon. Wybór adaptera pokazuje formularz z `configSchema`; pola wymagane są oznaczone. `Save` zapisuje id adaptera i wartości pól. `None` usuwa powiązanie i zachowuje zapisane wartości pól.
 8. `Test` uruchamia akcję `test` z bieżącymi, także niezapisanymi wartościami, bez ich zapisu. Wynik (sukces z `summary` albo typowany błąd) jest pokazany w zakładce, nie w toaście.
 9. `Copy from project` pokazuje listę innych projektów z zapisanym powiązaniem. Wybór kopiuje id adaptera i wartości pól do formularza bez zapisu; użytkownik zatwierdza przez `Save`. Kopia jest jednorazowa: późniejsze zmiany w projekcie źródłowym nie zmieniają kopii.
-10. Zakładka nie ma wyboru ani przeglądania katalogu adapterów. Pusty stan wyjaśnia, że adaptery `NeKode work record` i `Agent Harness` są dołączone, a zewnętrzne adaptery instaluje się w stałym katalogu użytkownika; odsyła do README protokołu. Lista jest odświeżana przy każdym otwarciu zakładki.
+10. Zakładka nie ma wyboru ani przeglądania katalogu adapterów. Pusty stan wyjaśnia, że adaptery `NeKode work record` i `Agent Harness` są dołączone jako pluginy, a zewnętrzne adaptery instaluje się jako pluginy przez `Install plugin…` w App settings > `Plugins`; odsyła do README przykładu. Komunikaty migracji z `warnings` są widoczne w zakładce. Lista jest odświeżana przy każdym otwarciu zakładki.
 11. Zakładka pokazuje stan ostatniego odczytu dla projektu: czas ostatniego poprawnego snapshotu, liczbę zadań i bieżący błąd, jeśli jest.
 12. Zapis, zmiana adaptera i `None` unieważniają snapshot projektu i zatrzymują jego obserwację przed uruchomieniem nowej. `projects:remove` usuwa klucze powiązania i konfiguracji projektu oraz zatrzymuje obserwację.
 
 ### Odczyt i odświeżanie
 
 13. Bez powiązania NeKode nie uruchamia adaptera, nie czyta plików rekordów i nie obserwuje katalogów tego projektu. Wskaźniki postępu są wtedy ukryte.
-14. Projekt WSL wymaga adaptera z `"wsl"` w `environments`. W przeciwnym razie `Test` i odczyt kończą się błędem `environment_unsupported` widocznym w zakładce, bez uruchamiania procesu. Adapter działa na hoście i dostaje `distribution` oraz `linuxRoot`; jeśli musi wykonać komendę w projekcie WSL, uruchamia ją sam w tej dystrybucji. NeKode nie uruchamia komend Windows wewnątrz projektu WSL.
+14. Projekt WSL wymaga adaptera z `"wsl"` w `environments`. W przeciwnym razie `Test` i odczyt kończą się błędem `environment_unsupported` widocznym w zakładce, bez żądania do pluginu. Adapter działa na hoście i dostaje `distribution` oraz `linuxRoot`; jeśli musi wykonać komendę w projekcie WSL, uruchamia ją sam w tej dystrybucji. NeKode nie uruchamia komend Windows wewnątrz projektu WSL.
 15. Proces główny obserwuje projekt z powiązaniem, gdy renderer zgłasza go jako widoczny: projekt wybrany albo rozwinięty w lewej nawigacji. Renderer zgłasza pełny zbiór widocznych projektów (`taskProgress:observe`); projekt spoza zbioru przestaje być obserwowany w ciągu 1 s.
 16. Rozpoczęcie obserwacji wykonuje jeden odczyt `snapshot`. Pole `watch` z odpowiedzi wskazuje katalogi do obserwacji względem `project.root`. Zmiana w nich planuje kolejny odczyt po 300 ms ciszy; seria zmian daje jeden odczyt. Obserwacja katalogów jest odnawiana po każdym snapshocie, gdy `watch` się zmieni.
 17. Odpytywanie zapasowe: co 60 s, gdy obserwacja katalogów działa; co 10 s, gdy nie działa (błąd obserwacji, katalog nieistniejący, projekt WSL przez UNC). Minimalny odstęp między odczytami to 2 s. W danym projekcie trwa najwyżej jeden odczyt; zmiany w trakcie dają jeden kolejny odczyt po jego zakończeniu.
-18. Ukryte lub zminimalizowane okno wstrzymuje odczyty i odpytywanie. Pokazanie okna wykonuje jeden zaległy odczyt. Zamknięcie aplikacji zatrzymuje obserwacje i zabija trwające procesy adapterów.
-19. Błąd `transient` lub błąd protokołu jest ponawiany po 1 s, 2 s i 4 s z zachowaniem ostatniego poprawnego snapshotu bez znacznika nieaktualności. Po wyczerpaniu prób snapshot zostaje oznaczony jako nieaktualny. Błędy `config`, `runtime`, `unsupported_source` i `environment_unsupported` od razu oznaczają snapshot jako nieaktualny i wstrzymują automatyczne odczyty do zmiany konfiguracji, ręcznego `Test` lub następnej zmiany w obserwowanych katalogach.
+18. Ukryte lub zminimalizowane okno wstrzymuje odczyty i odpytywanie. Pokazanie okna wykonuje jeden zaległy odczyt. Zamknięcie aplikacji zatrzymuje obserwacje i anuluje trwające żądania; procesy pluginów zatrzymuje system pluginów.
+19. Błąd `transient` lub błąd protokołu jest ponawiany po 1 s, 2 s i 4 s z zachowaniem ostatniego poprawnego snapshotu bez znacznika nieaktualności. Po wyczerpaniu prób snapshot zostaje oznaczony jako nieaktualny. Błędy `config`, `runtime`, `unsupported_source`, `environment_unsupported`, `adapter_missing`, `plugin_disabled` i `plugin_unavailable` od razu oznaczają snapshot jako nieaktualny i wstrzymują automatyczne odczyty do zmiany konfiguracji, ręcznego `Test`, następnej zmiany w obserwowanych katalogach albo zmiany stanu pluginu (reguła 6b).
 20. Zadanie, które znika z poprawnego snapshotu, a było widoczne w poprzednim, jest usuwane dopiero po potwierdzającym odczycie po 1 s. To chroni przed wyścigiem z przenoszeniem rekordu do archiwum.
 21. Wynik odczytu, który zakończy się po zmianie powiązania, usunięciu projektu albo zakończeniu obserwacji, jest odrzucany. Wynik nigdy nie trafia do innego projektu niż ten, dla którego uruchomiono adapter.
 
@@ -204,7 +214,7 @@ Brak kontroli dostępu. Adapter uruchamia się tylko po świadomym wyborze użyt
 
 ### IPC
 
-- `taskProgress:adaptersList()` → `{ adapters, warnings }`.
+- `taskProgress:adaptersList()` → `{ adapters, warnings }`. `TaskProgressAdapterInfo` dostaje pola `enabled: boolean` i `running: boolean` z systemu pluginów; pozostałe pola bez zmian.
 - `taskProgress:getBinding(projectId)` → `{ adapterId | null, config }`.
 - `taskProgress:saveBinding(projectId, adapterId | null, config)`.
 - `taskProgress:test(projectId, adapterId, config)` → `{ summary }` albo typowany błąd.
@@ -218,23 +228,14 @@ Klucze `app_state`: `project.taskProgressAdapter:<projectId>`, `project.taskProg
 
 ### Dokumentacja dla autorów adapterów
 
-`adapters/task-progress-example/` zawiera przykładowy adapter protokołu (czyta jeden plik JSON w formacie snapshotu) i `README.md` z opisem protokołu, przykładami oraz komendą instalacji zewnętrznego adaptera:
-
-```powershell
-# Windows
-New-Item -ItemType Directory -Force "$env:APPDATA\nekode\task-progress-adapters" | Out-Null
-Copy-Item -Recurse -Force "<path-to-adapter>" "$env:APPDATA\nekode\task-progress-adapters\<adapter-name>"
-```
-
-```sh
-# Linux
-mkdir -p ~/.config/nekode/task-progress-adapters
-cp -r <path-to-adapter> ~/.config/nekode/task-progress-adapters/<adapter-name>
-```
+`plugins/task-progress-example/` zawiera nieshipowany przykładowy plugin task-progress (czyta jeden plik JSON w formacie snapshotu, środowiska `local` i `wsl`, pole `path`), działający bez budowania (`node index.cjs`), oraz `README.md` z opisem metod `taskProgress/test` i `taskProgress/snapshot`, sekcji `taskProgress` manifestu, kodów błędów w `data.code`, obsługi `$/cancelRequest`, przykładami oraz instalacją przez App settings > `Plugins` > `Install plugin…` i włączeniem pluginu. README opisuje migrację jednorazowego `adapter.json` na `plugin.json`. `docs/features/plugin-system/authoring.md` odsyła do tego przykładu dla domeny task-progress. Katalog `adapters/task-progress-example/` znika.
 
 ## Edge cases
 
-- Adapter zapisany w powiązaniu, a nieobecny w katalogu: błąd `adapter_missing`, snapshot nieaktualny, zakładka pokazuje id brakującego adaptera.
+- Adapter zapisany w powiązaniu, a nieobecny wśród pluginów: błąd `adapter_missing`, snapshot nieaktualny, zakładka pokazuje id brakującego adaptera; dla id jednorazowego adaptera użytkownika komunikat jest komunikatem migracji.
+- Plugin wyłączony w trakcie odczytu: odczyt anulowany bez widocznego stanu, następny odczyt daje `plugin_disabled`.
+- Plugin ulega awarii w trakcie żądania: `protocol` z ponawianiem (reguła 19); po restarcie pluginu odczyt wraca bez akcji użytkownika, a po statusie `Crashed` daje `plugin_unavailable`.
+- Dwa projekty powiązane z tym samym pluginem: równoległe żądania jednego procesu; wynik trafia wyłącznie do projektu, dla którego wysłano żądanie.
 - Katalog z `watch` nie istnieje: odpytywanie co 10 s; utworzenie katalogu wznawia obserwację przy następnym snapshocie.
 - Projekt WSL przez UNC: obserwacja katalogów może nie zgłaszać zmian, więc działa odpytywanie co 10 s.
 - Bardzo częste zmiany (agent zapisuje rekord wiele razy na sekundę): najwyżej jeden odczyt na 2 s na projekt.
@@ -245,7 +246,7 @@ cp -r <path-to-adapter> ~/.config/nekode/task-progress-adapters/<adapter-name>
 
 ## Errors
 
-Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing`, `environment_unsupported`, `timeout`, `protocol`, `spawn` (nie udało się uruchomić `invocation.command`) oraz kody adaptera `config`, `runtime`, `unsupported_source`, `transient`, `internal`. Komunikat zawiera id adaptera i akcję; końcówka stderr trafia tylko do logu procesu głównego. Żaden błąd nie jest połykany: każdy kończy się stanem widocznym w zakładce, a przy istniejącym snapshocie także znacznikiem nieaktualności na wskaźnikach. Nie ma cichego powrotu do odczytu plików przez NeKode.
+Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing`, `plugin_disabled` (plugin wyłączony w App settings > `Plugins`), `plugin_unavailable` (plugin włączony, ale nie działa: `Error`, `Crashed`, nieudany start), `environment_unsupported`, `timeout`, `protocol` oraz kody adaptera `config`, `runtime`, `unsupported_source`, `transient`, `internal`. Komunikat zawiera id adaptera i akcję; końcówka stderr jest widoczna tylko w statusie pluginu w App settings > `Plugins`. Kod `spawn` znika z kontraktu: uruchomienie procesu należy do systemu pluginów i kończy się `plugin_unavailable`. Żaden błąd nie jest połykany: każdy kończy się stanem widocznym w zakładce, a przy istniejącym snapshocie także znacznikiem nieaktualności na wskaźnikach. Nie ma cichego powrotu do odczytu plików przez NeKode.
 
 ## Acceptance criteria
 
@@ -258,10 +259,13 @@ Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing
 7. Zmiana adaptera, `None`, zwinięcie lub usunięcie projektu zatrzymuje obserwację i procesy; spóźniony wynik nie nadpisuje danych innego projektu ani nowego powiązania.
 8. Każdy kod błędu z Errors ma widoczny stan w zakładce; przy istniejącym snapshocie wskaźniki są oznaczone jako nieaktualne.
 9. Projekt WSL z adapterem bez `"wsl"` kończy się `environment_unsupported` bez uruchamiania procesu.
-10. `adapters/task-progress-example/README.md` opisuje protokół i komendę instalacji; przykładowy adapter przechodzi `Test` i `snapshot` w aplikacji.
-11. Dwa adaptery dostarczane z aplikacją są dostępne bez instalacji; poprawne nadpisanie użytkownika wygrywa, niepoprawne nie ukrywa adaptera.
+10. `plugins/task-progress-example/README.md` opisuje metody, sekcję `taskProgress`, błędy i instalację przez `Install plugin…`; przykładowy plugin po instalacji i włączeniu przechodzi `Test` i `snapshot` w aplikacji.
+11. Dwa adaptery dostarczane z aplikacją są dostępne jako pluginy bez instalacji; poprawne nadpisanie użytkownika wygrywa, niepoprawne nie ukrywa adaptera.
 12. Lokalny work record zasila Resume i Step progress; niepoprawny blok ukrywa tylko wskaźnik, a Test wyjaśnia powód.
-13. Zakładka nie ma kontrolek tworzenia szablonów; oba adaptery są pakowane i obsługują tylko local.
+13. Zakładka nie ma kontrolek tworzenia szablonów; oba adaptery są pakowane jako pluginy i obsługują tylko local.
+14. Powiązanie z wyłączonym pluginem pokazuje `plugin_disabled` z instrukcją włączenia; włączenie pluginu w App settings > `Plugins` przywraca wskaźniki obserwowanego projektu bez ręcznego `Test`, z tymi samymi danymi co przed migracją.
+15. W `src/` nie ma hosta procesu na żądanie ani parsera `adapter.json` dla task-progress; jednorazowy adapter w `<userData>/task-progress-adapters` nie startuje, a zakładka pokazuje dla niego komunikat migracji.
+16. Anulowanie odczytu (zmiana powiązania, zwinięcie, usunięcie projektu) wysyła `$/cancelRequest`, nie restartuje pluginu, a spóźniona odpowiedź jest ignorowana.
 
 ### Panel aktywnej sesji (NEKODE-82, etap 1)
 
@@ -306,13 +310,14 @@ Typowane kody w `TaskProgressSnapshot.error` i w wyniku `Test`: `adapter_missing
 
 ### Adaptery i wskaźniki zwarte
 
-- Manifest: poprawny, zły `kind`, zła wersja, duplikat id, brak katalogu, nieznany typ pola (w tym `directory`), `environments`.
-- Host: sukces, `ok:false` z każdym kodem, zły kod wyjścia, niepoprawny JSON, dwa obiekty JSON, przekroczenie 10 MB, timeout z zabiciem drzewa, błąd uruchomienia.
+- Manifest: sekcja `taskProgress` poprawna, bez capability `task-progress`, nieznane pole sekcji, nieznany typ pola (w tym `directory`), `select` bez `options`, duplikat klucza, `environments`, domyślne wartości przy braku sekcji, API 1-2 odrzuca sekcję.
+- Klient domeny (zastępuje testy hosta): sukces obu metod, błąd JSON-RPC z każdym `data.code`, błąd bez `data.code`, wynik niebędący obiektem, nieznana metoda, timeout 15 s z `$/cancelRequest`, anulowanie bez restartu i z ignorowaną spóźnioną odpowiedzią, `plugin_disabled` bez żądania, `plugin_unavailable`, oczekiwanie na start, `adapter_missing` z komunikatem migracji, ponowny odczyt po zmianie stanu pluginu (reguła 6b).
+- Pluginy dołączone: dotychczasowe testy mapowania `Agent Harness` i `NeKode work record` przechodzą przez JSON-RPC na prawdziwym procesie pluginu, w tym anulowanie zabijające `task-status`.
 - Walidacja snapshotu: wymagane pola, typy, duplikat `id`, `currentStepId` bez kroku, `watch` poza projektem, nieznane pola ignorowane.
 - Harmonogram: debounce serii zmian, single-flight z jednym odczytem następczym, minimalny odstęp, odpytywanie 60 s i 10 s, pauza okna, ponawianie `transient`, wstrzymanie po błędach konfiguracji, potwierdzenie zniknięcia zadania, odrzucenie spóźnionych wyników, sprzątanie przy zmianie powiązania, zwinięciu i usunięciu projektu.
 - Dopasowanie czatu: `taskRef`, token w nazwie z prefiksem powłoki, granica `-` (`NEKODE-8` nie pasuje do `nekode-81-x`), wybór przy kilku dopasowaniach, brak dopasowania.
 - Renderer: zakładka ustawień (wybór, `Test`, `Save`, `None`, kopiowanie, pusta lista adapterów, stan odczytu), wskaźniki z nowego modelu, znacznik nieaktualności, brak wskaźnika bez powiązania i przy `recordState` innym niż `valid`.
-- Integracja: przykładowy adapter uruchamiany jako prawdziwy proces przez host. Gdy zmienna `NEKODE_TASK_PROGRESS_ADAPTER_DIR` wskazuje katalog zewnętrznego adaptera, test integracyjny uruchamia go na rekordach z fixture (w tym rekord zarchiwizowany i zakończony); bez zmiennej test jest pomijany z jawnym komunikatem.
+- Integracja: przykładowy plugin uruchamiany jako prawdziwy proces przez `PluginService` i `TaskProgressService`. Gdy zmienna `NEKODE_TASK_PROGRESS_ADAPTER_DIR` wskazuje katalog zewnętrznego pluginu task-progress, test integracyjny uruchamia go na rekordach z fixture (w tym rekord zarchiwizowany i zakończony); bez zmiennej test jest pomijany z jawnym komunikatem.
 - Regresja: istniejące testy `TaskProgressButton` i `LeftNavigation` zachowują wygląd i etykiety dostępności.
 
 ## Relevant SDD / ADR

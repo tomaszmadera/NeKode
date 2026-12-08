@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TaskProgressAdapterError } from './adapter-host'
+import { TaskProgressAdapterError } from './plugin-client'
 import { validateTaskProgressSnapshot } from './snapshot'
 
 // Snapshot validation (spec task-progress-adapters Data / API, Required tests

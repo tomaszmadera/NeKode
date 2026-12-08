@@ -1,0 +1,12 @@
+{
+  "id": "agent-harness",
+  "name": "Agent Harness",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Step progress from Agent Harness task records through python .agents/scripts/task-status --json.",
+  "invocation": { "command": "node", "args": ["dist/index.cjs"] },
+  "capabilities": ["task-progress"],
+  "slots": [],
+  "configSchema": [],
+  "taskProgress": { "configSchema": [] }
+}

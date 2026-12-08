@@ -26,8 +26,9 @@ import {
 } from './settings-ui'
 
 // Step progress tab of Project Settings (spec task-progress-adapters Behaviour
-// 7-10). The adapter list freshly scans bundled adapters and the fixed user directory
-// on every mount; there is no directory choice. `Test` runs the adapter with
+// 7-10). Adapters are plugins with the `task-progress` capability; the list is
+// fetched on every mount and a disabled plugin stays selectable with a hint to
+// enable it in Settings > Plugins. There is no directory choice. `Test` runs the adapter with
 // the values in the form, unsaved; `Save` persists the adapter id and values;
 // `None` removes the binding while main keeps the stored values; `Copy from
 // project` fills the form from another project's binding without saving.
@@ -488,7 +489,7 @@ export function TaskProgressSettings({
               <FieldRow
                 label="Progress adapter"
                 htmlFor="settings-task-progress-adapter"
-                description="Bundled adapters are included with NeKode. You can also install external progress adapters."
+                description="Adapters are plugins. Bundled adapters are included with NeKode; install external ones in Settings > Plugins."
               >
                 <SettingsSelect
                   id="settings-task-progress-adapter"
@@ -500,6 +501,7 @@ export function TaskProgressSettings({
                   {adapters.map((adapter) => (
                     <option key={adapter.id} value={adapter.id}>
                       {adapter.name} · {adapter.id}
+                      {adapter.enabled ? '' : ' · Disabled'}
                     </option>
                   ))}
                   {missing ? (
@@ -515,14 +517,12 @@ export function TaskProgressSettings({
                   <Icon.package size={22} aria-hidden className="text-ink-muted" />
                   <span className="text-[13px] text-ink-secondary">No progress adapters found</span>
                   <p className="max-w-[460px] text-xs leading-normal text-ink-muted">
-                    Bundled adapters are included with NeKode. To install an external progress
-                    adapter, copy its folder with its{' '}
-                    <code className="font-mono text-ink-secondary">adapter.json</code> into the{' '}
-                    <code className="font-mono text-ink-secondary">task-progress-adapters</code>{' '}
-                    folder of the NeKode application data directory, then reopen this tab. The
-                    protocol and install commands are described in{' '}
+                    The NeKode work record and Agent Harness adapters are included with NeKode as
+                    plugins. External progress adapters are plugins too: install one with{' '}
+                    <span className="text-ink-secondary">Install plugin…</span> in App settings &gt;
+                    Plugins, enable it, then reopen this tab. The protocol is described in{' '}
                     <code className="font-mono text-ink-secondary">
-                      adapters/task-progress-example/README.md
+                      plugins/task-progress-example/README.md
                     </code>
                     .
                   </p>
@@ -533,7 +533,7 @@ export function TaskProgressSettings({
                   className="border-t border-edge px-4 py-3 text-xs text-warning"
                   data-testid={TEST_ID.settingsTaskProgressWarnings}
                 >
-                  <p>Skipped adapter folders:</p>
+                  <p>Adapter notices:</p>
                   <ul className="list-disc pl-4">
                     {warnings.map((warning) => (
                       <li key={warning}>{warning}</li>
@@ -546,8 +546,17 @@ export function TaskProgressSettings({
                   className="border-t border-edge px-4 py-3 text-xs text-error"
                   data-testid={TEST_ID.settingsTaskProgressAdapterMissing}
                 >
-                  The selected adapter "{adapterId}" is not installed. Install it again, or choose
-                  another adapter or None.
+                  The selected adapter "{adapterId}" is not installed. Install its plugin in
+                  Settings &gt; Plugins, or choose another adapter or None.
+                </p>
+              ) : null}
+              {selected !== null && !selected.enabled ? (
+                <p
+                  className="border-t border-edge px-4 py-3 text-xs text-warning"
+                  role="status"
+                  data-testid={TEST_ID.settingsTaskProgressAdapterDisabled}
+                >
+                  "{selected.name}" is disabled. Enable it in Settings &gt; Plugins.
                 </p>
               ) : null}
               {schema.map((field) => renderField(field))}

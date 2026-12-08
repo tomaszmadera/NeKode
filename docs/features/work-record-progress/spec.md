@@ -127,6 +127,8 @@ Code identifiers, IPC channels, file names, and persisted keys named in "Compati
 
 ### Bundled adapters
 
+Superseded by NEKODE-209: rules 17-21 and Adapter discovery below describe the former one-shot adapters. Both adapters are now bundled plugins in `plugins/task-progress-nekode-work-record` and `plugins/task-progress-agent-harness` with the same ids; packaging, discovery, and the protocol follow [task-progress-adapters](../task-progress-adapters/spec.md) ("Adaptery dostarczane z aplikacją", Behaviour 1-6b). The mapping rules in this contract are unchanged.
+
 17. NeKode ships two task-progress adapters:
    - `adapters/task-progress-nekode-work-record/`, id `nekode-work-record`, name `NeKode work record`.
    - `adapters/task-progress-agent-harness/`, id `agent-harness`, name `Agent Harness`.
@@ -224,6 +226,8 @@ The NeKode adapter derives `id`, `ref`, `location`, and `path` from the file loc
 The Agent Harness adapter maps the `task-status --json` fields listed in Behaviour 32. It uses the task record file mtime for `updatedAt`.
 
 ### Adapter discovery
+
+Superseded by NEKODE-209 (see the note under Bundled adapters).
 
 - Bundled directories: `adapters/task-progress-nekode-work-record` and `adapters/task-progress-agent-harness` in a checkout; `<resources>/task-progress-adapters/<name>` in a packaged app.
 - User directory: `<userData>/task-progress-adapters`, one level deep, existing rules.

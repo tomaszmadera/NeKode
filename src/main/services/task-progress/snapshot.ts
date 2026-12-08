@@ -10,7 +10,7 @@ import type {
   TaskProgressTiming,
   TaskProgressTimingKind,
 } from '@shared/ipc-contract'
-import { TaskProgressAdapterError } from './adapter-host'
+import { TaskProgressAdapterError } from './plugin-client'
 
 // Validation of the `snapshot` response (spec task-progress-adapters Data /
 // API, `schemaVersion: 1`). A missing required field, a wrong type, or an

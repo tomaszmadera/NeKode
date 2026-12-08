@@ -13,15 +13,17 @@ export class HostError extends Error {
 }
 
 export interface RpcHandlers {
-  onRequest(method: string, params: Record<string, unknown>): Promise<unknown>
+  /** `id` is the host request id that `$/cancelRequest` names (host API 3). */
+  onRequest(method: string, params: Record<string, unknown>, id: string | number): Promise<unknown>
   onNotification(method: string, params: Record<string, unknown>): void
 }
 
-/** An error answer to a host request. */
+/** An error answer to a host request; `data` travels as the JSON-RPC `error.data`. */
 export class RequestError extends Error {
   constructor(
     readonly code: number,
     message: string,
+    readonly data?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -79,8 +81,8 @@ export class StdioRpc {
         this.handlers.onNotification(message.method, params)
         return
       }
-      const id = message.id
-      this.handlers.onRequest(message.method, params).then(
+      const id = message.id as string | number
+      this.handlers.onRequest(message.method, params, id).then(
         (result) => this.write({ jsonrpc: '2.0', id, result: result ?? {} }),
         (error: unknown) =>
           this.write({
@@ -89,6 +91,9 @@ export class StdioRpc {
             error: {
               code: error instanceof RequestError ? error.code : -32000,
               message: error instanceof Error ? error.message : String(error),
+              ...(error instanceof RequestError && error.data !== undefined
+                ? { data: error.data }
+                : {}),
             },
           }),
       )

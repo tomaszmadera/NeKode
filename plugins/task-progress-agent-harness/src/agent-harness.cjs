@@ -1,5 +1,10 @@
 'use strict'
 
+// Agent Harness task-progress plugin logic (docs/features/task-progress-adapters/spec.md,
+// "Adaptery dostarczane z aplikacją", rule 43). It discovers task.md paths and
+// maps `python .agents/scripts/task-status --json` (schema_version 2) to the
+// snapshot. src/index.ts serves it over JSON-RPC.
+
 const childProcess = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -364,16 +369,138 @@ function mapSnapshot(source, root) {
   }
 }
 
-function handle(request) {
-  if (!object(request) || request.protocolVersion !== 1)
-    throw new AdapterFailure('internal', 'Unsupported protocolVersion')
-  if (!object(request.project) || !nonblank(request.project.root))
+const STDOUT_LIMIT_BYTES = 10 * 1024 * 1024
+const TASK_STATUS_TIMEOUT_MS = 10_000
+
+/** Ends a request's task-status process tree; the plugin process keeps running. */
+function killTree(child) {
+  if (child.pid === undefined) return
+  if (process.platform === 'win32') {
+    const killer = childProcess.spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    })
+    killer.on('error', () => {})
+    killer.unref()
+    return
+  }
+  try {
+    // The child leads its own process group (detached), so this takes the tree.
+    process.kill(-child.pid, 'SIGKILL')
+  } catch (error) {
+    if (error.code !== 'ESRCH' && child.exitCode === null) child.kill('SIGKILL')
+  }
+}
+
+class Cancelled extends Error {}
+
+/**
+ * Runs `python <argv>` in the project without a shell. Resolves stdout on exit
+ * 0; rejects with a typed failure, or with Cancelled after `signal` aborts
+ * (`$/cancelRequest`), which kills only this request's process tree.
+ */
+function runTaskStatus(root, argv, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Cancelled('cancelled'))
+      return
+    }
+    const child = childProcess.spawn('python', argv, {
+      cwd: root,
+      shell: false,
+      windowsHide: true,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+    })
+    const stdout = []
+    const stderr = []
+    let stdoutBytes = 0
+    let failure = null
+    let settled = false
+    const stop = (error) => {
+      if (failure === null) failure = error
+      killTree(child)
+    }
+    const onAbort = () => stop(new Cancelled('cancelled'))
+    const timer = setTimeout(
+      () =>
+        stop(
+          new AdapterFailure(
+            'runtime',
+            `Cannot run python ${SCRIPT} --json: timed out after ${TASK_STATUS_TIMEOUT_MS / 1000} s`,
+          ),
+        ),
+      TASK_STATUS_TIMEOUT_MS,
+    )
+    signal.addEventListener('abort', onAbort, { once: true })
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', onAbort)
+      if (error) reject(error)
+      else resolve(value)
+    }
+    child.stdout.on('data', (chunk) => {
+      stdoutBytes += chunk.length
+      if (stdoutBytes > STDOUT_LIMIT_BYTES) {
+        stop(
+          new AdapterFailure(
+            'runtime',
+            `Cannot run python ${SCRIPT} --json: stdout exceeded ${STDOUT_LIMIT_BYTES} bytes`,
+          ),
+        )
+        return
+      }
+      stdout.push(chunk)
+    })
+    child.stderr.on('data', (chunk) => stderr.push(chunk))
+    child.on('error', (error) =>
+      finish(
+        failure ??
+          new AdapterFailure(
+            'runtime',
+            `Cannot run python ${SCRIPT} --json: ${error.message}. Install Python 3.11 or newer from python.org and ensure the python command is on PATH`,
+          ),
+      ),
+    )
+    child.on('close', (status) => {
+      const stderrText = Buffer.concat(stderr).toString('utf8')
+      if (stderrText.length > 0) process.stderr.write(stderrText)
+      if (failure !== null) return finish(failure)
+      if (status !== 0) {
+        if (stderrText.includes('task record not found; canonical record:')) {
+          return finish(
+            new AdapterFailure(
+              'transient',
+              'A task record moved between live and archive while reading; retry snapshot',
+            ),
+          )
+        }
+        return finish(
+          new AdapterFailure(
+            'runtime',
+            `python ${SCRIPT} --json failed with exit code ${status}; check Python and the project's Agent Harness installation`,
+          ),
+        )
+      }
+      finish(null, Buffer.concat(stdout))
+    })
+  })
+}
+
+/**
+ * `action` is `test` or `snapshot`; `params` is `{ config, project }` (spec
+ * Behaviour 4). `signal` aborts the running task-status process.
+ */
+async function handle(action, params, signal = new AbortController().signal) {
+  if (!object(params) || !object(params.project) || !nonblank(params.project.root))
     throw new AdapterFailure('config', 'Request has no project.root')
-  if (request.project.environment !== 'local')
+  if (params.project.environment !== 'local')
     throw new AdapterFailure('config', 'Only local projects are supported')
-  if (!['test', 'snapshot'].includes(request.action))
-    throw new AdapterFailure('internal', 'Unknown action')
-  const root = request.project.root
+  if (!['test', 'snapshot'].includes(action)) throw new AdapterFailure('internal', 'Unknown action')
+  const root = params.project.root
   try {
     if (!fs.statSync(root).isDirectory()) throw new Error('not a directory')
   } catch (error) {
@@ -382,7 +509,7 @@ function handle(request) {
   containedFile(root, SCRIPT, 'runtime')
   const recordPaths = discoverTaskRecordPaths(root)
   if (recordPaths.length === 0) {
-    if (request.action === 'test') return { summary: '0 task records, 0 completed' }
+    if (action === 'test') return { summary: '0 task records, 0 completed' }
     return {
       schemaVersion: 1,
       generatedAt: new Date().toISOString(),
@@ -398,70 +525,19 @@ function handle(request) {
       `Discovered ${recordPaths.length} task records (${commandLineLength} command-line chars), exceeding the OS command-line limit (${MAX_COMMAND_LINE_CHARS} chars) for python ${SCRIPT} --json`,
     )
   }
-  const result = childProcess.spawnSync('python', argv, {
-    cwd: root,
-    shell: false,
-    windowsHide: true,
-    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
-    timeout: 10_000,
-    maxBuffer: 10 * 1024 * 1024,
-  })
-  if (result.stderr?.length) process.stderr.write(result.stderr)
-  if (result.error) {
-    throw new AdapterFailure(
-      'runtime',
-      `Cannot run python ${SCRIPT} --json: ${result.error.message}. Install Python 3.11 or newer from python.org and ensure the python command is on PATH`,
-    )
-  }
-  if (result.status !== 0) {
-    const stderrText = result.stderr ? result.stderr.toString('utf8') : ''
-    if (stderrText.includes('task record not found; canonical record:')) {
-      throw new AdapterFailure(
-        'transient',
-        'A task record moved between live and archive while reading; retry snapshot',
-      )
-    }
-    throw new AdapterFailure(
-      'runtime',
-      `python ${SCRIPT} --json failed with exit code ${result.status}; check Python and the project's Agent Harness installation`,
-    )
-  }
+  const output = await runTaskStatus(root, argv, signal)
   let source
   try {
-    source = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.stdout))
+    source = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(output))
   } catch {
     malformed('command did not return exactly one UTF-8 JSON object')
   }
   const snapshot = mapSnapshot(source, root)
-  if (request.action === 'test')
+  if (action === 'test')
     return {
       summary: `${snapshot.tasks.length} task records, ${snapshot.tasks.filter((task) => task.state === 'completed').length} completed`,
     }
   return snapshot
 }
 
-if (require.main === module) {
-  let raw = ''
-  process.stdin.setEncoding('utf8')
-  process.stdin.on('data', (chunk) => {
-    raw += chunk
-  })
-  process.stdin.on('end', () => {
-    let response
-    try {
-      response = { ok: true, data: handle(JSON.parse(raw)) }
-    } catch (error) {
-      if (!(error instanceof AdapterFailure)) console.error(error.stack ?? String(error))
-      response = {
-        ok: false,
-        error: {
-          code: error instanceof AdapterFailure ? error.code : 'internal',
-          message: error.message ?? String(error),
-        },
-      }
-    }
-    process.stdout.write(JSON.stringify(response))
-    process.exitCode = response.ok ? 0 : 1
-  })
-}
-module.exports = { handle, mapSnapshot }
+module.exports = { AdapterFailure, Cancelled, handle, mapSnapshot }

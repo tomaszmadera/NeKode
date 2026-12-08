@@ -11,11 +11,21 @@ import {
   type PluginConfigFieldType,
   type PluginSlot,
   type PluginSource,
+  type PluginTaskProgressSection,
 } from '@shared/contracts/plugins-contract'
+import type {
+  TaskProgressConfigField,
+  TaskProgressEnvironment,
+} from '@shared/contracts/task-progress-contract'
 import { detectLegacyAdapterManifest, legacyAdapterMigrationMessage } from './legacy-adapters'
 
 /** Plugins shipped with NeKode (spec rule 1); `plugins/<name>` in the repository. */
-export const BUNDLED_PLUGINS = ['docker', 'quick-notes']
+export const BUNDLED_PLUGINS = [
+  'docker',
+  'quick-notes',
+  'task-progress-nekode-work-record',
+  'task-progress-agent-harness',
+]
 
 export const PLUGIN_MANIFEST_FILE = 'plugin.json'
 const MAX_MANIFEST_BYTES = 64 * 1024
@@ -32,6 +42,8 @@ export interface PluginManifest {
   capabilities: PluginCapability[]
   configSchema: PluginConfigField[]
   projectScoped: boolean
+  /** API 3 domain section, only with capability `task-progress` (spec rule 7). */
+  taskProgress?: PluginTaskProgressSection
 }
 
 /** One discovered plugin directory. `manifest` is null when it cannot start. */
@@ -49,6 +61,11 @@ export interface DiscoveredPlugin {
   version: string
   status: 'ok' | 'invalid' | 'incompatible' | 'duplicate'
   error: string | null
+  /**
+   * Known capabilities the raw manifest lists when it cannot start (`invalid`
+   * or `incompatible`), so a domain service can name it in its notices.
+   */
+  declaredCapabilities?: PluginCapability[]
   /** Resolved spawn command and args (bundled `node` uses the NeKode executable). */
   command: string
   args: string[]
@@ -83,7 +100,15 @@ const MANIFEST_KEYS = new Set([
   'configSchema',
   'projectScoped',
 ])
-const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities'])
+const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities', 'taskProgress'])
+const TASK_PROGRESS_KEYS = new Set(['environments', 'configSchema'])
+const TASK_PROGRESS_FIELD_KEYS = new Set(['key', 'label', 'type', 'required', 'options', 'default'])
+const TASK_PROGRESS_FIELD_TYPES: readonly TaskProgressConfigField['type'][] = [
+  'string',
+  'select',
+  'boolean',
+]
+const TASK_PROGRESS_ENVIRONMENTS: readonly TaskProgressEnvironment[] = ['local', 'wsl']
 const FIELD_KEYS = new Set([
   'key',
   'label',
@@ -159,6 +184,82 @@ function capabilityList(value: unknown, label: string): PluginCapability[] {
     fail(`${label} contains an unknown capability`)
   if (new Set(value).size !== value.length) fail(`${label} contains a duplicate capability`)
   return value as PluginCapability[]
+}
+
+/** One `taskProgress.configSchema` field; the rules of the former adapter manifest. */
+function parseTaskProgressField(raw: unknown, index: number): TaskProgressConfigField {
+  const at = `taskProgress.configSchema[${index}]`
+  const f = object(raw, at)
+  rejectUnknown(f, TASK_PROGRESS_FIELD_KEYS, at)
+  if (typeof f.key !== 'string' || !/^[A-Za-z0-9_]+$/.test(f.key))
+    fail(`${at}.key must be a non-empty alphanumeric/underscore string`)
+  if (typeof f.label !== 'string' || f.label.trim().length === 0)
+    fail(`${at}.label must be a non-empty string`)
+  const type = f.type as TaskProgressConfigField['type']
+  if (!TASK_PROGRESS_FIELD_TYPES.includes(type))
+    fail(`${at}.type must be one of ${TASK_PROGRESS_FIELD_TYPES.join('|')}`)
+  if (f.required !== undefined && typeof f.required !== 'boolean')
+    fail(`${at}.required must be a boolean`)
+  if (type === 'select') {
+    if (
+      !Array.isArray(f.options) ||
+      f.options.length === 0 ||
+      f.options.some((option) => typeof option !== 'string')
+    )
+      fail(`${at}.options must be a non-empty array of strings`)
+  } else if (f.options !== undefined) {
+    fail(`${at}.options is only valid for select fields`)
+  }
+  if (f.default !== undefined) {
+    if (type === 'boolean') {
+      if (typeof f.default !== 'boolean') fail(`${at}.default must be a boolean`)
+    } else if (typeof f.default !== 'string') {
+      fail(`${at}.default must be a string`)
+    } else if (type === 'select' && !(f.options as string[]).includes(f.default)) {
+      fail(`${at}.default must be one of the options`)
+    }
+  }
+  const field: TaskProgressConfigField = {
+    key: f.key,
+    label: f.label,
+    type,
+    required: f.required === true,
+  }
+  if (type === 'select') field.options = f.options as string[]
+  if (f.default !== undefined) field.default = f.default as string | boolean
+  return field
+}
+
+/** The API 3 `taskProgress` section (task-progress-adapters spec Behaviour 2). */
+function parseTaskProgressSection(raw: unknown): PluginTaskProgressSection {
+  const section = object(raw, 'taskProgress')
+  rejectUnknown(section, TASK_PROGRESS_KEYS, 'taskProgress')
+  let environments: TaskProgressEnvironment[] = ['local']
+  if (section.environments !== undefined) {
+    const value = section.environments
+    if (
+      !Array.isArray(value) ||
+      value.length === 0 ||
+      value.some((entry) => !TASK_PROGRESS_ENVIRONMENTS.includes(entry)) ||
+      new Set(value).size !== value.length
+    )
+      fail('taskProgress.environments must be a non-empty list of unique "local" | "wsl"')
+    environments = value as TaskProgressEnvironment[]
+  }
+  let configSchema: TaskProgressConfigField[] = []
+  if (section.configSchema !== undefined) {
+    if (!Array.isArray(section.configSchema) || section.configSchema.length > 50)
+      fail('taskProgress.configSchema must be an array of at most 50 fields')
+    const keys = new Set<string>()
+    configSchema = section.configSchema.map((entry, index) => {
+      const field = parseTaskProgressField(entry, index)
+      if (keys.has(field.key))
+        fail(`taskProgress.configSchema[${index}].key duplicates "${field.key}"`)
+      keys.add(field.key)
+      return field
+    })
+  }
+  return { environments, configSchema }
 }
 
 function parseField(
@@ -318,6 +419,12 @@ export function parsePluginManifest(source: string): PluginManifest {
     if (keys.has(field.key)) fail(`configSchema has a duplicate key "${field.key}"`)
     keys.add(field.key)
   }
+  let taskProgress: PluginTaskProgressSection | undefined
+  if (m.taskProgress !== undefined) {
+    if (!capabilities.includes('task-progress'))
+      fail('taskProgress requires the "task-progress" capability')
+    taskProgress = parseTaskProgressSection(m.taskProgress)
+  }
   return {
     id: m.id,
     name,
@@ -330,7 +437,20 @@ export function parsePluginManifest(source: string): PluginManifest {
     capabilities,
     configSchema,
     projectScoped,
+    ...(taskProgress === undefined ? {} : { taskProgress }),
   }
+}
+
+/** Known capability names in a raw manifest that cannot start (for domain notices). */
+function rawCapabilities(raw: Record<string, unknown>): PluginCapability[] {
+  if (!Array.isArray(raw.capabilities)) return []
+  return [
+    ...new Set(
+      raw.capabilities.filter((value): value is PluginCapability =>
+        (PLUGIN_CAPABILITIES as readonly unknown[]).includes(value),
+      ),
+    ),
+  ]
 }
 
 /** A relative path argument (`./x`, `dist/x.cjs`) resolves against the plugin directory. */
@@ -379,6 +499,7 @@ export function readPluginDirectory(
         version: typeof raw.version === 'string' ? raw.version.slice(0, 64) : '',
         status: 'incompatible',
         error: `Requires plugin API ${raw.apiVersion}; NeKode supports ${PLUGIN_API_VERSIONS.join(', ')}`,
+        declaredCapabilities: rawCapabilities(raw),
       }
     }
     const manifest = parsePluginManifest(textSource)
@@ -411,6 +532,7 @@ export function readPluginDirectory(
       version: typeof raw.version === 'string' ? raw.version.slice(0, 64) : '',
       status: 'invalid',
       error: `Invalid plugin.json: ${message}`,
+      declaredCapabilities: rawCapabilities(raw),
     }
   }
 }

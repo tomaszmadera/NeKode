@@ -1,35 +1,21 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TaskProgressHost, type TaskProgressRequest } from './adapter-host'
-import {
-  bundledTaskProgressAdapterDirectories,
-  discoverTaskProgressAdapters,
-} from './adapter-manifest'
-import { validateTaskProgressSnapshot } from './snapshot'
+import { validateTaskProgressSnapshot } from '../../../src/main/services/task-progress/snapshot'
+import type * as AgentHarness from './agent-harness.cjs'
 
-const APP_ROOT = resolve(__dirname, '../../../..')
-const ADAPTER_DIR = join(APP_ROOT, 'adapters/task-progress-agent-harness')
+// Schema 2 mapping and task record discovery of the bundled Agent Harness
+// plugin (docs/features/task-progress-adapters/spec.md). The JSON-RPC process,
+// the real task-status producer, error mapping and cancellation are tested
+// through NeKode's plugin host in
+// src/main/services/task-progress/bundled-plugins.test.ts.
 const require = createRequire(import.meta.url)
 const childProcess = require('node:child_process') as typeof import('node:child_process')
-const adapterModule = () =>
-  require(join(ADAPTER_DIR, 'adapter.cjs')) as {
-    handle(request: TaskProgressRequest): unknown
-    mapSnapshot(source: unknown, root: string): { tasks: Record<string, unknown>[] }
-  }
+const fs = require('node:fs') as typeof import('node:fs')
+const harness = require('./agent-harness.cjs') as typeof AgentHarness
 let root: string
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'nekode-harness-progress-'))
@@ -73,32 +59,10 @@ function task(overrides: Record<string, unknown> = {}) {
 function source(tasks: unknown[] = [task()]) {
   return { schema_version: 2, tasks }
 }
-function request(action: 'test' | 'snapshot' = 'snapshot'): TaskProgressRequest {
-  return { protocolVersion: 1, action, config: {}, project: { root, environment: 'local' } }
-}
-function producer(payload: unknown, expectedPaths?: string[]) {
-  const pathCheck =
-    expectedPaths === undefined
-      ? `assert sys.argv[1] == '--json' and len(sys.argv) >= 3`
-      : `assert sys.argv[1:] == ['--json', *${JSON.stringify(expectedPaths)}], sys.argv[1:]`
-  write(
-    '.agents/scripts/task-status',
-    `import json, os, sys\n${pathCheck}\nassert os.path.isfile('.agents/scripts/task-status')\nprint(${JSON.stringify(JSON.stringify(payload))})\n`,
-  )
-}
-async function invoke(action: 'test' | 'snapshot' = 'snapshot', directory = ADAPTER_DIR) {
-  const adapter = discoverTaskProgressAdapters(join(root, 'user'), [directory]).adapters[0]
-  if (!adapter) throw new Error('bundled Agent Harness adapter missing')
-  return new TaskProgressHost().invoke(
-    { ...adapter, id: adapter.info.id, bundled: true },
-    request(action),
-  )
-}
-
 describe('Agent Harness schema 2 mapping', () => {
   it('maps phases, current step, checkpoints, mtime and optional fields', () => {
     const file = write(task().path)
-    const mapped = adapterModule().mapSnapshot(source(), root)
+    const mapped = harness.mapSnapshot(source(), root)
     expect(mapped.tasks[0]).toMatchObject({
       id: 'demo-live',
       ref: 'demo-live',
@@ -124,7 +88,7 @@ describe('Agent Harness schema 2 mapping', () => {
   })
   it('maps createdAt, completedAt, reviews, corrections, and timing with null sums when no closed interval of that kind exists', () => {
     write(task().path)
-    const mapped = adapterModule().mapSnapshot(
+    const mapped = harness.mapSnapshot(
       source([
         task({
           timing: {
@@ -241,7 +205,7 @@ describe('Agent Harness schema 2 mapping', () => {
   })
   it('maps workSeconds and waitSeconds to null when task-status reports 0 without closed intervals', () => {
     write(task().path)
-    const mapped = adapterModule().mapSnapshot(
+    const mapped = harness.mapSnapshot(
       source([
         task({
           timing: {
@@ -271,7 +235,7 @@ describe('Agent Harness schema 2 mapping', () => {
   it('preserves invalid and unsupported records, including identity-only producer fields', () => {
     write(task().path)
     for (const record_state of ['invalid', 'unsupported']) {
-      const mapped = adapterModule().mapSnapshot(
+      const mapped = harness.mapSnapshot(
         source([
           task({
             record_state,
@@ -301,7 +265,7 @@ describe('Agent Harness schema 2 mapping', () => {
   it('keeps full labels and bounds the protocol currentLabel', () => {
     write(task().path)
     const label = 'x'.repeat(80)
-    const mapped = adapterModule().mapSnapshot(
+    const mapped = harness.mapSnapshot(
       source([
         task({
           phases: [
@@ -432,12 +396,10 @@ describe('Agent Harness schema 2 mapping', () => {
     ['absolute path', source([task({ path: 'C:/outside/task.md' })]), 'protocol'],
   ])('rejects %s with a typed error', (_name, payload, code) => {
     write(task().path)
-    expect(() => adapterModule().mapSnapshot(payload, root)).toThrow(
-      expect.objectContaining({ code }),
-    )
+    expect(() => harness.mapSnapshot(payload, root)).toThrow(expect.objectContaining({ code }))
   })
   it('reports disappearing files and rejects linked records outside the root', () => {
-    expect(() => adapterModule().mapSnapshot(source(), root)).toThrow(
+    expect(() => harness.mapSnapshot(source(), root)).toThrow(
       expect.objectContaining({ code: 'transient' }),
     )
     const outside = mkdtempSync(join(tmpdir(), 'nekode-harness-outside-'))
@@ -445,7 +407,7 @@ describe('Agent Harness schema 2 mapping', () => {
       writeFileSync(join(outside, 'task.md'), 'outside')
       mkdirSync(join(root, '.agents/tasks'), { recursive: true })
       symlinkSync(outside, join(root, '.agents/tasks/demo-live'), 'junction')
-      expect(() => adapterModule().mapSnapshot(source(), root)).toThrow(
+      expect(() => harness.mapSnapshot(source(), root)).toThrow(
         expect.objectContaining({ code: 'protocol' }),
       )
     } finally {
@@ -454,277 +416,30 @@ describe('Agent Harness schema 2 mapping', () => {
   })
 })
 
-const realHarnessAvailable = existsSync(join(APP_ROOT, '.agents/scripts/task-status'))
+function params(environment = 'local') {
+  return { config: {}, project: { root, environment } }
+}
+function producer(payload: unknown) {
+  write('.agents/scripts/task-status', `print(${JSON.stringify(JSON.stringify(payload))})\n`)
+}
 
-describe('bundled Agent Harness process adapter', () => {
-  it.skipIf(!realHarnessAvailable)(
-    'reads the real task-status producer without changing fixture project files',
-    async () => {
-      for (const relative of [
-        '.agents/scripts/task-status',
-        '.agents/scripts/common.py',
-        '.agents/skills/task-record/scripts/verification_subject.py',
-      ]) {
-        write(relative, readFileSync(join(APP_ROOT, relative), 'utf8'))
-      }
-      write('.agents/project-profile.yaml', 'project:\n  name: Adapter fixtures\n')
-      for (const [id, status, archived] of [
-        ['demo-live', 'active', false],
-        ['demo-archived', 'blocked', true],
-        ['demo-completed', 'completed', false],
-        ['demo-archived-completed', 'completed', true],
-      ] as const) {
-        const completed = status === 'completed'
-        write(
-          `.agents/tasks/${archived ? 'archive/' : ''}${id}/task.md`,
-          `---
-id: ${id}
-schema_version: 4
-status: ${status}
-intent: analysis
-complexity: small
-durability: recorded
-created: 2026-01-01T00:00:00Z
-completed: ${completed ? '2026-01-01T01:00:00Z' : 'none'}
-current_phase: Phase 0
-current_step: ${completed ? 'none' : 'Phase 0.1'}
-updated: 2026-01-01
-branch: main
-worktree: current
-next_action: ${completed ? 'none' : 'Inspect fixture'}
-blockers: ${status === 'blocked' ? 'Await approval' : 'none'}
----
-# ${id}
-## Objective
-Read the fixture.
-## Scope
-Fixture only.
-## Phase 0 - Intake
-- [${completed ? 'x' : ' '}] Phase 0.1 - Inspect the repository and refine the provisional classification
-## Decisions
-Fixture only.
-## Changed files
-No product changes.
-## Verification
-Informational result with no final check.
-## Timing
-| Element | Kind | Started | Ended |
-|---|---|---|---|
-${completed ? '| implement | work | 2026-01-01T00:05:00Z | 2026-01-01T00:25:00Z |\n| review | work | 2026-01-01T00:25:00Z | 2026-01-01T00:35:00Z |\n| correction | work | 2026-01-01T00:35:00Z | 2026-01-01T00:45:00Z |\n' : status === 'active' ? '| implement | work | 2026-01-01T00:05:00Z |  |\n' : ''}
-## Checkpoints
-| Step | Completed |
-|---|---|
-${completed ? '| Phase 0.1 | 2026-01-01T00:30:00Z |\n' : ''}
-## Risks and blockers
-None.
-## Resume instructions
-${completed ? 'Complete.' : 'Inspect fixture.'}
-`,
-        )
-      }
-      write(
-        '.agents/tasks/demo-unsupported/task.md',
-        '---\nid: demo-unsupported\nschema_version: 999\nstatus: active\n---\n',
-      )
-      write(
-        '.agents/tasks/demo-invalid/task.md',
-        readFileSync(join(root, '.agents/tasks/demo-live/task.md'), 'utf8')
-          .replace('id: demo-live', 'id: demo-invalid')
-          .replace('## Objective', '## Missing objective'),
-      )
-      const files = () => readdirSync(root, { recursive: true }).map(String).sort()
-      const before = files()
-      const bytes = before
-        .filter((relative) => statSync(join(root, relative)).isFile())
-        .map((relative) => [relative, readFileSync(join(root, relative))] as const)
-      const snapshot = validateTaskProgressSnapshot(
-        await invoke(),
-        'real task-status fixture',
-        root,
-      )
-      expect(snapshot.tasks).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            id: 'demo-live',
-            state: 'active',
-            location: 'live',
-            recordState: 'valid',
-            activity: 'working',
-            currentStepId: 'Phase 0.1',
-            createdAt: '2026-01-01T00:00:00Z',
-            completedAt: null,
-            timing: expect.objectContaining({
-              entries: [
-                {
-                  element: 'implement',
-                  kind: 'work',
-                  startedAt: '2026-01-01T00:05:00Z',
-                  endedAt: null,
-                  durationSeconds: null,
-                },
-              ],
-              workSeconds: null,
-              waitSeconds: null,
-            }),
-          }),
-          expect.objectContaining({
-            id: 'demo-archived',
-            state: 'blocked',
-            location: 'archived',
-            recordState: 'valid',
-            blockers: 'Await approval',
-            timing: expect.objectContaining({
-              entries: [],
-              workSeconds: null,
-              waitSeconds: null,
-            }),
-          }),
-          expect.objectContaining({
-            id: 'demo-completed',
-            state: 'completed',
-            location: 'live',
-            recordState: 'valid',
-            currentStepId: null,
-            nextAction: null,
-            createdAt: '2026-01-01T00:00:00Z',
-            completedAt: '2026-01-01T01:00:00Z',
-            reviews: 1,
-            corrections: 1,
-            checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-01-01T00:30:00Z' }],
-            timing: expect.objectContaining({
-              workSeconds: 2400,
-              waitSeconds: null,
-              elapsedSeconds: 3600,
-            }),
-          }),
-          expect.objectContaining({
-            id: 'demo-archived-completed',
-            state: 'completed',
-            location: 'archived',
-            recordState: 'valid',
-            createdAt: '2026-01-01T00:00:00Z',
-            completedAt: '2026-01-01T01:00:00Z',
-            reviews: 1,
-            corrections: 1,
-            checkpoints: [{ stepId: 'Phase 0.1', completedAt: '2026-01-01T00:30:00Z' }],
-          }),
-          expect.objectContaining({
-            id: 'demo-unsupported',
-            state: 'active',
-            recordState: 'unsupported',
-            phases: [],
-            currentStepId: null,
-            timing: null,
-            errors: [expect.stringContaining('unsupported task record schema_version')],
-          }),
-          expect.objectContaining({
-            id: 'demo-invalid',
-            recordState: 'invalid',
-            errors: expect.arrayContaining([expect.stringContaining('Objective')]),
-          }),
-        ]),
-      )
-      expect(await invoke('test')).toEqual({ summary: '6 task records, 2 completed' })
-      expect(files()).toEqual(before)
-      for (const [relative, content] of bytes)
-        expect(readFileSync(join(root, relative))).toEqual(content)
-    },
-  )
-  it('returns live, archived unfinished and completed fixtures through the packaged layout', async () => {
-    const tasks = [
-      task(),
-      task({
-        id: 'demo-archived',
-        path: '.agents/tasks/archive/demo-archived/task.md',
-        status: 'blocked',
-        blockers: 'Await approval',
-      }),
-      task({
-        id: 'demo-completed',
-        path: '.agents/tasks/demo-completed/task.md',
-        status: 'completed',
-        current_step: 'none',
-        next_action: 'none',
-      }),
-    ]
-    for (const entry of tasks) write(entry.path)
-    producer(source(tasks), [
-      '.agents/tasks/demo-completed/task.md',
-      '.agents/tasks/demo-live/task.md',
-      '.agents/tasks/archive/demo-archived/task.md',
-    ])
-    const packaged = join(root, 'resources/task-progress-adapters/task-progress-agent-harness')
-    mkdirSync(packaged, { recursive: true })
-    for (const name of ['adapter.json', 'adapter.cjs'])
-      copyFileSync(join(ADAPTER_DIR, name), join(packaged, name))
-    const before = tasks.map((entry) => readFileSync(join(root, entry.path), 'utf8'))
-    const snapshot = validateTaskProgressSnapshot(
-      await invoke('snapshot', packaged),
-      'fixture',
-      root,
-    )
-    expect(snapshot.watch).toEqual([{ path: '.agents/tasks', recursive: true }])
-    expect(snapshot.tasks).toMatchObject([
-      { id: 'demo-live', state: 'active', location: 'live' },
-      { id: 'demo-archived', state: 'blocked', location: 'archived', blockers: 'Await approval' },
-      { id: 'demo-completed', state: 'completed', currentStepId: null, nextAction: null },
-    ])
-    expect(await invoke('test', packaged)).toEqual({ summary: '3 task records, 1 completed' })
-    expect(tasks.map((entry) => readFileSync(join(root, entry.path), 'utf8'))).toEqual(before)
-    const found = discoverTaskProgressAdapters(
-      join(root, 'user'),
-      bundledTaskProgressAdapterDirectories(false, APP_ROOT, root),
-    )
-    expect(found.warnings).toEqual([])
-    expect(found.adapters.map((entry) => entry.info.id)).toEqual([
-      'nekode-work-record',
-      'agent-harness',
-    ])
-    expect(found.adapters[1]?.info).toMatchObject({
-      name: 'Agent Harness',
-      bundled: true,
-      environments: ['local'],
-      configSchema: [],
-    })
-  })
-  it.each([
-    ['invalid JSON', "print('not json')", 'protocol', 'JSON'],
-    [
-      'unsupported schema',
-      'print(\'{"schema_version":3,"tasks":[]}\')',
-      'unsupported_source',
-      'schema_version',
-    ],
-    [
-      'non-zero exit',
-      'import sys; print("secret diagnostic", file=sys.stderr); sys.exit(7)',
-      'runtime',
-      '7',
-    ],
-  ])('reports %s through the host with producer detail', async (_name, script, code, message) => {
-    write(task().path)
-    write('.agents/scripts/task-status', script)
-    await expect(invoke()).rejects.toMatchObject({
-      code,
-      message: expect.stringContaining(message),
-    })
-  })
-  it('returns an empty snapshot without executing Python when no task records exist', () => {
+describe('Agent Harness task record discovery', () => {
+  it('returns an empty snapshot without executing Python when no task records exist', async () => {
     write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
-    const spy = vi.spyOn(childProcess, 'spawnSync')
+    const spy = vi.spyOn(childProcess, 'spawn')
     const snapshot = validateTaskProgressSnapshot(
-      adapterModule().handle(request()),
+      await harness.handle('snapshot', params()),
       'fixture',
       root,
     )
     expect(snapshot.tasks).toEqual([])
     expect(snapshot.watch).toEqual([{ path: '.agents/tasks', recursive: true }])
-    expect(adapterModule().handle(request('test'))).toEqual({
+    expect(await harness.handle('test', params())).toEqual({
       summary: '0 task records, 0 completed',
     })
     expect(spy).not.toHaveBeenCalled()
   })
-  it('excludes symlink and junction task directories during discovery without invoking Python', () => {
+  it('excludes symlink and junction task directories during discovery without invoking Python', async () => {
     write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
     const outside = mkdtempSync(join(tmpdir(), 'nekode-harness-link-'))
     try {
@@ -732,9 +447,9 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
       mkdirSync(join(root, '.agents/tasks/archive'), { recursive: true })
       symlinkSync(outside, join(root, '.agents/tasks/linked-live'), 'junction')
       symlinkSync(outside, join(root, '.agents/tasks/archive/linked-archived'), 'junction')
-      const spy = vi.spyOn(childProcess, 'spawnSync')
+      const spy = vi.spyOn(childProcess, 'spawn')
       const snapshot = validateTaskProgressSnapshot(
-        adapterModule().handle(request()),
+        await harness.handle('snapshot', params()),
         'fixture',
         root,
       )
@@ -744,64 +459,56 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
       rmSync(outside, { recursive: true, force: true })
     }
   })
-  it('excludes a symbolic link named task.md during discovery', () => {
+  it('excludes a symbolic link named task.md during discovery', async () => {
     write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
     const file = write('.agents/tasks/demo-sym/task.md')
-    const fs = require('node:fs') as typeof import('node:fs')
     const original = fs.lstatSync
     vi.spyOn(fs, 'lstatSync').mockImplementation(((target: Parameters<typeof fs.lstatSync>[0]) => {
       if (target === file) return { isSymbolicLink: () => true }
       return original(target)
     }) as typeof fs.lstatSync)
-    const spy = vi.spyOn(childProcess, 'spawnSync')
+    const spy = vi.spyOn(childProcess, 'spawn')
     const snapshot = validateTaskProgressSnapshot(
-      adapterModule().handle(request()),
+      await harness.handle('snapshot', params()),
       'fixture',
       root,
     )
     expect(snapshot.tasks).toEqual([])
     expect(spy).not.toHaveBeenCalled()
   })
-  it('returns a typed runtime error when discovered task paths exceed the OS command-line limit', () => {
+  it('returns a typed runtime error when discovered task paths exceed the OS command-line limit', async () => {
     write('.agents/scripts/task-status', 'raise SystemExit(99)\n')
     for (let i = 0; i < 600; i++) {
       write(
         `.agents/tasks/archive/task-record-long-identifier-${String(i).padStart(4, '0')}/task.md`,
       )
     }
-    const spy = vi.spyOn(childProcess, 'spawnSync')
-    expect(() => adapterModule().handle(request())).toThrow(
-      expect.objectContaining({
-        code: 'runtime',
-        message: expect.stringContaining('command-line'),
-      }),
-    )
+    const spy = vi.spyOn(childProcess, 'spawn')
+    await expect(harness.handle('snapshot', params())).rejects.toMatchObject({
+      code: 'runtime',
+      message: expect.stringContaining('command-line'),
+    })
     expect(spy).not.toHaveBeenCalled()
   })
-  it('returns an actionable missing script error', async () => {
-    await expect(invoke()).rejects.toMatchObject({
-      code: 'runtime',
-      message: expect.stringContaining('.agents/scripts/task-status'),
-    })
-  })
-  it('returns an actionable missing Python error without trying a replacement', () => {
+  it('returns an actionable missing Python error without trying a replacement', async () => {
     write(task().path)
     producer(source([]))
-    const spy = vi.spyOn(childProcess, 'spawnSync').mockReturnValue({
-      pid: 0,
-      output: [],
-      stdout: Buffer.alloc(0),
-      stderr: Buffer.alloc(0),
-      status: null,
-      signal: null,
-      error: Object.assign(new Error('missing'), { code: 'ENOENT' }),
+    const spy = vi.spyOn(childProcess, 'spawn').mockImplementation((() => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: undefined,
+        exitCode: null,
+        stdout: new EventEmitter(),
+        stderr: new EventEmitter(),
+      })
+      process.nextTick(() =>
+        child.emit('error', Object.assign(new Error('spawn python ENOENT'), { code: 'ENOENT' })),
+      )
+      return child
+    }) as unknown as typeof childProcess.spawn)
+    await expect(harness.handle('snapshot', params())).rejects.toMatchObject({
+      code: 'runtime',
+      message: expect.stringContaining('Install Python'),
     })
-    expect(() => adapterModule().handle(request())).toThrow(
-      expect.objectContaining({
-        code: 'runtime',
-        message: expect.stringContaining('Install Python'),
-      }),
-    )
     expect(spy).toHaveBeenCalledTimes(1)
     expect(spy).toHaveBeenCalledWith(
       'python',
@@ -814,11 +521,53 @@ ${completed ? 'Complete.' : 'Inspect fixture.'}
       }),
     )
   })
-  it('rejects nonlocal projects before executing Python', () => {
-    const spy = vi.spyOn(childProcess, 'spawnSync')
-    expect(() =>
-      adapterModule().handle({ ...request(), project: { root, environment: 'wsl' } }),
-    ).toThrow(expect.objectContaining({ code: 'config' }))
+  it('cancellation on Windows ends the task-status tree with taskkill /T /F', async () => {
+    write(task().path)
+    producer(source([]))
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const child = Object.assign(new EventEmitter(), {
+        pid: 4242,
+        exitCode: null,
+        stdout: new EventEmitter(),
+        stderr: new EventEmitter(),
+        kill: vi.fn(),
+      })
+      const killer = Object.assign(new EventEmitter(), { unref: vi.fn() })
+      const spawn = vi
+        .spyOn(childProcess, 'spawn')
+        .mockImplementation(((command: string) =>
+          command === 'taskkill' ? killer : child) as unknown as typeof childProcess.spawn)
+      const kill = vi.spyOn(process, 'kill')
+      const controller = new AbortController()
+      const pending = harness
+        .handle('snapshot', params(), controller.signal)
+        .catch((caught: unknown) => caught)
+      expect(spawn).toHaveBeenCalledWith(
+        'python',
+        expect.any(Array),
+        expect.objectContaining({ detached: false }),
+      )
+      controller.abort()
+      expect(spawn).toHaveBeenLastCalledWith('taskkill', ['/PID', '4242', '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      })
+      expect(killer.unref).toHaveBeenCalled()
+      expect(kill).not.toHaveBeenCalled()
+      expect(child.kill).not.toHaveBeenCalled()
+      child.emit('close', null)
+      expect(await pending).toBeInstanceOf(harness.Cancelled)
+    } finally {
+      if (platform) Object.defineProperty(process, 'platform', platform)
+    }
+  })
+  it('rejects nonlocal projects before executing Python', async () => {
+    const spy = vi.spyOn(childProcess, 'spawn')
+    await expect(harness.handle('snapshot', params('wsl'))).rejects.toMatchObject({
+      code: 'config',
+    })
     expect(spy).not.toHaveBeenCalled()
   })
 })

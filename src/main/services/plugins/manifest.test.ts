@@ -1,13 +1,15 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  BUNDLED_PLUGINS,
   bundledPluginDirectories,
   configValueProblem,
   discoverPlugins,
   ManifestError,
   parsePluginManifest,
+  readPluginDirectory,
 } from './manifest'
 import { manifest, writeManifest } from './plugin-test-support'
 
@@ -168,6 +170,155 @@ describe('parsePluginManifest', () => {
   })
 })
 
+// task-progress-adapters spec Behaviour 2, Required tests "Manifest".
+describe('taskProgress manifest section', () => {
+  const domain = (taskProgress: unknown, extra: Record<string, unknown> = {}) =>
+    manifest({
+      apiVersion: 3,
+      capabilities: ['task-progress'],
+      slots: [],
+      defaultSlots: [],
+      taskProgress,
+      ...extra,
+    })
+  const parseSection = (taskProgress: unknown) =>
+    parsePluginManifest(JSON.stringify(domain(taskProgress))).taskProgress
+  const sectionReason = (taskProgress: unknown, extra: Record<string, unknown> = {}) => {
+    try {
+      parsePluginManifest(JSON.stringify(domain(taskProgress, extra)))
+    } catch (error) {
+      expect(error).toBeInstanceOf(ManifestError)
+      return (error as Error).message
+    }
+    throw new Error('manifest was accepted')
+  }
+
+  it('parses every field type with defaults and environments', () => {
+    expect(
+      parseSection({
+        environments: ['local', 'wsl'],
+        configSchema: [
+          { key: 'path', label: 'File', type: 'string', required: true, default: 'a.json' },
+          { key: 'mode', label: 'Mode', type: 'select', options: ['a', 'b'], default: 'b' },
+          { key: 'verbose', label: 'Verbose', type: 'boolean', default: false },
+        ],
+      }),
+    ).toEqual({
+      environments: ['local', 'wsl'],
+      configSchema: [
+        { key: 'path', label: 'File', type: 'string', required: true, default: 'a.json' },
+        {
+          key: 'mode',
+          label: 'Mode',
+          type: 'select',
+          required: false,
+          options: ['a', 'b'],
+          default: 'b',
+        },
+        { key: 'verbose', label: 'Verbose', type: 'boolean', required: false, default: false },
+      ],
+    })
+  })
+
+  it('defaults environments to local and configSchema to empty; no section stays absent', () => {
+    expect(parseSection({})).toEqual({ environments: ['local'], configSchema: [] })
+    const without = parsePluginManifest(JSON.stringify(domain(undefined)))
+    expect(without.taskProgress).toBeUndefined()
+  })
+
+  it('requires the task-progress capability and API 3', () => {
+    expect(sectionReason({}, { capabilities: ['usage'] })).toBe(
+      'taskProgress requires the "task-progress" capability',
+    )
+    expect(reason({ apiVersion: 2, taskProgress: {} })).toBe(
+      'plugin.json has unknown field "taskProgress"',
+    )
+    expect(reason({ apiVersion: 1, taskProgress: {} })).toBe(
+      'plugin.json has unknown field "taskProgress"',
+    )
+  })
+
+  it.each([
+    [{ extra: true }, 'taskProgress has unknown field "extra"'],
+    [[], 'taskProgress must be an object'],
+    [{ environments: [] }, 'taskProgress.environments must be a non-empty list'],
+    [{ environments: ['ssh'] }, 'taskProgress.environments must be a non-empty list'],
+    [{ environments: ['local', 'local'] }, 'taskProgress.environments must be a non-empty list'],
+    [{ configSchema: {} }, 'taskProgress.configSchema must be an array'],
+    [
+      { configSchema: [{ key: 'dir', label: 'Dir', type: 'directory' }] },
+      'taskProgress.configSchema[0].type must be one of string|select|boolean',
+    ],
+    [
+      { configSchema: [{ key: 'token', label: 'Token', type: 'secret' }] },
+      'taskProgress.configSchema[0].type must be one of string|select|boolean',
+    ],
+    [
+      { configSchema: [{ key: 'mode', label: 'Mode', type: 'select' }] },
+      'taskProgress.configSchema[0].options must be a non-empty array of strings',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', options: ['a'] }] },
+      'taskProgress.configSchema[0].options is only valid for select fields',
+    ],
+    [
+      {
+        configSchema: [
+          { key: 'p', label: 'P', type: 'string' },
+          { key: 'p', label: 'Q', type: 'string' },
+        ],
+      },
+      'taskProgress.configSchema[1].key duplicates "p"',
+    ],
+    [
+      { configSchema: [{ key: 'bad key', label: 'P', type: 'string' }] },
+      'taskProgress.configSchema[0].key must be a non-empty alphanumeric/underscore string',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: ' ', type: 'string' }] },
+      'taskProgress.configSchema[0].label must be a non-empty string',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', required: 'yes' }] },
+      'taskProgress.configSchema[0].required must be a boolean',
+    ],
+    [
+      { configSchema: [{ key: 'on', label: 'On', type: 'boolean', default: 'true' }] },
+      'taskProgress.configSchema[0].default must be a boolean',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', default: 1 }] },
+      'taskProgress.configSchema[0].default must be a string',
+    ],
+    [
+      { configSchema: [{ key: 'm', label: 'M', type: 'select', options: ['a'], default: 'b' }] },
+      'taskProgress.configSchema[0].default must be one of the options',
+    ],
+    [
+      { configSchema: [{ key: 'p', label: 'P', type: 'string', placeholder: 'x' }] },
+      'taskProgress.configSchema[0] has unknown field "placeholder"',
+    ],
+  ])('rejects %j naming the field', (taskProgress, message) => {
+    expect(sectionReason(taskProgress)).toContain(message)
+  })
+
+  it('lists an invalid section as Invalid with its declared capability', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekode-tp-section-'))
+    try {
+      const dir = writeManifest(join(root, 'bundled', 'tp'), domain({ extra: 1 }))
+      const [plugin] = discoverPlugins(join(root, 'user'), [dir])
+      expect(plugin).toMatchObject({
+        status: 'invalid',
+        error: 'Invalid plugin.json: taskProgress has unknown field "extra"',
+        declaredCapabilities: ['task-progress'],
+        manifest: null,
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('discoverPlugins', () => {
   let root: string
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -265,13 +416,32 @@ describe('discoverPlugins', () => {
   })
 
   it('maps bundled directories for packaged and unpackaged apps', () => {
-    expect(bundledPluginDirectories(true, '/app', '/res')).toEqual([
-      join('/res', 'plugins', 'docker'),
-      join('/res', 'plugins', 'quick-notes'),
-    ])
-    expect(bundledPluginDirectories(false, '/app', '/res')).toEqual([
-      join('/app', 'plugins', 'docker'),
-      join('/app', 'plugins', 'quick-notes'),
-    ])
+    const names = [
+      'docker',
+      'quick-notes',
+      'task-progress-nekode-work-record',
+      'task-progress-agent-harness',
+    ]
+    expect(bundledPluginDirectories(true, '/app', '/res')).toEqual(
+      names.map((name) => join('/res', 'plugins', name)),
+    )
+    expect(bundledPluginDirectories(false, '/app', '/res')).toEqual(
+      names.map((name) => join('/app', 'plugins', name)),
+    )
+  })
+
+  it('packages exactly the bundled plugins, each with a valid manifest', () => {
+    const repo = resolve(__dirname, '../../../..')
+    const packaging = readFileSync(join(repo, 'electron-builder.yml'), 'utf8')
+    const copied = [
+      ...packaging.matchAll(
+        /- from: plugins\/([\w-]+)\r?\n\s+to: plugins\/\1\r?\n\s+filter:\r?\n\s+- plugin\.json\r?\n\s+- dist\/index\.cjs/g,
+      ),
+    ].map((match) => match[1])
+    expect(copied).toEqual(BUNDLED_PLUGINS)
+    expect(packaging).not.toMatch(/to: task-progress-adapters\//)
+    for (const directory of bundledPluginDirectories(false, repo, 'unused')) {
+      expect(readPluginDirectory(directory, 'bundled', true)).toMatchObject({ status: 'ok' })
+    }
   })
 })

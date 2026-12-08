@@ -1,0 +1,23 @@
+{
+  "id": "task-progress-example",
+  "name": "Example: JSON snapshot file",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Example task-progress plugin for authors: reads one snapshot JSON file from the project. Not shipped with NeKode.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "capabilities": ["task-progress"],
+  "slots": [],
+  "configSchema": [],
+  "taskProgress": {
+    "environments": ["local", "wsl"],
+    "configSchema": [
+      {
+        "key": "path",
+        "label": "Snapshot file (relative to the project root)",
+        "type": "string",
+        "required": true,
+        "default": ".nekode/task-progress.json"
+      }
+    ]
+  }
+}

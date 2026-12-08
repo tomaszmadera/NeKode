@@ -181,8 +181,8 @@ describe('skill text (Behaviour 11, Business rules)', () => {
     expect(blocks).toHaveLength(1)
     const state = JSON.parse(blocks[0][1])
     const require = createRequire(import.meta.url)
-    const adapter = require('../../../adapters/task-progress-nekode-work-record/adapter.cjs')
-    expect(adapter.parseRecord(`\`\`\`nekode-state\n${blocks[0][1]}\`\`\`\n`)).toMatchObject({
+    const workRecord = require('../../../plugins/task-progress-nekode-work-record/src/work-record.cjs')
+    expect(workRecord.parseRecord(`\`\`\`nekode-state\n${blocks[0][1]}\`\`\`\n`)).toMatchObject({
       recordState: 'valid',
       state: state.status,
       phases: state.phases,

@@ -60,7 +60,6 @@ import { TaskLaunchService } from './kanban/task-launch-service'
 import { PluginService } from './plugins/plugin-service'
 import { ProjectService } from './project-service'
 import { SshClient } from './ssh/ssh-client'
-import { TASK_PROGRESS_ADAPTERS_DIR_NAME } from './task-progress/adapter-manifest'
 import { TaskProgressService } from './task-progress/task-progress-service'
 import { createNodePty } from './terminal/node-pty-factory'
 import { ShellService } from './terminal/shell-service'
@@ -119,8 +118,6 @@ export interface CreateServicesOptions {
   subscribeAppQuit?: (listener: () => void) => () => void
   /** Shipped usage adapter directories (`bundledUsageAdapterDirectories`, main/index.ts). */
   bundledUsageAdapterDirectories?: readonly string[]
-  /** Shipped task progress adapter directories resolved by main/index.ts. */
-  bundledTaskProgressAdapterDirectories?: readonly string[]
   /** Shipped plugin directories (`bundledPluginDirectories`, main/index.ts). */
   bundledPluginDirectories?: readonly string[]
   /** Opens a validated http(s) URL in the default browser (plugin badge links). */
@@ -383,13 +380,14 @@ export function createServices(
     adaptersDir: () => join(options.userDataPath, 'kanban-adapters'),
     safeStorage: options.safeStorage,
   })
-  // One fixed adapters directory without a setting or override (spec
-  // task-progress-adapters Behaviour 1).
+  // Task progress adapters are plugins with the `task-progress` capability
+  // (spec task-progress-adapters Behaviour 1-6b); `<userData>` holds the
+  // legacy one-shot adapters that only get migration notices.
   const taskProgress = new TaskProgressService({
     projects,
     state,
-    adaptersDir: join(options.userDataPath, TASK_PROGRESS_ADAPTERS_DIR_NAME),
-    bundledAdapterDirectories: options.bundledTaskProgressAdapterDirectories,
+    plugins,
+    userDataPath: options.userDataPath,
   })
   const agentProfiles = new AgentProfilesService({ projects, state })
   // Both profile launch flows resolve the current execution environment only for a new PTY.

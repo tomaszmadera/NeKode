@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// Task progress adapters (spec task-progress-adapters). Adapters are external
-// user-installed processes discovered in one fixed directory; the renderer
-// never supplies a command, path, or adapters directory.
+// Task progress adapters (spec task-progress-adapters). An adapter is a plugin
+// with the `task-progress` capability (plugin system, host API 3); the
+// renderer never supplies a command, path, or plugin directory.
 // ---------------------------------------------------------------------------
 
 /** v1 field types. There are no secret or directory fields (spec Behaviour 2, Non-goals). */
@@ -22,14 +22,21 @@ export type TaskProgressEnvironment = 'local' | 'wsl'
 export interface TaskProgressAdapterInfo {
   id: string
   name: string
-  /** Shipped with NeKode; a valid user adapter may override it. */
+  /** Shipped with NeKode; a valid user override is not marked bundled. */
   bundled?: true
   /** Project environments the adapter supports; the manifest default is `["local"]`. */
   environments: TaskProgressEnvironment[]
   configSchema: TaskProgressConfigField[]
+  /** Enabled in App settings > Plugins (spec Behaviour 1, 3). */
+  enabled: boolean
+  /** The plugin process is running and initialized. */
+  running: boolean
 }
 
-/** `taskProgress:adaptersList` result: a fresh scan plus skipped-manifest warnings. */
+/**
+ * `taskProgress:adaptersList` result: task-progress plugins plus notices
+ * (legacy one-shot adapters, invalid or incompatible task-progress plugins).
+ */
 export interface TaskProgressAdapterList {
   adapters: TaskProgressAdapterInfo[]
   warnings: string[]
@@ -47,10 +54,11 @@ export interface TaskProgressBinding {
 /** Typed error codes (spec Errors): host codes first, then adapter-reported codes. */
 export type TaskProgressErrorCode =
   | 'adapter_missing'
+  | 'plugin_disabled'
+  | 'plugin_unavailable'
   | 'environment_unsupported'
   | 'timeout'
   | 'protocol'
-  | 'spawn'
   | 'config'
   | 'runtime'
   | 'unsupported_source'

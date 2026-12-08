@@ -493,7 +493,8 @@ describe('TaskProgressScheduler errors', () => {
     'unsupported_source',
     'environment_unsupported',
     'adapter_missing',
-    'spawn',
+    'plugin_disabled',
+    'plugin_unavailable',
   ] as const)('%s marks stale at once and pauses until a watched change', async (code) => {
     const h = await started()
     await advance(60_000)
@@ -564,6 +565,93 @@ describe('TaskProgressScheduler errors', () => {
       error: { code: 'internal', message: expect.stringContaining('boom') },
     })
     expect(h.log).toHaveBeenCalledWith(expect.stringContaining('boom'))
+  })
+})
+
+// Spec Behaviour 6b and 19: a plugin state change reads bound projects again.
+describe('TaskProgressScheduler plugin state changes', () => {
+  const OTHER: TaskProgressTarget = { adapterId: 'other', root: 'D:/code/p2', environment: 'local' }
+
+  async function started() {
+    const h = setup({ p1: LOCAL, p2: OTHER })
+    h.scheduler.observe(['p1', 'p2'])
+    await advance(0)
+    for (const pending of [...h.reads]) pending.resolve(ok(['t1']))
+    await advance(0)
+    return h
+  }
+
+  it('lifts a plugin_disabled pause with one read for each project bound to that plugin only', async () => {
+    const h = await started()
+    await advance(60_000)
+    const last = (projectId: string) =>
+      h.reads.filter((entry) => entry.projectId === projectId).at(-1)
+    last('p1')?.resolve(failed('plugin_disabled'))
+    last('p2')?.resolve(ok(['t1']))
+    await advance(0)
+    expect(h.scheduler.get('p1')).toMatchObject({
+      status: 'stale',
+      error: { code: 'plugin_disabled' },
+    })
+    await advance(10 * 60_000)
+    const p1Reads = () => h.read.mock.calls.filter(([projectId]) => projectId === 'p1').length
+    const p2Reads = () => h.read.mock.calls.filter(([projectId]) => projectId === 'p2').length
+    expect(p1Reads()).toBe(2)
+    const p2Before = p2Reads()
+    h.scheduler.pluginChanged('demo', false)
+    await advance(0)
+    expect(p1Reads()).toBe(3)
+    expect(p2Reads()).toBe(p2Before)
+    await h.answer(ok(['t1']))
+    expect(h.scheduler.get('p1')).toMatchObject({ status: 'ok' })
+    expect(h.scheduler.get('p1')).not.toHaveProperty('error')
+  })
+
+  it('a change during a read gives one follow-up read', async () => {
+    const h = setup()
+    h.scheduler.observe(['p1'])
+    await advance(0)
+    h.scheduler.pluginChanged('demo', false)
+    h.scheduler.pluginChanged('demo', false)
+    expect(h.reads[0].signal.aborted).toBe(false)
+    await h.answer(ok())
+    await advance(2000)
+    expect(h.read).toHaveBeenCalledTimes(2)
+    await h.answer(ok())
+    await advance(60_000 - 1)
+    expect(h.read).toHaveBeenCalledTimes(2)
+  })
+
+  it('a disabled plugin cancels the running read without a visible state, then reads again', async () => {
+    const h = setup()
+    h.scheduler.observe(['p1'])
+    await advance(0)
+    const first = h.reads[0]
+    const before = h.events.length
+    h.scheduler.pluginChanged('demo', true)
+    expect(first.signal.aborted).toBe(true)
+    first.reject(new Error('aborted'))
+    await advance(0)
+    expect(h.events).toHaveLength(before)
+    expect(h.log).not.toHaveBeenCalled()
+    await advance(2000)
+    expect(h.read).toHaveBeenCalledTimes(2)
+    await h.answer(failed('plugin_disabled'))
+    expect(h.scheduler.get('p1')).toMatchObject({
+      status: 'stale',
+      error: { code: 'plugin_disabled' },
+    })
+  })
+
+  it('ignores plugins no observed project is bound to and stops after shutdown', async () => {
+    const h = await started()
+    h.scheduler.pluginChanged('unrelated', true)
+    await advance(0)
+    expect(h.read).toHaveBeenCalledTimes(2)
+    h.scheduler.shutdown()
+    h.scheduler.pluginChanged('demo', false)
+    await advance(60_000)
+    expect(h.read).toHaveBeenCalledTimes(2)
   })
 })
 
