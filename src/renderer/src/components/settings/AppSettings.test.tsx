@@ -1,5 +1,5 @@
 import { APP_STATE_KEY } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
 import { DEFAULT_SSH_TILE_TEMPLATE } from '../../lib/ssh-tile-template'
@@ -135,6 +135,35 @@ describe('AppSettings SSH session tile format', () => {
       '{user}@{host} {path}',
     )
     expect(settingsStore.getState().sshTileTemplate).toBe('{user}@{host} {path}')
+  })
+
+  it('clears the Saved status when a failed save restores the previous value', async () => {
+    const { app, settingsStore } = renderGeneral()
+    vi.mocked(app.state.set).mockRejectedValueOnce(new Error('disk full'))
+    const field = screen.getByTestId(TEST_ID.settingsSshTileTemplate) as HTMLInputElement
+
+    fireEvent.change(field, { target: { value: '{host}' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsSshTileTemplateSave))
+    expect(screen.getByText('Saved')).toBeTruthy()
+
+    await waitFor(() =>
+      expect(settingsStore.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE),
+    )
+    expect(field.value).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
+  it('keeps the Saved status after a successful save of a trimmed value', async () => {
+    const { app } = renderGeneral()
+    const field = screen.getByTestId(TEST_ID.settingsSshTileTemplate) as HTMLInputElement
+
+    fireEvent.change(field, { target: { value: '  {host}  ' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsSshTileTemplateSave))
+    await waitFor(() =>
+      expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.sshSessionTileTemplate, '{host}'),
+    )
+    expect(field.value).toBe('{host}')
+    expect(screen.getByText('Saved')).toBeTruthy()
   })
 
   it('restores the default and stores the empty value', () => {

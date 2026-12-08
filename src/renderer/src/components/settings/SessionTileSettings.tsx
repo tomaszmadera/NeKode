@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { DEFAULT_SSH_TILE_TEMPLATE, SSH_TILE_PLACEHOLDERS } from '../../lib/ssh-tile-template'
 import { TEST_ID } from '../../lib/test-ids'
 import {
@@ -32,13 +32,17 @@ export function SessionTileSettings({
   const [draft, setDraft] = useState(value)
   const [validation, setValidation] = useState<string | null>(null)
   const [status, setStatus] = useState<'saved' | 'reset' | null>(null)
+  const [seenValue, setSeenValue] = useState(value)
   const fieldId = 'app-ssh-tile-template'
   const errorId = `${fieldId}-error`
 
-  // Hydration or a failed save changes the effective value from outside.
-  useEffect(() => {
+  // Hydration or a failed save changes the effective value from outside. A save
+  // or reset stores the trimmed draft, so any other value invalidates its status.
+  if (value !== seenValue) {
+    setSeenValue(value)
+    if (value !== draft.trim()) setStatus(null)
     setDraft(value)
-  }, [value])
+  }
 
   function save(): void {
     const result = onSave(draft)
