@@ -1089,3 +1089,7 @@ The user corrects a task's title and description from the review without leaving
 ### Required verification
 
 Renderer component tests for `KanbanItemReview` (form, note, blank title, lock, Escape, copy menu) and `KanbanBoard` (changed-field patch, empty description, no-op save, Cancel, failure, lock, Back, `local-file` revision). No Plane network and no Electron smoke are required: the adapter `updateItem` path for `title` and `description` already exists (`adapters/plane/plane_adapter.py` `action_update_item`, `src/main/services/kanban/local-task-file.ts`).
+
+## New task dictation and Ctrl+Enter amendment (NEKODE-223)
+
+The New task form of Behaviour 14 gains a `Dictation` button, the F8 dictation shortcut, and Ctrl+Enter submission. The [dictation hotkey spec](../dictation-hotkey/spec.md) Behaviour 5-9 owns these rules; the rest of Behaviour 14 stays in force.

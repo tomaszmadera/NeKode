@@ -71,6 +71,7 @@ import { useWorkspaceHydration } from './hooks/app/useWorkspaceHydration'
 import { type SetNotice, useWorkspaceRuntime } from './hooks/app/useWorkspaceRuntime'
 import { useDesktopDictation } from './hooks/useDesktopDictation'
 import { useDictation } from './hooks/useDictation'
+import { installDictationHotkey } from './lib/dictation/hotkey'
 import { getProjectColor } from './lib/project-avatar'
 import { sessionTaskProgress } from './lib/task-progress'
 import { TEST_ID } from './lib/test-ids'
@@ -106,6 +107,8 @@ function AppContent({
 }): React.JSX.Element {
   const desktopDictation = useDesktopDictation(app)
   const dictationControl = useDictation({ api: app.dictation })
+  // One F8 listener routes to the registered dictation surfaces (spec dictation-hotkey).
+  useEffect(() => installDictationHotkey(), [])
   const usage = useUsageQuota(app)
   const plugins = usePlugins(app.plugins)
   const appSettings = useAppSettingsDialog()
@@ -665,6 +668,8 @@ function AppContent({
               onResume={launches.handleResumeTask}
               onResumeDraft={launches.handleResumeTaskDraft}
               onToolbarControls={kanban.handleKanbanToolbarControls}
+              dictation={dictationControl}
+              desktopDictation={desktopDictation.control}
             />
           )}
         />

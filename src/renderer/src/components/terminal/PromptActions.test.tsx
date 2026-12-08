@@ -1,6 +1,7 @@
 import type { DictationResult } from '@shared/contracts/dictation-contract'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installDictationHotkey } from '../../lib/dictation/hotkey'
 import { TEST_ID } from '../../lib/test-ids'
 import { PromptActions, type UnifiedDictationControl } from './PromptActions'
 
@@ -125,6 +126,86 @@ describe('terminal actions', () => {
       expect(activate).not.toHaveBeenCalled()
     },
   )
+
+  it('F8 starts and stops the shown chat take, and ignores a hidden chat (spec dictation-hotkey AC1, AC2)', async () => {
+    const remove = installDictationHotkey(window)
+    try {
+      const unified = control()
+      const view = render(
+        <>
+          <PromptActions onSend={vi.fn()} chatId="chat-1" dictationControl={unified} />
+          <PromptActions
+            onSend={vi.fn()}
+            chatId="chat-2"
+            dictationControl={unified}
+            hotkeyEnabled={false}
+          />
+        </>,
+      )
+      await act(async () => fireEvent.keyDown(document.body, { key: 'F8' }))
+      expect(unified.start).toHaveBeenCalledExactlyOnceWith('chat-1')
+      view.rerender(
+        <PromptActions
+          onSend={vi.fn()}
+          chatId="chat-1"
+          dictationControl={{ ...unified, state: 'recording', isRecording: true, isBusy: true }}
+        />,
+      )
+      await act(async () => fireEvent.keyDown(document.body, { key: 'F8' }))
+      expect(unified.stop).toHaveBeenCalledOnce()
+      view.rerender(
+        <PromptActions
+          onSend={vi.fn()}
+          chatId="chat-1"
+          dictationControl={{
+            ...unified,
+            state: 'transcribing',
+            isTranscribing: true,
+            isBusy: true,
+          }}
+        />,
+      )
+      await act(async () => fireEvent.keyDown(document.body, { key: 'F8' }))
+      expect(unified.start).toHaveBeenCalledOnce()
+      expect(unified.stop).toHaveBeenCalledOnce()
+    } finally {
+      remove()
+    }
+  })
+
+  it('F8 with focus in the console (inside hotkeyRoot, outside the form) starts the take and never reaches the console', async () => {
+    const remove = installDictationHotkey(window)
+    try {
+      const unified = control()
+      const canvas = document.createElement('div')
+      const console_ = document.createElement('textarea')
+      canvas.append(console_)
+      document.body.append(canvas)
+      const other = document.createElement('div')
+      document.body.append(other)
+      render(
+        <>
+          <PromptActions
+            onSend={vi.fn()}
+            chatId="chat-1"
+            dictationControl={unified}
+            hotkeyRoot={() => canvas}
+          />
+          <PromptActions onSend={vi.fn()} chatId="chat-2" dictationControl={unified} />
+        </>,
+        { container: other },
+      )
+      const seen = vi.fn()
+      console_.addEventListener('keydown', seen)
+      console_.focus()
+      await act(async () => fireEvent.keyDown(console_, { key: 'F8' }))
+      expect(unified.start).toHaveBeenCalledExactlyOnceWith('chat-1')
+      expect(seen).not.toHaveBeenCalled()
+    } finally {
+      remove()
+      document.body.replaceChildren()
+    }
+  })
 
   it('starts and stops recording, keeps Esc reachable while transcribing, and cancels', async () => {
     const unified = control()

@@ -288,30 +288,33 @@ describe('renderer dictation controller', () => {
     h.controller.dispose()
   })
 
-  it('keeps Quick notes takes routed to Quick notes across chat switches and unmounted chat targets', async () => {
-    const h = harness()
-    h.controller.setActiveChatId('chat-1')
-    h.controller.setTargetMounted(false)
-    await h.controller.start({ kind: 'quick-notes' })
-    // Concurrent chat start is ignored while Quick notes owns the session
-    await h.controller.start('chat-1')
-    expect(h.api.start).toHaveBeenCalledExactlyOnceWith({ kind: 'quick-notes' }, null)
-    await h.controller.stop()
+  it.each(['quick-notes', 'kanban-task'] as const)(
+    'keeps %s takes routed to their surface across chat switches and unmounted chat targets',
+    async (kind) => {
+      const h = harness()
+      h.controller.setActiveChatId('chat-1')
+      h.controller.setTargetMounted(false)
+      await h.controller.start({ kind })
+      // Concurrent chat start is ignored while the surface owns the session
+      await h.controller.start('chat-1')
+      expect(h.api.start).toHaveBeenCalledExactlyOnceWith({ kind }, null)
+      await h.controller.stop()
 
-    h.controller.setActiveChatId('chat-2')
-    h.emit({
-      chatId: '',
-      destination: { kind: 'quick-notes' },
-      text: 'Dictated note',
-    })
+      h.controller.setActiveChatId('chat-2')
+      h.emit({
+        chatId: '',
+        destination: { kind },
+        text: 'Dictated note',
+      })
 
-    const last = h.states.at(-1)
-    expect(last?.orphanedTranscripts).toBeUndefined()
-    expect(last?.result).toMatchObject({
-      destination: { kind: 'quick-notes' },
-      outcome: 'success',
-      text: 'Dictated note',
-    })
-    h.controller.dispose()
-  })
+      const last = h.states.at(-1)
+      expect(last?.orphanedTranscripts).toBeUndefined()
+      expect(last?.result).toMatchObject({
+        destination: { kind },
+        outcome: 'success',
+        text: 'Dictated note',
+      })
+      h.controller.dispose()
+    },
+  )
 })

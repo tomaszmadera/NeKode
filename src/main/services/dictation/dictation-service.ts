@@ -594,10 +594,14 @@ export class DictationService {
 
     try {
       const config = this.getDecryptedConfig(activeProviderId)
+      // Quick notes skip external LLM post-processing (quick-notes spec); Kanban
+      // new-task takes post-process like chat takes (spec dictation-hotkey).
       const isQuickNotes = session.destination.kind === 'quick-notes'
-      const chatProjectId = isQuickNotes
-        ? null
-        : (this.resolveChatProjectId?.(session.chatId) ?? null)
+      // Surface destinations (Quick notes, Kanban new task) have no chat project.
+      const chatProjectId =
+        session.destination.kind !== 'chat'
+          ? null
+          : (this.resolveChatProjectId?.(session.chatId) ?? null)
       const effectiveDict = this.dictionaryService.getEffectiveDictionary(
         chatProjectId ?? undefined,
       )

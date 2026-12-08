@@ -192,6 +192,8 @@ export function ChatTerminal({
   suppressSpawn = false,
 }: ChatTerminalProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  /** The chat's view: the F8 dictation surface root (console and prompt). */
+  const canvasRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
   const [terminalMounted, setTerminalMounted] = useState(false)
   const [startupReady, setStartupReady] = useState(false)
@@ -877,6 +879,7 @@ export function ChatTerminal({
           keyboard focus. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the view hosts the context-menu gesture (right click); the menu items are real buttons and the menu closes on Escape. */}
       <div
+        ref={canvasRef}
         className="nk-terminal-canvas h-full w-full bg-terminal outline-none"
         data-testid={`terminal-canvas-${chatId}`}
         tabIndex={-1}
@@ -914,6 +917,8 @@ export function ChatTerminal({
               chatLabel={chatLabel}
               onFocusTerminal={focusTerminal}
               onPasteToTerminal={terminalMounted ? pasteToTerminal : undefined}
+              hotkeyRoot={() => canvasRef.current}
+              hotkeyEnabled={visible}
               onSend={() => sendRef.current?.('')}
               injected={readyInjection}
               onInjected={readyInjection !== null ? onInjected : undefined}

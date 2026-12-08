@@ -339,7 +339,9 @@ export function useQuickNotes(
         : !dictation
           ? 'Dictation is unavailable.'
           : isOtherDictationBusy
-            ? 'Wait for the active chat dictation to finish.'
+            ? dictation.destination?.kind === 'kanban-task'
+              ? 'Wait for the active new Kanban task dictation to finish.'
+              : 'Wait for the active chat dictation to finish.'
             : null
   const dictationState: QuickNotesDictationState = savingDictationId
     ? 'saving'

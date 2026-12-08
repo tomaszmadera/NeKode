@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import { useDictation } from '../../hooks/useDictation'
+import { installDictationHotkey } from '../../lib/dictation/hotkey'
 import { encodeWav } from '../../lib/dictation/wav'
 import { PluginTitleBar } from './PluginTitleBar'
 import { ACTION_ERROR_MS } from './PluginView'
@@ -532,6 +533,37 @@ function QuickNotesWithDictation({
 }
 
 describe('Quick notes dictation', () => {
+  it('F8 inside the panel does what its dictation control does (spec dictation-hotkey AC8)', async () => {
+    const remove = installDictationHotkey(window)
+    try {
+      const h = dictationHarness()
+      const action = vi.fn<PluginsApi['quickNotes']>(async () => ({
+        kind: 'list',
+        notes: [],
+        hasMore: false,
+      }))
+      render(
+        <QuickNotesWithDictation
+          pluginsApi={pluginsApi({ quickNotes: action })}
+          dictationApi={h.api}
+          recorder={h.recorder}
+        />,
+      )
+      openNotes()
+      const dictate = await screen.findByRole('button', { name: 'Dictate note' })
+      dictate.focus()
+      await act(async () => fireEvent.keyDown(dictate, { key: 'F8' }))
+      const stop = await screen.findByRole('button', { name: 'Stop dictation' })
+      expect(h.api.start).toHaveBeenCalledExactlyOnceWith({ kind: 'quick-notes' }, null)
+      stop.focus()
+      await act(async () => fireEvent.keyDown(stop, { key: 'F8' }))
+      await screen.findByRole('button', { name: 'Transcribing…' })
+      expect(h.recording.stop).toHaveBeenCalledOnce()
+    } finally {
+      remove()
+    }
+  })
+
   it('dictates two notes in order, opens each when popover stays open, and manages quit warning', async () => {
     const h = dictationHarness()
     const saved: QuickNote[] = []

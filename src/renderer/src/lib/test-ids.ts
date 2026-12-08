@@ -336,6 +336,8 @@ export const TEST_ID = {
   kanbanNewTaskDescription: 'kanban-new-task-description',
   kanbanNewTaskCreate: 'kanban-new-task-create',
   kanbanNewTaskCancel: 'kanban-new-task-cancel',
+  kanbanNewTaskDictation: 'kanban-new-task-dictation',
+  kanbanNewTaskDictationError: 'kanban-new-task-dictation-error',
   kanbanNewTaskError: 'kanban-new-task-error',
   /** Item review opened from the board or the list. Status and priority can change there. */
   kanbanReview: 'kanban-review',

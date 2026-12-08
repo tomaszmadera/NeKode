@@ -1,5 +1,10 @@
 import type { KanbanState } from '@shared/ipc-contract'
 import type React from 'react'
+import { useEffect, useRef } from 'react'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
+import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
+import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { KANBAN_FIELD_CLASS } from './KanbanItemActions'
 import {
@@ -10,10 +15,17 @@ import {
   prioritySelectValue,
   statesInAdapterOrder,
 } from './kanban-board-logic'
+import {
+  appendTranscript,
+  type KanbanDictationField,
+  useKanbanTaskDictation,
+} from './useKanbanTaskDictation'
 
 // New task form under the board header (spec kanban-adapter-interface
 // Behaviour 14). The board owns the draft and the `kanban:createItem` call;
-// this form edits the draft, submits it, and cancels on Escape unless busy.
+// this form edits the draft, submits it (also on Ctrl+Enter), and cancels on
+// Escape unless busy. Dictation and the F8 shortcut follow spec
+// dictation-hotkey Behaviour 5-9.
 
 export interface KanbanCreateTaskFormProps {
   states: readonly KanbanState[]
@@ -24,6 +36,17 @@ export interface KanbanCreateTaskFormProps {
   onChange: (next: NewTaskDraft) => void
   onSubmit: () => void
   onCancel: () => void
+  /** Shared dictation controller (local method). */
+  dictation?: UseDictationReturn
+  /** OpenWhispr desktop shortcut control (desktop method). */
+  desktopDictation?: DesktopDictationControl
+}
+
+/** Ctrl+Enter alone: AltGr (Ctrl+Alt) and other chords never submit. */
+function isSubmitChord(event: React.KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+  )
 }
 
 export function KanbanCreateTaskForm({
@@ -34,15 +57,55 @@ export function KanbanCreateTaskForm({
   onChange,
   onSubmit,
   onCancel,
+  dictation,
+  desktopDictation,
 }: KanbanCreateTaskFormProps): React.JSX.Element {
+  const formRef = useRef<HTMLFormElement | null>(null)
+  const titleRef = useRef<HTMLInputElement | null>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null)
+  const levelMeterRef = useRef<HTMLSpanElement | null>(null)
+  // Transcripts arrive after renders: append to the latest draft.
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const speech = useKanbanTaskDictation({
+    dictation,
+    desktopDictation,
+    creating: busy,
+    focusField(field) {
+      const element = field === 'title' ? titleRef.current : descriptionRef.current
+      if (element === null) return false
+      element.focus()
+      if (document.activeElement !== element) return false
+      const end = element.value.length
+      element.setSelectionRange(end, end)
+      return true
+    },
+    append(field: KanbanDictationField, text: string) {
+      const current = draftRef.current
+      onChangeRef.current({ ...current, [field]: appendTranscript(current[field], text) })
+    },
+  })
+  useDictationHotkeySurface(true, () => formRef.current, speech.activate)
+  const { recording, subscribeLevel } = speech
+  useEffect(() => {
+    if (!recording || !subscribeLevel) return
+    return subscribeLevel((next) => {
+      const level = Number.isFinite(next) ? Math.min(1, Math.max(0, next)) : 0
+      levelMeterRef.current?.style.setProperty('--dictation-level', level.toFixed(3))
+    })
+  }, [recording, subscribeLevel])
   const ordered = statesInAdapterOrder(states)
-  const canCreate = draft.title.trim() !== '' && draft.stateRef.trim() !== '' && !busy
+  const canCreate =
+    draft.title.trim() !== '' && draft.stateRef.trim() !== '' && !busy && !speech.ownBusy
   const selectedState = ordered.find(
     (state) => state.id === draft.stateRef || state.name === draft.stateRef,
   )
   const resolvedStateRef = selectedState ? selectedState.id : draft.stateRef
   return (
     <form
+      ref={formRef}
       className="mb-3 flex flex-col gap-3 rounded-md border border-edge p-3"
       aria-label="New task"
       data-testid={TEST_ID.kanbanNewTaskForm}
@@ -51,9 +114,17 @@ export function KanbanCreateTaskForm({
         onSubmit()
       }}
       onKeyDown={(event) => {
+        if (isSubmitChord(event)) {
+          // The Description gets no newline; a disabled Create does nothing.
+          event.preventDefault()
+          if (canCreate) formRef.current?.requestSubmit()
+          return
+        }
         if (busy || event.key !== 'Escape') return
         event.preventDefault()
         event.stopPropagation()
+        // Esc first cancels this form's busy take and keeps the form open.
+        if (speech.cancelOwn()) return
         onCancel()
       }}
     >
@@ -109,10 +180,12 @@ export function KanbanCreateTaskForm({
         </label>
         <input
           id={TEST_ID.kanbanNewTaskTitle}
+          ref={titleRef}
           type="text"
           className={`h-control ${KANBAN_FIELD_CLASS}`}
           data-testid={TEST_ID.kanbanNewTaskTitle}
           value={draft.title}
+          onFocus={() => speech.noteFocus('title')}
           onChange={(event) => {
             onChange({ ...draft, title: event.target.value })
           }}
@@ -124,9 +197,11 @@ export function KanbanCreateTaskForm({
         </label>
         <textarea
           id={TEST_ID.kanbanNewTaskDescription}
+          ref={descriptionRef}
           className={`min-h-16 py-2 ${KANBAN_FIELD_CLASS}`}
           data-testid={TEST_ID.kanbanNewTaskDescription}
           value={draft.description}
+          onFocus={() => speech.noteFocus('description')}
           onChange={(event) => {
             onChange({ ...draft, description: event.target.value })
           }}
@@ -139,6 +214,20 @@ export function KanbanCreateTaskForm({
           data-testid={TEST_ID.kanbanNewTaskError}
         >
           {error}
+        </p>
+      ) : null}
+      {speech.error !== null ? (
+        <p
+          role="alert"
+          className="text-[12.6px] text-error"
+          data-testid={TEST_ID.kanbanNewTaskDictationError}
+        >
+          {speech.error}
+        </p>
+      ) : null}
+      {speech.warning !== null ? (
+        <p role="status" className="text-[12.6px] text-warning">
+          {speech.warning}
         </p>
       ) : null}
       <div className="flex gap-2">
@@ -158,6 +247,29 @@ export function KanbanCreateTaskForm({
           onClick={onCancel}
         >
           Cancel
+        </button>
+        <button
+          type="button"
+          className="flex h-control items-center gap-1.5 rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+          data-testid={TEST_ID.kanbanNewTaskDictation}
+          title={speech.title}
+          disabled={speech.disabled}
+          aria-busy={speech.ownBusy}
+          onClick={speech.activate}
+        >
+          {speech.recording ? (
+            <span ref={levelMeterRef} className="nk-dictation-level" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
+          ) : speech.ownBusy ? (
+            <Icon.running size={14} className="animate-spin" aria-hidden />
+          ) : (
+            <Icon.dictation size={14} aria-hidden />
+          )}
+          {speech.label}
         </button>
       </div>
     </form>

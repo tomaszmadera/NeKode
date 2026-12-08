@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
 import { PluginEditorField } from './PluginEditorField'
 import type { useQuickNotes } from './useQuickNotes'
 
@@ -22,6 +23,21 @@ export function QuickNotesPanel({
     if (showingList && ready) newNote.current?.focus()
   }, [ready, showingList])
 
+  // F8 does what the visible dictation control does (spec dictation-hotkey
+  // Behaviour 10): Dictate note in the list, Stop dictation while recording.
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  useDictationHotkeySurface(
+    ready,
+    // The surface is the whole popover dialog, header and close button included.
+    () => surfaceRef.current?.closest<HTMLElement>('[role="dialog"]') ?? surfaceRef.current,
+    () => {
+      const { dictation } = notes
+      if (dictation.state === 'recording') dictation.stop()
+      else if (showingList && dictation.state === 'idle' && !dictation.unavailableReason)
+        dictation.start()
+    },
+  )
+
   if (!ready) {
     return error ? (
       <p className="plugin-error" role="alert">
@@ -34,13 +50,18 @@ export function QuickNotesPanel({
     )
   }
 
-  if (!showingList) return <NoteEditor key={notes.selected} notes={notes} />
+  if (!showingList)
+    return (
+      <div ref={surfaceRef} style={{ display: 'contents' }}>
+        <NoteEditor key={notes.selected} notes={notes} />
+      </div>
+    )
 
   const { dictation } = notes
   const dictationBusy = dictation.state !== 'idle'
 
   return (
-    <div className="quick-notes">
+    <div ref={surfaceRef} className="quick-notes">
       <div className="quick-notes-toolbar">
         <button ref={newNote} type="button" className="plugin-action" onClick={notes.newNote}>
           New note

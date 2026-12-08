@@ -3,6 +3,7 @@ import {
   type DictationError,
   type DictationResult,
   dictationDestinationOf,
+  isSurfaceDestination,
 } from '@shared/contracts/dictation-contract'
 import type { AppApi } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
@@ -289,13 +290,14 @@ export class DictationController {
     active?.recorder?.discard()
 
     const destination = result.destination ?? active?.destination
-    const isQuickNotes = destination?.kind === 'quick-notes'
-    const delivered = isQuickNotes && !result.destination ? { ...result, destination } : result
+    const isSurface = isSurfaceDestination(destination)
+    const delivered = isSurface && !result.destination ? { ...result, destination } : result
 
     // Target loss protection (AC-013) applies to chat sessions only; Quick notes
-    // results stay routed to Quick notes through popover dismissal and project/chat switches.
+    // and Kanban new-task results stay routed to their surface through popover
+    // dismissal and project/chat switches (spec dictation-hotkey Business rules).
     const targetLost =
-      !isQuickNotes &&
+      !isSurface &&
       delivered.outcome === 'success' &&
       delivered.text.length > 0 &&
       ((this.activeChatId !== null && this.activeChatId !== delivered.chatId) ||

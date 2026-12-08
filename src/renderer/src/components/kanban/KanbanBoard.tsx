@@ -10,6 +10,8 @@ import { LOCAL_TASK_FILE_MISSING } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
 import { TEST_ID } from '../../lib/test-ids'
 import { KanbanBoardStatus } from './KanbanBoardStatus'
 import { KanbanCreateTaskForm } from './KanbanCreateTaskForm'
@@ -101,6 +103,10 @@ interface KanbanBoardProps {
    * KanbanBoard omits its internal header.
    */
   onToolbarControls?: (controls: KanbanToolbarControls | null) => void
+  /** Shared dictation controller for the New task form (spec dictation-hotkey). */
+  dictation?: UseDictationReturn
+  /** OpenWhispr desktop shortcut control for the New task form. */
+  desktopDictation?: DesktopDictationControl
 }
 
 export function KanbanBoard({
@@ -116,6 +122,8 @@ export function KanbanBoard({
   onResumeDraft,
   active = true,
   onToolbarControls,
+  dictation,
+  desktopDictation,
 }: KanbanBoardProps): React.JSX.Element {
   const [phase, setPhase] = useState<KanbanBoardPhase>('loading')
   const [board, setBoard] = useState<KanbanBoardData>({ states: [], items: [] })
@@ -567,6 +575,8 @@ export function KanbanBoard({
             void submitNewTask()
           }}
           onCancel={closeNewTask}
+          dictation={dictation}
+          desktopDictation={desktopDictation}
         />
       ) : null}
       {handoff.phase !== 'loading' ? (

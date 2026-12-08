@@ -54,11 +54,24 @@ export type DictationError =
   | 'service-unavailable'
   | 'provider-failure'
 
-export type DictationDestination = { kind: 'chat'; chatId: string } | { kind: 'quick-notes' }
+/** Where a take's transcript goes. Only `chat` names a chat; the others are
+    single-instance renderer surfaces (spec dictation-hotkey). */
+export type DictationDestination =
+  | { kind: 'chat'; chatId: string }
+  | { kind: 'quick-notes' }
+  | { kind: 'kanban-task' }
+
+/** True for destinations that are not a chat (no chatId, no chat project). */
+export function isSurfaceDestination(
+  destination: DictationDestination | null | undefined,
+): destination is { kind: 'quick-notes' } | { kind: 'kanban-task' } {
+  return destination?.kind === 'quick-notes' || destination?.kind === 'kanban-task'
+}
 
 export function isDictationDestination(value: unknown): value is DictationDestination {
   if (!object(value)) return false
-  if (value.kind === 'quick-notes') return Object.keys(value).length === 1
+  if (value.kind === 'quick-notes' || value.kind === 'kanban-task')
+    return Object.keys(value).length === 1
   return (
     value.kind === 'chat' &&
     Object.keys(value).length === 2 &&
@@ -100,7 +113,7 @@ export function isDictationResult(value: unknown): value is DictationResult {
     typeof value.chatId === 'string' &&
     (value.destination === undefined ||
       (isDictationDestination(value.destination) &&
-        (value.destination.kind === 'quick-notes'
+        (value.destination.kind !== 'chat'
           ? value.chatId === ''
           : value.chatId === value.destination.chatId))) &&
     ['success', 'no-speech', 'failed', 'cancelled'].includes(value.outcome as string) &&

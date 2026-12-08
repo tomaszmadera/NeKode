@@ -1,7 +1,12 @@
-import type { DictationDestination, DictationResult } from '@shared/contracts/dictation-contract'
+import {
+  type DictationDestination,
+  type DictationResult,
+  isSurfaceDestination,
+} from '@shared/contracts/dictation-contract'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { OrphanedTranscriptBanner } from './OrphanedTranscriptBanner'
@@ -64,6 +69,10 @@ export interface PromptActionsProps {
   onPasteToTerminal?: (text: string) => void
   /** Pending text addressed to this console, pasted without submitting. */
   injected?: PromptInjection | null
+  /** F8 surface root (spec dictation-hotkey); defaults to the action row. */
+  hotkeyRoot?: () => HTMLElement | null
+  /** Whether this prompt's chat is shown, so F8 may target it. */
+  hotkeyEnabled?: boolean
   /** Reports consumption so the host can drop the pending injection. */
   onInjected?: () => void
 }
@@ -80,6 +89,8 @@ export function PromptActions({
   useDesktopBypass,
   onFocusTerminal,
   onPasteToTerminal,
+  hotkeyRoot,
+  hotkeyEnabled = true,
 }: PromptActionsProps): React.JSX.Element | null {
   const [focusError, setFocusError] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement | null>(null)
@@ -113,7 +124,7 @@ export function PromptActions({
     if (res?.outcome !== 'success' || !res.text || res.sessionId === lastResultIdRef.current) {
       return
     }
-    if (res.destination?.kind === 'quick-notes') return
+    if (isSurfaceDestination(res.destination)) return
     // The control is shared by every chat prompt: only the addressed chat
     // inserts the take.
     if (chatId !== undefined && res.chatId !== chatId) return
@@ -126,9 +137,13 @@ export function PromptActions({
     onPasteToTerminal(res.text)
   }, [dictationControl?.result, chatId, onPasteToTerminal])
 
-  const isQuickNotesActive = Boolean(
-    dictationControl?.isBusy && dictationControl.destination?.kind === 'quick-notes',
-  )
+  // A take addressed to another surface (Quick notes, Kanban new task) owns
+  // the shared controller; chat prompts stay disabled until it settles.
+  const otherSurfaceKind =
+    dictationControl?.isBusy && isSurfaceDestination(dictationControl.destination)
+      ? dictationControl.destination.kind
+      : null
+  const isQuickNotesActive = otherSurfaceKind !== null
   // The live microphone meter updates one CSS variable per worklet message, so
   // a ten-hertz level never re-renders the terminal workspace (NEKODE-200).
   const isRecording = !isQuickNotesActive && (dictationControl?.isRecording ?? false)
@@ -228,21 +243,23 @@ export function PromptActions({
     isDesktopBypass || (!dictationControl && dictation)
       ? (dictation?.disabledReason ??
         (dictation
-          ? 'Send Ctrl + Super / Tap to OpenWhispr. It pastes into the currently focused field.'
+          ? 'Send Ctrl + Super / Tap to OpenWhispr (F8). It pastes into the currently focused field.'
           : 'Desktop dictation is available in chat prompts after setup in Settings.'))
       : isQuickNotesActive
-        ? 'Dictation is active in Quick notes.'
+        ? otherSurfaceKind === 'kanban-task'
+          ? 'Dictation is active in the new Kanban task.'
+          : 'Dictation is active in Quick notes.'
         : (dictationControl?.disabledReason ??
           (dictationControl
             ? dictationControl.isRecording
-              ? 'Click to stop recording (or press Esc to cancel).'
-              : 'Click to dictate.'
+              ? 'Click or press F8 to stop recording (or press Esc to cancel).'
+              : 'Click or press F8 to dictate.'
             : 'Desktop dictation is available in chat prompts after setup in Settings.'))
 
   // The control is shared by every chat prompt: a take's error or warning
   // belongs to the chat that recorded it.
   const ownsResult =
-    dictationControl?.result?.destination?.kind !== 'quick-notes' &&
+    !isSurfaceDestination(dictationControl?.result?.destination) &&
     (chatId === undefined || !dictationControl?.result || dictationControl.result.chatId === chatId)
   const dictationWarning = ownsResult ? dictationControl?.warning : null
   const activeError = isDesktopBypass
@@ -276,6 +293,14 @@ export function PromptActions({
       {buttonIcon}
       {buttonLabel}
     </button>
+  )
+
+  useDictationHotkeySurface(
+    visible && hotkeyEnabled,
+    () => hotkeyRoot?.() ?? formRef.current,
+    () => {
+      if (!isButtonDisabled) handleDictationClick()
+    },
   )
 
   if (!visible) return null

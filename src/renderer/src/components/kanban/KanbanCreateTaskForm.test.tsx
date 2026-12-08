@@ -1,5 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { DictationResult } from '@shared/contracts/dictation-contract'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
+import { installDictationHotkey } from '../../lib/dictation/hotkey'
 import { TEST_ID } from '../../lib/test-ids'
 import { kanbanBoardFixture } from '../../test/kanban-fixtures'
 import { KanbanCreateTaskForm, type KanbanCreateTaskFormProps } from './KanbanCreateTaskForm'
@@ -89,5 +93,285 @@ describe('KanbanCreateTaskForm', () => {
     expect((screen.getByTestId(TEST_ID.kanbanNewTaskCreate) as HTMLButtonElement).disabled).toBe(
       true,
     )
+  })
+})
+
+// Expected results: spec dictation-hotkey Behaviour 5-9 and AC4-AC7.
+
+function dictationControl(overrides: Partial<UseDictationReturn> = {}): UseDictationReturn {
+  const inserted = new Set<string>()
+  return {
+    state: 'idle',
+    chatId: null,
+    destination: null,
+    result: null,
+    durationSeconds: 0,
+    orphanedTranscripts: [],
+    isRecording: false,
+    isTranscribing: false,
+    isBusy: false,
+    error: null,
+    warning: null,
+    rawText: null,
+    text: null,
+    hasModifiedTranscript: false,
+    reverted: false,
+    start: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    cancel: vi.fn(async () => {}),
+    reset: vi.fn(),
+    revertToRaw: vi.fn(),
+    restoreEdited: vi.fn(),
+    setActiveChatId: vi.fn(),
+    setTargetMounted: vi.fn(),
+    dismissOrphaned: vi.fn(),
+    consumeOrphaned: vi.fn(() => null),
+    subscribeLevel: vi.fn(() => () => {}),
+    markInserted: (id: string) => {
+      inserted.add(id)
+    },
+    isInserted: (id: string) => inserted.has(id),
+    ...overrides,
+  }
+}
+
+const RECORDING: Partial<UseDictationReturn> = {
+  state: 'recording',
+  destination: { kind: 'kanban-task' },
+  isRecording: true,
+  isBusy: true,
+}
+
+function take(text: string, overrides: Partial<DictationResult> = {}): DictationResult {
+  return {
+    sessionId: 'take-1',
+    chatId: '',
+    destination: { kind: 'kanban-task' },
+    outcome: 'success',
+    text,
+    warning: null,
+    error: null,
+    retryable: false,
+    ...overrides,
+  }
+}
+
+const VALID: NewTaskDraft = { ...EMPTY_DRAFT, stateRef: 's1', title: 'Fix login' }
+
+describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
+  function setup(draft: NewTaskDraft, control = dictationControl()) {
+    const props: KanbanCreateTaskFormProps = {
+      states: kanbanBoardFixture.states,
+      draft,
+      busy: false,
+      error: null,
+      onChange: vi.fn(),
+      onSubmit: vi.fn(),
+      onCancel: vi.fn(),
+      dictation: control,
+    }
+    const view = render(<KanbanCreateTaskForm {...props} />)
+    const rerender = (next: Partial<UseDictationReturn>) => {
+      props.dictation = { ...control, ...next }
+      view.rerender(<KanbanCreateTaskForm {...props} />)
+    }
+    return { props, view, control, rerender }
+  }
+
+  it('starts a kanban-task take from the button and from F8, and stops it with F8', async () => {
+    const remove = installDictationHotkey(window)
+    try {
+      const { control, rerender } = setup(VALID)
+      await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+      expect(control.start).toHaveBeenCalledExactlyOnceWith({ kind: 'kanban-task' })
+      rerender({ ...RECORDING, durationSeconds: 2 })
+      expect(screen.getByTestId(TEST_ID.kanbanNewTaskDictation).textContent).toBe(
+        'Recording (2s)...',
+      )
+      screen.getByTestId(TEST_ID.kanbanNewTaskTitle).focus()
+      await act(async () => {
+        fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { key: 'F8' })
+      })
+      expect(control.stop).toHaveBeenCalledOnce()
+    } finally {
+      remove()
+    }
+  })
+
+  it('appends a transcript to the remembered field with one separating space', async () => {
+    const { props, rerender } = setup(VALID)
+    fireEvent.focus(screen.getByTestId(TEST_ID.kanbanNewTaskDescription))
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    rerender(RECORDING)
+    // Focus moves after the take started: the remembered field still wins.
+    fireEvent.focus(screen.getByTestId(TEST_ID.kanbanNewTaskTitle))
+    rerender({ state: 'idle', isRecording: false, isBusy: false, result: take('it works') })
+    expect(props.onChange).toHaveBeenLastCalledWith({ ...VALID, description: 'it works' })
+
+    cleanup()
+    const second = setup({ ...VALID, title: 'Fix login' })
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    second.rerender(RECORDING)
+    second.rerender({ state: 'idle', isRecording: false, isBusy: false, result: take('page') })
+    expect(second.props.onChange).toHaveBeenLastCalledWith({ ...VALID, title: 'Fix login page' })
+  })
+
+  it('inserts nothing for a take it did not start or a failed take, and shows its own error', async () => {
+    const { props, rerender } = setup(VALID)
+    // The controller keeps one result object until the next take replaces it.
+    const foreign = take('foreign')
+    rerender({ result: foreign })
+    expect(props.onChange).not.toHaveBeenCalled()
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    // The earlier result still shown when this take started is never its own.
+    rerender({ result: foreign })
+    expect(props.onChange).not.toHaveBeenCalled()
+    rerender(RECORDING)
+    rerender({
+      state: 'error',
+      isRecording: false,
+      isBusy: false,
+      result: take('', { sessionId: 'take-2', outcome: 'failed', error: 'timeout' }),
+      error: 'Dictation timed out.',
+    })
+    expect(props.onChange).not.toHaveBeenCalled()
+    expect(screen.getByTestId(TEST_ID.kanbanNewTaskDictationError).textContent).toBe(
+      'Dictation timed out.',
+    )
+  })
+
+  it('shows every failed start, and a form whose start returned no session never claims a later take', async () => {
+    const failed = (): Partial<UseDictationReturn> => ({
+      state: 'error',
+      isBusy: false,
+      result: take('', { sessionId: '', outcome: 'failed', error: 'unreachable' }),
+      error: 'Dictation is unreachable.',
+    })
+    const a = setup(VALID)
+    const dictate = () => screen.getByTestId(TEST_ID.kanbanNewTaskDictation)
+    await act(async () => fireEvent.click(dictate()))
+    a.rerender(failed())
+    expect(screen.getByTestId(TEST_ID.kanbanNewTaskDictationError)).toBeTruthy()
+    await act(async () => fireEvent.click(dictate()))
+    // A second failure is a new result object with the same empty sessionId.
+    a.rerender(failed())
+    expect(screen.getByTestId(TEST_ID.kanbanNewTaskDictationError)).toBeTruthy()
+
+    // A start that returns no session settles idle with no result, also when
+    // no result was shown before the start (the identity check alone misses it).
+    a.rerender({ state: 'idle', isBusy: false, result: null, error: null })
+    await act(async () => fireEvent.click(dictate()))
+    a.rerender({ state: 'preparing', isBusy: true, destination: { kind: 'kanban-task' } })
+    a.rerender({ state: 'idle', isBusy: false, result: null, error: null })
+    // Another form's take: this form neither shows it as its own nor inserts it.
+    a.rerender(RECORDING)
+    expect(dictate().textContent).toBe('Dictation')
+    expect((dictate() as HTMLButtonElement).disabled).toBe(true)
+    a.rerender({ state: 'idle', isRecording: false, isBusy: false, result: take('B text') })
+    expect(a.props.onChange).not.toHaveBeenCalled()
+  })
+
+  it('disables Create and Ctrl+Enter during its own take; Escape cancels only the take', async () => {
+    const { props, control, rerender } = setup(VALID)
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    rerender(RECORDING)
+    expect((screen.getByTestId(TEST_ID.kanbanNewTaskCreate) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskDescription), {
+      key: 'Enter',
+      ctrlKey: true,
+    })
+    expect(props.onSubmit).not.toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { key: 'Escape' })
+    expect(control.cancel).toHaveBeenCalledOnce()
+    expect(props.onCancel).not.toHaveBeenCalled()
+  })
+
+  it('cancels its own busy take on unmount, and not a take owned by another surface', async () => {
+    const own = setup(VALID)
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    own.rerender(RECORDING)
+    own.view.unmount()
+    expect(own.control.cancel).toHaveBeenCalledOnce()
+
+    const other = setup(
+      VALID,
+      dictationControl({
+        state: 'recording',
+        destination: { kind: 'chat', chatId: 'c' },
+        isRecording: true,
+        isBusy: true,
+      }),
+    )
+    expect((screen.getByTestId(TEST_ID.kanbanNewTaskDictation) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    other.view.unmount()
+    expect(other.control.cancel).not.toHaveBeenCalled()
+  })
+
+  it('submits on Ctrl+Enter from any field without a newline, and ignores it when Create is disabled', () => {
+    const { props } = setup(VALID)
+    for (const id of [
+      TEST_ID.kanbanNewTaskTitle,
+      TEST_ID.kanbanNewTaskDescription,
+      TEST_ID.kanbanNewTaskStatus,
+      TEST_ID.kanbanNewTaskPriority,
+    ]) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      screen.getByTestId(id).dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+    }
+    expect(props.onSubmit).toHaveBeenCalledTimes(4)
+    fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), {
+      key: 'Enter',
+      ctrlKey: true,
+      altKey: true,
+    })
+    expect(props.onSubmit).toHaveBeenCalledTimes(4)
+
+    cleanup()
+    const empty = setup({ ...VALID, title: ' ' })
+    fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskDescription), {
+      key: 'Enter',
+      ctrlKey: true,
+    })
+    expect(empty.props.onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('desktop method focuses the remembered field with the caret at the end before the shortcut', async () => {
+    const order: string[] = []
+    const desktop: DesktopDictationControl = {
+      selected: true,
+      disabledReason: null,
+      busy: false,
+      error: null,
+      activate: vi.fn(async () => {
+        const active = document.activeElement as HTMLTextAreaElement
+        order.push(`${active.dataset.testid}:${active.selectionStart}`)
+      }),
+    }
+    render(
+      <KanbanCreateTaskForm
+        states={kanbanBoardFixture.states}
+        draft={{ ...VALID, description: 'abc' }}
+        busy={false}
+        error={null}
+        onChange={vi.fn()}
+        onSubmit={vi.fn()}
+        onCancel={vi.fn()}
+        dictation={dictationControl()}
+        desktopDictation={desktop}
+      />,
+    )
+    fireEvent.focus(screen.getByTestId(TEST_ID.kanbanNewTaskDescription))
+    await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
+    expect(order).toEqual([`${TEST_ID.kanbanNewTaskDescription}:3`])
   })
 })

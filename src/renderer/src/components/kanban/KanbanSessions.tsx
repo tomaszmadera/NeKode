@@ -1,6 +1,8 @@
 import type { AppApi, WorkItem } from '@shared/ipc-contract'
 import type React from 'react'
 import { useCallback, useState } from 'react'
+import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
+import type { UseDictationReturn } from '../../hooks/useDictation'
 import { KanbanBoard } from './KanbanBoard'
 import type { KanbanToolbarControls } from './kanban-board-logic'
 
@@ -28,6 +30,9 @@ interface Props {
   onResumeDraft?: (projectId: string, item: WorkItem) => void
   /** Reports toolbar controls of the active board. */
   onToolbarControls?: (projectId: string, controls: KanbanToolbarControls | null) => void
+  /** Dictation controls for the New task form (spec dictation-hotkey). */
+  dictation?: UseDictationReturn
+  desktopDictation?: DesktopDictationControl
 }
 
 function KanbanSessionItem({
@@ -44,6 +49,8 @@ function KanbanSessionItem({
   onResume,
   onResumeDraft,
   onToolbarControls,
+  dictation,
+  desktopDictation,
 }: {
   app: AppApi
   id: string
@@ -58,6 +65,8 @@ function KanbanSessionItem({
   onResume?: (projectId: string, item: WorkItem) => void
   onResumeDraft?: (projectId: string, item: WorkItem) => void
   onToolbarControls?: (projectId: string, controls: KanbanToolbarControls | null) => void
+  dictation?: UseDictationReturn
+  desktopDictation?: DesktopDictationControl
 }): React.JSX.Element {
   const handleControls = useCallback(
     (controls: KanbanToolbarControls | null) => {
@@ -118,6 +127,8 @@ function KanbanSessionItem({
         onResume={onResume === undefined ? undefined : handleResume}
         onResumeDraft={onResumeDraft === undefined ? undefined : handleResumeDraft}
         onToolbarControls={onToolbarControls === undefined ? undefined : handleControls}
+        dictation={dictation}
+        desktopDictation={desktopDictation}
       />
     </div>
   )
@@ -139,6 +150,8 @@ export function KanbanSessions({
   onResume,
   onResumeDraft,
   onToolbarControls,
+  dictation,
+  desktopDictation,
 }: Props): React.JSX.Element {
   const [sessions, setSessions] = useState<Readonly<Record<string, number>>>({})
   const retained = Object.fromEntries(
@@ -174,6 +187,8 @@ export function KanbanSessions({
           onResume={onResume}
           onResumeDraft={onResumeDraft}
           onToolbarControls={onToolbarControls}
+          dictation={dictation}
+          desktopDictation={desktopDictation}
         />
       ))}
     </>
