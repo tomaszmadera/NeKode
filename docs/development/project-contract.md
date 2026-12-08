@@ -43,6 +43,8 @@ Preserve module boundaries, contracts, reliability, and readable established sol
 
 Validate and authorize non-trivial input at the established boundary and each write/delete site. Validate all failure-producing candidates before the first mutation. Fix root causes; do not hide errors in broad catch blocks or silent fallbacks unless the accepted contract requires the fallback. Preserve unrelated edits and scope commits to the contribution.
 
+A delay, grace period, or retry added before an existing timeout comes out of that timeout's deadline instead of stacking a second timer: record one deadline at the start and give each later wait only the remaining time. State the total bound in the contract and pin it with a test that fails under stacked accounting.
+
 For a visual or theme defect, inspect the cascade, specificity, tokens, and style registration first. A presentation-only change belongs in the owning stylesheet and tokens; it does not require a wrapper component without a behavioral reason. Use the design system for UI details.
 
 For informational integrations, choose refresh cadence from the freshness requirement, not session start. Confirm an edit's intended anchor is unique, preserve the surrounding structure and indentation, and inspect the written region after the tool returns; tool success alone is not evidence of a correct change.
@@ -80,6 +82,8 @@ Keep one canonical owner per concern and link to it. Requirements belong in prod
 The application UI is English-only. Literal terminal commands are data and remain as contracted even when their language differs. Follow the language of the document you edit, retain identifiers/commands, use sentence-case headings, straight quotes, and plain wording without em dashes. Use bold only for scanning, omit decorative emoji and redundant bold list prefixes, and prefer concrete measured statements over filler. Support repository claims with named paths and, where useful, line numbers or command evidence. State unresolved facts once with the evidence needed to settle them. Structured data, code, identifiers, and defined error-message contracts follow their own correctness rules.
 
 `AGENTS.md`, `.agents/`, and agent-specific runtime configuration are ignored local working configuration. Their absence must not prevent building, testing, contributing, or releasing from a public clone. You may build your own locally ignored guide from this source map; [Your own AGENTS.md](agents-md.md) gives the instructions and template. Link to project rules rather than duplicating them. Personal chat style, question tools, skills, phase/timing record formats, account settings, and orchestration are optional local choices. Configuration adapters may expose capabilities and point at your guide, but should not become another behavior contract.
+
+Because these local paths are ignored, Git holds no copy of them. Before deleting or overwriting a file under `.agents/`, confirm with `git check-ignore -v <path>` and save its content to a kept location first; `git log` and `git restore` cannot recover it. An empty `git diff` or `git status` proves nothing about such a file: compare its content to establish whether it changed.
 
 A few local, git-ignored working files also sit under `docs/`: `docs/development/agent-skills.md`, `docs/operations/github-publication-plan.md`, and `docs/references/mockups/archived/`. They are not part of the published documentation and no published page links to them; a full working tree shows them beside the published documents.
 

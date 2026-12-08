@@ -129,14 +129,16 @@ smoke evidence separate.
 
 ### Running the installer / install test
 
-Run the NSIS installer through **PowerShell**
-(`Start-Process -FilePath ... -ArgumentList "/S","/D=<directory>" -Wait`).
-From bash/MSYS on this host, the installer hangs or fails (exit 139). That is a launcher problem,
-not an installer problem. Silent uninstall: `<directory>\Uninstall nekode.exe /S`.
+A packaged check that does not need the installer uses `scripts/package-smoke.mjs` (above); it never installs.
 
-An explicit `/D` directory does not isolate an existing installation: NSIS still uses
-the application's registry identity and can uninstall its previous version. Use a clean
-test environment, or obtain approval before replacing an existing installation.
+The per-user NSIS installer is never isolated. It has the same application identity as an existing installation, so `/D=<directory>` changes only the file location: a silent install replaces the real installation, repoints its Desktop and Start Menu shortcuts and its uninstall registry keys, and can start the app on the real profile. Run the installer only in a clean test environment or after the user explicitly accepts that it replaces their installation, and never into a temporary directory.
+
+- Take the installer name from `package.json` `version` (`dist/NeKode-Setup-<version>.exe`, as in `electron-builder.yml`); do not hardcode a version or pick an older file with a wildcard.
+- Launch installers and GUI executables through PowerShell `Start-Process -FilePath "<exe>" -Wait` (add `-ArgumentList "/S"` for a silent install). From bash/MSYS, and through `cmd /c start /wait`, they hang or exit 139 without installing; that is a launcher problem, not an installer problem.
+- Silent uninstall: `"<install directory>\Uninstall nekode.exe" /S`.
+- For a GUI Electron probe, use `Start-Process -Wait -PassThru` and read the process exit code; PowerShell `&` returns before Electron reads its script. Remove scratch files only after the process exits.
+- Running `nekode.exe` with `ELECTRON_RUN_AS_NODE=1` needs piped stdin and stdout: spawn it from Node with `stdio: 'pipe'` and `shell: false`. `Start-Process -RedirectStandardInput` is rejected for this case; `Start-Process -Wait -RedirectStandardOutput` is enough when no stdin is needed.
+- If a silent install replaced a real installation by mistake, restore without starting or killing the app: copy the installed directory back to `%LOCALAPPDATA%\Programs\nekode`, reset the shortcuts' `TargetPath`, `WorkingDirectory` and `IconLocation` through `WScript.Shell`, and reset `UninstallString`, `QuietUninstallString`, `DisplayIcon` and `InstallLocation` in the HKCU uninstall key.
 
 ### Renderer verification (CSP/IPC)
 

@@ -55,6 +55,8 @@ Add typed WSL distribution discovery and WSL project registration endpoints. Pas
 
 Missing WSL/distribution/directory, spaces and Unicode, shell metacharacters, malformed UNC paths, aliases wsl$ and wsl.localhost, nested directories, symlink escape, unavailable shell, discovery failure, cancellation, repeated terminal attachment, and termination during spawn. Errors are sanitized, explicit, and never cause cross-environment fallback.
 
+A Linux directory under `/mnt/<drive>` is not a confirmed WSL project target. Registration needs a host-side stat of the resulting UNC path, and Windows can be denied access to `\\wsl.localhost\<distribution>\mnt\<drive>` even when `wsl.exe --cd` enters the directory. Check host access before recommending such a path; the result is installation-specific. Filesystem location and execution environment stay separate: a project's Local shell choice does not decide where an agent profile executes, because the profile supplies its executable.
+
 ## Acceptance criteria
 
 1. Add and reopen a WSL project through the UI using distribution plus Linux directory.

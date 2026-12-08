@@ -397,7 +397,7 @@ account button refreshes the whole account. Agents are known only from retained 
 account with no metrics yet shows only its account button.
 
 A4. Each refresh button has a tooltip and accessible description with that group's state:
-refreshing, `can refresh again in N s` from its absolute deadline (A9), or ready. A button is
+refreshing, `can refresh again in N s` from its absolute deadline (A9), or ready. This state comes from the current `UsageConnectionSnapshot` (`refreshing` and the group's `nextRefreshAt`), never from the retained manual result's `skipped[].until`: an automatic read can move the deadline after a manual skip, and only the skip message stays historical. A button is
 disabled only while a refresh that covers its group is pending or in flight (an account refresh
 covers all its agents); it is not disabled during the 60-second limit or a provider deadline. Other
 groups' buttons stay enabled while one group refreshes. Rows and focus stay in place.

@@ -64,6 +64,7 @@ The central concept of the MVP is the **Chat**: a terminal session assigned to a
 - No LSP (Language Server Protocol) engine and no IntelliSense.
 - No automatic creation or management of Git worktrees per task.
 - No cloud sync and no user accounts (data is stored only locally).
+- No user-chosen adapter or plugin directories: each family (kanban, usage, task progress, plugins, and later ones) discovers user additions only in its one fixed directory under `<userData>`, with no setting, override, `Browse...` button, or directory-type configuration field for that directory (user decision, repeated). Choosing a source folder to install from (`Install plugin...`) or a file path declared by a plugin field is not a directory setting.
 - No screen-reader or other accessibility support, now or later (user decision 2026-11-09): no accessible names, announcements, ARIA requirements or accessibility reviews. Existing `aria-label` and screen-reader-only markup stays as it is, is not a requirement, and is not extended.
 - Post-MVP: the **Task** entity, a unit of work pinned to a chat, with a panel for recording work progress (the `.agents/tasks/*/task.md` records from project-template can serve as a pattern, but the app must not depend on a specific harness).
 - Post-MVP: work handoff snapshots linked to tasks.

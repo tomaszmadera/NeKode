@@ -74,6 +74,8 @@ Two jobs run in parallel on every trigger:
 
 Why Windows, when most projects choose Linux? NeKode is a Windows-first project: the target platform is Windows 11, the native modules have verified `win32-x64` prebuilds, and the tests check behavior specific to this environment (ConPTY, paths). CI should mirror the environment where the app actually runs. The Linux job (phase 0 of the Linux version plan) keeps the code and tests from drifting toward Windows-only; it does not replace the Windows job, because a green Linux run proves nothing about Windows. Windows-specific tests (WSL, PowerShell/cmd candidates) are skipped on Linux (`skipIf`), and paths in fixtures go through `hostPath` (`src/main/test-support/host-path.ts`), which returns the literal unchanged on Windows.
 
+A test that asserts a platform default (shell executable, its arguments, label, or chat code) compares against the service's own default for the running platform, for example `resolve(null)`, `label(null)` or `chatLabel(null)` of the shell service, not literals such as `powershell.exe`, `PowerShell` or `PS5`. A local Windows run cannot catch a literal that is correct only on Windows; `verify-linux` is the first job that fails on it.
+
 ## Why without VS C++ Build Tools
 
 The native modules (`better-sqlite3`, `node-pty`) use ready N-API binaries instead of compiling. The build policy is recorded in `pnpm-workspace.yaml` (the `allowBuilds` section) and is tracked by git, so CI gets it automatically:
