@@ -223,6 +223,14 @@ function AppContent({
     })
   }, [hydrated, pluginsApi, selectedProjectId, setNotice])
   const files = useProjectFiles(runtime)
+  // A manual file-tree refresh also rereads the status bar Git status at once
+  // instead of waiting for its next poll.
+  const [statusGitRefresh, setStatusGitRefresh] = useState(0)
+  const { handleRefreshProjectFiles } = files
+  const handleRefreshFilesAndGitStatus = useCallback((): void => {
+    handleRefreshProjectFiles()
+    setStatusGitRefresh((value) => value + 1)
+  }, [handleRefreshProjectFiles])
   // Three-panel tree follows the selected session's project, else the selected
   // project. Two-panel keeps the chevron's project until the user leaves it.
   useEffect(() => {
@@ -423,7 +431,7 @@ function AppContent({
         session={files.filesSession}
         showBack={showBack}
         onBack={showBack ? files.handleCloseProjectFiles : undefined}
-        onRefresh={files.handleRefreshProjectFiles}
+        onRefresh={handleRefreshFilesAndGitStatus}
         onToggleDirectory={files.handleFilesToggleDirectory}
         onSelectFile={files.handleFilesSelectFile}
         onShowInFolder={files.handleFilesShowInFolder}
@@ -826,6 +834,7 @@ function AppContent({
       <StatusBar
         app={app}
         project={tabProject}
+        refreshTrigger={statusGitRefresh}
         theme={settings.theme}
         quickThemeSwitch={settings.quickThemeSwitch}
         onThemeChange={settings.setTheme}

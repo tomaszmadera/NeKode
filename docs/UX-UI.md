@@ -532,6 +532,8 @@ Ahead         3
 Behind        0
 ```
 
+Refresh: the status bar rereads the Git status every 3 s for a local project and every 10 s for an SSH or WSL project, while the window is visible, and on window focus. The status form (and `no git`) is a button with a small muted refresh icon: clicking it rereads the status at once, and the icon spins until the read settles. A refresh in Project Files (`docs/features/project-files-view/spec.md` Behaviour 25) also rereads it. A read never starts while another one is pending. There is no Git watcher.
+
 ---
 
 # 17. Center Surface — Chat

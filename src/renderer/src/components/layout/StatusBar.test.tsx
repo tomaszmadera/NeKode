@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub as appApiStub } from '../../test/app-api-stub'
-import { STATUS_BAR_GIT_REFRESH_INTERVAL_MS, StatusBar } from './StatusBar'
+import { StatusBar } from './StatusBar'
 
 // Status bar (UX-UI §14–16 / center-layout-tabs-actions spec Behaviour 18):
 // project name, visually truncated path (full on hover), runtime badges with
@@ -208,16 +208,76 @@ describe('status bar — git forms (UX-UI §16)', () => {
     await waitFor(() => expect(app.git.getStatus).toHaveBeenCalledTimes(2))
   })
 
-  it('refetches git status on periodic interval when document is visible', async () => {
+  it.each([
+    { kind: 'local', path: 'D:/Projects/gerde.pl', interval: 3_000 },
+    { kind: 'SSH', path: 'ssh://deploy@example.com/srv/app', interval: 10_000 },
+    { kind: 'WSL', path: '\\\\wsl.localhost\\Ubuntu\\home\\u\\app', interval: 10_000 },
+  ])('polls git status every $interval ms for a $kind project', async ({ path, interval }) => {
     vi.useFakeTimers()
+    try {
+      app = createAppApiStub()
+      render(<StatusBar app={app} project={{ ...projectA, path }} />)
+      expect(app.git.getStatus).toHaveBeenCalledTimes(1)
+      // Let the first read settle so the overlap guard does not drop the poll.
+      await vi.advanceTimersByTimeAsync(0)
+
+      await vi.advanceTimersByTimeAsync(interval - 1)
+      expect(app.git.getStatus).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(app.git.getStatus).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rereads git status when the status form is clicked and spins until the read settles', async () => {
     app = createAppApiStub()
     render(<StatusBar app={app} project={projectA} />)
-    expect(app.git.getStatus).toHaveBeenCalledTimes(1)
+    const status = await screen.findByTestId(TEST_ID.statusGitStatus)
+    await waitFor(() => expect(status.getAttribute('aria-busy')).toBe('false'))
+    expect(status.tagName).toBe('BUTTON')
+    expect(status.getAttribute('title')).toContain('Click to refresh')
 
-    vi.advanceTimersByTime(STATUS_BAR_GIT_REFRESH_INTERVAL_MS)
+    let release: (value: GitStatus) => void = () => undefined
+    vi.mocked(app.git.getStatus).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        }),
+    )
+    fireEvent.click(status)
+    expect(app.git.getStatus).toHaveBeenCalledTimes(2)
+    expect(status.getAttribute('aria-busy')).toBe('true')
+    expect(status.querySelector('svg')?.getAttribute('class')).toContain('animate-spin')
+
+    // A second click while the read is pending starts no overlapping read.
+    fireEvent.click(status)
+    window.dispatchEvent(new Event('focus'))
     expect(app.git.getStatus).toHaveBeenCalledTimes(2)
 
-    vi.useRealTimers()
+    release({ branch: 'main', dirty: true, worktree: worktree({ modified: 1 }) })
+    await waitFor(() =>
+      expect(screen.getByTestId(TEST_ID.statusGitStatus).textContent).toBe('● 1 changes'),
+    )
+    expect(screen.getByTestId(TEST_ID.statusGitStatus).getAttribute('aria-busy')).toBe('false')
+    expect(
+      screen.getByTestId(TEST_ID.statusGitStatus).querySelector('svg')?.getAttribute('class'),
+    ).not.toContain('animate-spin')
+  })
+
+  it('rereads git status when the "no git" state is clicked', async () => {
+    app = createAppApiStub({ branch: null, dirty: false, worktree: worktree({}) })
+    render(<StatusBar app={app} project={projectA} />)
+    const none = await screen.findByTestId(TEST_ID.statusGitNone)
+    await waitFor(() => expect(none.getAttribute('aria-busy')).toBe('false'))
+    vi.mocked(app.git.getStatus).mockResolvedValueOnce({
+      branch: 'main',
+      dirty: false,
+      worktree: worktree({}),
+    })
+    fireEvent.click(none)
+    expect((await screen.findByTestId(TEST_ID.statusGitBranch)).textContent).toBe('main')
+    expect(app.git.getStatus).toHaveBeenCalledTimes(2)
   })
 
   it('refetches git status when refreshTrigger prop changes', async () => {

@@ -705,6 +705,23 @@ describe('project files — refresh (spec Behaviour 25)', () => {
     expect(screen.queryByTestId(TEST_ID.fileTreeError)).toBeNull()
     expect(refreshButton().getAttribute('aria-label')).toBe('Refresh')
   })
+
+  it('rereads the status bar Git status when the tree is refreshed', async () => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    mockListings(app)
+    render(<App app={app} />)
+    // The status bar shows the selected project, so select it first.
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    await enterFilesMode()
+    await waitFor(() => expect(app.git.getStatus).toHaveBeenCalledWith('p1'))
+    const before = vi.mocked(app.git.getStatus).mock.calls.length
+
+    fireEvent.click(refreshButton())
+    await waitFor(() =>
+      expect(vi.mocked(app.git.getStatus).mock.calls.length).toBeGreaterThan(before),
+    )
+    expect(app.git.getStatus).toHaveBeenLastCalledWith('p1')
+  })
 })
 
 describe('project files: tree context menu (spec Behaviour 20-24, NEKODE-38)', () => {

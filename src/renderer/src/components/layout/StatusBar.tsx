@@ -1,8 +1,9 @@
 import { shortenHomePath } from '@shared/home-path'
 import type { AppApi, GitStatus, GitWorktreeStatus, ProjectInfo } from '@shared/ipc-contract'
 import { emptyGitWorktree } from '@shared/ipc-contract'
+import { projectEnvironment } from '@shared/project-environment'
 import type React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
@@ -17,7 +18,17 @@ import './StatusBar.css'
 // itself stays. A git failure degrades to "no git" (no branch, neutral
 // status) instead of failing the workspace (spec Errors / Edge cases).
 
-export const STATUS_BAR_GIT_REFRESH_INTERVAL_MS = 10_000
+/** Git status polling for a project on this machine. */
+export const STATUS_BAR_GIT_LOCAL_REFRESH_INTERVAL_MS = 3_000
+/** Git status polling for an SSH or WSL project, where each read costs a remote round trip. */
+export const STATUS_BAR_GIT_REMOTE_REFRESH_INTERVAL_MS = 10_000
+
+/** Polling interval for a project path: local paths poll faster than SSH and WSL ones. */
+export function gitRefreshIntervalMs(projectPath: string): number {
+  return projectEnvironment(projectPath).kind === 'local'
+    ? STATUS_BAR_GIT_LOCAL_REFRESH_INTERVAL_MS
+    : STATUS_BAR_GIT_REMOTE_REFRESH_INTERVAL_MS
+}
 
 export interface StatusBarProps {
   app: AppApi
@@ -102,8 +113,14 @@ export function StatusBar({
   onToggleRight,
 }: StatusBarProps): React.JSX.Element {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
+  const [gitRefreshing, setGitRefreshing] = useState(false)
+  const manualGitRefresh = useRef<(() => void) | null>(null)
 
   const projectId = project?.id ?? null
+  const refreshIntervalMs =
+    project === null
+      ? STATUS_BAR_GIT_REMOTE_REFRESH_INTERVAL_MS
+      : gitRefreshIntervalMs(project.path)
 
   useEffect(() => {
     if (projectId === null) {
@@ -111,9 +128,20 @@ export function StatusBar({
       return
     }
     let cancelled = false
+    // At most one git:getStatus per effect run: a poll, focus or click that
+    // arrives while a read is pending is dropped, so a slow repository never
+    // stacks reads.
+    let inFlight = false
     void refreshTrigger
 
-    const fetchStatus = () => {
+    const fetchStatus = (manual: boolean) => {
+      if (manual) {
+        setGitRefreshing(true)
+      }
+      if (inFlight) {
+        return
+      }
+      inFlight = true
       void app.git
         .getStatus(projectId)
         .then((status) => {
@@ -127,27 +155,36 @@ export function StatusBar({
             setGitStatus({ branch: null, dirty: false, worktree: emptyGitWorktree() })
           }
         })
+        .finally(() => {
+          inFlight = false
+          if (!cancelled) {
+            setGitRefreshing(false)
+          }
+        })
     }
 
-    fetchStatus()
+    fetchStatus(false)
+    manualGitRefresh.current = () => fetchStatus(true)
 
     const onFocus = () => {
-      fetchStatus()
+      fetchStatus(false)
     }
     window.addEventListener('focus', onFocus)
 
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        fetchStatus()
+        fetchStatus(false)
       }
-    }, STATUS_BAR_GIT_REFRESH_INTERVAL_MS)
+    }, refreshIntervalMs)
 
     return () => {
       cancelled = true
+      manualGitRefresh.current = null
+      setGitRefreshing(false)
       window.removeEventListener('focus', onFocus)
       clearInterval(interval)
     }
-  }, [app, projectId, refreshTrigger])
+  }, [app, projectId, refreshTrigger, refreshIntervalMs])
 
   const labels = runtimeLabels(project?.runtimeLabel ?? null)
   const visibleLabels = labels.slice(0, MAX_RUNTIME_BADGES)
@@ -196,7 +233,11 @@ export function StatusBar({
               ) : null}
             </span>
           ) : null}
-          <GitSection status={gitStatus} />
+          <GitSection
+            status={gitStatus}
+            refreshing={gitRefreshing}
+            onRefresh={() => manualGitRefresh.current?.()}
+          />
         </>
       ) : null}
       {quickThemeSwitch && onThemeChange && theme ? (
@@ -347,19 +388,78 @@ function ThemeSwitchSection({
   )
 }
 
-function GitSection({ status }: { status: GitStatus | null }): React.JSX.Element | null {
+const GIT_REFRESH_HINT = 'Click to refresh'
+
+/** The worktree status doubles as the manual Git refresh control. */
+function GitRefreshButton({
+  className,
+  testId,
+  label,
+  title,
+  refreshing,
+  onRefresh,
+  children,
+}: {
+  className: string
+  testId: string
+  label: string
+  title: string
+  refreshing: boolean
+  onRefresh: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={cn(
+        'flex shrink-0 cursor-pointer select-none items-center gap-1 rounded transition-colors hover:bg-highlight focus-visible:outline focus-visible:outline-info',
+        className,
+      )}
+      data-testid={testId}
+      aria-label={label}
+      aria-busy={refreshing}
+      title={title}
+      onClick={onRefresh}
+    >
+      {children}
+      <Icon.retry
+        size={10}
+        aria-hidden
+        className={cn('text-ink-muted', refreshing && 'animate-spin')}
+      />
+    </button>
+  )
+}
+
+function GitSection({
+  status,
+  refreshing,
+  onRefresh,
+}: {
+  status: GitStatus | null
+  refreshing: boolean
+  onRefresh: () => void
+}): React.JSX.Element | null {
   if (status === null) {
     return null
   }
   if (status.branch === null) {
     // Degraded "no git" state (not a repository, git missing, any failure):
     // no branch, neutral status — never an error banner.
+    // The section divider stays on a wrapper so the hover fill covers only
+    // the button, not the divider padding.
     return (
-      <span
-        className="status-bar-section shrink-0 text-ink-disabled"
-        data-testid={TEST_ID.statusGitNone}
-      >
-        no git
+      <span className="status-bar-section flex shrink-0 items-center">
+        <GitRefreshButton
+          className="px-1 text-ink-disabled"
+          testId={TEST_ID.statusGitNone}
+          label="No git. Refresh Git status"
+          title={GIT_REFRESH_HINT}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+        >
+          no git
+        </GitRefreshButton>
       </span>
     )
   }
@@ -376,13 +476,16 @@ function GitSection({ status }: { status: GitStatus | null }): React.JSX.Element
         <Icon.git size={12} aria-hidden />
         {status.branch}
       </span>
-      <span
-        className={`shrink-0 ${statusColor}`}
-        data-testid={TEST_ID.statusGitStatus}
-        title={gitHoverDetails(status.worktree)}
+      <GitRefreshButton
+        className={`px-1 ${statusColor}`}
+        testId={TEST_ID.statusGitStatus}
+        label={`${gitStatusText(status.worktree)}. Refresh Git status`}
+        title={`${gitHoverDetails(status.worktree)}${NEWLINE}${NEWLINE}${GIT_REFRESH_HINT}`}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
       >
         {gitStatusText(status.worktree)}
-      </span>
+      </GitRefreshButton>
     </>
   )
 }
