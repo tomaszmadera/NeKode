@@ -149,7 +149,7 @@ describe.skipIf(pluginSource === undefined || pluginSource === '')(
     afterAll(async () => {
       service?.shutdown()
       await plugins?.shutdown()
-      if (root) rmSync(root, { recursive: true, force: true })
+      if (root) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     })
 
     it('passes Test and returns a valid snapshot with archived and completed records', async () => {

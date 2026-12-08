@@ -60,7 +60,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await plugins?.shutdown()
-  rmSync(pluginsRoot, { recursive: true, force: true })
+  rmSync(pluginsRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 beforeEach(() => {
@@ -68,7 +68,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 function write(relative: string, content = 'opaque record') {

@@ -38,7 +38,8 @@ afterEach(async () => {
   service?.shutdown()
   service = null
   await plugins.shutdown()
-  rmSync(root, { recursive: true, force: true })
+  // Windows can still hold the plugin directory briefly after shutdown (EPERM).
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 function createService(): TaskProgressService {
