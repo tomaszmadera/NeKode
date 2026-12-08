@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { formatAgentBadgeLabel, getAgentColor } from '../../lib/agent-colors'
 import { contextLevel, describeContextTokens, formatContextTokens } from '../../lib/context-meter'
 import { Icon } from '../../lib/icons'
+import { DEFAULT_SSH_TILE_TEMPLATE, renderSshTileTemplate } from '../../lib/ssh-tile-template'
 import { testIdFor } from '../../lib/test-ids'
 
 const ENVIRONMENT_SHELL_PREFIXES = new Set(['ssh', 'wsl'])
@@ -77,6 +78,8 @@ interface SessionTileProps {
   projectColor: string
   initials: string
   environment?: ProjectEnvironment
+  /** Second-line template for SSH projects in the flat view (spec ssh-session-tile-format). */
+  sshTileTemplate?: string
   status: SessionStatus
   active: boolean
   flat?: boolean
@@ -187,6 +190,7 @@ export function SessionTile({
   projectColor,
   initials,
   environment,
+  sshTileTemplate = DEFAULT_SSH_TILE_TEMPLATE,
   status,
   active,
   flat = false,
@@ -222,6 +226,16 @@ export function SessionTile({
   }, [rename])
   const shellLabel = getChatShellLabel(chat, environment)
   const environmentBadge = flat ? getEnvironmentBadge(environment) : null
+  // An SSH line that renders to nothing keeps its height with one blank text
+  // segment (spec ssh-session-tile-format Edge cases).
+  const renderedSsh =
+    flat && environment?.kind === 'ssh'
+      ? renderSshTileTemplate(sshTileTemplate, environment.target)
+      : null
+  const sshSegments =
+    renderedSsh !== null && renderedSsh.length === 0
+      ? [{ kind: 'text' as const, text: '\u00a0' }]
+      : renderedSsh
   const labelWithTask = taskHint === undefined ? label : `${label}, ${taskHint}`
   const identity = chat.agentName ? `${labelWithTask}, ${chat.agentName}` : labelWithTask
   const accessibleName = `${identity}, ${projectName}, ${config.label}`
@@ -328,12 +342,30 @@ export function SessionTile({
         </span>
         {flat ? (
           <span className="nk-session-line nk-session-meta">
-            <span className="nk-session-folder">{folderName}</span>
-            {environmentBadge !== null ? (
-              <span className="nk-session-env-badge" title={environmentBadge.title}>
-                {environmentBadge.label}
-              </span>
-            ) : null}
+            {sshSegments !== null && environmentBadge !== null ? (
+              sshSegments.map((segment, index) =>
+                segment.kind === 'badge' ? (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and static per template
+                  <span key={index} className="nk-session-env-badge" title={environmentBadge.title}>
+                    {environmentBadge.label}
+                  </span>
+                ) : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and static per template
+                  <span key={index} className="nk-session-folder">
+                    {segment.text}
+                  </span>
+                ),
+              )
+            ) : (
+              <>
+                <span className="nk-session-folder">{folderName}</span>
+                {environmentBadge !== null ? (
+                  <span className="nk-session-env-badge" title={environmentBadge.title}>
+                    {environmentBadge.label}
+                  </span>
+                ) : null}
+              </>
+            )}
           </span>
         ) : null}
         {attentionVisible ? (

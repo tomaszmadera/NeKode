@@ -7,6 +7,7 @@ import {
 import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ATTENTION_SETTINGS } from '../lib/attention-settings'
+import { DEFAULT_SSH_TILE_TEMPLATE } from '../lib/ssh-tile-template'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -234,6 +235,7 @@ describe('settings store: app_state settings', () => {
         APP_STATE_KEY.startInstruction,
         APP_STATE_KEY.resumeInstruction,
         APP_STATE_KEY.resumeMigration,
+        APP_STATE_KEY.sshSessionTileTemplate,
       ].sort(),
     )
     await flush()
@@ -439,6 +441,60 @@ describe('settings store: app_state settings', () => {
     await flush()
     expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.resumeMigration, '')
     expect(store.getState().resumeMigrationNotice).toBeNull()
+  })
+
+  it('hydrates the SSH tile template: missing, blank and valid values, invalid with a warning', async () => {
+    const cases: Array<[string | null, string, boolean]> = [
+      [null, DEFAULT_SSH_TILE_TEMPLATE, false],
+      ['  ', DEFAULT_SSH_TILE_TEMPLATE, false],
+      ['{user}@{host}', '{user}@{host}', false],
+      ['{hostname}', DEFAULT_SSH_TILE_TEMPLATE, true],
+    ]
+    for (const [stored, effective, warned] of cases) {
+      const store = createSettingsStore({
+        app: fakeApp({ [APP_STATE_KEY.sshSessionTileTemplate]: stored }),
+        reportError: vi.fn(),
+      })
+      store.getState().hydrate()
+      await flush()
+      expect(store.getState().sshTileTemplate).toBe(effective)
+      expect(store.getState().sshTileTemplateError !== null).toBe(warned)
+    }
+  })
+
+  it('saves a valid SSH tile template, rejects an invalid one and resets to empty', () => {
+    const app = fakeApp()
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    const actions = store.getState()
+
+    expect(actions.setSshTileTemplate('{nope}')).toContain('Unknown placeholder {nope}')
+    expect(app.state.set).not.toHaveBeenCalled()
+    expect(store.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+
+    expect(actions.setSshTileTemplate(' {user}@{host} {path} ')).toBeNull()
+    expect(app.state.set).toHaveBeenLastCalledWith(
+      APP_STATE_KEY.sshSessionTileTemplate,
+      '{user}@{host} {path}',
+    )
+    expect(store.getState().sshTileTemplate).toBe('{user}@{host} {path}')
+
+    actions.resetSshTileTemplate()
+    expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.sshSessionTileTemplate, '')
+    expect(store.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+  })
+
+  it('restores the previous SSH tile template when the save fails', async () => {
+    const app = fakeApp()
+    const reportError = vi.fn()
+    const store = createSettingsStore({ app, reportError })
+    app.state.set.mockRejectedValueOnce(new Error('disk'))
+
+    expect(store.getState().setSshTileTemplate('{host}')).toBeNull()
+    expect(store.getState().sshTileTemplate).toBe('{host}')
+    await flush()
+
+    expect(store.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(reportError).toHaveBeenCalledWith('Failed to save the SSH tile format.')
   })
 
   it('reports a failed load, except the silent show-icons read', async () => {

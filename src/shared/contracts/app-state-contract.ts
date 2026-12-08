@@ -69,6 +69,12 @@ export const APP_STATE_KEY = {
   /** '0' hides the attention indicator on the selected chat's row; missing or '1' means shown. */
   attentionActiveIndicatorEnabled: 'attention.activeIndicatorEnabled',
   /**
+   * Second line of SSH session tiles (spec ssh-session-tile-format), with
+   * `{user}`, `{host}`, `{port}`, `{destination}`, `{folder}`, `{path}` and
+   * `{badge}`. Missing or blank means `{destination}:{folder} {badge}`.
+   */
+  sshSessionTileTemplate: 'sessionTiles.sshTemplate',
+  /**
    * JSON array of absolute executable paths the user added as custom shells
    * (spec project-shell-selection). App-level, shared across projects;
    * re-validated (dead paths pruned) on every shell detection run.

@@ -169,6 +169,7 @@ export function LeftNavigation({
   const renameSaveTokenRef = useRef(0)
   const sessionTasks = useSessionTasks()
   const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
+  const sshTileTemplate = useSettingsStore((state) => state.sshTileTemplate)
   // Keep polling while the count is hidden so main can maintain session claims.
   const contextUsage = useContextUsage(app)
   const [sidebarView, setSidebarView] = useState<SidebarView>('projects')
@@ -385,6 +386,7 @@ export function LeftNavigation({
         projectColor={item.projectColor}
         initials={item.initials}
         environment={item.environment}
+        sshTileTemplate={sshTileTemplate}
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}

@@ -16,6 +16,7 @@ import { FontsSettings } from './FontsSettings'
 import { GlobalAgentProfilesSettings } from './GlobalAgentProfilesSettings'
 import { InstructionSettings } from './InstructionSettings'
 import { ResumeTemplatesSettings } from './ResumeTemplatesSettings'
+import { SessionTileSettings } from './SessionTileSettings'
 import { SettingsShell } from './SettingsShell'
 import {
   FieldRow,
@@ -149,6 +150,10 @@ export function AppSettings({
     onSaveResumeInstruction,
     onResetResumeInstruction,
     onDismissResumeMigration,
+    sshTileTemplate,
+    sshTileTemplateError,
+    onSaveSshTileTemplate,
+    onResetSshTileTemplate,
   } = useSettingsStore(
     useShallow((state) => ({
       theme: state.theme,
@@ -194,6 +199,10 @@ export function AppSettings({
       onSaveResumeInstruction: state.setResumeInstruction,
       onResetResumeInstruction: state.resetResumeInstruction,
       onDismissResumeMigration: state.dismissResumeMigrationNotice,
+      sshTileTemplate: state.sshTileTemplate,
+      sshTileTemplateError: state.sshTileTemplateError,
+      onSaveSshTileTemplate: state.setSshTileTemplate,
+      onResetSshTileTemplate: state.resetSshTileTemplate,
     })),
   )
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
@@ -337,6 +346,12 @@ export function AppSettings({
               />
             </GroupBox>
           </SettingsGroup>
+          <SessionTileSettings
+            value={sshTileTemplate}
+            storedError={sshTileTemplateError}
+            onSave={onSaveSshTileTemplate}
+            onReset={onResetSshTileTemplate}
+          />
           <SettingsGroup label="Attention">
             <SectionLabel title="Attention" />
             <GroupBox>

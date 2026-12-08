@@ -1,6 +1,8 @@
+import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
+import { DEFAULT_SSH_TILE_TEMPLATE } from '../../lib/ssh-tile-template'
 import { DEFAULT_TERMINAL_FONT_FAMILIES, DEFAULT_TERMINAL_FONT_SIZE } from '../../lib/terminal-font'
 import { TEST_ID } from '../../lib/test-ids'
 import {
@@ -81,6 +83,71 @@ it('keeps session context usage off by default and restores the beta setting on 
 
   renderSettings('general')
   expect(screen.getByRole('switch', label).getAttribute('aria-checked')).toBe('false')
+})
+
+describe('AppSettings SSH session tile format', () => {
+  function renderGeneral() {
+    const app = createAppApiStub()
+    const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
+    render(
+      <SettingsStoreContext.Provider value={settingsStore}>
+        <AppSettings
+          app={app}
+          dictationApi={app.dictation}
+          desktopDictation={desktopDictation(null)}
+          initialTab="general"
+          onClose={vi.fn()}
+        />
+      </SettingsStoreContext.Provider>,
+    )
+    return { app, settingsStore }
+  }
+
+  it('prefills the default and lists every placeholder in the legend', () => {
+    renderGeneral()
+    const field = screen.getByLabelText('SSH tile second line') as HTMLInputElement
+    expect(field.value).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    const legend = screen.getByTestId(TEST_ID.settingsSshTileTemplateLegend)
+    for (const name of ['user', 'host', 'port', 'destination', 'folder', 'path', 'badge']) {
+      expect(legend.textContent).toContain(`{${name}}`)
+    }
+  })
+
+  it('rejects an unknown placeholder without saving, then saves a valid one with Enter', () => {
+    const { app, settingsStore } = renderGeneral()
+    const field = screen.getByTestId(TEST_ID.settingsSshTileTemplate)
+
+    fireEvent.change(field, { target: { value: '{hostname}' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsSshTileTemplateSave))
+    expect(screen.getByTestId(TEST_ID.settingsSshTileTemplateError).textContent).toContain(
+      'Unknown placeholder {hostname}',
+    )
+    expect(app.state.set).not.toHaveBeenCalledWith(
+      APP_STATE_KEY.sshSessionTileTemplate,
+      expect.anything(),
+    )
+
+    fireEvent.change(field, { target: { value: '{user}@{host} {path}' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(screen.queryByTestId(TEST_ID.settingsSshTileTemplateError)).toBeNull()
+    expect(app.state.set).toHaveBeenCalledWith(
+      APP_STATE_KEY.sshSessionTileTemplate,
+      '{user}@{host} {path}',
+    )
+    expect(settingsStore.getState().sshTileTemplate).toBe('{user}@{host} {path}')
+  })
+
+  it('restores the default and stores the empty value', () => {
+    const { app, settingsStore } = renderGeneral()
+    const field = screen.getByTestId(TEST_ID.settingsSshTileTemplate) as HTMLInputElement
+    fireEvent.change(field, { target: { value: '{host}' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsSshTileTemplateSave))
+
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsSshTileTemplateReset))
+    expect(field.value).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.sshSessionTileTemplate, '')
+    expect(settingsStore.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+  })
 })
 
 describe('AppSettings dictation shortcut error', () => {

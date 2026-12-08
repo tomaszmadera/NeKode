@@ -413,6 +413,12 @@ export const TEST_ID = {
   settingsActionGroupOptions: 'settings-action-group-options',
   /** App Settings: terminal font size select. */
   settingsTerminalFontSize: 'settings-terminal-font-size',
+  /** App Settings: SSH session tile template field (spec ssh-session-tile-format). */
+  settingsSshTileTemplate: 'settings-ssh-tile-template',
+  settingsSshTileTemplateSave: 'settings-ssh-tile-template-save',
+  settingsSshTileTemplateReset: 'settings-ssh-tile-template-reset',
+  settingsSshTileTemplateError: 'settings-ssh-tile-template-error',
+  settingsSshTileTemplateLegend: 'settings-ssh-tile-template-legend',
   /** App Settings: show project icons toggle. */
   settingsShowProjectIcons: 'settings-show-project-icons',
   /** Project Settings: project color section. */

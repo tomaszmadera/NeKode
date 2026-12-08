@@ -1,6 +1,6 @@
 # Session labels and agent badges
 
-Status: Delivered (Kanban and session-name labels, agent badges and WSL project badges in left navigation; approved by the user on 2026-10-18). Amended by [project environment clarity](../project-environment-clarity/spec.md) on 2026-11-08: an SSH project shows an environment badge next to the WSL one. Amended by [session titles](../session-titles/spec.md) (NEKODE-215): a manual session name outranks the Kanban ref, a cleaned terminal title outranks the session-name rule of Behaviour 2, and chat renaming is no longer a non-goal.
+Status: Delivered (Kanban and session-name labels, agent badges and WSL project badges in left navigation; approved by the user on 2026-10-18). Amended by [project environment clarity](../project-environment-clarity/spec.md) on 2026-11-08: an SSH project shows an environment badge next to the WSL one. Amended by [session titles](../session-titles/spec.md) (NEKODE-215): a manual session name outranks the Kanban ref, a cleaned terminal title outranks the session-name rule of Behaviour 2, and chat renaming is no longer a non-goal. Amended by [SSH session tile format](../ssh-session-tile-format/spec.md) (NEKODE-221): the second line of an SSH tile in the flat session view comes from a configurable template, and the `SSH` badge appears where the template places `{badge}`.
 Path: `docs/features/session-labels/spec.md`.
 
 ## Goal

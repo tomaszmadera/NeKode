@@ -125,6 +125,88 @@ describe('SessionTile shell, agent, and environment labels', () => {
     expect(plainRow.querySelector('.nk-session-env-badge')).toBeNull()
   })
 
+  it('renders the default SSH second line as destination:folder with the badge', () => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-ssh-default', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        folderName: 'tomek',
+        flat: true,
+        environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
+      }),
+    )
+    const meta = screen
+      .getByTestId(testIdFor.chatRow('c-ssh-default'))
+      .querySelector('.nk-session-meta')
+    expect(meta?.textContent).toBe('tomek@laptop:tomek SSH')
+    const badge = meta?.querySelector('.nk-session-env-badge')
+    expect(badge?.textContent).toBe('SSH')
+    expect(badge?.getAttribute('title')).toBe('SSH: tomek@laptop')
+  })
+
+  it('keeps a blank SSH second line when the template renders to nothing', () => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-ssh-blank', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        flat: true,
+        environment: projectEnvironment('ssh://laptop/home/tomek'),
+        sshTileTemplate: '{user}',
+      }),
+    )
+    const meta = screen
+      .getByTestId(testIdFor.chatRow('c-ssh-blank'))
+      .querySelector('.nk-session-meta')
+    expect(meta?.textContent).toBe('\u00a0')
+  })
+
+  it('renders a custom SSH template without a badge and leaves WSL and Local unchanged', () => {
+    const { rerender } = render(
+      tile(undefined, {
+        chat: { id: 'c-ssh-custom', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        flat: true,
+        environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
+        sshTileTemplate: '{user}@{host} {path}',
+      }),
+    )
+    const meta = screen
+      .getByTestId(testIdFor.chatRow('c-ssh-custom'))
+      .querySelector('.nk-session-meta')
+    expect(meta?.textContent).toBe('tomek@laptop /home/tomek')
+    expect(meta?.querySelector('.nk-session-env-badge')).toBeNull()
+
+    rerender(
+      tile(undefined, {
+        chat: { id: 'c-wsl-custom', projectId: 'p1', name: '[WSL]' },
+        label: 'Terminal',
+        folderName: 'repo',
+        flat: true,
+        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
+        sshTileTemplate: '{user}@{host} {path}',
+      }),
+    )
+    const wslMeta = screen
+      .getByTestId(testIdFor.chatRow('c-wsl-custom'))
+      .querySelector('.nk-session-meta')
+    expect(wslMeta?.textContent).toBe('repoWSL')
+
+    rerender(
+      tile(undefined, {
+        chat: { id: 'c-local-custom', projectId: 'p1', name: 'Custom' },
+        label: 'Custom',
+        folderName: 'NeKode',
+        flat: true,
+        environment: projectEnvironment('F:/projects/NeKode'),
+        sshTileTemplate: '{user}@{host} {path}',
+      }),
+    )
+    const localMeta = screen
+      .getByTestId(testIdFor.chatRow('c-local-custom'))
+      .querySelector('.nk-session-meta')
+    expect(localMeta?.textContent).toBe('NeKode')
+  })
+
   it('keeps an explicit Linux shell label alongside the WSL environment badge', () => {
     render(
       tile(undefined, {

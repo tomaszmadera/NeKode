@@ -23,6 +23,12 @@ import {
   parseAttentionSettings,
 } from '../lib/attention-settings'
 import {
+  DEFAULT_SSH_TILE_TEMPLATE,
+  invalidStoredSshTileTemplate,
+  resolveSshTileTemplate,
+  validateSshTileTemplate,
+} from '../lib/ssh-tile-template'
+import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
   parseTerminalFontFamilies,
@@ -91,6 +97,10 @@ interface SettingsState {
   showProjectIcons: boolean
   /** Attention alert settings (attention-alert-settings spec): all four default on. */
   attentionSettings: AttentionSettings
+  /** Effective SSH session tile second line (spec ssh-session-tile-format). */
+  sshTileTemplate: string
+  /** Visible warning when the stored SSH tile template is invalid and the default is used. */
+  sshTileTemplateError: string | null
 }
 
 interface SettingsActions {
@@ -117,6 +127,9 @@ interface SettingsActions {
   setProjectNamesUppercase: (next: boolean) => void
   setShowProjectIcons: (next: boolean) => void
   setAttentionSetting: (key: keyof AttentionSettings, next: boolean) => void
+  /** Returns a validation message and writes nothing, or null after saving. */
+  setSshTileTemplate: (next: string) => string | null
+  resetSshTileTemplate: () => void
   /** Loads the app_state settings once; the returned function drops late results. */
   hydrate: () => () => void
 }
@@ -145,6 +158,8 @@ function readLocalSettings(): Omit<
   | 'projectNamesUppercase'
   | 'showProjectIcons'
   | 'attentionSettings'
+  | 'sshTileTemplate'
+  | 'sshTileTemplateError'
 > {
   let mascotVisible = true
   let mascotError: string | null = null
@@ -304,6 +319,8 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     projectNamesUppercase: true,
     showProjectIcons: true,
     attentionSettings: DEFAULT_ATTENTION_SETTINGS,
+    sshTileTemplate: DEFAULT_SSH_TILE_TEMPLATE,
+    sshTileTemplateError: null,
 
     setTheme: (theme) => {
       try {
@@ -490,6 +507,35 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
       set((state) => ({ attentionSettings: { ...state.attentionSettings, [key]: next } }))
       save(ATTENTION_SETTING_KEYS[key], next, 'Failed to save the setting.')
     },
+    setSshTileTemplate: (next) => {
+      const checked = validateSshTileTemplate(next)
+      if (!checked.ok) return checked.message
+      const previous = get().sshTileTemplate
+      const accept = (value: string, error: string | null): void =>
+        set({ sshTileTemplate: value, sshTileTemplateError: error })
+      accept(checked.value, null)
+      saveInstructionText(
+        APP_STATE_KEY.sshSessionTileTemplate,
+        checked.value,
+        previous,
+        accept,
+        'Failed to save the SSH tile format.',
+      )
+      return null
+    },
+    resetSshTileTemplate: () => {
+      const previous = get().sshTileTemplate
+      const accept = (value: string, error: string | null): void =>
+        set({ sshTileTemplate: value, sshTileTemplateError: error })
+      accept(DEFAULT_SSH_TILE_TEMPLATE, null)
+      saveInstructionText(
+        APP_STATE_KEY.sshSessionTileTemplate,
+        '',
+        previous,
+        accept,
+        'Failed to save the SSH tile format.',
+      )
+    },
 
     hydrate: () => {
       let alive = true
@@ -567,6 +613,16 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
           if (alive && !showProjectIconsTouched) set({ showProjectIcons: value !== '0' })
         })
         .catch(() => undefined)
+      void app.state
+        .get(APP_STATE_KEY.sshSessionTileTemplate)
+        .then((value) => {
+          if (!alive) return
+          set({
+            sshTileTemplate: resolveSshTileTemplate(value),
+            sshTileTemplateError: invalidStoredSshTileTemplate(value),
+          })
+        })
+        .catch(loadFailed)
       // The four attention off-switches ('0' = off, missing or anything else
       // = on). A failed read keeps the defaults (all on).
       const keys = ATTENTION_SETTING_KEYS

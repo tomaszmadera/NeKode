@@ -1,0 +1,112 @@
+import { parseSshTarget, type SshTarget } from '@shared/ssh-target'
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_SSH_TILE_TEMPLATE,
+  invalidStoredSshTileTemplate,
+  renderSshTileTemplate,
+  resolveSshTileTemplate,
+  SSH_TILE_PLACEHOLDERS,
+  validateSshTileTemplate,
+} from './ssh-tile-template'
+
+function target(location: string): SshTarget {
+  const parsed = parseSshTarget(location)
+  if (parsed === null) throw new Error(`unparsable ${location}`)
+  return parsed
+}
+
+const tomek = target('ssh://tomek@laptop/home/tomek')
+
+describe('validateSshTileTemplate', () => {
+  it('accepts the default and every placeholder, trimming the value', () => {
+    expect(validateSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE)).toEqual({
+      ok: true,
+      value: DEFAULT_SSH_TILE_TEMPLATE,
+    })
+    const all = SSH_TILE_PLACEHOLDERS.map((p) => `{${p.name}}`).join(' ')
+    expect(validateSshTileTemplate(`  ${all}  `)).toEqual({ ok: true, value: all })
+  })
+
+  it('rejects an unknown placeholder and names it', () => {
+    const result = validateSshTileTemplate('{hostname}')
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.message).toContain('Unknown placeholder {hostname}')
+  })
+
+  it('rejects placeholders in another case', () => {
+    expect(validateSshTileTemplate('{Host}').ok).toBe(false)
+  })
+
+  it.each(['{host', 'host}', '{{host}}', '{}'])('rejects an unpaired or empty brace in %s', (t) => {
+    expect(validateSshTileTemplate(t).ok).toBe(false)
+  })
+
+  it('rejects a newline and more than 200 characters', () => {
+    expect(validateSshTileTemplate('{host}\n{path}').ok).toBe(false)
+    expect(validateSshTileTemplate('{host}\r').ok).toBe(false)
+    expect(validateSshTileTemplate('x'.repeat(200)).ok).toBe(true)
+    expect(validateSshTileTemplate('x'.repeat(201)).ok).toBe(false)
+  })
+})
+
+describe('resolveSshTileTemplate', () => {
+  it('uses the default for missing, blank and invalid stored values', () => {
+    expect(resolveSshTileTemplate(null)).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(resolveSshTileTemplate('   ')).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(resolveSshTileTemplate('{nope}')).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+    expect(resolveSshTileTemplate('{host}')).toBe('{host}')
+  })
+
+  it('warns only for an invalid non-blank stored value', () => {
+    expect(invalidStoredSshTileTemplate(null)).toBeNull()
+    expect(invalidStoredSshTileTemplate('')).toBeNull()
+    expect(invalidStoredSshTileTemplate('{host}')).toBeNull()
+    expect(invalidStoredSshTileTemplate('{nope}')).toContain('The default is used')
+  })
+})
+
+describe('renderSshTileTemplate', () => {
+  it('renders the default as destination:folder followed by the badge', () => {
+    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek)).toEqual([
+      { kind: 'text', text: 'tomek@laptop:tomek ' },
+      { kind: 'badge' },
+    ])
+  })
+
+  it('renders every placeholder value', () => {
+    const t = target('ssh://dev@box:2222/srv/app')
+    expect(renderSshTileTemplate('{user}|{host}|{port}|{destination}|{folder}|{path}', t)).toEqual([
+      { kind: 'text', text: 'dev|box|2222|dev@box|app|/srv/app' },
+    ])
+  })
+
+  it('shows port 22 and omits the user from destination when absent', () => {
+    const t = target('ssh://laptop/home/tomek')
+    expect(renderSshTileTemplate('{destination} {port} {user}@{host}', t)).toEqual([
+      { kind: 'text', text: 'laptop 22 @laptop' },
+    ])
+  })
+
+  it('brackets an IPv6 host', () => {
+    const t = target('ssh://root@[::1]/srv')
+    expect(renderSshTileTemplate('{host} {destination}', t)).toEqual([
+      { kind: 'text', text: '[::1] root@[::1]' },
+    ])
+  })
+
+  it('places badges anywhere, repeated or absent, and trims the outer whitespace', () => {
+    expect(renderSshTileTemplate('{badge} {host} {badge}', tomek)).toEqual([
+      { kind: 'badge' },
+      { kind: 'text', text: ' laptop ' },
+      { kind: 'badge' },
+    ])
+    expect(renderSshTileTemplate('{user}@{host} {path}', tomek)).toEqual([
+      { kind: 'text', text: 'tomek@laptop /home/tomek' },
+    ])
+  })
+
+  it('returns no segments for a line that renders to whitespace', () => {
+    const t = target('ssh://laptop/home/tomek')
+    expect(renderSshTileTemplate(' {user} ', t)).toEqual([])
+  })
+})
