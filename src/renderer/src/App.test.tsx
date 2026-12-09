@@ -3277,7 +3277,7 @@ describe('project and chat data flow', () => {
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(await screen.findByTestId(testIdFor.chatRow('p1-chat')))
     await waitFor(() =>
-      expect(screen.getByTestId(TEST_ID.taskProgressButton).textContent).toContain('Plan'),
+      expect(screen.getByTestId(TEST_ID.taskProgressButton).textContent).toBe('1/2'),
     )
     expect(screen.getByTestId(testIdFor.chatTaskProgress('p1-chat')).textContent).toBe('1/2')
 
@@ -3286,7 +3286,7 @@ describe('project and chat data flow', () => {
     act(() => changed(progressSnapshot('p1', 'build')))
     expect(screen.getByTestId(testIdFor.chatTaskProgress('p1-chat')).textContent).toBe('2/2')
     expect(screen.getByTestId(testIdFor.chatTaskProgress('p2-chat')).textContent).toBe('1/2')
-    expect(screen.getByTestId(TEST_ID.taskProgressButton).textContent).toContain('Build')
+    expect(screen.getByTestId(TEST_ID.taskProgressButton).textContent).toBe('2/2')
 
     act(() =>
       changed({

@@ -67,7 +67,7 @@ describe('TaskProgressButton', () => {
     expect(button).toBeTruthy()
     expect(button.getAttribute('aria-label')).toBe('Step progress: step 5 of 8, Fixes, fix 3')
     expect(button.getAttribute('title')).toBe('Step progress: step 5 of 8, Fixes, fix 3')
-    expect(screen.getByText('Fixes · fix:3')).toBeTruthy()
+    expect(button.textContent).toBe('5/8 · fix:3')
   })
 
   it('renders dynamic step pill indicators with correct done, current and pending counts', () => {

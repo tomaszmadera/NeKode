@@ -78,7 +78,7 @@ export function sessionTaskProgress(
     stepNames: steps.map((step) => step.label),
     fix,
     review: task.reviews || undefined,
-    label: `${stepName}${fix ? ` · fix:${fix}` : ''}`,
+    label: `${step}/${steps.length}${fix ? ` · fix:${fix}` : ''}`,
     ariaLabel: stale ? `Out of date: ${staleReason}. ${description}` : description,
     stale,
     staleReason,

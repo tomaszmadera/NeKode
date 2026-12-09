@@ -125,7 +125,7 @@ describe('normalized session task progress', () => {
       step: 1,
       totalSteps: 3,
       stepName: 'Fixes',
-      label: 'Fixes · fix:3',
+      label: '1/3 · fix:3',
       fix: 3,
       review: 2,
       ariaLabel: 'Step progress: step 1 of 3, Fixes, fix 3',

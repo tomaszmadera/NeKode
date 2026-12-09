@@ -28,7 +28,7 @@ export function TaskProgressButton({
   const ariaLabel =
     task.ariaLabel ??
     `Step progress: step ${task.step} of ${total}, ${stepName}${fix ? `, fix ${fix}` : ''}`
-  const progressLabel = task.label ?? `${stepName}${fix ? ` · fix:${fix}` : ''}`
+  const progressLabel = task.label ?? `${task.step}/${total}${fix ? ` · fix:${fix}` : ''}`
 
   const steps = Array.from({ length: total }, (_, i) => ({
     label: `${i + 1}. ${stepNames[i] ?? `Step ${i + 1}`}`,
