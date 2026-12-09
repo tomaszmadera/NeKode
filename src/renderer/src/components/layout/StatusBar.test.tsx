@@ -288,6 +288,30 @@ describe('status bar — git forms (UX-UI §16)', () => {
     rerender(<StatusBar app={app} project={projectA} refreshTrigger={2} />)
     await waitFor(() => expect(app.git.getStatus).toHaveBeenCalledTimes(2))
   })
+
+  it('coalesces file refreshes during a Git read into one follow-up read', async () => {
+    app = createAppApiStub()
+    let release: (status: GitStatus) => void = () => undefined
+    const pending = new Promise<GitStatus>((resolve) => {
+      release = resolve
+    })
+    vi.mocked(app.git.getStatus)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({
+        branch: 'main',
+        dirty: true,
+        worktree: worktree({ modified: 2 }),
+      })
+
+    const { rerender } = render(<StatusBar app={app} project={projectA} refreshTrigger={0} />)
+    rerender(<StatusBar app={app} project={projectA} refreshTrigger={1} />)
+    rerender(<StatusBar app={app} project={projectA} refreshTrigger={2} />)
+    expect(app.git.getStatus).toHaveBeenCalledTimes(1)
+
+    release({ branch: 'main', dirty: false, worktree: worktree({}) })
+    await screen.findByText('● 2 changes')
+    expect(app.git.getStatus).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('status bar — quick theme switcher', () => {

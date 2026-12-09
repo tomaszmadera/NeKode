@@ -114,13 +114,14 @@ export function StatusBar({
 }: StatusBarProps): React.JSX.Element {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
   const [gitRefreshing, setGitRefreshing] = useState(false)
-  const manualGitRefresh = useRef<(() => void) | null>(null)
+  const requestGitRefresh = useRef<((source: 'manual' | 'external') => void) | null>(null)
 
   const projectId = project?.id ?? null
   const refreshIntervalMs =
     project === null
       ? STATUS_BAR_GIT_REMOTE_REFRESH_INTERVAL_MS
       : gitRefreshIntervalMs(project.path)
+  const previousRefresh = useRef({ projectId, refreshTrigger })
 
   useEffect(() => {
     if (projectId === null) {
@@ -128,17 +129,18 @@ export function StatusBar({
       return
     }
     let cancelled = false
-    // At most one git:getStatus per effect run: a poll, focus or click that
-    // arrives while a read is pending is dropped, so a slow repository never
-    // stacks reads.
     let inFlight = false
-    void refreshTrigger
+    let externalRefreshPending = false
 
-    const fetchStatus = (manual: boolean) => {
-      if (manual) {
+    const fetchStatus = (source: 'automatic' | 'manual' | 'external' = 'automatic') => {
+      if (source === 'manual') {
         setGitRefreshing(true)
       }
       if (inFlight) {
+        // A file refresh needs a fresh read even if the current read predates it.
+        if (source === 'external') {
+          externalRefreshPending = true
+        }
         return
       }
       inFlight = true
@@ -156,35 +158,48 @@ export function StatusBar({
           }
         })
         .finally(() => {
+          if (cancelled) {
+            return
+          }
           inFlight = false
-          if (!cancelled) {
-            setGitRefreshing(false)
+          setGitRefreshing(false)
+          if (externalRefreshPending) {
+            externalRefreshPending = false
+            fetchStatus()
           }
         })
     }
 
-    fetchStatus(false)
-    manualGitRefresh.current = () => fetchStatus(true)
+    requestGitRefresh.current = fetchStatus
+    fetchStatus()
 
     const onFocus = () => {
-      fetchStatus(false)
+      fetchStatus()
     }
     window.addEventListener('focus', onFocus)
 
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        fetchStatus(false)
+        fetchStatus()
       }
     }, refreshIntervalMs)
 
     return () => {
       cancelled = true
-      manualGitRefresh.current = null
+      requestGitRefresh.current = null
       setGitRefreshing(false)
       window.removeEventListener('focus', onFocus)
       clearInterval(interval)
     }
-  }, [app, projectId, refreshTrigger, refreshIntervalMs])
+  }, [app, projectId, refreshIntervalMs])
+
+  useEffect(() => {
+    const previous = previousRefresh.current
+    previousRefresh.current = { projectId, refreshTrigger }
+    if (previous.projectId === projectId && !Object.is(previous.refreshTrigger, refreshTrigger)) {
+      requestGitRefresh.current?.('external')
+    }
+  }, [projectId, refreshTrigger])
 
   const labels = runtimeLabels(project?.runtimeLabel ?? null)
   const visibleLabels = labels.slice(0, MAX_RUNTIME_BADGES)
@@ -236,7 +251,7 @@ export function StatusBar({
           <GitSection
             status={gitStatus}
             refreshing={gitRefreshing}
-            onRefresh={() => manualGitRefresh.current?.()}
+            onRefresh={() => requestGitRefresh.current?.('manual')}
           />
         </>
       ) : null}
