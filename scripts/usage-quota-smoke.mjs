@@ -445,10 +445,14 @@ process.stdin.on('end', () => process.exit(0))
     'window.app.usage.read().then(s=>s.connections[0]?.error?.code==="config")',
   )
   await evaluate('window.app.plugins.setEnabled("fixture-hub", true)')
-  // The visible app polls on its own; a scheduled `read` keeps the fixture observation times.
-  await waitFor(
-    'window.app.usage.read().then(s=>s.connections[0]?.subscription?.metrics.length===4)',
-    15000,
+  // P5 keeps the normal 60 s cadence after the disabled read. Allow one interval plus startup slack.
+  assert.equal(
+    await waitFor(
+      'window.app.usage.read().then(s=>s.connections[0]?.subscription?.metrics.length===4)',
+      75000,
+    ),
+    true,
+    'the enabled fixture plugin is collected on the next scheduled read',
   )
   report.initialRead = await evaluate(
     'window.app.usage.read().then(s=>s.connections[0]?.subscription?.subscriptions)',
