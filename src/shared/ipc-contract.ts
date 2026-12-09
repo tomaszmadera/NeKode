@@ -1,4 +1,10 @@
-import type { ActionControl, ActionExecution, ActionInput } from './contracts/actions-contract'
+import type {
+  ActionControl,
+  ActionExecution,
+  ActionInput,
+  ActionList,
+  ActionsChangedEvent,
+} from './contracts/actions-contract'
 import type {
   AgentProfilePut,
   AgentProfilesDocument,
@@ -195,6 +201,11 @@ export const IPC_CHANNEL = {
   actionsDelete: 'actions:delete',
   actionsExecute: 'actions:execute',
   actionsStatus: 'actions:status',
+  actionsTrust: 'actions:trust',
+  actionsMoveToFile: 'actions:moveToFile',
+  actionsCreateFile: 'actions:createFile',
+  /** Push event: a project's `.nekode/actions.json` changed (project-actions-file Behaviour 18). */
+  actionsChanged: 'actions:changed',
   resumeSourcesList: 'resumeSources:list',
   resumeSourcesPut: 'resumeSources:put',
   resumeSourcesDuplicate: 'resumeSources:duplicate',
@@ -462,12 +473,48 @@ export interface AppApi {
     openInWindow(projectId: string, relativePath: string): Promise<void>
   }
   actions: {
-    list(): Promise<ActionControl[]>
-    create(input: ActionInput): Promise<ActionControl>
-    update(id: string, input: ActionInput): Promise<ActionControl>
-    delete(id: string): Promise<void>
+    /**
+     * Database actions plus the actions of every local or WSL project's
+     * `.nekode/actions.json`, with one file status per such project
+     * (project-actions-file spec Behaviour 4-5).
+     */
+    list(): Promise<ActionList>
+    /**
+     * A project action of a project whose `.nekode/actions.json` exists is
+     * written into the file; `fileRevision` is the file revision last listed
+     * (omitted when no file was listed). A different current state rejects
+     * with `conflict` and changes nothing (project-actions-file spec
+     * Behaviour 2, 16).
+     */
+    create(input: ActionInput, fileRevision?: number): Promise<ActionControl>
+    /** A file action needs `fileRevision`; it keeps its project and scope. */
+    update(id: string, input: ActionInput, fileRevision?: number): Promise<ActionControl>
+    /** A file action needs `fileRevision`. */
+    delete(id: string, fileRevision?: number): Promise<void>
+    /**
+     * An untrusted file action rejects with `validation` and detail
+     * `ACTION_UNTRUSTED`; the error `data` is the trust prompt.
+     */
     execute(id: string, projectId: string | null, confirmed: boolean): Promise<ActionExecution>
     status(id: string): Promise<ActionExecution>
+    /**
+     * Stores trust for a file action when `digest` is the digest of its
+     * current executable fields; otherwise `conflict` (spec Behaviour 11-12).
+     */
+    trust(id: string, digest: string): Promise<void>
+    /**
+     * Moves every database action of a local or WSL project into its
+     * `.nekode/actions.json`, all or nothing (spec Behaviour 14). SSH:
+     * `unsupported`.
+     */
+    moveToFile(projectId: string): Promise<void>
+    /**
+     * Creates an empty `.nekode/actions.json`; an existing file rejects with
+     * `conflict` (spec Behaviour 15). SSH: `unsupported`.
+     */
+    createFile(projectId: string): Promise<void>
+    /** `actions:changed` events; returns the unsubscribe function. */
+    onChanged(callback: (event: ActionsChangedEvent) => void): Unsubscribe
   }
   resumeSources: {
     list(): Promise<ResumeSourceLibrary>

@@ -1,5 +1,23 @@
 import { z } from 'zod'
-import { exactObject, nonBlankSchema, safePathSchema } from './schema-rules'
+import { exactObject, nonBlankSchema } from './schema-rules'
+
+/**
+ * Working directory of an action input: no NUL, no URL and no `..` segment. The
+ * target decides the rest in main (project-actions-file spec Business
+ * rules): a database action needs an absolute path, a file action also
+ * accepts a relative path inside the project.
+ */
+const actionCwdSchema = z
+  .string({ error: 'must be a string' })
+  .refine((path) => path.length > 0, { error: 'must not be empty' })
+  .refine((path) => !path.includes('\u0000'), { error: 'must not contain NUL characters' })
+  // An SSH or other URL location is never a local working directory.
+  .refine((path) => !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(path), {
+    error: 'must be an absolute path or a path relative to the project',
+  })
+  .refine((path) => !path.split(/[\\/]+/).includes('..'), {
+    error: 'must not contain ".." segments',
+  })
 
 /** `actions:create` / `actions:update` body; exact key set. */
 export const actionInputSchema = exactObject(
@@ -18,7 +36,7 @@ export const actionInputSchema = exactObject(
       .refine((value) => value.trim().length <= 60, { error: 'must be at most 60 characters' })
       .nullable(),
     command: nonBlankSchema,
-    cwd: safePathSchema.nullable(),
+    cwd: actionCwdSchema.nullable(),
     runMode: z.enum(
       ['background', 'new-terminal', 'bottom-terminal', 'current-terminal', 'modal'],
       { error: 'is invalid' },

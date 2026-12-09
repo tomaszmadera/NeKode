@@ -323,6 +323,23 @@ export const MIGRATIONS: readonly Migration[] = [
       `)
     },
   },
+  {
+    // Project actions file (NEKODE-227): per-action trust for actions read
+    // from `.nekode/actions.json`, keyed by the file action id and the digest
+    // of its executable fields. The actions table does not change.
+    version: 13,
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE action_trust (
+          project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+          action_id TEXT NOT NULL,
+          digest TEXT NOT NULL,
+          trusted_at TEXT NOT NULL,
+          PRIMARY KEY (project_id, action_id)
+        );
+      `)
+    },
+  },
 ]
 
 export function assertValidMigrations(migrations: readonly Migration[]): void {

@@ -1,27 +1,52 @@
-import type { ActionControl } from '@shared/ipc-contract'
+import type { ActionControl, ActionFileStatus, ActionList } from '@shared/ipc-contract'
 import { projectColorKey } from '@shared/ipc-contract'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { errorMessage } from '../../lib/app-error-message'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import type { AppApi, SetNotice } from './useWorkspaceRuntime'
 
-/** The configured actions shown in the action row and Project Settings. */
+/**
+ * The configured actions shown in the action row and Project Settings, and
+ * the status of each project's `.nekode/actions.json`. The list is read again
+ * on every `actions:changed` (project-actions-file spec Behaviour 18).
+ */
 export function useActionsList(app: AppApi, setNotice: SetNotice) {
   const [actions, setActions] = useState<ActionControl[]>([])
+  const [actionFiles, setActionFiles] = useState<ActionFileStatus[]>([])
+
+  // Overlapping lists finish in any order; only the latest started one applies.
+  const listCall = useRef(0)
 
   const refreshActions = useCallback(async (): Promise<void> => {
-    setActions(await app.actions.list())
+    listCall.current += 1
+    const call = listCall.current
+    let list: ActionList
+    try {
+      list = await app.actions.list()
+    } catch (error) {
+      // A newer call reports its own result; a superseded failure is not shown.
+      if (call === listCall.current) throw error
+      return
+    }
+    if (call !== listCall.current) return
+    setActions(list.actions)
+    setActionFiles(list.files)
   }, [app])
 
   useEffect(() => {
-    void refreshActions().catch((error: unknown) => {
-      setNotice(errorMessage(error, 'Failed to load actions.'))
-    })
-  }, [refreshActions, setNotice])
+    const reload = (): void => {
+      void refreshActions().catch((error: unknown) => {
+        setNotice(errorMessage(error, 'Failed to load actions.'))
+      })
+    }
+    const unsubscribe = app.actions.onChanged(reload)
+    reload()
+    return unsubscribe
+  }, [app, refreshActions, setNotice])
 
-  return { actions, refreshActions }
+  return { actions, actionFiles, refreshActions }
 }
 
 // Global `Show usage quota` switch (spec rule 1), off until main reports it

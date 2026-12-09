@@ -2,7 +2,13 @@ import {
   DEFAULT_CONTINUE_INSTRUCTION,
   DEFAULT_HANDOFF_INSTRUCTION,
 } from '@shared/contracts/action-instructions-contract'
-import type { ActionControl, AppApi, ChatInfo, TaskProgressSnapshot } from '@shared/ipc-contract'
+import type {
+  ActionControl,
+  AppApi,
+  ChatInfo,
+  DatabaseActionControl,
+  TaskProgressSnapshot,
+} from '@shared/ipc-contract'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -30,6 +36,7 @@ function makeAppMock(): AppApi {
 
 const customAction: ActionControl = {
   id: 'action-1',
+  source: 'database',
   scope: 'global',
   projectId: null,
   title: 'Start',
@@ -1028,10 +1035,11 @@ describe('action groups', () => {
     title: string,
     group: string | null,
     sortOrder: number,
-    extra: Partial<ActionControl> = {},
-  ): ActionControl {
+    extra: Partial<DatabaseActionControl> = {},
+  ): DatabaseActionControl {
     return {
       id,
+      source: 'database',
       scope: 'global',
       projectId: null,
       title,
@@ -1306,5 +1314,166 @@ describe('action groups', () => {
       expect(app.terminals.write).toHaveBeenCalledWith('c1', '\r')
     })
     expect(app.terminals.write).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('file actions and the trust dialog', () => {
+  const fileAction: ActionControl = {
+    id: 'file:p1:dev',
+    source: 'file',
+    scope: 'project',
+    projectId: 'p1',
+    title: 'Dev server',
+    icon: null,
+    group: null,
+    command: 'pnpm dev',
+    cwd: 'web',
+    runMode: 'bottom-terminal',
+    confirm: true,
+    sortOrder: 0,
+    fileRevision: 1,
+    trusted: false,
+  }
+  const prompt = {
+    digest: 'digest-1',
+    title: 'Dev server',
+    command: 'pnpm dev',
+    cwd: '/repo/web',
+    runMode: 'bottom-terminal',
+  }
+  const untrusted = {
+    nekodeAppError: true,
+    code: 'validation',
+    message: 'Confirm this action from .nekode/actions.json before it runs.',
+    detail: 'ACTION_UNTRUSTED',
+    data: prompt,
+  }
+
+  function fileApp(): AppApi {
+    const app = makeAppMock()
+    Object.assign(app.actions, { trust: vi.fn().mockResolvedValue(undefined) })
+    return app
+  }
+
+  function bar(
+    app: AppApi,
+    props: Partial<React.ComponentProps<typeof ActionBar>> = {},
+  ): React.JSX.Element {
+    return (
+      <ActionBar
+        app={app}
+        actions={[fileAction]}
+        projectId="p1"
+        activeChatId="c1"
+        chatIsLive={true}
+        onNewTerminal={vi.fn()}
+        onBottomTerminal={vi.fn()}
+        onPromptCommand={vi.fn()}
+        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+        onResume={vi.fn()}
+        onError={vi.fn()}
+        markdownView={null}
+        isKanban={false}
+        {...props}
+      />
+    )
+  }
+
+  it('shows the trust dialog instead of the confirmation and runs nothing on Cancel', async () => {
+    const app = fileApp()
+    vi.mocked(app.actions.execute).mockRejectedValue(untrusted)
+    const onError = vi.fn()
+    render(bar(app, { onError }))
+
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('file:p1:dev')))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Run Dev server?' })
+    expect(app.actions.execute).toHaveBeenCalledExactlyOnceWith('file:p1:dev', 'p1', false)
+    expect(
+      within(dialog).getByText(/comes from \.nekode\/actions\.json in the repository/),
+    ).toBeTruthy()
+    expect(within(dialog).getByText('pnpm dev')).toBeTruthy()
+    expect(within(dialog).getByText('/repo/web')).toBeTruthy()
+    expect(within(dialog).getByText('Bottom terminal')).toBeTruthy()
+    expect(onError).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(app.actions.trust).not.toHaveBeenCalled()
+    expect(app.actions.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('trusts the digest shown, reloads the list and runs once on Run', async () => {
+    const app = fileApp()
+    vi.mocked(app.actions.execute).mockRejectedValueOnce(untrusted).mockResolvedValue({
+      status: 'success',
+      exitCode: null,
+      completedAt: null,
+      error: null,
+      bottomTabId: 'bottom:p1:t',
+      terminalCommand: 'pnpm dev',
+      terminalCwd: '/repo/web',
+    })
+    const onReloadActions = vi.fn()
+    const onBottomTerminal = vi.fn()
+    render(bar(app, { onReloadActions, onBottomTerminal }))
+
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('file:p1:dev')))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
+
+    await waitFor(() => expect(onBottomTerminal).toHaveBeenCalledTimes(1))
+    expect(app.actions.trust).toHaveBeenCalledExactlyOnceWith('file:p1:dev', 'digest-1')
+    expect(app.actions.execute).toHaveBeenLastCalledWith('file:p1:dev', 'p1', true)
+    expect(app.actions.execute).toHaveBeenCalledTimes(2)
+    expect(onReloadActions).toHaveBeenCalled()
+  })
+
+  it('reports a trust conflict, reloads the list and runs nothing', async () => {
+    const app = fileApp()
+    vi.mocked(app.actions.execute).mockRejectedValue(untrusted)
+    vi.mocked(app.actions.trust).mockRejectedValue({
+      nekodeAppError: true,
+      code: 'conflict',
+      message: 'The action file changed. Reload and try again.',
+    })
+    const onError = vi.fn()
+    const onReloadActions = vi.fn()
+    render(bar(app, { onError, onReloadActions }))
+
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('file:p1:dev')))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('The action file changed. Reload and try again.'),
+    )
+    expect(onReloadActions).toHaveBeenCalled()
+    expect(app.actions.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the ordinary confirmation for a trusted file action', () => {
+    const app = fileApp()
+    render(bar(app, { actions: [{ ...fileAction, trusted: true }] }))
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('file:p1:dev')))
+    expect(screen.getByRole('dialog', { name: 'Run Dev server?' })).toBeTruthy()
+    expect(app.actions.execute).not.toHaveBeenCalled()
+  })
+
+  it('shows the error of the active project file next to the actions', () => {
+    render(
+      bar(fileApp(), {
+        actions: [],
+        fileStatus: {
+          projectId: 'p1',
+          state: 'error',
+          revision: null,
+          message:
+            'The action file .nekode/actions.json is not valid: revision must be a positive integer.',
+        },
+      }),
+    )
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The action file .nekode/actions.json is not valid: revision must be a positive integer.',
+    )
   })
 })

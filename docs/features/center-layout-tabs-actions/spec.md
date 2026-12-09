@@ -16,6 +16,7 @@ Restructure the center column and the window bottom of NeKode per the user's lay
 - `docs/UX-UI.md` §5 (global layout — to be revised), §7–§8 (action bar and interaction — placement revised), §14–§16 (context header content and presentation — moves to the status bar), §49 (action configuration), §50 (project file navigation), §65 (responsive context display), §68–§69 (layout examples — to be revised).
 - Navigation and file-preview behavior inherited from `docs/features/project-files-view/spec.md` (where not superseded by the tab model here).
 - Action grouping in the action row: `docs/features/action-groups/spec.md` extends Behaviour 9, 13, and 17 below.
+- Project actions stored in the repository file `.nekode/actions.json` (second storage, trust gate, live reload): `docs/features/project-actions-file/spec.md` extends the action model, persistence and execution rules below.
 
 ## Scope
 
@@ -68,7 +69,7 @@ Restructure the center column and the window bottom of NeKode per the user's lay
 ## Business rules
 
 - Terminal bytes from these buttons go through the existing typed IPC (`terminals:write`). The renderer never touches the OS (SDD §6). Exact bytes: CR is 0x0D; `Stop` is 0x03. Handoff and Resume paste into the prompt when auto-send is off, so that click itself writes no PTY bytes.
-- Action execution is explicit user-triggered trusted local automation (SDD §52): no auto-run on open, no scheduled runs, no repository-supplied configuration in this version.
+- Action execution is explicit user-triggered trusted local automation (SDD §52): no auto-run on open, no scheduled runs. Repository-supplied project actions (`.nekode/actions.json`) are specified in `docs/features/project-actions-file/spec.md` and never run before the user confirms their command.
 - Actions persist in the SQLite `actions` table (SDD §35 shape: id, project_id nullable for global scope, scope, title, icon, command, cwd, run_mode, confirm, sort_order) added via the existing migration mechanism.
 - `run_mode` accepts `background`, `new-terminal`, `bottom-terminal`, `current-terminal`, and `modal`. A forward migration adds `modal` and preserves existing action rows. `docs/features/bottom-auxiliary-terminal/spec.md` owns execution in `bottom-terminal` mode.
 - `current-terminal` delivery is renderer-side like `new-terminal` and `bottom-terminal`: the main process validates and reports success with the command, and the renderer writes the command plus one CR through `terminals:write` and the split-write submit helper. The working directory and project location checks do not apply to this mode: a global action needs no project, and a project-scoped action still requires its project to be active. The mode requires a live active chat terminal.

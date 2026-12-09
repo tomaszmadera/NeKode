@@ -44,12 +44,16 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
     appUpdate: createAppApiStub().appUpdate,
     dictation: createDictationApiStub(),
     actions: {
-      list: vi.fn().mockResolvedValue([]),
+      list: vi.fn().mockResolvedValue({ actions: [], files: [] }),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
       execute: vi.fn(),
       status: vi.fn(),
+      trust: vi.fn(),
+      moveToFile: vi.fn(),
+      createFile: vi.fn(),
+      onChanged: vi.fn(() => () => undefined),
     },
     projects: {
       wslDirectories: vi.fn(() => Promise.resolve([])),

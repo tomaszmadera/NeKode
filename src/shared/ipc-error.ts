@@ -65,6 +65,12 @@ export interface AppErrorPayload {
    * `LOCAL_TASK_FILE_MISSING` under `not_found`). Absent on most errors.
    */
   detail?: string
+  /**
+   * Optional string fields that belong to `detail`, for a refusal the
+   * renderer answers with its own UI (for example the trust dialog of
+   * `ACTION_UNTRUSTED`). Absent on most errors.
+   */
+  data?: Readonly<Record<string, string>>
 }
 
 export type NekodeAppError = AppErrorPayload
@@ -78,6 +84,7 @@ export class AppError extends Error {
   readonly kind: AppErrorKind
   readonly channel: string | undefined
   readonly detail: string | undefined
+  readonly data: Readonly<Record<string, string>> | undefined
 
   constructor(
     code: AppErrorCode,
@@ -85,6 +92,7 @@ export class AppError extends Error {
     channel?: string,
     kind?: AppErrorKind,
     detail?: string,
+    data?: Readonly<Record<string, string>>,
   ) {
     super(message)
     this.name = 'AppError'
@@ -92,6 +100,7 @@ export class AppError extends Error {
     this.kind = kind ?? code
     this.channel = channel
     this.detail = detail
+    this.data = data
   }
 
   toPayload(): AppErrorPayload {
@@ -102,6 +111,7 @@ export class AppError extends Error {
       message: this.message,
       channel: this.channel,
       ...(this.detail === undefined ? {} : { detail: this.detail }),
+      ...(this.data === undefined ? {} : { data: { ...this.data } }),
     }
   }
 }
@@ -113,6 +123,14 @@ export function serializeAppError(error: AppError): string {
 /** Keeps a string `detail`; drops anything else so the field stays absent. */
 function detailOf(value: unknown): { detail?: string } {
   return typeof value === 'string' ? { detail: value } : {}
+}
+
+/** Keeps `data` only as an object of string values; drops anything else. */
+function dataOf(value: unknown): { data?: Readonly<Record<string, string>> } {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const entries = Object.entries(value)
+  if (!entries.every(([, entry]) => typeof entry === 'string')) return {}
+  return { data: Object.fromEntries(entries) as Record<string, string> }
 }
 
 /** Normalizes legacy/alternative error codes to canonical names. */
@@ -151,6 +169,7 @@ export function parseAppErrorPayload(source: unknown): AppErrorPayload | null {
         message: candidate.message,
         channel: candidate.channel,
         ...detailOf(candidate.detail),
+        ...dataOf(candidate.data),
       }
     }
     return null
@@ -186,6 +205,7 @@ export function parseAppErrorPayload(source: unknown): AppErrorPayload | null {
           message: parsed.message,
           channel: parsed.channel,
           ...detailOf(parsed.detail),
+          ...dataOf(parsed.data),
         }
       }
     }
@@ -244,7 +264,7 @@ export function toTransportError(error: unknown, channel: string): Error {
   if (error instanceof AppError) {
     const withChannel =
       error.channel === undefined
-        ? new AppError(error.code, error.message, channel, error.kind, error.detail)
+        ? new AppError(error.code, error.message, channel, error.kind, error.detail, error.data)
         : error
     return new Error(serializeAppError(withChannel))
   }

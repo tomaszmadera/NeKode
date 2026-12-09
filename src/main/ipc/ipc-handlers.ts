@@ -1,6 +1,7 @@
 import type { DictationResult } from '@shared/contracts/dictation-contract'
 import type { PluginsChangedEvent } from '@shared/contracts/plugins-contract'
 import {
+  type ActionsChangedEvent,
   APP_STATE_KEY,
   IPC_CHANNEL,
   projectColorKey,
@@ -41,6 +42,8 @@ export interface RegisterHandlersOptions {
   broadcastResumeSources?: (event: ResumeSourcesChanged) => void
   /** plugins:changed fan-out to every trusted window (plugin-system Data/API). */
   broadcastPlugins?: (event: PluginsChangedEvent) => void
+  /** actions:changed fan-out to every trusted window (project-actions-file Behaviour 18). */
+  broadcastActions?: (event: ActionsChangedEvent) => void
   /** Main-owned window identity. No renderer window/key/path is accepted. */
   desktopWindow?: (event: IpcMainInvokeEvent) => string | null
   /**
@@ -68,6 +71,7 @@ export function registerAppIpcHandlers(
   services.taskProgress.onChanged((event) => options.broadcastTaskProgress?.(event))
   services.resumeSources.onChanged((event) => options.broadcastResumeSources?.(event))
   services.plugins.onChanged((event) => options.broadcastPlugins?.(event))
+  services.actions.onChanged((event) => options.broadcastActions?.(event))
 
   const validated = new Map<string, ValidatedChannel>()
   for (const entry of buildValidatedChannels(services)) {

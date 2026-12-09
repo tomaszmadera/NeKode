@@ -1,9 +1,13 @@
 import type { ModalTerminalSession } from '@shared/contracts/actions-contract'
-import type {
-  ActionControl,
-  ActionExecution,
-  AgentProfilesDocument,
-  AppApi,
+import {
+  ACTION_FILE_PATH,
+  type ActionControl,
+  type ActionExecution,
+  type ActionFileStatus,
+  type ActionTrustPrompt,
+  type AgentProfilesDocument,
+  type AppApi,
+  actionTrustPromptOf,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
@@ -25,10 +29,18 @@ import { useTaskProgressDisclosure } from '../task-progress/useTaskProgressPanel
 import { ActionContextMenu } from './ActionContextMenu'
 import { ActionGlyph } from './ActionGlyph'
 import { ActionGroupMenu } from './ActionGroupMenu'
+import { RUN_MODE_LABELS } from './run-mode-labels'
 
 interface ActionBarProps {
   app: AppApi
   actions: ActionControl[]
+  /**
+   * Status of the active project's `.nekode/actions.json`; an `error` is
+   * shown next to the project actions (project-actions-file spec Behaviour 6).
+   */
+  fileStatus?: ActionFileStatus | null
+  /** Reloads the action list, for example after a file action was trusted. */
+  onReloadActions?: () => void
   projectId: string | null
   activeChatId: string | null
   chatIsLive: boolean
@@ -136,6 +148,8 @@ function actionEntries(visible: ActionControl[]): ActionEntry[] {
 export function ActionBar({
   app,
   actions,
+  fileStatus = null,
+  onReloadActions,
   projectId,
   activeChatId,
   chatIsLive,
@@ -195,6 +209,15 @@ export function ActionBar({
     action: ActionControl
     projectId: string | null
     chatId: string | null
+  } | null>(null)
+  /**
+   * Trust dialog of a file action main refused as untrusted (spec Behaviour
+   * 11): the prompt main sent, for the project it was opened in.
+   */
+  const [trustRequest, setTrustRequest] = useState<{
+    action: ActionControl
+    projectId: string | null
+    prompt: ActionTrustPrompt
   } | null>(null)
   // A status read is stamped with the run epoch. execute() bumps it first, so
   // an earlier read (mount hydration included) cannot overwrite that run.
@@ -375,9 +398,23 @@ export function ActionBar({
   ) {
     setConfirmation(null)
   }
+  if (
+    trustRequest !== null &&
+    (trustRequest.projectId !== projectId ||
+      !visible.some((action) => action.id === trustRequest.action.id))
+  ) {
+    setTrustRequest(null)
+  }
 
   function requestExecution(action: ActionControl): void {
     if (executeLockRef.current.has(action.id)) return
+    // An untrusted file action goes straight to main, whose refusal opens the
+    // trust dialog; that dialog replaces the ordinary confirmation.
+    // `confirmed` stays false, so a stale list never skips a confirmation.
+    if (action.source === 'file' && !action.trusted) {
+      void execute(action, false)
+      return
+    }
     if (action.confirm) {
       setConfirmation({ action, projectId, chatId: activeChatId })
       return
@@ -385,7 +422,7 @@ export function ActionBar({
     void execute(action)
   }
 
-  async function execute(action: ActionControl): Promise<void> {
+  async function execute(action: ActionControl, confirmed = action.confirm): Promise<void> {
     if (executeLockRef.current.has(action.id)) return
     // The menu item unmounts before an auxiliary dialog can restore focus.
     if (action.runMode === 'modal') groupMenu?.trigger.focus()
@@ -394,7 +431,7 @@ export function ActionBar({
     const epoch = epochOf(runEpochRef.current, action.id) + 1
     runEpochRef.current[action.id] = epoch
     try {
-      const state = await app.actions.execute(action.id, projectId, action.confirm)
+      const state = await app.actions.execute(action.id, projectId, confirmed)
       if (!mountedRef.current || epochOf(runEpochRef.current, action.id) !== epoch) return
       setStates((previous) => ({ ...previous, [action.id]: state }))
       if (state.chat) onNewTerminal(state)
@@ -416,11 +453,34 @@ export function ActionBar({
       }
     } catch (error) {
       if (mountedRef.current && epochOf(runEpochRef.current, action.id) === epoch) {
-        onError(message(error))
+        const payload = parseAppErrorPayload(error)
+        const prompt = payload === null ? null : actionTrustPromptOf(payload)
+        if (prompt !== null) setTrustRequest({ action, projectId, prompt })
+        else onError(message(error))
       }
     } finally {
       executeLockRef.current.delete(action.id)
     }
+  }
+
+  /**
+   * `Run` in the trust dialog: trust exactly the digest shown, then run once
+   * (spec Behaviour 11). A changed file fails the trust with `conflict`, so
+   * nothing runs and the list reloads (Behaviour 12).
+   */
+  async function trustAndRun(action: ActionControl, prompt: ActionTrustPrompt): Promise<void> {
+    try {
+      await app.actions.trust(action.id, prompt.digest)
+    } catch (error) {
+      if (mountedRef.current) {
+        onError(message(error))
+        onReloadActions?.()
+      }
+      return
+    }
+    if (!mountedRef.current) return
+    onReloadActions?.()
+    await execute(action, true)
   }
 
   const renderAction = (action: ActionControl): React.JSX.Element => {
@@ -714,6 +774,16 @@ export function ActionBar({
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {projectTaskProgress ??
           (sessionTask ? <TaskProgressButton task={sessionTask} panel={taskPanel} /> : null)}
+        {fileStatus?.state === 'error' ? (
+          <span
+            role="alert"
+            title={fileStatus.message ?? undefined}
+            className="flex max-w-[320px] shrink items-center gap-1 truncate text-xs text-error"
+          >
+            <Icon.fail size={13} aria-hidden className="shrink-0" />
+            <span className="truncate">{fileStatus.message}</span>
+          </span>
+        ) : null}
         {entries.map(renderEntry)}
         {markdownView !== null ? (
           <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />
@@ -759,6 +829,37 @@ export function ActionBar({
                 void execute(confirmation.action)
               }}
             />,
+            document.body,
+          )
+        : null}
+      {trustRequest !== null
+        ? createPortal(
+            <ConfirmDialog
+              title={`Run ${trustRequest.prompt.title}?`}
+              body={`This action comes from ${ACTION_FILE_PATH} in the repository. Check the command before it runs.`}
+              confirmLabel="Run"
+              onCancel={() => setTrustRequest(null)}
+              onConfirm={() => {
+                const { action, prompt } = trustRequest
+                setTrustRequest(null)
+                void trustAndRun(action, prompt)
+              }}
+            >
+              <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+                <dt className="text-ink-muted">Command</dt>
+                <dd className="m-0 min-w-0">
+                  <code className="whitespace-pre-wrap break-all font-mono text-ink">
+                    {trustRequest.prompt.command}
+                  </code>
+                </dd>
+                <dt className="text-ink-muted">Working directory</dt>
+                <dd className="m-0 min-w-0 break-all font-mono text-ink">
+                  {trustRequest.prompt.cwd}
+                </dd>
+                <dt className="text-ink-muted">Run mode</dt>
+                <dd className="m-0 text-ink">{RUN_MODE_LABELS[trustRequest.prompt.runMode]}</dd>
+              </dl>
+            </ConfirmDialog>,
             document.body,
           )
         : null}

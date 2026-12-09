@@ -48,14 +48,19 @@ function fakeServices(): AppServices {
       postProcessingSetSettings: vi.fn(),
     },
     actions: {
-      list: vi.fn(() => []),
+      list: vi.fn(async () => ({ actions: [], files: [] })),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
       execute: vi.fn(),
       status: vi.fn(),
+      trust: vi.fn(),
+      moveToFile: vi.fn(),
+      createFile: vi.fn(),
       stopForProject: vi.fn(),
       stopAll: vi.fn(),
+      watchFiles: vi.fn(),
+      onChanged: vi.fn(() => () => undefined),
     },
     projects: {
       wslDirectories: vi.fn(() => []),
@@ -757,6 +762,27 @@ describe('ipc payload validation', () => {
     expect(() => channels.get('actions:create')?.parse([{ ...input, cwd: '../outside' }])).toThrow(
       ValidationError,
     )
+    // A relative cwd reaches main, which applies the target's rule
+    // (project-actions-file spec Business rules); an optional trailing file
+    // revision is a positive integer.
+    const relativeInput = { ...input, cwd: 'web' }
+    expect(channels.get('actions:create')?.parse([relativeInput, 3])).toEqual([relativeInput, 3])
+    expect(channels.get('actions:update')?.parse(['file:p1:dev', input, 3])).toEqual([
+      'file:p1:dev',
+      input,
+      3,
+    ])
+    expect(channels.get('actions:delete')?.parse(['file:p1:dev', 3])).toEqual(['file:p1:dev', 3])
+    expect(channels.get('actions:delete')?.parse(['a1'])).toEqual(['a1'])
+    for (const bad of [0, 1.5, '3', null]) {
+      expect(() => channels.get('actions:create')?.parse([input, bad])).toThrow(ValidationError)
+      expect(() => channels.get('actions:delete')?.parse(['a1', bad])).toThrow(ValidationError)
+    }
+    expect(() => channels.get('actions:delete')?.parse(['a1', 3, 4])).toThrow(ValidationError)
+    expect(channels.get('actions:moveToFile')?.parse(['p1'])).toEqual(['p1'])
+    expect(channels.get('actions:createFile')?.parse(['p1'])).toEqual(['p1'])
+    expect(() => channels.get('actions:moveToFile')?.parse([])).toThrow(ValidationError)
+    expect(() => channels.get('actions:createFile')?.parse([1])).toThrow(ValidationError)
     // The group is optional text: null and a name are valid, a non-string and
     // an over-long name are rejected (action-groups spec Data/API).
     const groupedInput = { ...input, group: 'Build tools' }
@@ -960,6 +986,7 @@ describe('ipc payload validation', () => {
       IPC_CHANNEL.taskProgressChanged,
       IPC_CHANNEL.resumeSourcesChanged,
       IPC_CHANNEL.pluginsChanged,
+      IPC_CHANNEL.actionsChanged,
     ])
     const expectedInvokeChannels = new Set(
       Object.values(IPC_CHANNEL).filter((channel) => !pushChannels.has(channel)),
@@ -997,9 +1024,10 @@ describe('ipc payload validation', () => {
     const cases: Array<[string, unknown[], string]> = [
       [
         'actions:create',
-        [{ ...action, cwd: 'relative' }],
-        'actions:create input.cwd must be an absolute path',
+        [{ ...action, cwd: 'web/../..' }],
+        'actions:create input.cwd must not contain ".." segments',
       ],
+      ['actions:create', [action, 0], 'actions:create fileRevision must be a positive integer'],
       [
         'actions:create',
         [{ ...action, sortOrder: 1.5 }],

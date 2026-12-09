@@ -71,6 +71,7 @@ import { useWorkspaceHydration } from './hooks/app/useWorkspaceHydration'
 import { type SetNotice, useWorkspaceRuntime } from './hooks/app/useWorkspaceRuntime'
 import { useDesktopDictation } from './hooks/useDesktopDictation'
 import { useDictation } from './hooks/useDictation'
+import { errorMessage } from './lib/app-error-message'
 import { installDictationHotkey } from './lib/dictation/hotkey'
 import { getProjectColor } from './lib/project-avatar'
 import { sessionTaskProgress } from './lib/task-progress'
@@ -188,7 +189,12 @@ function AppContent({
 
   const runtime = useWorkspaceRuntime(app, setNotice)
   const handleRenameChat = useChatRename(app, runtime.applyChatsUpdate)
-  const { actions, refreshActions } = useActionsList(app, setNotice)
+  const { actions, actionFiles, refreshActions } = useActionsList(app, setNotice)
+  const reloadActions = useCallback((): void => {
+    void refreshActions().catch((error: unknown) => {
+      setNotice(errorMessage(error, 'Failed to load actions.'))
+    })
+  }, [refreshActions, setNotice])
   const kanban = useKanbanHome(runtime)
   const taskProgress = useTaskProgressObservation(app, setNotice)
   useEffect(() => settingsStore.getState().hydrate(), [settingsStore])
@@ -558,6 +564,8 @@ function AppContent({
             <ActionBar
               app={app}
               actions={actions}
+              fileStatus={actionFiles.find((status) => status.projectId === tabProjectId) ?? null}
+              onReloadActions={reloadActions}
               projectId={tabProjectId}
               activeChatId={activeChat?.id ?? null}
               chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
@@ -754,6 +762,9 @@ function AppContent({
           onManageAgents={appSettings.openAgentSettings}
           app={app}
           actions={actions}
+          fileStatus={
+            actionFiles.find((status) => status.projectId === projectSettings.projectId) ?? null
+          }
           projectId={projectSettings.projectId}
           projectPath={actionSettingsProject?.path ?? null}
           projectName={actionSettingsProject?.name ?? null}

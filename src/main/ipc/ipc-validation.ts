@@ -260,22 +260,35 @@ function requireArgsWithOptional(payload: unknown[], count: number, channel: str
   }
 }
 
+/** Optional trailing file revision of an action write (project-actions-file spec Data/API). */
+function assertFileRevision(value: unknown, label: string): void {
+  if (value === undefined) return
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+    fail(label, 'must be a positive integer')
+}
+
 function actionInputChannel(
   channel: string,
   withId: boolean,
-  invokeService: (id: string | null, input: ActionInput) => unknown,
+  invokeService: (id: string | null, input: ActionInput, fileRevision?: number) => unknown,
 ): ValidatedChannel {
+  const inputIndex = withId ? 1 : 0
   return {
     channel,
     parse: (payload) => {
-      requireArgs(payload, withId ? 2 : 1, channel)
+      requireArgsWithOptional(payload, inputIndex + 1, channel)
       if (withId) assertString(payload[0], `${channel} arg[0]`)
-      const input = payload[withId ? 1 : 0]
+      const input = payload[inputIndex]
       parsePayload(actionInputSchema, input, `${channel} input`)
-      return withId ? [payload[0], input] : [input]
+      assertFileRevision(payload[inputIndex + 1], `${channel} fileRevision`)
+      return payload
     },
     invoke: (args) =>
-      invokeService(withId ? (args[0] as string) : null, args[withId ? 1 : 0] as ActionInput),
+      invokeService(
+        withId ? (args[0] as string) : null,
+        args[inputIndex] as ActionInput,
+        args[inputIndex + 1] as number | undefined,
+      ),
   }
 }
 
@@ -653,15 +666,22 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       invoke: (args) => services.dictation.setSettings(args[0] as DictationSettings),
     },
     serviceChannel(IPC_CHANNEL.actionsList, [], () => services.actions.list()),
-    actionInputChannel(IPC_CHANNEL.actionsCreate, false, (_, input) =>
-      services.actions.create(input),
+    actionInputChannel(IPC_CHANNEL.actionsCreate, false, (_, input, fileRevision) =>
+      services.actions.create(input, fileRevision),
     ),
-    actionInputChannel(IPC_CHANNEL.actionsUpdate, true, (id, input) =>
-      services.actions.update(id as string, input),
+    actionInputChannel(IPC_CHANNEL.actionsUpdate, true, (id, input, fileRevision) =>
+      services.actions.update(id as string, input, fileRevision),
     ),
-    serviceChannel(IPC_CHANNEL.actionsDelete, ['string'], (args) =>
-      services.actions.delete(args[0]),
-    ),
+    {
+      channel: IPC_CHANNEL.actionsDelete,
+      parse: (payload) => {
+        requireArgsWithOptional(payload, 1, IPC_CHANNEL.actionsDelete)
+        assertString(payload[0], `${IPC_CHANNEL.actionsDelete} arg[0]`)
+        assertFileRevision(payload[1], `${IPC_CHANNEL.actionsDelete} fileRevision`)
+        return payload
+      },
+      invoke: (args) => services.actions.delete(args[0] as string, args[1] as number | undefined),
+    },
     {
       channel: IPC_CHANNEL.actionsExecute,
       parse: (payload) => {
@@ -677,6 +697,15 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     },
     serviceChannel(IPC_CHANNEL.actionsStatus, ['string'], (args) =>
       services.actions.status(args[0]),
+    ),
+    serviceChannel(IPC_CHANNEL.actionsTrust, ['string', 'string'], (args) =>
+      services.actions.trust(args[0], args[1]),
+    ),
+    serviceChannel(IPC_CHANNEL.actionsMoveToFile, ['string'], (args) =>
+      services.actions.moveToFile(args[0]),
+    ),
+    serviceChannel(IPC_CHANNEL.actionsCreateFile, ['string'], (args) =>
+      services.actions.createFile(args[0]),
     ),
     serviceChannel(IPC_CHANNEL.projectsList, [], () => services.projects.list()),
     serviceChannel(IPC_CHANNEL.projectsWslDistributions, [], () =>

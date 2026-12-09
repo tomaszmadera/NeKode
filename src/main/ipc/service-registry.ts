@@ -6,6 +6,8 @@ import type {
   ActionControl,
   ActionExecution,
   ActionInput,
+  ActionList,
+  ActionsChangedEvent,
   AgentProfilePut,
   AgentProfilesDocument,
   AgentProfilesLibrary,
@@ -171,19 +173,34 @@ export interface AppServices {
     }): Promise<void> | void
   }
   actions: {
-    list(): ActionControl[]
-    create(input: ActionInput): ActionControl
-    update(id: string, input: ActionInput): ActionControl
-    delete(id: string): void
-    execute(id: string, projectId: string | null, confirmed: boolean): ActionExecution
+    list(): Promise<ActionList>
+    create(input: ActionInput, fileRevision?: number): Promise<ActionControl>
+    update(id: string, input: ActionInput, fileRevision?: number): Promise<ActionControl>
+    delete(id: string, fileRevision?: number): Promise<void>
+    execute(id: string, projectId: string | null, confirmed: boolean): Promise<ActionExecution>
     status(id: string): ActionExecution
+    trust(id: string, digest: string): Promise<void>
+    moveToFile(projectId: string): Promise<void>
+    createFile(projectId: string): Promise<void>
     /**
-     * Stops background children owned by a project after `projects:remove`.
-     * Not part of the renderer bridge.
+     * Stops background children owned by a project after `projects:remove`,
+     * and stops watching its `.nekode/actions.json`. Not part of the
+     * renderer bridge.
      */
     stopForProject(projectId: string): void
-    /** Stops every active background child on application quit. */
+    /**
+     * Stops every active background child and every actions file watcher
+     * on application quit.
+     */
     stopAll(): void
+    /**
+     * Starts watching `.nekode/actions.json` of every local and WSL project
+     * (project-actions-file spec Behaviour 18-21). Main-only; projects added
+     * later start through `projects.add` and `projects.addWsl`.
+     */
+    watchFiles(): void
+    /** `actions:changed` source for the IPC broadcast. Main-only. */
+    onChanged(listener: (event: ActionsChangedEvent) => void): Unsubscribe
   }
   projects: {
     list(): ProjectInfo[]

@@ -150,6 +150,7 @@ const claudeProfile: AgentProfile = {
 }
 const buildAction: ActionControl = {
   id: 'a1',
+  source: 'database',
   scope: 'project',
   projectId: 'p1',
   title: 'Build',
@@ -1707,6 +1708,30 @@ describe('action row and settings', () => {
     expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('reloads the action list on actions:changed (project-actions-file Behaviour 18)', async () => {
+    await renderSelectedChat()
+    await waitFor(() => expect(app.actions.onChanged).toHaveBeenCalled())
+    expect(screen.queryByRole('button', { name: 'Dev server' })).toBeNull()
+    const fileAction: ActionControl = {
+      ...buildAction,
+      id: 'file:p1:dev',
+      source: 'file',
+      scope: 'project',
+      projectId: 'p1',
+      title: 'Dev server',
+      command: 'pnpm dev',
+      fileRevision: 2,
+      trusted: false,
+    }
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [fileAction],
+      files: [{ projectId: 'p1', state: 'ok', revision: 2, message: null }],
+    })
+    const listener = vi.mocked(app.actions.onChanged).mock.calls.at(-1)?.[0]
+    act(() => listener?.({ projectId: 'p1' }))
+    expect(await screen.findByRole('button', { name: 'Dev server' })).toBeTruthy()
+  })
+
   it('orders configured actions after both fixed groups and polls completion', async () => {
     const idle = {
       status: 'idle' as const,
@@ -1714,7 +1739,7 @@ describe('action row and settings', () => {
       completedAt: null,
       error: null,
     }
-    vi.mocked(app.actions.list).mockResolvedValue([buildAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [buildAction], files: [] })
     vi.mocked(app.actions.status).mockResolvedValue(idle)
     vi.mocked(app.actions.execute).mockImplementation(async () => {
       vi.mocked(app.actions.status).mockResolvedValue({
@@ -1754,7 +1779,10 @@ describe('action row and settings', () => {
   })
 
   it('asks before a confirmation action and does not execute on cancel', async () => {
-    vi.mocked(app.actions.list).mockResolvedValue([{ ...buildAction, confirm: true }])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [{ ...buildAction, confirm: true }],
+      files: [],
+    })
     await renderSelectedChat()
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     expect(screen.getByRole('dialog', { name: 'Run Build?' })).toBeTruthy()
@@ -1779,7 +1807,7 @@ describe('action row and settings', () => {
       command: 'pnpm dev',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -1830,7 +1858,7 @@ describe('action row and settings', () => {
       command: 'pnpm dev',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -1864,7 +1892,7 @@ describe('action row and settings', () => {
       command: 'pnpm dev',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -1911,7 +1939,7 @@ describe('action row and settings', () => {
       command: 'pnpm dev',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -1956,7 +1984,7 @@ describe('action row and settings', () => {
       command: 'pnpm test',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -2029,7 +2057,7 @@ describe('action row and settings', () => {
       command: 'pnpm test',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -2061,7 +2089,7 @@ describe('action row and settings', () => {
       confirm: true,
       command: 'pnpm test',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     await renderSelectedChat()
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     expect(screen.getByRole('dialog', { name: 'Run Build?' })).toBeTruthy()
@@ -2081,7 +2109,7 @@ describe('action row and settings', () => {
       command: 'pnpm check',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute)
       .mockResolvedValueOnce({
         status: 'success',
@@ -2194,7 +2222,7 @@ describe('action row and settings', () => {
       command: 'pnpm check',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -2241,7 +2269,7 @@ describe('action row and settings', () => {
       command: 'pnpm check',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute)
       .mockResolvedValueOnce({
         status: 'success',
@@ -2347,7 +2375,7 @@ describe('action row and settings', () => {
       command: 'pnpm check',
       cwd: 'D:/code/demo/app',
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute)
       .mockResolvedValueOnce({
         status: 'success',
@@ -2421,7 +2449,7 @@ describe('action row and settings', () => {
     }
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([chatOne])
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.state.get).mockImplementation(async (key) =>
       key === APP_STATE_KEY.selectedProjectId
         ? 'p1'
@@ -2485,7 +2513,10 @@ describe('action row and settings', () => {
     }
     const other = { ...buildAction, id: 'a2', projectId: 'p2', title: 'Test', sortOrder: 2 }
     vi.mocked(app.projects.list).mockResolvedValue([projectA, projectNoRuntime])
-    vi.mocked(app.actions.list).mockResolvedValue([lint, buildAction, other])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [lint, buildAction, other],
+      files: [],
+    })
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     await waitFor(() =>
@@ -2552,7 +2583,10 @@ describe('action row and settings', () => {
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Build' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
     vi.mocked(app.actions.create).mockResolvedValue({ ...buildAction, icon: 'build' })
-    vi.mocked(app.actions.list).mockResolvedValue([{ ...buildAction, icon: 'build' }])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [{ ...buildAction, icon: 'build' }],
+      files: [],
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
       expect(app.actions.create).toHaveBeenCalledWith(expect.objectContaining({ icon: 'build' })),
@@ -2564,7 +2598,10 @@ describe('action row and settings', () => {
 
   it('renders a non-palette icon value as a literal custom emoji on the action row', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    vi.mocked(app.actions.list).mockResolvedValue([{ ...buildAction, icon: '🚀' }])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [{ ...buildAction, icon: '🚀' }],
+      files: [],
+    })
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
@@ -2589,7 +2626,7 @@ describe('action row and settings', () => {
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Build' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
     vi.mocked(app.actions.create).mockResolvedValue(buildAction)
-    vi.mocked(app.actions.list).mockResolvedValue([buildAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [buildAction], files: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
       expect(app.actions.create).toHaveBeenCalledWith(
@@ -2623,9 +2660,12 @@ describe('action row and settings', () => {
       command: 'pnpm test',
       runMode: 'bottom-terminal',
     })
-    vi.mocked(app.actions.list).mockResolvedValue([
-      { ...buildAction, title: 'Tests', command: 'pnpm test', runMode: 'bottom-terminal' },
-    ])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [
+        { ...buildAction, title: 'Tests', command: 'pnpm test', runMode: 'bottom-terminal' },
+      ],
+      files: [],
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
       expect(app.actions.create).toHaveBeenCalledWith(
@@ -2633,12 +2673,12 @@ describe('action row and settings', () => {
       ),
     )
     // The saved action's settings row shows the new mode label.
-    expect(await screen.findByText('Bottom terminal · project')).toBeTruthy()
+    expect(await screen.findByText('Bottom terminal · project · Stored in NeKode')).toBeTruthy()
   })
 
   it('edits and deletes actions from Project Settings with immediate row updates', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    vi.mocked(app.actions.list).mockResolvedValue([buildAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [buildAction], files: [] })
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
@@ -2646,11 +2686,14 @@ describe('action row and settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Test' } })
     vi.mocked(app.actions.update).mockResolvedValue({ ...buildAction, title: 'Test' })
-    vi.mocked(app.actions.list).mockResolvedValue([{ ...buildAction, title: 'Test' }])
+    vi.mocked(app.actions.list).mockResolvedValue({
+      actions: [{ ...buildAction, title: 'Test' }],
+      files: [],
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Test' })).toBeTruthy())
     vi.mocked(app.actions.delete).mockResolvedValue(undefined)
-    vi.mocked(app.actions.list).mockResolvedValue([])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [], files: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     fireEvent.click(
       within(screen.getByTestId(TEST_ID.confirmDialog)).getByRole('button', { name: 'Delete' }),
@@ -2662,7 +2705,9 @@ describe('action row and settings', () => {
     const gone = { ...buildAction, id: 'a-gone', title: 'Gone', sortOrder: 0 }
     const keep = { ...buildAction, id: 'a-keep', title: 'Keep', sortOrder: 1 }
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    vi.mocked(app.actions.list).mockResolvedValueOnce([gone, keep]).mockResolvedValue([keep])
+    vi.mocked(app.actions.list)
+      .mockResolvedValueOnce({ actions: [gone, keep], files: [] })
+      .mockResolvedValue({ actions: [keep], files: [] })
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
@@ -2686,7 +2731,9 @@ describe('action row and settings', () => {
 
   it('reloads actions after the active project is removed', async () => {
     vi.mocked(app.projects.list).mockResolvedValueOnce([projectA]).mockResolvedValue([])
-    vi.mocked(app.actions.list).mockResolvedValueOnce([buildAction]).mockResolvedValue([])
+    vi.mocked(app.actions.list)
+      .mockResolvedValueOnce({ actions: [buildAction], files: [] })
+      .mockResolvedValue({ actions: [], files: [] })
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     await screen.findByRole('button', { name: 'Build' })
@@ -2699,7 +2746,7 @@ describe('action row and settings', () => {
   })
 
   it('stops polling when action status is not_found and does not report it', async () => {
-    vi.mocked(app.actions.list).mockResolvedValue([buildAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [buildAction], files: [] })
     vi.mocked(app.actions.status).mockResolvedValue({
       status: 'running',
       exitCode: null,

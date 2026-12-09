@@ -959,6 +959,10 @@ Suggested model:
 interface ActionControl {
     id: string
 
+    /** Where the action is stored: SQLite, or the project's
+        `.nekode/actions.json` (contract: docs/features/project-actions-file/spec.md) */
+    source: "database" | "file"
+
     scope:
         | "global"
         | "project"
@@ -988,8 +992,15 @@ interface ActionControl {
     confirm?: boolean
 
     sortOrder: number
+
+    /** File actions only: the document revision they were read from, and
+        whether the trust store holds the digest of command, cwd and runMode */
+    fileRevision?: number
+    trusted?: boolean
 }
 ```
+
+A file action is always a project action. Its id is `file:<projectId>:<file id>`, its `cwd` may be relative to the project root, and it runs only after the user has confirmed its current command (§26).
 
 ---
 
@@ -1144,39 +1155,13 @@ The action form offers Background, New terminal, Bottom terminal, and Current te
 
 # 26. Repository-Based Action Configuration
 
-Post-MVP, allow project action configuration to live inside the repository.
+A local or WSL project can keep its project actions in the repository file `.nekode/actions.json`, so that the actions travel with the repository and an agent can add or change them without the NeKode UI. The file format, storage selection, trust gate, `Move actions to .nekode/actions.json`, and live reload are specified in [project-actions-file](../features/project-actions-file/spec.md); that spec is the authoring contract for agents.
 
-Possible convention:
+Key points:
 
-```text
-.agentcode/
-    actions.yaml
-```
-
-Example:
-
-```yaml
-actions:
-  - title: Docker Up
-    icon: play
-    command: docker compose up -d
-    run: bottom-terminal
-
-  - title: Tests
-    icon: flask
-    command: docker compose exec app php artisan test
-    run: bottom-terminal
-
-  - title: Deploy
-    icon: rocket
-    command: bash scripts/deploy.sh
-    run: bottom-terminal
-    confirm: true
-```
-
-This enables project controls to travel with the repository.
-
-Repository configuration must not silently execute commands without user action.
+- When the file exists it is the home of that project's actions, and Project Settings edits them in the file with a revision check. Global actions and SSH projects stay in SQLite.
+- Repository configuration never runs a command on its own. A file action runs only when the trust store (`action_trust`, §35) holds the digest of its current `command`, `cwd` and `runMode`; otherwise the user first sees and confirms the command.
+- Main watches the file of each local project and polls WSL projects, and announces changes on `actions:changed`.
 
 ---
 
@@ -1505,6 +1490,16 @@ CREATE TABLE actions (
     run_mode TEXT NOT NULL,
     confirm INTEGER NOT NULL DEFAULT 0,
     sort_order INTEGER NOT NULL DEFAULT 0
+);
+
+-- Confirmed commands of `.nekode/actions.json` actions (§26): the digest of
+-- command, cwd and runMode the user trusted, per project and file action id.
+CREATE TABLE action_trust (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    action_id TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    trusted_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, action_id)
 );
 ```
 

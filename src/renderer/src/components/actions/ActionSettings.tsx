@@ -1,5 +1,11 @@
 import type { PluginInfo } from '@shared/contracts/plugins-contract'
-import type { ActionControl, ActionInput, AppApi } from '@shared/ipc-contract'
+import {
+  ACTION_FILE_PATH,
+  type ActionControl,
+  type ActionFileStatus,
+  type ActionInput,
+  type AppApi,
+} from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useState } from 'react'
@@ -38,10 +44,16 @@ import {
   textClass,
 } from '../settings/settings-ui'
 import { TaskProgressSettings } from '../settings/TaskProgressSettings'
+import { RUN_MODE_LABELS } from './run-mode-labels'
 
 interface Props {
   app: AppApi
   actions: ActionControl[]
+  /**
+   * Status of this project's `.nekode/actions.json`; an `error` is shown
+   * next to the project actions (project-actions-file spec Behaviour 6).
+   */
+  fileStatus?: ActionFileStatus | null
   projectId: string | null
   /** Project root (Browse fallback when no directory is set yet); null without a project. */
   projectPath: string | null
@@ -100,14 +112,6 @@ const TAB_TEST_ID: Record<SettingsTabId, string> = {
 
 const POWERSHELL_PREFIX = 'powershell -NoProfile -ExecutionPolicy Bypass -File '
 
-const RUN_MODE_LABELS: Record<ActionInput['runMode'], string> = {
-  background: 'Background',
-  'new-terminal': 'New terminal',
-  'bottom-terminal': 'Bottom terminal',
-  'current-terminal': 'Current terminal',
-  modal: 'Modal',
-}
-
 function powerShellCommand(command: string): string {
   return POWERSHELL_PREFIX + command
 }
@@ -160,6 +164,7 @@ const ICON_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
 export function ActionSettings({
   app,
   actions,
+  fileStatus = null,
   projectId,
   projectPath,
   onRefresh,
@@ -186,6 +191,7 @@ export function ActionSettings({
   const [runWithPowerShell, setRunWithPowerShell] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionToDelete, setActionToDelete] = useState<ActionControl | null>(null)
+  const [confirmMove, setConfirmMove] = useState(false)
   const visible = actions.filter(
     (action) => action.scope === 'global' || action.projectId === projectId,
   )
@@ -196,6 +202,47 @@ export function ActionSettings({
   ].sort()
 
   const guard = useMutationGuard()
+  // A non-null file status marks a local or WSL project, the only kind that
+  // can keep its actions in `.nekode/actions.json` (spec Behaviour 1).
+  const databaseProjectActions = visible.filter(
+    (action) => action.source === 'database' && action.scope === 'project',
+  )
+  const canMove = projectId !== null && fileStatus !== null && databaseProjectActions.length > 0
+  const canCreateFile =
+    projectId !== null && fileStatus?.state === 'absent' && databaseProjectActions.length === 0
+  const editedAction =
+    editingId === null ? undefined : actions.find((action) => action.id === editingId)
+  // The form edits a file action, or creates a project action that main
+  // writes into the existing file (spec Behaviour 2, 16-17).
+  const formTargetsFile =
+    editedAction !== undefined
+      ? editedAction.source === 'file'
+      : form?.scope === 'project' && fileStatus?.state === 'ok'
+
+  /**
+   * Reports a failed write. A `conflict` means the file changed on disk: the
+   * list reloads so the next attempt uses the current revision (Behaviour 16).
+   */
+  async function reportWriteError(cause: unknown, fallback: string): Promise<void> {
+    const payload = parseAppErrorPayload(cause)
+    setError(payload?.message ?? fallback)
+    if (payload?.code !== 'conflict') return
+    try {
+      await onRefresh()
+    } catch (refreshCause) {
+      setError(parseAppErrorPayload(refreshCause)?.message ?? 'Failed to refresh actions.')
+    }
+  }
+
+  /** File revision a write carries: the listed one for a file target, none for the database. */
+  function fileRevisionFor(
+    action: ActionControl | undefined,
+    input: ActionInput,
+  ): number | undefined {
+    if (action !== undefined) return action.source === 'file' ? action.fileRevision : undefined
+    if (input.scope !== 'project' || fileStatus?.state !== 'ok') return undefined
+    return fileStatus.revision ?? undefined
+  }
 
   function edit(action: ActionControl): void {
     const decoded = actionCommand(action.command)
@@ -230,12 +277,16 @@ export function ActionSettings({
       group: form.group?.trim() ? form.group.trim() : null,
       command: runWithPowerShell ? powerShellCommand(form.command) : form.command,
     }
+    const fileRevision = fileRevisionFor(editedAction, input)
     await guard.run(async () => {
       try {
-        if (editingId) await app.actions.update(editingId, input)
-        else await app.actions.create(input)
+        if (editingId) {
+          if (fileRevision === undefined) await app.actions.update(editingId, input)
+          else await app.actions.update(editingId, input, fileRevision)
+        } else if (fileRevision === undefined) await app.actions.create(input)
+        else await app.actions.create(input, fileRevision)
       } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to save action.')
+        await reportWriteError(cause, 'Failed to save action.')
         return
       }
 
@@ -251,10 +302,17 @@ export function ActionSettings({
     })
   }
 
-  async function remove(id: string): Promise<void> {
+  async function remove(action: ActionControl): Promise<void> {
+    const { id } = action
     await guard.run(async () => {
       try {
-        await app.actions.delete(id)
+        if (action.source === 'file') await app.actions.delete(id, action.fileRevision)
+        else await app.actions.delete(id)
+      } catch (cause) {
+        await reportWriteError(cause, 'Failed to delete action.')
+        return
+      }
+      try {
         await onRefresh()
         if (editingId === id) {
           setForm(null)
@@ -262,7 +320,29 @@ export function ActionSettings({
         }
         setError(null)
       } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to delete action.')
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
+      }
+    })
+  }
+
+  /** `Move actions to` / `Create` the project file (spec Behaviour 14-15). */
+  async function writeProjectFile(
+    write: (projectId: string) => Promise<void>,
+    fallback: string,
+  ): Promise<void> {
+    if (projectId === null) return
+    await guard.run(async () => {
+      try {
+        await write(projectId)
+      } catch (cause) {
+        await reportWriteError(cause, fallback)
+        return
+      }
+      setError(null)
+      try {
+        await onRefresh()
+      } catch (cause) {
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
       }
     })
   }
@@ -362,6 +442,11 @@ export function ActionSettings({
                     </button>
                   }
                 />
+                {fileStatus?.state === 'error' ? (
+                  <p role="alert" className="text-xs text-error">
+                    {fileStatus.message}
+                  </p>
+                ) : null}
                 <GroupBox>
                   <ul>
                     {visible.map((action, index) => {
@@ -401,6 +486,9 @@ export function ActionSettings({
                             <span className="text-[11px] text-ink-muted">
                               {mode} · {action.scope}
                               {action.group ? ` · Group: ${action.group}` : ''}
+                              {action.scope === 'project'
+                                ? ` · ${action.source === 'file' ? ACTION_FILE_PATH : 'Stored in NeKode'}`
+                                : ''}
                             </span>
                           </span>
                           <button type="button" className={quietClass} onClick={() => edit(action)}>
@@ -423,6 +511,35 @@ export function ActionSettings({
                     })}
                   </ul>
                 </GroupBox>
+                {canMove || canCreateFile ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canMove ? (
+                      <button
+                        type="button"
+                        disabled={guard.busy}
+                        className={secondaryClass}
+                        onClick={() => setConfirmMove(true)}
+                      >
+                        Move actions to {ACTION_FILE_PATH}
+                      </button>
+                    ) : null}
+                    {canCreateFile ? (
+                      <button
+                        type="button"
+                        disabled={guard.busy}
+                        className={secondaryClass}
+                        onClick={() => {
+                          void writeProjectFile(
+                            (id) => app.actions.createFile(id),
+                            `Failed to create ${ACTION_FILE_PATH}.`,
+                          )
+                        }}
+                      >
+                        Create {ACTION_FILE_PATH}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </SettingsGroup>
               {error ? (
                 <p role="alert" className="text-xs text-error">
@@ -531,11 +648,16 @@ export function ActionSettings({
                   <FieldRow
                     label="Scope"
                     htmlFor="settings-action-scope"
-                    description="Where this action is available."
+                    description={
+                      editedAction?.source === 'file'
+                        ? `Stored in ${ACTION_FILE_PATH}, so it stays a project action.`
+                        : 'Where this action is available.'
+                    }
                     divided
                   >
                     <SettingsSelect
                       id="settings-action-scope"
+                      disabled={editedAction?.source === 'file'}
                       value={form.scope}
                       onChange={(value) =>
                         setForm({
@@ -571,7 +693,11 @@ export function ActionSettings({
                   <FieldRow
                     label="Working directory"
                     htmlFor="settings-action-cwd"
-                    description="Project root when empty."
+                    description={
+                      formTargetsFile
+                        ? 'Relative to the project root, or an absolute path. Project root when empty.'
+                        : 'Project root when empty.'
+                    }
                     divided
                   >
                     <input
@@ -644,14 +770,32 @@ export function ActionSettings({
           destructive
           confirmDisabled={guard.busy}
           onConfirm={async () => {
-            const id = actionToDelete.id
             try {
-              await remove(id)
+              await remove(actionToDelete)
             } finally {
               setActionToDelete(null)
             }
           }}
           onCancel={() => setActionToDelete(null)}
+        />
+      ) : null}
+      {confirmMove ? (
+        <ConfirmDialog
+          title={`Move actions to ${ACTION_FILE_PATH}`}
+          body={`Move ${databaseProjectActions.length} ${databaseProjectActions.length === 1 ? 'action' : 'actions'} stored in NeKode to ${ACTION_FILE_PATH}? The file will appear in the repository's working tree.`}
+          confirmLabel="Move actions"
+          confirmDisabled={guard.busy}
+          onConfirm={async () => {
+            try {
+              await writeProjectFile(
+                (id) => app.actions.moveToFile(id),
+                `Failed to move actions to ${ACTION_FILE_PATH}.`,
+              )
+            } finally {
+              setConfirmMove(false)
+            }
+          }}
+          onCancel={() => setConfirmMove(false)}
         />
       ) : null}
     </SettingsShell>

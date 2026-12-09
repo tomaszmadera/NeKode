@@ -427,9 +427,20 @@ function startApplication(): void {
                 event,
               )
             },
+            broadcastActions: (event) => {
+              broadcastToTrustedWindows(
+                appWindows(),
+                getTrustedRendererUrls(),
+                IPC_CHANNEL.actionsChanged,
+                event,
+              )
+            },
           })
           // Plugins start once plugins:changed has a subscriber (spec rule 6).
           services.plugins.startAll()
+          // Actions files are watched once actions:changed has a subscriber
+          // (project-actions-file spec Behaviour 18).
+          services.actions.watchFiles()
 
           // Usage polling and task progress reads pause while no window is
           // visible and not minimized (usage-quota rule 12, task-progress-adapters

@@ -285,6 +285,20 @@ describe('preload app api', () => {
     unsubscribe()
     expect(ipc.listeners.get(IPC_CHANNEL.taskProgressChanged)?.size).toBe(0)
   })
+  it('subscribes to actions:changed and filters malformed events', () => {
+    const ipc = createIpcMock()
+    const api = createAppApi(ipc)
+    const callback = vi.fn()
+    const unsubscribe = api.actions.onChanged(callback)
+    const listener = [...(ipc.listeners.get(IPC_CHANNEL.actionsChanged) ?? [])][0]
+    listener({}, { projectId: 7 })
+    listener({}, null)
+    expect(callback).not.toHaveBeenCalled()
+    listener({}, { projectId: 'p1' })
+    expect(callback.mock.calls).toEqual([[{ projectId: 'p1' }]])
+    unsubscribe()
+    expect(ipc.listeners.get(IPC_CHANNEL.actionsChanged)?.size).toBe(0)
+  })
   it('routes plugin calls and filters malformed plugins:changed events', async () => {
     const ipc = createIpcMock()
     const api = createAppApi(ipc)
@@ -472,6 +486,12 @@ describe('preload app api', () => {
     await api.actions.delete('a1')
     await api.actions.execute('a1', 'p1', true)
     await api.actions.status('a1')
+    await api.actions.trust('file:p1:dev', 'abc')
+    await api.actions.create(input, 2)
+    await api.actions.update('file:p1:dev', input, 2)
+    await api.actions.delete('file:p1:dev', 2)
+    await api.actions.moveToFile('p1')
+    await api.actions.createFile('p1')
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.actionsList, args: [] },
       { channel: IPC_CHANNEL.actionsCreate, args: [input] },
@@ -479,6 +499,12 @@ describe('preload app api', () => {
       { channel: IPC_CHANNEL.actionsDelete, args: ['a1'] },
       { channel: IPC_CHANNEL.actionsExecute, args: ['a1', 'p1', true] },
       { channel: IPC_CHANNEL.actionsStatus, args: ['a1'] },
+      { channel: IPC_CHANNEL.actionsTrust, args: ['file:p1:dev', 'abc'] },
+      { channel: IPC_CHANNEL.actionsCreate, args: [input, 2] },
+      { channel: IPC_CHANNEL.actionsUpdate, args: ['file:p1:dev', input, 2] },
+      { channel: IPC_CHANNEL.actionsDelete, args: ['file:p1:dev', 2] },
+      { channel: IPC_CHANNEL.actionsMoveToFile, args: ['p1'] },
+      { channel: IPC_CHANNEL.actionsCreateFile, args: ['p1'] },
     ])
   })
   beforeEach(() => {

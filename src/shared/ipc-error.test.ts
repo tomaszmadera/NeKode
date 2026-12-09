@@ -44,6 +44,33 @@ describe('typed error transport', () => {
     ).not.toHaveProperty('detail')
   })
 
+  it('carries optional string data through the transport and the plain payload form', () => {
+    const data = { digest: 'abc', command: 'pnpm dev' }
+    const original = new AppError('validation', 'Untrusted.', undefined, undefined, 'X', data)
+    const parsed = parseAppErrorPayload(toTransportError(original, 'actions:execute'))
+    expect(parsed).toStrictEqual({
+      nekodeAppError: true,
+      code: 'validation',
+      kind: 'validation',
+      message: 'Untrusted.',
+      channel: 'actions:execute',
+      detail: 'X',
+      data,
+    })
+    expect(parseAppErrorPayload(parsed)?.data).toStrictEqual(data)
+    expect(
+      parseAppErrorPayload({ nekodeAppError: true, code: 'validation', message: 'x', data: [] }),
+    ).not.toHaveProperty('data')
+    expect(
+      parseAppErrorPayload({
+        nekodeAppError: true,
+        code: 'validation',
+        message: 'x',
+        data: { digest: 1 },
+      }),
+    ).not.toHaveProperty('data')
+  })
+
   it('attaches a channel only when the AppError has none', async () => {
     const attached = parseAppErrorPayload(
       toTransportError(new AppError('not_found', 'Missing.'), 'chats:list'),

@@ -1,5 +1,6 @@
 import type { ActionControl, ActionInput, AppApi } from '@shared/ipc-contract'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub, skillPreviewStub } from '../../test/app-api-stub'
@@ -63,7 +64,12 @@ describe('PowerShell action option', () => {
     )
     await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
 
-    view.rerender(<ActionSettings {...props} actions={[{ ...saved, id: 'a1' } as ActionControl]} />)
+    view.rerender(
+      <ActionSettings
+        {...props}
+        actions={[{ ...saved, id: 'a1', source: 'database' } as ActionControl]}
+      />,
+    )
     expect(screen.getByText(command)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe(command)
@@ -401,6 +407,7 @@ describe('custom emoji icon selection', () => {
     // Re-editing action with emoji icon
     const savedAction: ActionControl = {
       id: 'a1',
+      source: 'database',
       scope: 'global',
       projectId: null,
       title: 'Emoji Action',
@@ -573,6 +580,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
     )
     const action: ActionControl = {
       id: 'a1',
+      source: 'database',
       scope: 'global',
       projectId: null,
       title: 'Action 1',
@@ -626,6 +634,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
     const onRefresh = vi.fn().mockResolvedValue(undefined)
     const action: ActionControl = {
       id: 'a1',
+      source: 'database',
       scope: 'global',
       projectId: null,
       title: 'Action 1',
@@ -697,6 +706,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
 describe('Action group field', () => {
   const existing: ActionControl = {
     id: 'a1',
+    source: 'database',
     scope: 'global',
     projectId: null,
     title: 'Build',
@@ -797,5 +807,184 @@ describe('Action group field', () => {
     expect(screen.getByText(/Modal · global/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect((screen.getByLabelText('Run in') as HTMLSelectElement).value).toBe('modal')
+  })
+})
+
+describe('project actions file', () => {
+  const base = {
+    scope: 'project' as const,
+    projectId: 'p1',
+    icon: null,
+    group: null,
+    cwd: null,
+    runMode: 'background' as const,
+    confirm: false,
+    sortOrder: 0,
+  }
+  const actions: ActionControl[] = [
+    { ...base, id: 'db-1', source: 'database', title: 'Build', command: 'make' },
+    {
+      ...base,
+      id: 'file:p1:dev',
+      source: 'file',
+      title: 'Dev',
+      command: 'pnpm dev',
+      fileRevision: 2,
+      trusted: false,
+    },
+  ]
+
+  function renderActions(
+    fileStatus: React.ComponentProps<typeof ActionSettings>['fileStatus'],
+    options: { app?: AppApi; actions?: ActionControl[]; onRefresh?: () => Promise<void> } = {},
+  ) {
+    const onRefresh = options.onRefresh ?? vi.fn().mockResolvedValue(undefined)
+    render(
+      <ActionSettings
+        app={options.app ?? createAppApiStub()}
+        actions={options.actions ?? actions}
+        fileStatus={fileStatus}
+        projectId="p1"
+        projectPath="/repo"
+        onRefresh={onRefresh}
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
+    return { onRefresh }
+  }
+
+  const ok = { projectId: 'p1', state: 'ok' as const, revision: 2, message: null }
+  const conflict = {
+    nekodeAppError: true,
+    code: 'conflict',
+    message: 'The action file changed. Reload and try again.',
+  }
+
+  it('marks each project action with its source and offers Edit and Delete for both', () => {
+    renderActions(ok)
+    expect(screen.getByText('Background · project · Stored in NeKode')).toBeTruthy()
+    expect(screen.getByText('Background · project · .nekode/actions.json')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(2)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('edits a file action with its listed revision and locks its scope', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.update).mockResolvedValue(actions[1])
+    const { onRefresh } = renderActions(ok, { app })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1])
+    expect((screen.getByLabelText('Scope') as HTMLSelectElement).disabled).toBe(true)
+    expect(
+      screen.getByText('Stored in .nekode/actions.json, so it stays a project action.'),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm dev --host' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
+    await waitFor(() =>
+      expect(app.actions.update).toHaveBeenCalledWith(
+        'file:p1:dev',
+        expect.objectContaining({ scope: 'project', projectId: 'p1', command: 'pnpm dev --host' }),
+        2,
+      ),
+    )
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce())
+  })
+
+  it('creates a project action with the file revision while the file exists', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.create).mockResolvedValue(actions[1])
+    renderActions(ok, { app })
+    fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Web' } })
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm web' } })
+    fireEvent.change(screen.getByLabelText('Working directory'), { target: { value: 'web' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
+    await waitFor(() =>
+      expect(app.actions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'project', cwd: 'web' }),
+        2,
+      ),
+    )
+  })
+
+  it('shows the conflict, reloads the list and keeps the form on a stale save', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.update).mockRejectedValue(conflict)
+    const { onRefresh } = renderActions(ok, { app })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'The action file changed. Reload and try again.',
+      ),
+    )
+    expect(onRefresh).toHaveBeenCalledOnce()
+    expect(screen.getByLabelText('Command')).toBeTruthy()
+  })
+
+  it('deletes a file action with its revision and reloads after a conflict', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.delete).mockRejectedValueOnce(conflict).mockResolvedValueOnce(undefined)
+    const { onRefresh } = renderActions(ok, { app })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[1])
+    fireEvent.click(
+      within(screen.getByTestId(TEST_ID.confirmDialog)).getByRole('button', { name: 'Delete' }),
+    )
+    await waitFor(() => expect(app.actions.delete).toHaveBeenCalledWith('file:p1:dev', 2))
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce())
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The action file changed. Reload and try again.',
+    )
+  })
+
+  it('moves the database actions after a confirmation that names the file', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.moveToFile).mockResolvedValue(undefined)
+    const { onRefresh } = renderActions({ ...ok, state: 'absent', revision: null }, { app })
+    // A database action means Move, not Create (spec Behaviour 14-15).
+    expect(screen.queryByRole('button', { name: 'Create .nekode/actions.json' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Move actions to .nekode/actions.json' }))
+    expect(
+      screen.getByText(
+        "Move 1 action stored in NeKode to .nekode/actions.json? The file will appear in the repository's working tree.",
+      ),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Move actions' }))
+    await waitFor(() => expect(app.actions.moveToFile).toHaveBeenCalledExactlyOnceWith('p1'))
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce())
+  })
+
+  it('offers Create .nekode/actions.json only without a file and without database actions', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.actions.createFile).mockResolvedValue(undefined)
+    const fileOnly = [actions[1]]
+    renderActions(ok, { app, actions: fileOnly })
+    expect(screen.queryByRole('button', { name: 'Create .nekode/actions.json' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Move actions/ })).toBeNull()
+    cleanup()
+    const { onRefresh } = renderActions(
+      { ...ok, state: 'absent', revision: null },
+      { app, actions: [] },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Create .nekode/actions.json' }))
+    await waitFor(() => expect(app.actions.createFile).toHaveBeenCalledExactlyOnceWith('p1'))
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce())
+  })
+
+  it('offers neither file command for a project without a file status (SSH)', () => {
+    renderActions(null)
+    expect(screen.queryByRole('button', { name: /Move actions/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Create \.nekode/ })).toBeNull()
+  })
+
+  it('shows the file error message next to the project actions', () => {
+    renderActions({
+      projectId: 'p1',
+      state: 'error',
+      revision: null,
+      message: 'Could not read .nekode/actions.json.',
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Could not read .nekode/actions.json.')
   })
 })

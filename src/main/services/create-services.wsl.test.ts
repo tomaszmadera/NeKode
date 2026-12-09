@@ -250,11 +250,11 @@ describe.skipIf(!isWindowsHost)('WSL service wiring', () => {
     }
   })
 
-  it('keeps a WSL project usable for a transport-only call that supplies no cwd', () => {
+  it('keeps a WSL project usable for a transport-only call that supplies no cwd', async () => {
     const { services, project } = setup()
     try {
       // R3: a null cwd has no distribution to compare; the guard must not invent one.
-      expect(() => services.actions.execute('missing-action', project.id, true)).toThrow(
+      await expect(services.actions.execute('missing-action', project.id, true)).rejects.toThrow(
         'Action not found.',
       )
       expect(createNodePty).not.toHaveBeenCalled()

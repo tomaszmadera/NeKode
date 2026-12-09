@@ -30,6 +30,8 @@ import {
 import { openDatabase } from '../db/connection'
 import { runMigrations } from '../db/migrations'
 import type { AppServices } from '../ipc/service-registry'
+import { parseFileActionId } from './action-file'
+import { ActionFileWatcher } from './action-file-watcher'
 import { ActionService } from './action-service'
 import { AgentChatLaunchService } from './agent-chat-launch-service'
 import { AgentProfilesService } from './agent-profiles/agent-profiles-service'
@@ -480,6 +482,18 @@ export function createServices(
     createChat: (projectId) => chats.create(projectId),
     createTerminal: (chatId, cwd) => terminals.create(chatId, cwd),
   })
+  const actionFileListeners = new Set<(event: { projectId: string }) => void>()
+  const actionFiles = new ActionFileWatcher({
+    projects: () =>
+      actions.fileProjects().map((project) => ({
+        id: project.id,
+        root: project.path,
+        environment: project.environment,
+      })),
+    emit: (projectId) => {
+      for (const listener of actionFileListeners) listener({ projectId })
+    },
+  })
   function requireProjectPath(projectId: string): string {
     const project = projects.get(projectId)
     if (project === null) throw new AppError('not_found', 'Project not found.')
@@ -541,23 +555,48 @@ export function createServices(
         dictationSessions.postProcessingSetSettings(settings),
     },
     actions: {
-      list: () => actions.list(),
-      create: (input) => actions.create(input),
-      update: (id, input) => actions.update(id, input),
-      delete: (id) => actions.delete(id),
+      list: () => actions.listAll(),
+      create: (input, fileRevision) => actions.add(input, fileRevision),
+      update: (id, input, fileRevision) => actions.edit(id, input, fileRevision),
+      delete: (id, fileRevision) => actions.remove(id, fileRevision),
       // Actions stay local-only: an SSH project has no local shell, no local
       // cwd and no background child (spec ssh-projects Data/API). The
       // current-terminal mode spawns nothing: the renderer writes the text into
       // the project's live chat terminal, which already runs over SSH.
-      execute: (id, projectId, confirmed) => {
-        if (actions.runMode(id) !== 'current-terminal') {
+      // A file action exists only in a local or WSL project, so it never
+      // reaches the SSH refusal; its run mode is known only after the read.
+      execute: async (id, projectId, confirmed) => {
+        if (parseFileActionId(id) !== null || actions.runMode(id) !== 'current-terminal') {
           requireLocalProject(projectId, IPC_CHANNEL.actionsExecute)
         }
-        return actions.execute(id, projectId, confirmed)
+        return await actions.run(id, projectId, confirmed)
       },
       status: (id) => actions.status(id),
-      stopForProject: (projectId) => actions.stopForProject(projectId),
-      stopAll: () => actions.stopAll(),
+      trust: (id, digest) => actions.trust(id, digest),
+      // SSH projects keep their actions in SQLite (spec Non-goals).
+      moveToFile: async (projectId) => {
+        requireLocalProject(projectId, IPC_CHANNEL.actionsMoveToFile)
+        await actions.moveToFile(projectId)
+      },
+      createFile: async (projectId) => {
+        requireLocalProject(projectId, IPC_CHANNEL.actionsCreateFile)
+        await actions.createFile(projectId)
+      },
+      stopForProject: (projectId) => {
+        actionFiles.remove(projectId)
+        actions.stopForProject(projectId)
+      },
+      stopAll: () => {
+        actionFiles.shutdown()
+        actions.stopAll()
+      },
+      watchFiles: () => actionFiles.start(),
+      onChanged: (listener) => {
+        actionFileListeners.add(listener)
+        return () => {
+          actionFileListeners.delete(listener)
+        }
+      },
     },
     projects: {
       // Stale selection keys are cleaned on every list read (spec Edge cases:
@@ -567,7 +606,13 @@ export function createServices(
         state.cleanupSelection()
         return projects.list()
       },
-      add: (path) => projects.add(path),
+      // A new local project's actions file is watched from now on
+      // (project-actions-file spec Behaviour 21).
+      add: (path) => {
+        const project = projects.add(path)
+        actionFiles.sync()
+        return project
+      },
       // WSL is a Windows-host integration; on Linux (also inside WSL) it is
       // hidden: no distributions, and directory listing/registration refuse.
       wslDistributions: () => (wslSupported() ? listWslDistributionsAsync() : []),
@@ -577,9 +622,11 @@ export function createServices(
       },
       addWsl: (distribution, linuxPath) => {
         requireWslSupport()
-        return validatedWslProjectPathAsync(distribution, linuxPath).then((path) =>
-          projects.add(path),
-        )
+        return validatedWslProjectPathAsync(distribution, linuxPath).then((path) => {
+          const project = projects.add(path)
+          actionFiles.sync()
+          return project
+        })
       },
       // SSH registration (spec ssh-projects Data/API): validate, prove the
       // host answers and the remote directory exists, then insert. The check

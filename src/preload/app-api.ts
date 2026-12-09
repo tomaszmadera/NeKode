@@ -20,6 +20,7 @@ import { isResumeSourcesChanged } from '@shared/contracts/resume-sources-contrac
 import type {
   ActionControl,
   ActionExecution,
+  ActionList,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProfileTemplate,
@@ -52,7 +53,11 @@ import type {
   WorkItem,
   WorkRecordSkillPreview,
 } from '@shared/ipc-contract'
-import { IPC_CHANNEL, isTaskProgressChangedEvent } from '@shared/ipc-contract'
+import {
+  IPC_CHANNEL,
+  isActionsChangedEvent,
+  isTaskProgressChangedEvent,
+} from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type { IpcRendererLike } from './bridge-types'
 
@@ -215,13 +220,34 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<void>(IPC_CHANNEL.dictationPostProcessingSetSettings, settings),
     },
     actions: {
-      list: () => invoke<ActionControl[]>(IPC_CHANNEL.actionsList),
-      create: (input) => invoke<ActionControl>(IPC_CHANNEL.actionsCreate, input),
-      update: (id, input) => invoke<ActionControl>(IPC_CHANNEL.actionsUpdate, id, input),
-      delete: (id) => invoke<void>(IPC_CHANNEL.actionsDelete, id),
+      list: () => invoke<ActionList>(IPC_CHANNEL.actionsList),
+      // The file revision is sent only when the caller has one, so a database
+      // write keeps its one-argument payload.
+      create: (input, fileRevision) =>
+        fileRevision === undefined
+          ? invoke<ActionControl>(IPC_CHANNEL.actionsCreate, input)
+          : invoke<ActionControl>(IPC_CHANNEL.actionsCreate, input, fileRevision),
+      update: (id, input, fileRevision) =>
+        fileRevision === undefined
+          ? invoke<ActionControl>(IPC_CHANNEL.actionsUpdate, id, input)
+          : invoke<ActionControl>(IPC_CHANNEL.actionsUpdate, id, input, fileRevision),
+      delete: (id, fileRevision) =>
+        fileRevision === undefined
+          ? invoke<void>(IPC_CHANNEL.actionsDelete, id)
+          : invoke<void>(IPC_CHANNEL.actionsDelete, id, fileRevision),
       execute: (id, projectId, confirmed) =>
         invoke<ActionExecution>(IPC_CHANNEL.actionsExecute, id, projectId, confirmed),
       status: (id) => invoke<ActionExecution>(IPC_CHANNEL.actionsStatus, id),
+      trust: (id, digest) => invoke<void>(IPC_CHANNEL.actionsTrust, id, digest),
+      moveToFile: (projectId) => invoke<void>(IPC_CHANNEL.actionsMoveToFile, projectId),
+      createFile: (projectId) => invoke<void>(IPC_CHANNEL.actionsCreateFile, projectId),
+      onChanged: (callback) => {
+        const listener = (...args: unknown[]) => {
+          if (isActionsChangedEvent(args[1])) callback(args[1])
+        }
+        ipc.on(IPC_CHANNEL.actionsChanged, listener)
+        return () => ipc.off(IPC_CHANNEL.actionsChanged, listener)
+      },
     },
     projects: {
       list: () => invoke<ProjectInfo[]>(IPC_CHANNEL.projectsList),

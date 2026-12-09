@@ -46,6 +46,7 @@ const projectA: ProjectInfo = {
 const chatOne: ChatInfo = { id: 't1', projectId: 'p1', name: 'First chat' }
 const bottomAction: ActionControl = {
   id: 'a1',
+  source: 'database',
   scope: 'project',
   projectId: 'p1',
   title: 'Build',
@@ -60,7 +61,7 @@ const bottomAction: ActionControl = {
 
 function stageActionAndBlockSpawn(app: AppApi, tabId: string): (id: string) => void {
   let finishSpawn: ((id: string) => void) | undefined
-  vi.mocked(app.actions.list).mockResolvedValue([bottomAction])
+  vi.mocked(app.actions.list).mockResolvedValue({ actions: [bottomAction], files: [] })
   vi.mocked(app.actions.execute).mockResolvedValue({
     status: 'success',
     exitCode: null,
@@ -163,7 +164,7 @@ describe('staged bottom-terminal commands do not outlive their tab', () => {
 
   it('aborting the action with a doomed spawn never delivers the staged command', async () => {
     let finishSpawn: ((id: string) => void) | undefined
-    vi.mocked(app.actions.list).mockResolvedValue([bottomAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [bottomAction], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,
@@ -208,7 +209,7 @@ describe('staged bottom-terminal commands do not outlive their tab', () => {
   })
 
   it('a spawn error keeps the staged command for retry redelivery, once', async () => {
-    vi.mocked(app.actions.list).mockResolvedValue([bottomAction])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [bottomAction], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,

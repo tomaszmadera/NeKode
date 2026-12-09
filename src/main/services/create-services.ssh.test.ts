@@ -381,7 +381,7 @@ describe('SSH launch routing', () => {
   it('rejects actions:execute and Kanban launch for an SSH project', async () => {
     const services = setup()
     const project = await register(services)
-    const action = services.actions.create({
+    const action = await services.actions.create({
       scope: 'project',
       projectId: project.id,
       title: 'Build',
@@ -393,7 +393,7 @@ describe('SSH launch routing', () => {
       confirm: false,
       sortOrder: 0,
     })
-    expect(appError(() => services.actions.execute(action.id, project.id, true))).toMatchObject({
+    expect(await rejection(services.actions.execute(action.id, project.id, true))).toMatchObject({
       code: 'unsupported',
       message: 'This action is not available for SSH projects.',
     })
@@ -415,7 +415,7 @@ describe('SSH launch routing', () => {
   it('delivers a current-terminal action for an SSH project without spawning', async () => {
     const services = setup()
     const project = await register(services)
-    const action = services.actions.create({
+    const action = await services.actions.create({
       scope: 'project',
       projectId: project.id,
       title: 'Next task',
@@ -427,7 +427,7 @@ describe('SSH launch routing', () => {
       confirm: false,
       sortOrder: 0,
     })
-    expect(services.actions.execute(action.id, project.id, true)).toMatchObject({
+    expect(await services.actions.execute(action.id, project.id, true)).toMatchObject({
       status: 'success',
       terminalCommand: 'Are there tasks to resume?',
       activeTerminal: true,

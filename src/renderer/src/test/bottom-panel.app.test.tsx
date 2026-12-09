@@ -453,6 +453,7 @@ describe('bottom auxiliary terminal panel', () => {
   it('an executed bottom-terminal action opening the hidden panel restores the pre-open focus on hide', async () => {
     const action = {
       id: 'a1',
+      source: 'database' as const,
       scope: 'project' as const,
       projectId: 'p1',
       title: 'Build',
@@ -464,7 +465,7 @@ describe('bottom auxiliary terminal panel', () => {
       confirm: false,
       sortOrder: 0,
     }
-    vi.mocked(app.actions.list).mockResolvedValue([action])
+    vi.mocked(app.actions.list).mockResolvedValue({ actions: [action], files: [] })
     vi.mocked(app.actions.execute).mockResolvedValue({
       status: 'success',
       exitCode: null,

@@ -25,6 +25,60 @@ function tempDbPath(): string {
   return join(dir, 'test.db')
 }
 
+describe('migration 13 (action trust)', () => {
+  const insertProject = (db: Database.Database, id: string): void => {
+    db.prepare(
+      'INSERT INTO projects (id, name, path, path_identity, created_at) VALUES (?, ?, ?, ?, ?)',
+    ).run(id, id, `D:/${id}`, projectPathIdentity(`D:/${id}`, 'win32'), '2026-12-08T00:00:00Z')
+  }
+
+  it('adds an empty action_trust table on a populated database and keeps actions', () => {
+    const db = openDatabase(':memory:')
+    try {
+      runMigrations(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 12),
+      )
+      insertProject(db, 'p1')
+      db.prepare(
+        `INSERT INTO actions (id, project_id, scope, title, icon, command, cwd, run_mode, confirm, sort_order, group_name)
+         VALUES ('a1', 'p1', 'project', 'Build', NULL, 'make', NULL, 'background', 0, 0, NULL)`,
+      ).run()
+      expect(runMigrations(db)).toBe(13)
+      expect(db.prepare('SELECT COUNT(*) AS c FROM action_trust').get()).toEqual({ c: 0 })
+      expect(db.prepare('SELECT id, title FROM actions').all()).toEqual([
+        { id: 'a1', title: 'Build' },
+      ])
+    } finally {
+      db.close()
+    }
+  })
+
+  it('keys trust by project and action and cascades on project removal', () => {
+    const db = openDatabase(':memory:')
+    try {
+      expect(runMigrations(db)).toBe(13)
+      insertProject(db, 'p1')
+      insertProject(db, 'p2')
+      const insert = db.prepare(
+        'INSERT INTO action_trust (project_id, action_id, digest, trusted_at) VALUES (?, ?, ?, ?)',
+      )
+      insert.run('p1', 'dev', 'd1', '2026-12-08T00:00:00Z')
+      insert.run('p2', 'dev', 'd2', '2026-12-08T00:00:00Z')
+      expect(() => insert.run('p1', 'dev', 'd3', '2026-12-08T00:00:00Z')).toThrow(/UNIQUE/)
+      expect(() => insert.run('missing', 'dev', 'd4', '2026-12-08T00:00:00Z')).toThrow(
+        /FOREIGN KEY/,
+      )
+      db.prepare('DELETE FROM projects WHERE id = ?').run('p1')
+      expect(db.prepare('SELECT project_id FROM action_trust').all()).toEqual([
+        { project_id: 'p2' },
+      ])
+    } finally {
+      db.close()
+    }
+  })
+})
+
 describe('migration 12 (manual session name)', () => {
   it('adds custom_name as NULL to existing chats without renaming them', () => {
     const db = openDatabase(':memory:')
@@ -45,7 +99,7 @@ describe('migration 12 (manual session name)', () => {
       db.prepare(
         'INSERT INTO chats (id, project_id, name, created_at, task_ref) VALUES (?, ?, ?, ?, ?)',
       ).run('legacy', 'project', '[bash]', '2026-12-07T00:00:00Z', 'NEKODE-1')
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(db.prepare('SELECT name, task_ref, custom_name FROM chats').get()).toEqual({
         name: '[bash]',
         task_ref: 'NEKODE-1',
@@ -81,8 +135,8 @@ describe('migration 6 (chat launch identity)', () => {
         '[PS7] Old profile',
         '2026-10-18T00:00:00Z',
       )
-      expect(runMigrations(db)).toBe(12)
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
+      expect(runMigrations(db)).toBe(13)
       expect(db.prepare('SELECT name, task_ref, agent_name FROM chats').get()).toEqual({
         name: '[PS7] Old profile',
         task_ref: null,
@@ -96,7 +150,7 @@ describe('migration 6 (chat launch identity)', () => {
     }
     const reopened = openDatabase(path)
     try {
-      expect(runMigrations(reopened)).toBe(12)
+      expect(runMigrations(reopened)).toBe(13)
       expect(
         reopened.prepare('SELECT name, task_ref, agent_name FROM chats WHERE id = ?').get('agent'),
       ).toEqual({
@@ -129,12 +183,13 @@ describe('runMigrations', () => {
   it('creates the schema once and is idempotent', () => {
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
+      expect(runMigrations(db)).toBe(13)
       const tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all() as Array<{ name: string }>
       expect(tables.map((row) => row.name)).toEqual([
+        'action_trust',
         'actions',
         'app_state',
         'chats',
@@ -419,12 +474,13 @@ describe('migration 2 (tasks -> chats)', () => {
   it('carries rows over to chats without status and drops the tasks table', () => {
     const db = createLegacyDb()
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
 
       const tables = db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all() as Array<{ name: string }>
       expect(tables.map((row) => row.name)).toEqual([
+        'action_trust',
         'actions',
         'app_state',
         'chats',
@@ -502,7 +558,7 @@ describe('migration 2 (tasks -> chats)', () => {
       const applied = db
         .prepare('SELECT version FROM schema_migrations ORDER BY version')
         .all() as Array<{ version: number }>
-      expect(applied.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+      expect(applied.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
     } finally {
       db.close()
     }
@@ -558,7 +614,7 @@ describe('migration 5 (run_mode gains bottom-terminal)', () => {
   it('accepts bottom-terminal on an empty database and keeps the schema', () => {
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       db.prepare(
         'INSERT INTO projects (id, name, path, path_identity, runtime_label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
@@ -579,7 +635,7 @@ describe('migration 5 (run_mode gains bottom-terminal)', () => {
           .run(),
       ).not.toThrow()
       // Idempotent: a second run re-applies nothing.
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
     } finally {
       db.close()
     }
@@ -588,7 +644,7 @@ describe('migration 5 (run_mode gains bottom-terminal)', () => {
   it('lets populated databases accept bottom-terminal and keeps old rows byte-for-byte', () => {
     const db = createLegacyDbAtV4()
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare(
@@ -703,7 +759,7 @@ describe('migration 3 (chat name unique index dropped)', () => {
   it('drops the unique index: duplicate chat names within a project are allowed', () => {
     const db = createLegacyDbAtV2()
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare('INSERT INTO chats (id, project_id, name, created_at) VALUES (?, ?, ?, ?)')
@@ -765,8 +821,8 @@ describe('migration 7 (dictation dictionary)', () => {
   it('creates the dictation_dictionary table with expected schema and indexes', () => {
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
+      expect(runMigrations(db)).toBe(13)
 
       const columns = db.prepare('PRAGMA table_info(dictation_dictionary)').all() as Array<{
         name: string
@@ -1033,7 +1089,7 @@ describe('migration 7 (dictation dictionary)', () => {
       ).run('p1', 'demo', 'D:/code/demo', null, '2026-01-01T00:00:00Z')
 
       // Now run migration 7
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
 
       const now = '2026-10-25T10:00:00Z'
       db.prepare(
@@ -1046,7 +1102,7 @@ describe('migration 7 (dictation dictionary)', () => {
 
     const reopened = openDatabase(path)
     try {
-      expect(runMigrations(reopened)).toBe(12)
+      expect(runMigrations(reopened)).toBe(13)
       const entry = reopened
         .prepare('SELECT * FROM dictation_dictionary WHERE id = ?')
         .get('d1') as Record<string, unknown>
@@ -1106,7 +1162,7 @@ describe('migration 8 (project path identity)', () => {
         'p1',
       )
 
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
 
       expect(
         db
@@ -1141,7 +1197,7 @@ describe('migration 8 (project path identity)', () => {
       expect(
         db.prepare("SELECT name FROM sqlite_master WHERE name = 'uq_projects_path_identity'").get(),
       ).toEqual({ name: 'uq_projects_path_identity' })
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
     } finally {
       db.close()
     }
@@ -1150,7 +1206,7 @@ describe('migration 8 (project path identity)', () => {
   it('rejects a raw insert that reuses a project identity and keeps Linux case distinct', () => {
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       const insert = db.prepare(
         'INSERT INTO projects (id, name, path, path_identity, runtime_label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
@@ -1306,7 +1362,7 @@ describe('migration 9 (action groups)', () => {
         expect.objectContaining({ name: 'group_name' }),
       )
 
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
 
       expect(
         db
@@ -1388,7 +1444,7 @@ describe('migration 10 (run_mode gains current-terminal)', () => {
   it('accepts current-terminal on an empty database at the newest schema', () => {
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare(
@@ -1406,7 +1462,7 @@ describe('migration 10 (run_mode gains current-terminal)', () => {
   it('accepts current-terminal after the migration and keeps old rows unchanged', () => {
     const db = createLegacyDbAtV9()
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare(
@@ -1535,7 +1591,7 @@ describe('migration 11 (run_mode gains modal)', () => {
     // :memory: does not exercise WAL.
     const db = openDatabase(':memory:')
     try {
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare(
@@ -1545,7 +1601,7 @@ describe('migration 11 (run_mode gains modal)', () => {
           )
           .run(),
       ).not.toThrow()
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
     } finally {
       db.close()
     }
@@ -1555,8 +1611,8 @@ describe('migration 11 (run_mode gains modal)', () => {
     const path = tempDbPath()
     const db = createLegacyDbAtV10(path)
     try {
-      expect(runMigrations(db)).toBe(12)
-      expect(runMigrations(db)).toBe(12)
+      expect(runMigrations(db)).toBe(13)
+      expect(runMigrations(db)).toBe(13)
       expect(() =>
         db
           .prepare(
@@ -1572,7 +1628,7 @@ describe('migration 11 (run_mode gains modal)', () => {
 
     const reopened = openDatabase(path)
     try {
-      expect(runMigrations(reopened)).toBe(12)
+      expect(runMigrations(reopened)).toBe(13)
       expect(
         reopened
           .prepare(

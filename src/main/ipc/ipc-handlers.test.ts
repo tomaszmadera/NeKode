@@ -117,14 +117,19 @@ function realTerminals(createPty: PtyFactory) {
 
 function fakeActions(): AppServices['actions'] {
   return {
-    list: vi.fn(() => []),
+    list: vi.fn(async () => ({ actions: [], files: [] })),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
     execute: vi.fn(),
     status: vi.fn(),
+    trust: vi.fn(),
+    moveToFile: vi.fn(),
+    createFile: vi.fn(),
     stopForProject: vi.fn(),
     stopAll: vi.fn(),
+    watchFiles: vi.fn(),
+    onChanged: vi.fn(() => () => undefined),
   }
 }
 
@@ -642,17 +647,35 @@ describe('registered ipc handlers', () => {
     invoke(IPC_CHANNEL.actionsExecute, ['a1', 'p1', true])
     invoke(IPC_CHANNEL.actionsStatus, ['a1'])
     invoke(IPC_CHANNEL.actionsDelete, ['a1'])
-    expect(services.actions.create).toHaveBeenCalledWith(input)
-    expect(services.actions.update).toHaveBeenCalledWith('a1', input)
+    expect(services.actions.create).toHaveBeenCalledWith(input, undefined)
+    expect(services.actions.update).toHaveBeenCalledWith('a1', input, undefined)
     expect(services.actions.execute).toHaveBeenCalledWith('a1', 'p1', true)
     expect(services.actions.status).toHaveBeenCalledWith('a1')
-    expect(services.actions.delete).toHaveBeenCalledWith('a1')
+    expect(services.actions.delete).toHaveBeenCalledWith('a1', undefined)
     expect(() => invoke(IPC_CHANNEL.actionsCreate, [{ ...input, command: '' }])).toThrow(
       APP_ERROR_MARKER,
     )
     expect(() => invoke(IPC_CHANNEL.actionsExecute, ['a1', 'p1', 'true'])).toThrow(APP_ERROR_MARKER)
     expect(services.actions.create).toHaveBeenCalledTimes(1)
     expect(services.actions.execute).toHaveBeenCalledTimes(1)
+    invoke(IPC_CHANNEL.actionsTrust, ['file:p1:dev', 'abc'])
+    expect(services.actions.trust).toHaveBeenCalledExactlyOnceWith('file:p1:dev', 'abc')
+    expect(() => invoke(IPC_CHANNEL.actionsTrust, ['file:p1:dev'])).toThrow(APP_ERROR_MARKER)
+    expect(() => invoke(IPC_CHANNEL.actionsTrust, ['file:p1:dev', 1])).toThrow(APP_ERROR_MARKER)
+    expect(() => invoke(IPC_CHANNEL.actionsTrust, ['file:p1:dev', 'abc', 'x'])).toThrow(
+      APP_ERROR_MARKER,
+    )
+    expect(services.actions.trust).toHaveBeenCalledTimes(1)
+    invoke(IPC_CHANNEL.actionsCreate, [input, 2])
+    invoke(IPC_CHANNEL.actionsUpdate, ['file:p1:dev', input, 2])
+    invoke(IPC_CHANNEL.actionsDelete, ['file:p1:dev', 2])
+    invoke(IPC_CHANNEL.actionsMoveToFile, ['p1'])
+    invoke(IPC_CHANNEL.actionsCreateFile, ['p1'])
+    expect(services.actions.create).toHaveBeenLastCalledWith(input, 2)
+    expect(services.actions.update).toHaveBeenLastCalledWith('file:p1:dev', input, 2)
+    expect(services.actions.delete).toHaveBeenLastCalledWith('file:p1:dev', 2)
+    expect(services.actions.moveToFile).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(services.actions.createFile).toHaveBeenCalledExactlyOnceWith('p1')
   })
   it('invokes services through validation and slices payloads', async () => {
     const { services, invoke } = createHarness()
@@ -1337,6 +1360,18 @@ describe('taskProgress:* channels (task progress adapters)', () => {
     const listener = vi.mocked(services.taskProgress.onChanged).mock.calls.at(-1)?.[0]
     listener?.({ projectId: 'p1', cleared: true })
     expect(events).toEqual([{ projectId: 'p1', cleared: true }])
+  })
+
+  it('forwards actions:changed events to the broadcast hook', () => {
+    const { services } = createHarness()
+    const events: unknown[] = []
+    registerAppIpcHandlers(createFakeIpcMain().ipcMain, services, {
+      showOpenDialog: vi.fn() as never,
+      broadcastActions: (event) => events.push(event),
+    })
+    const listener = vi.mocked(services.actions.onChanged).mock.calls.at(-1)?.[0]
+    listener?.({ projectId: 'p1' })
+    expect(events).toEqual([{ projectId: 'p1' }])
   })
 
   it('projects:remove cleans the per-project task progress keys after the removal', () => {
