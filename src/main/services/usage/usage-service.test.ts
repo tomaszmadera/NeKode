@@ -23,12 +23,10 @@ import {
 } from '@shared/contracts/usage-contract'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  bundledUsageAdapterDirectories,
-  UsageAdapterHost,
-  type UsageAdapterResult,
-} from './adapter-host'
+import { taskProgressPluginHarness } from '../task-progress/task-progress-test-support'
+import { type UsageAdapterResult, UsagePluginClient } from './plugin-client'
 import { UsageService } from './usage-service'
+import { FakeUsageSources, UsagePluginRegistry, usagePlugin } from './usage-test-support'
 
 const NOW = Date.parse('2026-10-20T12:00:00Z')
 const adapterResult = (
@@ -68,24 +66,20 @@ function fixture() {
   roots.push(dir)
   const state = new Map<string, string>([['usage.enabled', 'true']])
   let now = NOW
-  // The default source: a user adapter whose (mocked) process returns the input file (spec L1).
-  const source = join(dir, 'profile', 'usage-adapters', 'source')
-  mkdirSync(source, { recursive: true })
-  writeFileSync(
-    join(source, 'usage-adapter.json'),
-    JSON.stringify({
+  // The default source: a usage plugin whose (mocked) read returns the input file (spec L1).
+  const plugins = new UsagePluginRegistry()
+  plugins.register(
+    usagePlugin({
       id: 'source',
       name: 'Source',
       serviceId: 'fixture',
-      protocolVersion: 3,
-      invocation: { command: 'node', args: ['fixture.cjs'] },
       sourceKind: 'api',
       capabilities: ['window'],
       minimumRefreshSeconds: 60,
       configSchema: [{ key: 'path', label: 'Input file', type: 'file', required: true }],
     }),
   )
-  const host = new UsageAdapterHost()
+  const host = new FakeUsageSources(plugins)
   const hostRead = vi.spyOn(host, 'read').mockImplementation(async (_adapter, config) => {
     let text: string
     try {
@@ -101,7 +95,7 @@ function fixture() {
   })
   const deps = {
     userDataPath: join(dir, 'profile'),
-    host,
+    sources: host,
     state: {
       get: (key: string) => state.get(key) ?? null,
       set: (key: string, v: string) => {
@@ -173,6 +167,7 @@ function fixture() {
     dir,
     state,
     deps,
+    plugins,
     hostRead,
     live,
     service,
@@ -186,24 +181,19 @@ function fixture() {
   }
 }
 function plugin(f: ReturnType<typeof fixture>, minimumRefreshSeconds = 60) {
-  const directory = join(f.deps.userDataPath, 'usage-adapters', 'fixture')
-  mkdirSync(directory, { recursive: true })
-  writeFileSync(
-    join(directory, 'usage-adapter.json'),
-    JSON.stringify({
+  f.plugins.register(
+    usagePlugin({
       id: 'fixture',
       name: 'Fixture',
-      protocolVersion: 3,
-      invocation: { command: 'node', args: ['fixture.cjs'] },
       sourceKind: 'api',
       capabilities: ['window'],
       minimumRefreshSeconds,
       configSchema: [],
     }),
   )
-  const host = new UsageAdapterHost()
+  const host = new FakeUsageSources(f.plugins)
   const read = vi.spyOn(host, 'read').mockImplementation(async () => adapterResult(f.live()))
-  const service = new UsageService({ ...f.deps, host })
+  const service = new UsageService({ ...f.deps, sources: host })
   services.push(service)
   service.saveSettings({
     ...f.settings,
@@ -567,7 +557,7 @@ describe('global usage service', () => {
     expect(snapshot.connections[0].subscription?.metrics[0].usedPercent).toBe(42)
     expect(read).toHaveBeenCalledTimes(1)
     // The cache entry keeps its identity, so a restart shows the values under the new label.
-    const restarted = new UsageService({ ...f.deps, host: new UsageAdapterHost() })
+    const restarted = new UsageService({ ...f.deps, sources: new FakeUsageSources(f.plugins) })
     services.push(restarted)
     expect(restarted.read().connections[0].subscription?.label).toBe('Renamed account')
     expect(restarted.read().pin).toEqual({ connectionId: 'account', metricId: 'week' })
@@ -1053,16 +1043,11 @@ describe('global usage service', () => {
     expect(f.service.read().connections[0].subscription).toBeNull()
   })
   it('keeps sources single-flight and ignores obsolete results', async () => {
-    const f = fixture(),
-      dir = join(f.deps.userDataPath, 'usage-adapters', 'fixture')
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(
-      join(dir, 'usage-adapter.json'),
-      JSON.stringify({
+    const f = fixture()
+    f.plugins.register(
+      usagePlugin({
         id: 'fixture',
         name: 'Fixture',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['fixture.cjs'] },
         sourceKind: 'cli',
         capabilities: ['window'],
         minimumRefreshSeconds: 60,
@@ -1070,14 +1055,14 @@ describe('global usage service', () => {
       }),
     )
     let finish: (v: UsageAdapterResult) => void = () => {}
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     const read = vi.spyOn(host, 'read').mockImplementation(
       () =>
         new Promise<UsageAdapterResult>((resolve) => {
           finish = resolve
         }),
     )
-    const service = new UsageService({ ...f.deps, host })
+    const service = new UsageService({ ...f.deps, sources: host })
     services.push(service)
     service.saveSettings({
       ...f.settings,
@@ -1093,16 +1078,11 @@ describe('global usage service', () => {
     expect(service.read().connections).toEqual([])
   })
   it('blocks secret saving and use when encryption fails and never exposes stored values', async () => {
-    const f = fixture(),
-      dir = join(f.deps.userDataPath, 'usage-adapters', 'secret')
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(
-      join(dir, 'usage-adapter.json'),
-      JSON.stringify({
+    const f = fixture()
+    f.plugins.register(
+      usagePlugin({
         id: 'secret',
         name: 'Secret fixture',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['fixture.cjs'] },
         sourceKind: 'api',
         capabilities: ['balance'],
         minimumRefreshSeconds: 60,
@@ -1136,11 +1116,11 @@ describe('global usage service', () => {
     })
     expect(service.getSettings().connections[0].secretKeys).toEqual(['key'])
     expect(JSON.stringify(service.read())).not.toContain('fixture-secret')
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     const read = vi.spyOn(host, 'read')
     const restarted = new UsageService({
       ...f.deps,
-      host,
+      sources: host,
       safeStorage: {
         isEncryptionAvailable: () => true,
         encryptString: (v) => Buffer.from(v),
@@ -1181,26 +1161,21 @@ describe('accounts settings flow (spec rules 21-28)', () => {
     }
   }
   function adapter(f: ReturnType<typeof fixture>, serviceId?: string) {
-    const directory = join(f.deps.userDataPath, 'usage-adapters', 'declared')
-    mkdirSync(directory, { recursive: true })
-    writeFileSync(
-      join(directory, 'usage-adapter.json'),
-      JSON.stringify({
+    f.plugins.register(
+      usagePlugin({
         id: 'declared',
         name: 'Declared',
         ...(serviceId ? { serviceId } : {}),
         summary: 'Fixture service.',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['fixture.cjs'] },
         sourceKind: 'api',
         capabilities: ['window'],
         minimumRefreshSeconds: 60,
         configSchema: [],
       }),
     )
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     const read = vi.spyOn(host, 'read')
-    const service = new UsageService({ ...f.deps, host })
+    const service = new UsageService({ ...f.deps, sources: host })
     services.push(service)
     return { service, read, host }
   }
@@ -1253,7 +1228,7 @@ describe('accounts settings flow (spec rules 21-28)', () => {
         connections: [account('declared', 'legacy')],
       }),
     )
-    const legacy = new UsageService({ ...f.deps, host })
+    const legacy = new UsageService({ ...f.deps, sources: host })
     services.push(legacy)
     expect(legacy.getSettings().connections[0].serviceId).toBe('legacy')
     // Saving another account leaves the legacy one unchanged (criterion 15).
@@ -1298,19 +1273,6 @@ describe('accounts settings flow (spec rules 21-28)', () => {
       code: 'validation_error',
       message: 'The adapter of a saved source cannot change. Remove the source and add another.',
     })
-  })
-  it('creates and opens the user adapters folder', async () => {
-    const f = fixture()
-    const openPath = vi.fn(async (_path: string) => '')
-    const service = new UsageService({ ...f.deps, openPath })
-    services.push(service)
-    const folder = join(f.deps.userDataPath, 'usage-adapters')
-    await service.openAdaptersFolder()
-    expect(existsSync(folder)).toBe(true)
-    expect(openPath).toHaveBeenCalledExactlyOnceWith(folder)
-    openPath.mockResolvedValueOnce('Access denied')
-    await expect(service.openAdaptersFolder()).rejects.toMatchObject({ code: 'io' })
-    await expect(f.service.openAdaptersFolder()).rejects.toMatchObject({ code: 'not_found' })
   })
 })
 
@@ -1597,11 +1559,11 @@ describe('partial refresh merge and retry (PDH-13)', () => {
     )
     await service.refresh({ connectionId: 'account' })
     const before = service.read().connections[0].refreshResult
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     const restartedRead = vi
       .spyOn(host, 'read')
       .mockResolvedValue(adapterResult(doc([metric('codex-weekly', 30, at1)])))
-    const restarted = new UsageService({ ...f.deps, host })
+    const restarted = new UsageService({ ...f.deps, sources: host })
     services.push(restarted)
     expect(restarted.read().connections[0].refreshResult).toEqual(before)
     f.advance(60_000)
@@ -1874,16 +1836,11 @@ describe('pinning a metric of an external adapter (NEKODE-120)', () => {
   }
   // Mirrors the Personal Data Hub manifest: the secret is declared between two text fields.
   function hub(f: ReturnType<typeof fixture>, keys = ['hubUrl', 'token', 'subscriptions']) {
-    const directory = join(f.deps.userDataPath, 'usage-adapters', 'hub')
-    mkdirSync(directory, { recursive: true })
-    writeFileSync(
-      join(directory, 'usage-adapter.json'),
-      JSON.stringify({
+    f.plugins.register(
+      usagePlugin({
         id: 'hub',
         name: 'Hub',
         serviceId: 'hub',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['fixture.cjs'] },
         sourceKind: 'api',
         capabilities: ['window'],
         minimumRefreshSeconds: 60,
@@ -1895,7 +1852,7 @@ describe('pinning a metric of an external adapter (NEKODE-120)', () => {
         })),
       }),
     )
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     vi.spyOn(host, 'read').mockResolvedValue(
       adapterResult({
         schemaVersion: 2,
@@ -1927,7 +1884,7 @@ describe('pinning a metric of an external adapter (NEKODE-120)', () => {
         ],
       }),
     )
-    const service = new UsageService({ ...f.deps, host, safeStorage })
+    const service = new UsageService({ ...f.deps, sources: host, safeStorage })
     services.push(service)
     return { service, host }
   }
@@ -1955,7 +1912,7 @@ describe('pinning a metric of an external adapter (NEKODE-120)', () => {
     expect(service.read().connections[0].subscription?.metrics).toHaveLength(2)
     await service.refresh({ connectionId: 'hub-account' })
     expect(service.read().pin).toEqual(pin)
-    const restarted = new UsageService({ ...f.deps, host, safeStorage })
+    const restarted = new UsageService({ ...f.deps, sources: host, safeStorage })
     services.push(restarted)
     expect(restarted.read().pin).toEqual(pin)
     await restarted.refresh({ connectionId: 'hub-account' })
@@ -2004,21 +1961,16 @@ describe('account and subscription refresh (NEKODE-148, NEKODE-191)', () => {
     refreshOptions: string[] | null = ['subscriptions'],
     refreshableSubscriptions?: string[],
   ) {
-    const directory = join(f.deps.userDataPath, 'usage-adapters', 'subscriptions')
-    mkdirSync(directory, { recursive: true })
-    writeFileSync(
-      join(directory, 'usage-adapter.json'),
-      JSON.stringify({
+    f.plugins.register(
+      usagePlugin({
         id: 'subscriptions',
         name: 'Subscriptions',
         serviceId: 'hub',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['fixture.cjs'] },
         sourceKind: 'api',
         capabilities: ['window'],
         minimumRefreshSeconds: 60,
         configSchema: [{ key: 'mode', label: 'Mode', type: 'text' }],
-        ...(refreshOptions ? { refreshOptions } : {}),
+        ...(refreshOptions ? { refreshOptions: refreshOptions as ['subscriptions'] } : {}),
       }),
     )
     let now = NOW
@@ -2050,7 +2002,7 @@ describe('account and subscription refresh (NEKODE-148, NEKODE-191)', () => {
         },
       ],
     })
-    const host = new UsageAdapterHost()
+    const host = new FakeUsageSources(f.plugins)
     const read = vi
       .spyOn(host, 'read')
       .mockImplementation(async (_adapter, _config, _id, _signal, _action, options = {}) => {
@@ -2061,7 +2013,7 @@ describe('account and subscription refresh (NEKODE-148, NEKODE-191)', () => {
           Object.defineProperty(result, 'refreshableSubscriptions', { value: refreshable })
         return result
       })
-    const service = new UsageService({ ...f.deps, host, now: () => now })
+    const service = new UsageService({ ...f.deps, sources: host, now: () => now })
     services.push(service)
     service.saveSettings({
       ...f.settings,
@@ -2560,16 +2512,11 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
   const repo = resolve(__dirname, '../../../..')
   /** A Personal Data Hub style user adapter with a secret field (protocol 3). */
   function hubManifest(f: ReturnType<typeof fixture>) {
-    const directory = join(f.deps.userDataPath, 'usage-adapters', 'hub')
-    mkdirSync(directory, { recursive: true })
-    writeFileSync(
-      join(directory, 'usage-adapter.json'),
-      JSON.stringify({
+    f.plugins.register(
+      usagePlugin({
         id: 'personal-data-hub',
         name: 'Personal Data Hub',
         serviceId: 'personal-data-hub',
-        protocolVersion: 3,
-        invocation: { command: 'node', args: ['index.cjs'] },
         sourceKind: 'api',
         capabilities: ['window'],
         minimumRefreshSeconds: 60,
@@ -2626,10 +2573,10 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
     hubManifest(f)
     const stored = legacySettings(f)
     f.state.set(USAGE_STATE_KEY, JSON.stringify(stored))
-    const deps = {
-      ...f.deps,
-      bundledAdapterDirectories: bundledUsageAdapterDirectories(false, repo, ''),
-    }
+    // The shipped Codex plugin declares the service id that protocol 3 renamed.
+    const codex = JSON.parse(readFileSync(join(repo, 'plugins/usage-codex/plugin.json'), 'utf8'))
+    f.plugins.register(usagePlugin({ id: codex.id, name: codex.name, ...codex.usage }))
+    const deps = f.deps
     const service = new UsageService(deps)
     services.push(service)
     expect(service.read().cacheError).toBeNull()
@@ -2829,7 +2776,7 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
     expect(valid.read().connections[0].subscription?.metrics[0].usedPercent).toBe(42)
   })
 
-  it('lists a connection whose adapter became protocol 2 with its error, cache and pin, and starts no process (U14)', async () => {
+  it('lists a connection whose plugin became invalid with its error, cache and pin, and sends no request (U14, P9)', async () => {
     const f = fixture(),
       { service, read } = plugin(f)
     await service.refresh({ connectionId: 'account' })
@@ -2837,22 +2784,190 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
       ...service.getSettings(),
       pin: { connectionId: 'account', metricId: 'week' },
     })
-    const manifest = join(f.deps.userDataPath, 'usage-adapters', 'fixture', 'usage-adapter.json')
-    writeFileSync(
-      manifest,
-      JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), protocolVersion: 2 }),
+    // An invalid plugin.json gives the plugin a `<source>:<directory>` id (plugin-system rule 2).
+    f.plugins.remove('fixture')
+    f.plugins.register(
+      usagePlugin({
+        id: 'user:fixture',
+        name: 'Fixture',
+        enabled: false,
+        running: false,
+        error: 'Invalid plugin.json: usage has unknown field "providerId"',
+      }),
     )
-    expect(service.listAdapters().find((a) => a.id === 'invalid:fixture')?.error).toBe(
-      'This adapter uses protocol version 2. Update it to protocol version 3, which reports subscriptions.',
+    expect(service.listAdapters().find((a) => a.id === 'user:fixture')?.error).toBe(
+      'Invalid plugin.json: usage has unknown field "providerId"',
     )
     read.mockClear()
     f.advance(60_000)
     await service.refresh({ connectionId: 'account' })
     const source = service.read().connections[0]
     expect(source.connection.id).toBe('account')
-    expect(source.error).toMatchObject({ code: 'config' })
+    expect(source.error).toEqual({
+      code: 'config',
+      message: 'Usage plugin "fixture" is not installed.',
+    })
     expect(source.subscription?.metrics[0]).toMatchObject({ id: 'week', usedPercent: 42 })
     expect(service.read().pin).toEqual({ connectionId: 'account', metricId: 'week' })
     expect(read).not.toHaveBeenCalled()
+  })
+
+  it('names a discovered plugin with the account id that is Invalid or Incompatible instead of reporting it missing', async () => {
+    const f = fixture(),
+      { service, read } = plugin(f)
+    await service.refresh({ connectionId: 'account' })
+    // An `Incompatible` plugin keeps its manifest id (plugin-system rule 2).
+    f.plugins.register(
+      usagePlugin({
+        id: 'fixture',
+        name: 'Fixture plugin',
+        enabled: false,
+        running: false,
+        error: 'Plugin requires host API 4.',
+      }),
+    )
+    read.mockClear()
+    f.advance(60_000)
+    await service.refresh({ connectionId: 'account' })
+    const source = service.read().connections[0]
+    expect(source.error).toEqual({
+      code: 'config',
+      message: 'Usage plugin "Fixture plugin" is invalid. Check it in Settings > Plugins.',
+    })
+    expect(source.subscription?.metrics[0]).toMatchObject({ id: 'week', usedPercent: 42 })
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('usage plugins through the plugin client (NEKODE-211 P5, acceptance 2)', () => {
+  it('a disabled plugin keeps cache and pin without a request or backoff; enabling it lets the next due read succeed', async () => {
+    const h = taskProgressPluginHarness([
+      {
+        id: 'demo',
+        name: 'Demo',
+        manifest: {
+          capabilities: ['usage'],
+          usage: { sourceKind: 'api', capabilities: ['window'], minimumRefreshSeconds: 60 },
+        },
+      },
+    ])
+    let now = NOW
+    const requests: string[] = []
+    h.onRequest = (message, child) => {
+      requests.push(String(message.method))
+      const params = message.params as { connectionId: string }
+      const observedAt = new Date(now).toISOString()
+      child.send({
+        id: message.id,
+        result: {
+          data: {
+            schemaVersion: 2,
+            reports: [
+              {
+                id: params.connectionId,
+                serviceId: 'demo',
+                label: 'Demo',
+                sourceKind: 'api',
+                status: 'available',
+                subscriptions: [{ id: 'plan', label: 'Plan' }],
+                metrics: [
+                  {
+                    id: 'week',
+                    label: 'Plan weekly',
+                    subscriptionId: 'plan',
+                    kind: 'window',
+                    state: 'available',
+                    observedAt,
+                    usedPercent: requests.length,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      })
+    }
+    const state = new Map<string, string>([['usage.enabled', 'true']])
+    // Counts every read the service starts, so a disabled due read is proven to have run.
+    const client = new UsagePluginClient({ plugins: h.plugins, userDataPath: h.userDataPath })
+    const reads = vi.spyOn(client, 'read')
+    const service = new UsageService({
+      state: {
+        get: (key) => state.get(key) ?? null,
+        set: (key, value) => {
+          state.set(key, value)
+        },
+        transaction: (fn) => fn(),
+      },
+      userDataPath: h.userDataPath,
+      sources: client,
+      now: () => now,
+      startTimer: false,
+    })
+    services.push(service)
+    try {
+      const account = () => service.read().connections[0]
+      const disabled = {
+        code: 'config',
+        message: 'Usage plugin "Demo" is disabled. Enable it in Settings > Plugins.',
+      }
+      service.saveSettings({
+        connections: [
+          {
+            id: 'account',
+            label: 'A',
+            serviceId: '',
+            adapterId: 'demo',
+            enabled: true,
+            config: {},
+          },
+        ],
+        pin: null,
+        export: { enabled: false, path: null },
+      })
+      await h.plugins.setEnabled('demo', true)
+      await vi.waitFor(() => expect(service.listAdapters()[0]?.running).toBe(true))
+      service.setVisible(true)
+      await vi.waitFor(() => expect(account().subscription?.metrics[0]?.usedPercent).toBe(1))
+      service.saveSettings({
+        ...service.getSettings(),
+        pin: { connectionId: 'account', metricId: 'week' },
+      })
+      await h.plugins.setEnabled('demo', false)
+      await vi.waitFor(() => expect(service.listAdapters()[0]?.enabled).toBe(false))
+      // Two due reads while disabled, one adapter minimum apart: each runs and reports P5. A
+      // suspension or backoff after the first would leave the second one not due.
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        reads.mockClear()
+        now += 60_000
+        service.setVisible(true)
+        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
+        await expect(reads.mock.results[0]?.value).rejects.toThrow(disabled.message)
+        await vi.waitFor(() => expect(account().refreshing).toBe(false))
+        expect(account().error).toEqual(disabled)
+      }
+      // A manual refresh while disabled fails the same way and leaves the 60 s limit unused.
+      await service.refresh({ connectionId: 'account' })
+      expect(account().error).toEqual(disabled)
+      expect(account().subscription?.metrics[0]?.usedPercent).toBe(1)
+      expect(service.read().pin).toEqual({ connectionId: 'account', metricId: 'week' })
+      expect(requests).toEqual(['usage/read'])
+      // Acceptance 2: after enabling, the next due read (exactly one adapter minimum later)
+      // succeeds without a manual refresh or a backoff wait.
+      await h.plugins.setEnabled('demo', true)
+      await vi.waitFor(() => expect(service.listAdapters()[0]?.running).toBe(true))
+      reads.mockClear()
+      now += 60_000
+      service.setVisible(true)
+      await vi.waitFor(() => expect(account().subscription?.metrics[0]?.usedPercent).toBe(2))
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(reads.mock.calls[0]?.[4]).toBe('read')
+      await expect(reads.mock.results[0]?.value).resolves.toBeDefined()
+      expect(requests).toEqual(['usage/read', 'usage/read'])
+      expect(service.read().pin).toEqual({ connectionId: 'account', metricId: 'week' })
+    } finally {
+      service.shutdown()
+      await h.dispose()
+    }
   })
 })

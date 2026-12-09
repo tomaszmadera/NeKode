@@ -14,11 +14,19 @@ import {
   type PluginSlot,
   type PluginSource,
   type PluginTaskProgressSection,
+  type PluginUsageSection,
 } from '@shared/contracts/plugins-contract'
 import type {
   TaskProgressConfigField,
   TaskProgressEnvironment,
 } from '@shared/contracts/task-progress-contract'
+import {
+  USAGE_ERROR_CODES,
+  USAGE_ID_PATTERN,
+  USAGE_REFRESH_OPTIONS,
+  type UsageConfigField,
+  type UsageErrorCode,
+} from '@shared/contracts/usage-contract'
 import { detectLegacyAdapterManifest, legacyAdapterMigrationMessage } from './legacy-adapters'
 
 /** Plugins shipped with NeKode (spec rule 1); `plugins/<name>` in the repository. */
@@ -28,6 +36,8 @@ export const BUNDLED_PLUGINS = [
   'task-progress-nekode-work-record',
   'task-progress-agent-harness',
   'plane',
+  'usage-claude',
+  'usage-codex',
 ]
 
 export const PLUGIN_MANIFEST_FILE = 'plugin.json'
@@ -49,6 +59,8 @@ export interface PluginManifest {
   taskProgress?: PluginTaskProgressSection
   /** API 3 domain section, only with capability `kanban` (spec rule 8). */
   kanban?: PluginKanbanSection
+  /** API 3 domain section, required with capability `usage` (spec rule 9). */
+  usage?: PluginUsageSection
 }
 
 /** One discovered plugin directory. `manifest` is null when it cannot start. */
@@ -105,9 +117,37 @@ const MANIFEST_KEYS = new Set([
   'configSchema',
   'projectScoped',
 ])
-const MANIFEST_KEYS_V3 = new Set([...MANIFEST_KEYS, 'capabilities', 'taskProgress', 'kanban'])
+const MANIFEST_KEYS_V3 = new Set([
+  ...MANIFEST_KEYS,
+  'capabilities',
+  'taskProgress',
+  'kanban',
+  'usage',
+])
 const TASK_PROGRESS_KEYS = new Set(['environments', 'configSchema'])
 const KANBAN_KEYS = new Set(['configSchema', 'agentSkill', 'requiresProjectDirectory'])
+const USAGE_KEYS = new Set([
+  'sourceKind',
+  'capabilities',
+  'minimumRefreshSeconds',
+  'configSchema',
+  'serviceId',
+  'summary',
+  'experimental',
+  'refreshOptions',
+  'errorActions',
+  'errorReasons',
+])
+const USAGE_METRIC_CAPABILITIES = ['window', 'credits', 'balance']
+const USAGE_FIELD_TYPES: readonly UsageConfigField['type'][] = [
+  'text',
+  'secret',
+  'boolean',
+  'choice',
+  'file',
+]
+const USAGE_FIELD_KEYS = new Set(['key', 'label', 'type', 'required', 'choices', 'description'])
+const USAGE_REASON_KEYS = new Set(['code', 'message'])
 const DOMAIN_FIELD_KEYS = new Set(['key', 'label', 'type', 'required', 'options', 'default'])
 const TASK_PROGRESS_FIELD_TYPES: readonly TaskProgressConfigField['type'][] = [
   'string',
@@ -338,6 +378,129 @@ function parseKanbanSection(raw: unknown): PluginKanbanSection {
   }
 }
 
+/** Bounded text of the former usage manifest: non-blank, at most `max` characters, no NUL. */
+function usageText(value: unknown, label: string, max: number): string {
+  if (
+    typeof value !== 'string' ||
+    value.trim() === '' ||
+    value.length > max ||
+    value.includes('\0')
+  )
+    fail(`${label} must be non-blank text of at most ${max} characters`)
+  return value
+}
+
+/** One `usage.configSchema` field: the rules of the former `usage-adapter.json` field. */
+function parseUsageField(raw: unknown, at: string): UsageConfigField {
+  const f = object(raw, at)
+  rejectUnknown(f, USAGE_FIELD_KEYS, at)
+  if (typeof f.key !== 'string' || !PLUGIN_CONFIG_KEY_PATTERN.test(f.key))
+    fail(`${at}.key must match [a-zA-Z][a-zA-Z0-9_]{0,63}`)
+  if (typeof f.label !== 'string' || f.label.length > 256)
+    fail(`${at}.label must be a string of at most 256 characters`)
+  const type = f.type as UsageConfigField['type']
+  if (!USAGE_FIELD_TYPES.includes(type))
+    fail(`${at}.type must be one of ${USAGE_FIELD_TYPES.join('|')}`)
+  if (f.required !== undefined && typeof f.required !== 'boolean')
+    fail(`${at}.required must be a boolean`)
+  const field: UsageConfigField = { key: f.key, label: f.label, type }
+  if (f.required !== undefined) field.required = f.required as boolean
+  if (f.description !== undefined)
+    field.description = usageText(f.description, `${at}.description`, 512)
+  if (type === 'choice') {
+    if (
+      !Array.isArray(f.choices) ||
+      f.choices.length > 100 ||
+      f.choices.some((choice) => typeof choice !== 'string' || choice.length > 256)
+    )
+      fail(`${at}.choices must be at most 100 strings of at most 256 characters`)
+    field.choices = f.choices as string[]
+  }
+  return field
+}
+
+/** The API 3 `usage` section (usage-quota spec, NEKODE-211 P1). */
+function parseUsageSection(raw: unknown): PluginUsageSection {
+  const section = object(raw, 'usage')
+  rejectUnknown(section, USAGE_KEYS, 'usage')
+  if (section.sourceKind !== 'api' && section.sourceKind !== 'cli')
+    fail('usage.sourceKind must be "api" or "cli"')
+  const metrics = section.capabilities
+  if (
+    !Array.isArray(metrics) ||
+    metrics.length > 3 ||
+    metrics.some((metric) => !USAGE_METRIC_CAPABILITIES.includes(metric as string))
+  )
+    fail('usage.capabilities must list at most 3 of window|credits|balance')
+  const minimum = section.minimumRefreshSeconds
+  if (typeof minimum !== 'number' || !Number.isFinite(minimum) || minimum < 1 || minimum > 86_400)
+    fail('usage.minimumRefreshSeconds must be a number from 1 to 86400')
+  let configSchema: UsageConfigField[] = []
+  if (section.configSchema !== undefined) {
+    if (!Array.isArray(section.configSchema) || section.configSchema.length > 50)
+      fail('usage.configSchema must be an array of at most 50 fields')
+    const keys = new Set<string>()
+    configSchema = section.configSchema.map((entry, index) => {
+      const at = `usage.configSchema[${index}]`
+      const field = parseUsageField(entry, at)
+      if (keys.has(field.key)) fail(`${at}.key duplicates "${field.key}"`)
+      keys.add(field.key)
+      return field
+    })
+  }
+  const result: PluginUsageSection = {
+    sourceKind: section.sourceKind,
+    capabilities: metrics as string[],
+    minimumRefreshSeconds: minimum,
+    configSchema,
+  }
+  if (section.serviceId !== undefined) {
+    if (typeof section.serviceId !== 'string' || !USAGE_ID_PATTERN.test(section.serviceId))
+      fail('usage.serviceId must match [a-z0-9][a-z0-9-]{0,63}')
+    result.serviceId = section.serviceId
+  }
+  if (section.summary !== undefined)
+    result.summary = usageText(section.summary, 'usage.summary', 160)
+  if (section.experimental !== undefined) {
+    if (typeof section.experimental !== 'boolean') fail('usage.experimental must be a boolean')
+    result.experimental = section.experimental
+  }
+  if (section.refreshOptions !== undefined) {
+    const options = section.refreshOptions
+    if (
+      !Array.isArray(options) ||
+      new Set(options).size !== options.length ||
+      options.some((option) => !(USAGE_REFRESH_OPTIONS as readonly unknown[]).includes(option))
+    )
+      fail('usage.refreshOptions must be a list of unique "subscriptions"')
+    result.refreshOptions = options as PluginUsageSection['refreshOptions']
+  }
+  if (section.errorActions !== undefined) {
+    const actions = object(section.errorActions, 'usage.errorActions')
+    for (const [code, text] of Object.entries(actions)) {
+      if (!USAGE_ERROR_CODES.includes(code as UsageErrorCode))
+        fail(`usage.errorActions has unknown error code "${code}"`)
+      usageText(text, `usage.errorActions.${code}`, 256)
+    }
+    result.errorActions = actions as PluginUsageSection['errorActions']
+  }
+  if (section.errorReasons !== undefined) {
+    const reasons = object(section.errorReasons, 'usage.errorReasons')
+    if (Object.keys(reasons).length > 50) fail('usage.errorReasons must have at most 50 reasons')
+    for (const [id, rawReason] of Object.entries(reasons)) {
+      const at = `usage.errorReasons.${id}`
+      if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) fail(`${at} id must match [a-z][a-z0-9-]{0,63}`)
+      const reason = object(rawReason, at)
+      rejectUnknown(reason, USAGE_REASON_KEYS, at)
+      if (!USAGE_ERROR_CODES.includes(reason.code as UsageErrorCode))
+        fail(`${at}.code must be a usage error code`)
+      usageText(reason.message, `${at}.message`, 256)
+    }
+    result.errorReasons = reasons as PluginUsageSection['errorReasons']
+  }
+  return result
+}
+
 function parseField(
   raw: unknown,
   index: number,
@@ -506,6 +669,13 @@ export function parsePluginManifest(source: string): PluginManifest {
     if (!capabilities.includes('kanban')) fail('kanban requires the "kanban" capability')
     kanban = parseKanbanSection(m.kanban)
   }
+  let usage: PluginUsageSection | undefined
+  if (m.usage !== undefined) {
+    if (!capabilities.includes('usage')) fail('usage requires the "usage" capability')
+    usage = parseUsageSection(m.usage)
+  } else if (capabilities.includes('usage')) {
+    fail('the "usage" capability requires a usage section')
+  }
   return {
     id: m.id,
     name,
@@ -520,6 +690,7 @@ export function parsePluginManifest(source: string): PluginManifest {
     projectScoped,
     ...(taskProgress === undefined ? {} : { taskProgress }),
     ...(kanban === undefined ? {} : { kanban }),
+    ...(usage === undefined ? {} : { usage }),
   }
 }
 

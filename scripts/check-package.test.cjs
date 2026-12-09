@@ -108,7 +108,26 @@ test('afterPack hook checks the archive in the target output directory', async (
   mkdirSync(join(appOutDir, 'resources/plugins/plane'))
   writeFileSync(join(appOutDir, 'resources/plugins/plane/plugin.json'), '{}')
   writeFileSync(join(appOutDir, 'resources/plugins/plane/plane_adapter.py'), 'fixture')
+  assert.throws(
+    () => require('./check-package.cjs')(context),
+    /plugin directory: plugins\/usage-claude/,
+  )
+  for (const plugin of ['usage-claude', 'usage-codex']) {
+    const pluginDir = join(appOutDir, 'resources/plugins', plugin)
+    mkdirSync(pluginDir)
+    writeFileSync(join(pluginDir, 'plugin.json'), '{}')
+    writeFileSync(join(pluginDir, 'index.cjs'), 'fixture')
+  }
+  assert.throws(() => require('./check-package.cjs')(context), /plugin directory: plugins\/shared/)
+  mkdirSync(join(appOutDir, 'resources/plugins/shared'))
+  writeFileSync(join(appOutDir, 'resources/plugins/shared/usage-plugin.cjs'), 'fixture')
   assert.equal(require('./check-package.cjs')(context).files, required.length)
+  writeFileSync(join(appOutDir, 'resources/plugins/shared/rpc.ts'), 'source')
+  assert.throws(() => require('./check-package.cjs')(context), /must contain exactly/)
+  rmSync(join(appOutDir, 'resources/plugins/shared/rpc.ts'))
+  mkdirSync(join(appOutDir, 'resources/usage-adapters'))
+  assert.throws(() => require('./check-package.cjs')(context), /usage-adapters/)
+  rmSync(join(appOutDir, 'resources/usage-adapters'), { recursive: true })
   writeFileSync(join(appOutDir, 'resources/plugins/docker/vite.config.ts'), 'source')
   assert.throws(() => require('./check-package.cjs')(context), /must contain exactly/)
   rmSync(join(appOutDir, 'resources/plugins/docker/vite.config.ts'))

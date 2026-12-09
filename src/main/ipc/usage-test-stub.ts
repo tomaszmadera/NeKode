@@ -18,6 +18,5 @@ export function usageTestStub(): AppServices['usage'] {
     setEnabled: vi.fn((enabled: boolean) => enabled),
     setVisible: vi.fn(),
     shutdown: vi.fn(),
-    openAdaptersFolder: vi.fn(async () => undefined),
   }
 }

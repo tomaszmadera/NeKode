@@ -10,20 +10,16 @@ import {
   type UsageAdapter,
   usageSlices,
 } from '@shared/contracts/usage-contract'
-import { afterEach, describe, expect, it } from 'vitest'
-import {
-  assertLiveRefresh,
-  bundledUsageAdapterDirectories,
-  discoverUsageAdapters,
-  UsageAdapterHost,
-} from './adapter-host'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PluginService } from '../plugins/plugin-service'
+import { assertLiveRefresh } from './plugin-client'
 import { UsageService } from './usage-service'
+import { realUsagePlugins } from './usage-test-support'
 
-// Claude Code usage adapter (usage-quota spec L10-L14, acceptance LA5). Every credential here is a
-// sanitized fixture in a temporary config directory; no test reads a real ~/.claude directory or
-// calls api.anthropic.com.
-const directory = resolve(__dirname, '../../../../adapters/usage-claude')
-const bundled = bundledUsageAdapterDirectories(false, resolve(__dirname, '../../../..'), '')
+// Claude Code usage plugin (usage-quota spec L10-L14, acceptance LA5, NEKODE-211 P11-P13). Every
+// credential here is a sanitized fixture in a temporary config directory; no test reads a real
+// ~/.claude directory or calls api.anthropic.com.
+const directory = resolve(__dirname, '../../../../plugins/usage-claude')
 const claude = createRequire(__filename)(join(directory, 'index.cjs')) as {
   TOTAL_DEADLINE_MS: number
   collect(options: Record<string, unknown>): Promise<unknown>
@@ -318,15 +314,19 @@ describe('Claude Code usage adapter', () => {
   })
 })
 
-describe('Claude Code usage adapter through the process host', () => {
+describe('Claude Code usage plugin as a real process (NEKODE-211)', () => {
   let server: Server | undefined
+  let plugins: PluginService | undefined
   const previous = process.env.NEKODE_USAGE_TEST_BASE_URL
   afterEach(async () => {
+    await plugins?.shutdown()
+    plugins = undefined
     if (previous === undefined) delete process.env.NEKODE_USAGE_TEST_BASE_URL
     else process.env.NEKODE_USAGE_TEST_BASE_URL = previous
     if (server) await new Promise((r) => server?.close(r))
     server = undefined
   })
+  /** The fixture server; the seam is set before the plugin starts, so the plugin inherits it. */
   async function serve(status: () => number, body: unknown = BODY) {
     const requests: { method?: string; path?: string; headers: IncomingHttpHeaders }[] = []
     server = createServer((request, response) => {
@@ -339,16 +339,17 @@ describe('Claude Code usage adapter through the process host', () => {
     process.env.NEKODE_USAGE_TEST_BASE_URL = origin
     return { requests, origin }
   }
-  function manifest(): UsageAdapter {
-    const found = discoverUsageAdapters(join(tmpdir(), 'nekode-no-user-adapters'), bundled).find(
-      (a) => a.id === 'claude-code-usage',
-    )
-    if (!found || found.error) throw new Error('Invalid Claude Code manifest')
-    return { ...found, invocation: { command: process.execPath, args: found.invocation.args } }
+  async function started() {
+    const root = mkdtempSync(join(tmpdir(), 'nekode-usage-claude-plugin-'))
+    roots.push(root)
+    const host = await realUsagePlugins(root, ['claude-code-usage'])
+    plugins = host.plugins
+    return { ...host, root, claude: () => host.adapter('claude-code-usage') }
   }
 
-  it('declares the L10 manifest with only an optional config directory field', () => {
-    const a = manifest()
+  it('declares the L10 manifest with only an optional config directory field', async () => {
+    const { claude: adapter } = await started()
+    const a: UsageAdapter = adapter()
     expect(a).toMatchObject({
       name: 'Claude Code',
       serviceId: 'claude-code',
@@ -357,7 +358,10 @@ describe('Claude Code usage adapter through the process host', () => {
       minimumRefreshSeconds: 300,
       experimental: true,
       bundled: true,
-      invocation: { args: ['index.cjs'] },
+      enabled: true,
+      running: true,
+      // A bundled `node` plugin runs on the NeKode executable (P12).
+      invocation: { command: process.execPath, args: ['index.cjs'] },
     })
     expect(a.summary).toBeTruthy()
     expect(a.configSchema).toEqual([
@@ -373,13 +377,14 @@ describe('Claude Code usage adapter through the process host', () => {
     ])
       expect(a.description).toContain(phrase)
     expect(a.errorActions?.auth).toBe('Open Claude Code and sign in again, then retry.')
-  })
+  }, 30_000)
 
-  it('answers a refresh with one live GET carrying both headers (L2, L3)', async () => {
+  it('answers usage/refresh with one live GET carrying both headers (L2, L3)', async () => {
     const fake = await serve(() => 200)
+    const { client, claude: adapter } = await started()
     const startedAt = Date.now()
-    const data = await new UsageAdapterHost().read(
-      manifest(),
+    const data = await client.read(
+      adapter(),
       { configDirectory: configDir() },
       'claude-account',
       new AbortController().signal,
@@ -392,59 +397,84 @@ describe('Claude Code usage adapter through the process host', () => {
     expect(JSON.stringify(fake.requests)).not.toContain(REFRESH)
     expect(() => assertLiveRefresh(parseUsageDocument(data), startedAt)).not.toThrow()
     expect(JSON.stringify(data)).not.toContain(TOKEN)
-  })
+  }, 30_000)
 
-  it('writes nothing to stderr and keeps the token out of argv and stdout', async () => {
+  it('answers a concurrent pair by id and maps a typed failure with its next action', async () => {
+    let status = 200
+    await serve(() => status)
+    const { client, claude: adapter } = await started()
+    const signal = new AbortController().signal
+    const [ok, refused] = await Promise.allSettled([
+      client.read(adapter(), { configDirectory: configDir() }, 'claude-a', signal),
+      client.read(adapter(), { configDirectory: 'relative/dir' }, 'claude-b', signal, 'refresh'),
+    ])
+    expect(ok).toMatchObject({ status: 'fulfilled', value: { reports: [{ id: 'claude-a' }] } })
+    expect(refused).toMatchObject({
+      status: 'rejected',
+      reason: { code: 'config', message: expect.stringMatching(/^Usage source config\. Set the/) },
+    })
+    status = 401
+    await expect(
+      client.read(adapter(), { configDirectory: configDir() }, 'claude-a', signal),
+    ).rejects.toMatchObject({
+      code: 'auth',
+      message: 'Usage source auth. Open Claude Code and sign in again, then retry.',
+    })
+  }, 30_000)
+
+  it('writes nothing to stderr, keeps the token out of argv and stdout, and exits on exit', async () => {
     let status = 200
     const fake = await serve(() => status)
     const dir = configDir()
-    // An async child: a synchronous spawn would block this process's fixture server.
-    const spawnAdapter = () =>
-      new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
-        const child = spawn(process.execPath, ['index.cjs'], {
-          cwd: directory,
-          env: { ...process.env, NEKODE_USAGE_TEST_BASE_URL: fake.origin },
-        })
-        let stdout = ''
-        let stderr = ''
-        child.stdout.on('data', (chunk) => {
-          stdout += chunk
-        })
-        child.stderr.on('data', (chunk) => {
-          stderr += chunk
-        })
-        child.on('close', (status) => done({ status, stdout, stderr }))
-        child.stdin.end(
-          JSON.stringify({
-            protocolVersion: 3,
-            action: 'refresh',
-            config: { configDirectory: dir },
-            params: { connectionId: 'claude-account' },
-          }),
-        )
-      })
-    const ok = await spawnAdapter()
-    expect(ok.status).toBe(0)
-    expect(JSON.parse(ok.stdout)).toMatchObject({ protocolVersion: 3, ok: true })
-    status = 401
-    const denied = await spawnAdapter()
-    expect(denied.status).toBe(1)
-    expect(JSON.parse(denied.stdout)).toMatchObject({ ok: false, error: { code: 'auth' } })
-    for (const result of [ok, denied]) {
-      expect(result.stderr).toBe('')
-      expect(result.stdout).not.toContain(TOKEN)
+    // A raw JSON-RPC session; an async child keeps this process's fixture server responsive.
+    const child = spawn(process.execPath, ['index.cjs'], {
+      cwd: directory,
+      env: { ...process.env, NEKODE_USAGE_TEST_BASE_URL: fake.origin },
+    })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk
+    })
+    const closed = new Promise<number | null>((done) => child.on('close', done))
+    const send = (message: Record<string, unknown>) =>
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+    const answer = async (id: number) => {
+      await vi.waitFor(() => expect(stdout).toContain(`"id":${id},`), { timeout: 10_000 })
+      return stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .find((message) => message.id === id)
     }
-    expect(manifest().invocation.args.join(' ')).not.toContain(TOKEN)
-  })
+    const params = { config: { configDirectory: dir }, connectionId: 'claude-account' }
+    send({ id: 1, method: 'initialize', params: { apiVersion: 3 } })
+    expect(await answer(1)).toEqual({ jsonrpc: '2.0', id: 1, result: { apiVersion: 3 } })
+    send({ method: 'initialized', params: {} })
+    send({ id: 2, method: 'usage/refresh', params })
+    expect((await answer(2)).result.data.reports[0].id).toBe('claude-account')
+    status = 401
+    send({ id: 3, method: 'usage/read', params })
+    expect((await answer(3)).error).toMatchObject({ code: -32000, data: { code: 'auth' } })
+    send({ id: 4, method: 'kanban/listItems', params: {} })
+    expect((await answer(4)).error.code).toBe(-32601)
+    send({ method: 'exit' })
+    expect(await closed).toBe(0)
+    expect(stderr).toBe('')
+    expect(stdout).not.toContain(TOKEN)
+    expect(stdout.split('\n').filter(Boolean)).toHaveLength(4)
+  }, 30_000)
 
   it('shows both windows through the service and keeps the token out of cache and export', async () => {
     const fake = await serve(() => 200)
-    const dir = mkdtempSync(join(tmpdir(), 'nekode-usage-claude-'))
-    roots.push(dir)
+    const { client, root } = await started()
     const state = new Map<string, string>([['usage.enabled', 'true']])
     const service = new UsageService({
-      userDataPath: join(dir, 'profile'),
-      bundledAdapterDirectories: bundled,
+      userDataPath: join(root, 'profile'),
+      sources: client,
       state: {
         get: (key) => state.get(key) ?? null,
         set: (key, value) => {
@@ -459,7 +489,7 @@ describe('Claude Code usage adapter through the process host', () => {
       },
       startTimer: false,
     })
-    const output = join(dir, 'export.json')
+    const output = join(root, 'export.json')
     service.saveSettings({
       connections: [
         {
@@ -487,7 +517,7 @@ describe('Claude Code usage adapter through the process host', () => {
         JSON.stringify([...state.values()]),
         JSON.stringify(service.read()),
         readFileSync(output, 'utf8'),
-        readFileSync(join(dir, 'profile', 'usage', 'observations.json'), 'utf8'),
+        readFileSync(join(root, 'profile', 'usage', 'observations.json'), 'utf8'),
       ]) {
         expect(text).not.toContain(TOKEN)
         expect(text).not.toContain(REFRESH)
@@ -495,5 +525,5 @@ describe('Claude Code usage adapter through the process host', () => {
     } finally {
       service.shutdown()
     }
-  })
+  }, 30_000)
 })

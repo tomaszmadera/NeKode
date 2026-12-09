@@ -159,7 +159,6 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       pickFile: (output) => invoke(IPC_CHANNEL.usagePickFile, output),
       getEnabled: () => invoke(IPC_CHANNEL.usageGetEnabled),
       setEnabled: (enabled) => invoke(IPC_CHANNEL.usageSetEnabled, enabled),
-      openAdaptersFolder: () => invoke(IPC_CHANNEL.usageOpenAdaptersFolder),
     },
     dictation: {
       desktopSetup: () => invoke<DesktopDictationSetup>(IPC_CHANNEL.dictationDesktopSetup),

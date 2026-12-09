@@ -75,6 +75,7 @@ import {
   validatedWslProjectPathAsync,
   wslSupported,
 } from './terminal/wsl'
+import { UsagePluginClient } from './usage/plugin-client'
 import { UsageService } from './usage/usage-service'
 
 // Wires the persistence, terminal and git stacks to the typed service registry
@@ -119,8 +120,6 @@ export interface CreateServicesOptions {
   quitApp?: () => void
   /** Subscribe to accepted app shutdown so an in-flight download stops. */
   subscribeAppQuit?: (listener: () => void) => () => void
-  /** Shipped usage adapter directories (`bundledUsageAdapterDirectories`, main/index.ts). */
-  bundledUsageAdapterDirectories?: readonly string[]
   /** Shipped plugin directories (`bundledPluginDirectories`, main/index.ts). */
   bundledPluginDirectories?: readonly string[]
   /** Opens a validated http(s) URL in the default browser (plugin badge links). */
@@ -189,14 +188,14 @@ export function createServices(
     pickFile: options.pickPluginFile,
     projectExists: (projectId) => projects.get(projectId) !== null,
     activeProjectId: state.get(APP_STATE_KEY.selectedProjectId),
+    packaged: options.packaged,
   })
+  // Usage sources are `usage` plugins (usage-quota spec NEKODE-211).
   const usage = new UsageService({
     state,
     userDataPath: options.userDataPath,
-    bundledAdapterDirectories: options.bundledUsageAdapterDirectories,
+    sources: new UsagePluginClient({ plugins, userDataPath: options.userDataPath }),
     safeStorage: options.safeStorage,
-    packaged: options.packaged,
-    openPath: (path) => options.openExternal(path),
   })
   const desktopDictation = new DesktopDictation(
     state,
@@ -510,7 +509,6 @@ export function createServices(
       test: (connection) => usage.test(connection),
       getEnabled: () => usage.getEnabled(),
       setEnabled: (enabled) => usage.setEnabled(enabled),
-      openAdaptersFolder: () => usage.openAdaptersFolder(),
       setVisible: (visible) => usage.setVisible(visible),
       shutdown: () => usage.shutdown(),
       pickFile: (output) => options.pickUsageFile?.(output) ?? Promise.resolve(null),

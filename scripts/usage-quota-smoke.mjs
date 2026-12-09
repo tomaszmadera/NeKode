@@ -1,11 +1,20 @@
 // Windows Electron smoke with an isolated profile and fixture-only quota data.
-// NEKODE-191 Stage 2: a fixture hub speaks adapter protocol 3, document schema 2 and declares
-// ChatGPT, Claude, Google AI and OpenCode Go. The smoke proves the subscription headings, a
-// per-subscription refresh, a pinned OpenCode Go row, the schema 2 export and the v2 rejection.
+// NEKODE-191 Stage 2, NEKODE-211: a fixture hub, installed as a user usage plugin in
+// `<userData>/plugins`, speaks JSON-RPC, document schema 2 and declares ChatGPT, Claude, Google AI
+// and OpenCode Go. The smoke proves the subscription headings, a per-subscription refresh, a
+// pinned OpenCode Go row, the schema 2 export, an invalid usage section and that a legacy
+// `<userData>/usage-adapters` folder never runs.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -17,12 +26,14 @@ mkdirSync(evidence, { recursive: true })
 const scratch = mkdtempSync(join(tmpdir(), 'nekode-usage-smoke-'))
 const profile = join(scratch, 'profile'),
   output = join(scratch, 'export.json')
-const hubDir = join(profile, 'usage-adapters', 'fixture-hub'),
-  v2Dir = join(profile, 'usage-adapters', 'legacy-v2'),
+const hubDir = join(profile, 'plugins', 'fixture-hub'),
+  invalidDir = join(profile, 'plugins', 'invalid-usage'),
+  legacyDir = join(profile, 'usage-adapters', 'legacy-v2'),
   pidFile = join(scratch, 'adapter-pids.txt'),
   actionsFile = join(scratch, 'adapter-actions.jsonl')
 mkdirSync(hubDir, { recursive: true })
-mkdirSync(v2Dir, { recursive: true })
+mkdirSync(invalidDir, { recursive: true })
+mkdirSync(legacyDir, { recursive: true })
 const report = {
   target: 'Windows Electron built out/',
   fixtureOnly: true,
@@ -217,99 +228,129 @@ async function close() {
   child = null
 }
 try {
-  // Protocol 3 fixture hub (NEKODE-191 U2, U3, U6): four declarations in a fixed order, metric
-  // values in reverse order, and 55% only for the subscriptions a manual refresh names.
+  // Fixture hub plugin (NEKODE-191 U2, U3, U6; NEKODE-211 P4): four declarations in a fixed
+  // order, metric values in reverse order, and 55% only for the subscriptions a `usage/refresh`
+  // names. One long-lived JSON-RPC process.
   writeFileSync(
     join(hubDir, 'index.cjs'),
     `const fs = require('node:fs')
 const LABELS = { chatgpt: 'ChatGPT', claude: 'Claude', 'google-ai': 'Google AI', 'opencode-go': 'OpenCode Go' }
 const ORDER = ['chatgpt', 'claude', 'google-ai', 'opencode-go']
 fs.appendFileSync(${JSON.stringify(pidFile)}, String(process.pid) + '\\n')
-let input = ''
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+function usage(method, params) {
+  const action = method === 'usage/refresh' ? 'refresh' : 'read'
+  const selected = params.refreshSubscriptions
+  fs.appendFileSync(${JSON.stringify(actionsFile)}, JSON.stringify({
+    action,
+    connectionId: params.connectionId,
+    refreshSubscriptions: selected || null,
+  }) + '\\n')
+  const ids = selected || ORDER
+  const observedAt = new Date().toISOString()
+  const metrics = [...ids].reverse().map((id) => ({
+    id: id + '-5h',
+    label: LABELS[id] + ' 5h',
+    subscriptionId: id,
+    kind: 'window',
+    state: 'available',
+    observedAt,
+    usedPercent: action === 'refresh' ? 55 : 10,
+    periodStart: new Date(Date.now() - 3600000).toISOString(),
+    resetsAt: '2099-01-01T00:00:00.000Z',
+  }))
+  const result = {
+    data: {
+      schemaVersion: 2,
+      reports: [{
+        id: params.connectionId,
+        serviceId: 'fixture-hub',
+        label: 'Fixture hub',
+        sourceKind: 'api',
+        status: 'available',
+        subscriptions: ids.map((id) => ({ id, label: LABELS[id] })),
+        metrics,
+      }],
+    },
+  }
+  if (!selected) result.refreshableSubscriptions = ['chatgpt', 'claude', 'opencode-go']
+  return result
+}
+let buffer = ''
 process.stdin.setEncoding('utf8')
-process.stdin.on('data', (chunk) => { input += chunk })
-process.stdin.on('end', () => {
-  const respond = (body, code) => { process.stdout.write(JSON.stringify(body)); process.exitCode = code }
-  try {
-    const request = JSON.parse(input)
-    if (request.protocolVersion !== 3 || !['read', 'refresh'].includes(request.action)) throw new Error('request')
-    const selected = request.params && request.params.refreshSubscriptions
-    fs.appendFileSync(${JSON.stringify(actionsFile)}, JSON.stringify({
-      action: request.action,
-      connectionId: request.params && request.params.connectionId,
-      refreshSubscriptions: selected || null,
-    }) + '\\n')
-    const ids = selected || ORDER
-    const observedAt = new Date().toISOString()
-    const metrics = [...ids].reverse().map((id) => ({
-      id: id + '-5h',
-      label: LABELS[id] + ' 5h',
-      subscriptionId: id,
-      kind: 'window',
-      state: 'available',
-      observedAt,
-      usedPercent: request.action === 'refresh' ? 55 : 10,
-      periodStart: new Date(Date.now() - 3600000).toISOString(),
-      resetsAt: '2099-01-01T00:00:00.000Z',
-    }))
-    const response = {
-      protocolVersion: 3,
-      ok: true,
-      data: {
-        schemaVersion: 2,
-        reports: [{
-          id: request.params.connectionId,
-          serviceId: 'fixture-hub',
-          label: 'Fixture hub',
-          sourceKind: 'api',
-          status: 'available',
-          subscriptions: ids.map((id) => ({ id, label: LABELS[id] })),
-          metrics,
-        }],
-      },
-    }
-    if (!selected) response.refreshableSubscriptions = ['chatgpt', 'claude', 'opencode-go']
-    respond(response, 0)
-  } catch {
-    respond({ protocolVersion: 3, ok: false, error: { code: 'protocol', message: 'Invalid fixture input.' } }, 1)
+process.stdin.on('data', (chunk) => {
+  buffer += chunk
+  let i
+  while ((i = buffer.indexOf('\\n')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, i))
+    buffer = buffer.slice(i + 1)
+    if (message.method === 'exit') process.exit(0)
+    if (message.id === undefined) continue
+    if (message.method === 'initialize') send({ id: message.id, result: { apiVersion: 3 } })
+    else if (message.method === 'shutdown') send({ id: message.id, result: {} })
+    else if (message.method === 'usage/read' || message.method === 'usage/refresh')
+      send({ id: message.id, result: usage(message.method, message.params || {}) })
+    else send({ id: message.id, error: { code: -32601, message: 'Unknown method' } })
   }
 })
+process.stdin.on('end', () => process.exit(0))
 `,
   )
+  const pluginManifest = (id, name, usage) => ({
+    id,
+    name,
+    version: '1.0.0',
+    apiVersion: 3,
+    invocation: { command: process.execPath, args: ['index.cjs'] },
+    capabilities: ['usage'],
+    slots: [],
+    configSchema: [],
+    usage,
+  })
   writeFileSync(
-    join(hubDir, 'usage-adapter.json'),
-    JSON.stringify({
-      id: 'fixture-hub',
-      name: 'Fixture hub',
-      serviceId: 'fixture-hub',
-      protocolVersion: 3,
-      invocation: { command: process.execPath, args: ['index.cjs'] },
-      sourceKind: 'api',
-      capabilities: ['window'],
-      minimumRefreshSeconds: 60,
-      refreshOptions: ['subscriptions'],
-      configSchema: [],
-    }),
+    join(hubDir, 'plugin.json'),
+    JSON.stringify(
+      pluginManifest('fixture-hub', 'Fixture hub', {
+        serviceId: 'fixture-hub',
+        sourceKind: 'api',
+        capabilities: ['window'],
+        minimumRefreshSeconds: 60,
+        refreshOptions: ['subscriptions'],
+        configSchema: [],
+      }),
+    ),
   )
-  // U1, U14: a protocol 2 manifest is listed invalid and starts no process.
+  // P1, U14: a usage section with a removed field is listed invalid and starts no process.
   writeFileSync(
-    join(v2Dir, 'usage-adapter.json'),
+    join(invalidDir, 'plugin.json'),
+    JSON.stringify(
+      pluginManifest('invalid-usage', 'Invalid usage plugin', {
+        providerId: 'legacy',
+        sourceKind: 'api',
+        capabilities: ['window'],
+        minimumRefreshSeconds: 300,
+      }),
+    ),
+  )
+  // P9: a legacy adapter folder is never listed as a usage source and never runs.
+  writeFileSync(
+    join(legacyDir, 'never-runs.cjs'),
+    `require('node:fs').writeFileSync(${JSON.stringify(join(scratch, 'legacy-ran'))}, '1')`,
+  )
+  writeFileSync(
+    join(legacyDir, 'usage-adapter.json'),
     JSON.stringify({
       id: 'legacy-v2',
       name: 'Legacy v2 adapter',
-      providerId: 'legacy',
-      protocolVersion: 2,
-      invocation: {
-        command: process.execPath,
-        args: [join(v2Dir, 'never-runs.cjs')],
-      },
+      protocolVersion: 3,
+      invocation: { command: process.execPath, args: ['never-runs.cjs'] },
       sourceKind: 'api',
       capabilities: ['window'],
       minimumRefreshSeconds: 300,
       configSchema: [],
     }),
   )
-  // The Claude Code adapter runs unchanged against a local fake API (fixture data only).
+  // The Claude Code plugin runs against a local fake API (fixture data only).
   // Only a loopback origin is accepted by its NEKODE_USAGE_TEST_BASE_URL seam.
   fakeApi = createHttpServer((request, response) => {
     providerRequests.push({
@@ -394,6 +435,16 @@ process.stdin.on('end', () => {
     export: { enabled: true, path: output },
   }
   await evaluate(`window.app.usage.saveSettings(${JSON.stringify(settings)})`)
+  // P5: usage plugins are disabled until enabled in Settings > Plugins.
+  await waitFor(
+    'window.app.usage.read().then(s=>s.connections[0]?.error?.message==="Usage plugin \\"Fixture hub\\" is disabled. Enable it in Settings > Plugins.")',
+    15000,
+  )
+  await check(
+    'a source of a disabled usage plugin shows the enable message',
+    'window.app.usage.read().then(s=>s.connections[0]?.error?.code==="config")',
+  )
+  await evaluate('window.app.plugins.setEnabled("fixture-hub", true)')
   // The visible app polls on its own; a scheduled `read` keeps the fixture observation times.
   await waitFor(
     'window.app.usage.read().then(s=>s.connections[0]?.subscription?.metrics.length===4)',
@@ -492,7 +543,7 @@ process.stdin.on('end', () => {
   assert.equal(last.action, 'refresh')
   assert.deepEqual(last.refreshSubscriptions, ['opencode-go'])
   report.adapterActions = actions
-  report.assertions.push('the adapter request names refreshSubscriptions: ["opencode-go"]')
+  report.assertions.push('the usage/refresh request names refreshSubscriptions: ["opencode-go"]')
   // U4: the pinned row and its title-bar meter name the subscription, never the reader.
   await evaluate(
     '[...document.querySelectorAll(".usage-row")].find(r=>r.getAttribute("aria-label").startsWith("PDH, OpenCode Go 5h")).click()',
@@ -528,21 +579,20 @@ process.stdin.on('end', () => {
   report.assertions.push(
     'the JSON export is schema 2 with declared subscriptions and no removed field or reader name',
   )
-  // U1, U14: the v2 manifest is listed invalid with the update message and started no process.
+  // P1, P2, P9: the invalid usage section is listed with its error; the legacy folder is not a
+  // usage source and its script never ran.
   const adapters = await evaluate('window.app.usage.listAdapters()')
-  const v2 = adapters.find((adapter) => adapter.directory?.endsWith('legacy-v2'))
-  assert.equal(v2?.id, 'invalid:legacy-v2')
-  assert.equal(
-    v2?.error,
-    'This adapter uses protocol version 2. Update it to protocol version 3, which reports subscriptions.',
-  )
+  const invalid = adapters.find((adapter) => adapter.id === 'user:invalid-usage')
+  assert.equal(invalid?.error, 'Invalid plugin.json: usage has unknown field "providerId"')
+  assert.ok(!adapters.some((adapter) => adapter.id === 'legacy-v2'))
+  assert.ok(!existsSync(join(scratch, 'legacy-ran')), 'the legacy adapter never ran')
   report.adapters = adapters
   report.assertions.push(
-    'a protocol 2 manifest is listed invalid with the protocol 3 update message',
+    'an invalid usage section is listed with its error and a legacy adapter folder never runs',
   )
   await check(
-    'shipped Claude Code and Codex adapters are listed without copying, on the NeKode runtime',
-    'window.app.usage.listAdapters().then(a=>["claude-code-usage","codex-app-server"].every(id=>{const x=a.find(y=>y.id===id);return x&&x.bundled===true&&!x.error&&/electron|nekode/i.test(x.invocation.command)}))',
+    'bundled Claude Code and Codex plugins are listed disabled, on the NeKode runtime',
+    'window.app.usage.listAdapters().then(a=>["claude-code-usage","codex-app-server"].every(id=>{const x=a.find(y=>y.id===id);return x&&x.bundled===true&&!x.error&&x.enabled===false&&/electron|nekode/i.test(x.invocation.command)}))',
   )
   // U10: settings text describes one source reporting several subscriptions.
   await evaluate('document.querySelector(".usage-trigger").click()')
@@ -561,7 +611,7 @@ process.stdin.on('end', () => {
   await sleep(500)
   await shot('settings-subscriptions')
   await evaluate('document.querySelector(\'[aria-label="Close app settings"]\').click()')
-  // U12: the shipped Claude Code adapter reports the Claude subscription through its real process.
+  // U12: the bundled Claude Code plugin reports the Claude subscription through its real process.
   const extra = await evaluate('window.app.usage.getSettings()')
   extra.connections.push({
     id: 'claude-fixture',
@@ -572,12 +622,17 @@ process.stdin.on('end', () => {
     config: { configDirectory: claudeConfig },
   })
   await evaluate(`window.app.usage.saveSettings(${JSON.stringify(extra)})`)
+  await evaluate('window.app.plugins.setEnabled("claude-code-usage", true)')
+  await waitFor(
+    'window.app.usage.listAdapters().then(a=>a.find(x=>x.id==="claude-code-usage")?.running===true)',
+    15000,
+  )
   await evaluate('window.app.usage.refresh({connectionId:"claude-fixture"})')
   const claudeOk =
     '(s=>{const c=s.connections.find(x=>x.connection.id==="claude-fixture");const [f,w]=c?.subscription?.metrics??[];return c?.error===null&&f?.id==="five_hour"&&f.subscriptionId==="claude"&&f.label==="Claude 5-hour window"&&f.usedPercent===37&&w?.id==="seven_day"&&w.subscriptionId==="claude"&&w.usedPercent===12&&Date.parse(w.resetsAt)-Date.parse(w.periodStart)===604800000})'
   const claudeValues = `window.app.usage.read().then(${claudeOk})`
   await waitFor(claudeValues, 25000)
-  await check('the shipped Claude Code adapter reports the Claude subscription', claudeValues)
+  await check('the bundled Claude Code plugin reports the Claude subscription', claudeValues)
   assert.ok(
     providerRequests.some((r) => r.path === '/api/oauth/usage' && r.claudeToken) &&
       providerRequests.every((r) => r.method === 'GET' && r.path === '/api/oauth/usage'),
@@ -626,7 +681,7 @@ process.stdin.on('end', () => {
     } catch {
       alive = false
     }
-    assert.equal(alive, false, `fixture adapter ${pid} reaped`)
+    assert.equal(alive, false, `fixture hub plugin ${pid} reaped`)
   }
   report.cleanup.adapterPids = pids
   report.cleanup.adaptersReaped = true

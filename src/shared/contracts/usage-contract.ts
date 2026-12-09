@@ -103,8 +103,12 @@ export interface UsageAdapter {
   /** Manual refresh options; `subscriptions` enables subscription refresh (spec A7, U6). */
   refreshOptions?: UsageRefreshOption[]
   directory?: string
-  /** Shipped with NeKode (spec rule 17); absent for user-added adapters. */
+  /** A bundled plugin (NEKODE-211 P2); absent for user plugins. */
   bundled?: boolean
+  /** Enabled in Settings > Plugins (NEKODE-211 P2, P3); false for an invalid plugin. */
+  enabled: boolean
+  /** The plugin process is running and initialized (NEKODE-211 P2). */
+  running: boolean
   error?: string
 }
 /**
@@ -230,8 +234,6 @@ export interface UsageApi {
   getEnabled(): Promise<boolean>
   /** Persist the switch; off stops all usage activity and keeps settings. Returns the new value. */
   setEnabled(enabled: boolean): Promise<boolean>
-  /** Create `<userData>/usage-adapters` when missing and open it (spec rule 26). */
-  openAdaptersFolder(): Promise<void>
 }
 
 function invalid(message: string): never {
@@ -450,7 +452,8 @@ export const USAGE_REFRESH_STATUSES: readonly UsageRefreshSourceStatus[] = [
   'rate_limited',
   'stale_observation',
 ]
-const USAGE_ERROR_CODES: readonly UsageErrorCode[] = [
+/** Every usage failure code; a plugin reports one in JSON-RPC `error.data.code` (NEKODE-211 P7). */
+export const USAGE_ERROR_CODES: readonly UsageErrorCode[] = [
   'validation_error',
   'not_found',
   'protocol',

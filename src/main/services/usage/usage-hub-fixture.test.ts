@@ -4,22 +4,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UsageSettings } from '@shared/contracts/usage-contract'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PluginService } from '../plugins/plugin-service'
+import { realPluginService } from '../task-progress/task-progress-test-support'
+import { UsagePluginClient } from './plugin-client'
 import { UsageService } from './usage-service'
 
 /**
- * NEKODE-191 Stage 2: a fixture hub adapter process, started by the real adapter host, reports four
- * subscriptions. Scheduled reads return 10%; a manual refresh returns 55% for the selected
- * subscriptions only. Metrics come in another order than the declarations, so consumers must use
- * the declared report order. Google AI is readable but not refreshable.
+ * NEKODE-191 Stage 2, NEKODE-211: a fixture hub, installed as a user JSON-RPC plugin in
+ * `<userData>/plugins` and started by a real PluginService, reports four subscriptions. Scheduled
+ * `usage/read` requests return 10%; a `usage/refresh` returns 55% for the selected subscriptions
+ * only. Metrics come in another order than the declarations, so consumers must use the declared
+ * report order. Google AI is readable but not refreshable.
  */
 const HUB_SCRIPT = `
 const LABELS = { chatgpt: 'ChatGPT', claude: 'Claude', 'google-ai': 'Google AI', 'opencode-go': 'OpenCode Go' }
 const ORDER = ['chatgpt', 'claude', 'google-ai', 'opencode-go']
-let input = ''
-process.stdin.on('data', (chunk) => { input += chunk })
-process.stdin.on('end', () => {
-  const request = JSON.parse(input)
-  const selected = request.params.refreshSubscriptions
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+function usage(method, params) {
+  const selected = params.refreshSubscriptions
   const ids = selected ?? ORDER
   const observedAt = new Date().toISOString()
   const metrics = [...ids].reverse().map((id) => ({
@@ -29,16 +31,14 @@ process.stdin.on('end', () => {
     kind: 'window',
     state: 'available',
     observedAt,
-    usedPercent: request.action === 'refresh' ? 55 : 10,
+    usedPercent: method === 'usage/refresh' ? 55 : 10,
     resetsAt: '2099-01-01T00:00:00Z',
   }))
-  const response = {
-    protocolVersion: 3,
-    ok: true,
+  const result = {
     data: {
       schemaVersion: 2,
       reports: [{
-        id: request.params.connectionId,
+        id: params.connectionId,
         serviceId: 'fixture-hub',
         label: 'Fixture hub',
         sourceKind: 'api',
@@ -48,44 +48,76 @@ process.stdin.on('end', () => {
       }],
     },
   }
-  if (!selected) response.refreshableSubscriptions = ['chatgpt', 'claude', 'opencode-go']
-  process.stdout.write(JSON.stringify(response))
+  if (!selected) result.refreshableSubscriptions = ['chatgpt', 'claude', 'opencode-go']
+  return result
+}
+let buffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buffer += chunk
+  let i
+  while ((i = buffer.indexOf('\\n')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, i))
+    buffer = buffer.slice(i + 1)
+    if (message.method === 'exit') process.exit(0)
+    if (message.id === undefined) continue
+    if (message.method === 'initialize') send({ id: message.id, result: { apiVersion: 3 } })
+    else if (message.method === 'shutdown') send({ id: message.id, result: {} })
+    else if (message.method.startsWith('usage/')) send({ id: message.id, result: usage(message.method, message.params) })
+    else send({ id: message.id, error: { code: -32601, message: 'Unknown method' } })
+  }
 })
 `
 
 const roots: string[] = []
 const services: UsageService[] = []
+const hosts: PluginService[] = []
 afterEach(async () => {
   for (const service of services.splice(0)) service.shutdown()
+  for (const plugins of hosts.splice(0)) await plugins.shutdown()
   for (const dir of roots.splice(0))
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
-function hubFixture() {
+async function hubFixture() {
   const dir = mkdtempSync(join(tmpdir(), 'nekode-usage-hub-fixture-'))
   roots.push(dir)
-  const userDataPath = join(dir, 'profile')
-  const adapter = join(userDataPath, 'usage-adapters', 'fixture-hub')
-  mkdirSync(adapter, { recursive: true })
-  writeFileSync(join(adapter, 'index.cjs'), HUB_SCRIPT)
+  const host = realPluginService({ root: dir, bundledDirectories: [] })
+  hosts.push(host.plugins)
+  const plugin = join(host.userPluginsDir, 'fixture-hub')
+  mkdirSync(plugin, { recursive: true })
+  writeFileSync(join(plugin, 'index.cjs'), HUB_SCRIPT)
   writeFileSync(
-    join(adapter, 'usage-adapter.json'),
+    join(plugin, 'plugin.json'),
     JSON.stringify({
       id: 'fixture-hub',
       name: 'Fixture hub',
-      serviceId: 'fixture-hub',
-      protocolVersion: 3,
+      version: '1.0.0',
+      apiVersion: 3,
       invocation: { command: process.execPath, args: ['index.cjs'] },
-      sourceKind: 'api',
-      capabilities: ['window'],
-      minimumRefreshSeconds: 60,
+      capabilities: ['usage'],
+      slots: [],
       configSchema: [],
-      refreshOptions: ['subscriptions'],
+      usage: {
+        serviceId: 'fixture-hub',
+        sourceKind: 'api',
+        capabilities: ['window'],
+        minimumRefreshSeconds: 60,
+        refreshOptions: ['subscriptions'],
+      },
     }),
   )
+  host.plugins.startAll()
+  await host.plugins.setEnabled('fixture-hub', true)
+  const sources = new UsagePluginClient({
+    plugins: host.plugins,
+    userDataPath: host.userDataPath,
+  })
+  await vi.waitFor(() => expect(sources.list()[0]?.running).toBe(true), { timeout: 10_000 })
   const state = new Map<string, string>([['usage.enabled', 'true']])
   const deps = {
-    userDataPath,
+    userDataPath: host.userDataPath,
+    sources,
     state: {
       get: (key: string) => state.get(key) ?? null,
       set: (key: string, value: string) => {
@@ -118,7 +150,7 @@ function hubFixture() {
 
 describe('fixture hub with four subscriptions (NEKODE-191 Stage 2)', () => {
   it('reads declared subscriptions, refreshes one, keeps the pin and exports schema 2', async () => {
-    const { service, output, deps } = hubFixture()
+    const { service, output, deps } = await hubFixture()
     service.setVisible(true)
     await vi.waitFor(
       () => expect(service.read().connections[0].subscription?.metrics).toHaveLength(4),
@@ -145,7 +177,7 @@ describe('fixture hub with four subscriptions (NEKODE-191 Stage 2)', () => {
     const pin = { connectionId: 'hub', metricId: 'opencode-go-5h' }
     service.saveSettings({ ...service.getSettings(), pin })
 
-    // R5: an unlisted subscription fails before any adapter process starts.
+    // R5: an unlisted subscription fails before any plugin request.
     await expect(
       service.refresh({ connectionId: 'hub', subscriptionId: 'google-ai' }),
     ).rejects.toMatchObject({ code: 'not_found' })
@@ -195,6 +227,6 @@ describe('fixture hub with four subscriptions (NEKODE-191 Stage 2)', () => {
     expect(restarted.read().connections[0].subscription?.subscriptions.map((s) => s.label)).toEqual(
       ['ChatGPT', 'Claude', 'Google AI', 'OpenCode Go'],
     )
-    // Two real adapter spawns and a restart; the wait above needs more than the 5 s default.
+    // A real plugin process and a restart; the waits above need more than the 5 s default.
   }, 20_000)
 })

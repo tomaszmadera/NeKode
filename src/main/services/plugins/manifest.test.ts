@@ -143,6 +143,7 @@ describe('parsePluginManifest', () => {
       capabilities: ['usage', 'kanban'],
       slots: ['titleBar'],
       defaultSlots: ['titleBar'],
+      usage: { sourceKind: 'api', capabilities: ['window'], minimumRefreshSeconds: 60 },
     })
     expect(hybrid.capabilities).toEqual(['usage', 'kanban'])
     expect(hybrid.slots).toEqual(['titleBar'])
@@ -449,6 +450,204 @@ describe('kanban manifest section (NEKODE-210)', () => {
   })
 })
 
+// usage-quota spec, "Usage adapters as plugins (NEKODE-211)" P1, Required verification "Manifest".
+describe('usage manifest section (NEKODE-211)', () => {
+  const MINIMAL = { sourceKind: 'api', capabilities: ['window'], minimumRefreshSeconds: 60 }
+  const domain = (usage: unknown, extra: Record<string, unknown> = {}) =>
+    manifest({
+      apiVersion: 3,
+      capabilities: ['usage'],
+      slots: [],
+      defaultSlots: [],
+      usage,
+      ...extra,
+    })
+  const parseSection = (usage: unknown) => parsePluginManifest(JSON.stringify(domain(usage))).usage
+  const sectionReason = (usage: unknown, extra: Record<string, unknown> = {}) => {
+    try {
+      parsePluginManifest(JSON.stringify(domain(usage, extra)))
+    } catch (error) {
+      expect(error).toBeInstanceOf(ManifestError)
+      return (error as Error).message
+    }
+    throw new Error('manifest was accepted')
+  }
+
+  it('parses every key with its former bounds and defaults configSchema to empty', () => {
+    expect(parseSection(MINIMAL)).toEqual({ ...MINIMAL, configSchema: [] })
+    const full = {
+      sourceKind: 'cli',
+      capabilities: ['window', 'credits', 'balance'],
+      minimumRefreshSeconds: 86_400,
+      configSchema: [
+        { key: 'url', label: 'URL', type: 'text', required: true, description: 'x'.repeat(512) },
+        { key: 'token', label: 'Token', type: 'secret' },
+        { key: 'on', label: 'On', type: 'boolean' },
+        { key: 'mode', label: 'Mode', type: 'choice', choices: ['a', 'b'] },
+        { key: 'input', label: 'Input', type: 'file' },
+      ],
+      serviceId: 'personal-data-hub',
+      summary: 'x'.repeat(160),
+      experimental: true,
+      refreshOptions: ['subscriptions'],
+      errorActions: { auth: 'Sign in again.', config: 'x'.repeat(256) },
+      errorReasons: { 'catalog-empty': { code: 'config', message: 'Assign sources in the Hub.' } },
+    }
+    expect(parseSection(full)).toEqual(full)
+    expect(parseSection({ ...MINIMAL, minimumRefreshSeconds: 1 })?.minimumRefreshSeconds).toBe(1)
+    expect(
+      parseSection({
+        ...MINIMAL,
+        errorReasons: Object.fromEntries(
+          Array.from({ length: 50 }, (_, i) => [`r-${i}`, { code: 'auth', message: 'M.' }]),
+        ),
+      })?.errorReasons,
+    ).toBeDefined()
+  })
+
+  it('pairs the section with the capability and rejects it before API 3', () => {
+    expect(sectionReason(MINIMAL, { capabilities: ['kanban'] })).toBe(
+      'usage requires the "usage" capability',
+    )
+    expect(sectionReason(undefined)).toBe('the "usage" capability requires a usage section')
+    expect(reason({ apiVersion: 2, usage: MINIMAL })).toBe('plugin.json has unknown field "usage"')
+    expect(reason({ apiVersion: 1, usage: MINIMAL })).toBe('plugin.json has unknown field "usage"')
+  })
+
+  it.each([
+    [{ ...MINIMAL, providerId: 'claude' }, 'usage has unknown field "providerId"'],
+    [{ ...MINIMAL, description: 'Moved to the plugin.' }, 'usage has unknown field "description"'],
+    [{ ...MINIMAL, protocolVersion: 3 }, 'usage has unknown field "protocolVersion"'],
+    [[], 'usage must be an object'],
+    [{ ...MINIMAL, sourceKind: 'file' }, 'usage.sourceKind must be "api" or "cli"'],
+    [{ ...MINIMAL, capabilities: ['window', 'quota'] }, 'usage.capabilities must list'],
+    [
+      { ...MINIMAL, capabilities: ['window', 'window', 'credits', 'balance'] },
+      'usage.capabilities must list',
+    ],
+    [{ ...MINIMAL, capabilities: 'window' }, 'usage.capabilities must list'],
+    [{ ...MINIMAL, minimumRefreshSeconds: 0 }, 'usage.minimumRefreshSeconds must be a number'],
+    [{ ...MINIMAL, minimumRefreshSeconds: 86_401 }, 'usage.minimumRefreshSeconds must be'],
+    [{ ...MINIMAL, minimumRefreshSeconds: '60' }, 'usage.minimumRefreshSeconds must be'],
+    [{ ...MINIMAL, configSchema: {} }, 'usage.configSchema must be an array'],
+    [
+      {
+        ...MINIMAL,
+        configSchema: Array.from({ length: 51 }, (_, i) => ({
+          key: `k${i}`,
+          label: 'K',
+          type: 'text',
+        })),
+      },
+      'usage.configSchema must be an array of at most 50 fields',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: '1bad', label: 'K', type: 'text' }] },
+      'usage.configSchema[0].key must match',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'K', type: 'number' }] },
+      'usage.configSchema[0].type must be one of text|secret|boolean|choice|file',
+    ],
+    [
+      {
+        ...MINIMAL,
+        configSchema: [
+          { key: 'k', label: 'K', type: 'text' },
+          { key: 'k', label: 'L', type: 'secret' },
+        ],
+      },
+      'usage.configSchema[1].key duplicates "k"',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'x'.repeat(257), type: 'text' }] },
+      'usage.configSchema[0].label must be a string',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'K', type: 'text', required: 'yes' }] },
+      'usage.configSchema[0].required must be a boolean',
+    ],
+    [
+      {
+        ...MINIMAL,
+        configSchema: [{ key: 'k', label: 'K', type: 'text', description: 'x'.repeat(513) }],
+      },
+      'usage.configSchema[0].description must be non-blank text',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'K', type: 'choice' }] },
+      'usage.configSchema[0].choices must be',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'K', type: 'text', default: 'x' }] },
+      'usage.configSchema[0] has unknown field "default"',
+    ],
+    [
+      { ...MINIMAL, configSchema: [{ key: 'k', label: 'K', type: 'text', placeholder: 'x' }] },
+      'usage.configSchema[0] has unknown field "placeholder"',
+    ],
+    [{ ...MINIMAL, serviceId: 'Not Valid' }, 'usage.serviceId must match'],
+    [{ ...MINIMAL, summary: 'x'.repeat(161) }, 'usage.summary must be non-blank text'],
+    [{ ...MINIMAL, summary: ' ' }, 'usage.summary must be non-blank text'],
+    [{ ...MINIMAL, experimental: 'yes' }, 'usage.experimental must be a boolean'],
+    [{ ...MINIMAL, refreshOptions: ['providers'] }, 'usage.refreshOptions must be'],
+    [{ ...MINIMAL, refreshOptions: ['subscriptions', 'subscriptions'] }, 'usage.refreshOptions'],
+    [{ ...MINIMAL, refreshOptions: 'subscriptions' }, 'usage.refreshOptions must be'],
+    [{ ...MINIMAL, errorActions: { teapot: 'No.' } }, 'usage.errorActions has unknown error code'],
+    [{ ...MINIMAL, errorActions: { auth: 'x'.repeat(257) } }, 'usage.errorActions.auth must be'],
+    [
+      { ...MINIMAL, errorReasons: { 'secret token': { code: 'config', message: 'No.' } } },
+      'usage.errorReasons.secret token id must match',
+    ],
+    [
+      { ...MINIMAL, errorReasons: { empty: { code: 'secret', message: 'No.' } } },
+      'usage.errorReasons.empty.code must be a usage error code',
+    ],
+    [
+      { ...MINIMAL, errorReasons: { empty: { code: 'config', message: 'No.', action: 'x' } } },
+      'usage.errorReasons.empty has unknown field "action"',
+    ],
+    [
+      { ...MINIMAL, errorReasons: { empty: { code: 'config' } } },
+      'usage.errorReasons.empty.message must be',
+    ],
+    [
+      { ...MINIMAL, errorReasons: { empty: { code: 'config', message: 'x'.repeat(257) } } },
+      'usage.errorReasons.empty.message must be',
+    ],
+    [
+      {
+        ...MINIMAL,
+        errorReasons: Object.fromEntries(
+          Array.from({ length: 51 }, (_, i) => [`r-${i}`, { code: 'auth', message: 'M.' }]),
+        ),
+      },
+      'usage.errorReasons must have at most 50 reasons',
+    ],
+  ])('rejects %j naming the field', (usage, message) => {
+    expect(sectionReason(usage)).toContain(message)
+  })
+
+  it('lists an invalid section as Invalid with its declared capability', () => {
+    const root = mkdtempSync(join(tmpdir(), 'nekode-usage-section-'))
+    try {
+      const dir = writeManifest(
+        join(root, 'bundled', 'usage'),
+        domain({ ...MINIMAL, providerId: 'claude' }),
+      )
+      const [plugin] = discoverPlugins(join(root, 'user'), [dir])
+      expect(plugin).toMatchObject({
+        status: 'invalid',
+        error: 'Invalid plugin.json: usage has unknown field "providerId"',
+        declaredCapabilities: ['usage'],
+        manifest: null,
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('discoverPlugins', () => {
   let root: string
   afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -552,6 +751,8 @@ describe('discoverPlugins', () => {
       'task-progress-nekode-work-record',
       'task-progress-agent-harness',
       'plane',
+      'usage-claude',
+      'usage-codex',
     ]
     expect(bundledPluginDirectories(true, '/app', '/res')).toEqual(
       names.map((name) => join('/res', 'plugins', name)),
@@ -573,14 +774,23 @@ describe('discoverPlugins', () => {
       files: [...(match[2] ?? '').matchAll(/- ([\w./-]+)/g)].map((file) => file[1]),
     }))
     expect(copied.map((entry) => entry.name)).toEqual(BUNDLED_PLUGINS)
-    // The Python Plane plugin ships its source; node plugins ship the built file.
-    for (const { name, files } of copied) {
-      expect(files).toEqual(
-        name === 'plane' ? ['plugin.json', 'plane_adapter.py'] : ['plugin.json', 'dist/index.cjs'],
-      )
+    // The Python Plane plugin and the usage plugins ship their source; the other node plugins
+    // ship the built file.
+    const source: Record<string, string[]> = {
+      plane: ['plugin.json', 'plane_adapter.py'],
+      'usage-claude': ['plugin.json', 'index.cjs'],
+      'usage-codex': ['plugin.json', 'index.cjs'],
     }
+    for (const { name, files } of copied) {
+      expect(files).toEqual(source[name] ?? ['plugin.json', 'dist/index.cjs'])
+    }
+    // The usage plugins require the shared runtime from the sibling `shared` folder.
+    expect(packaging).toMatch(
+      /- from: plugins\/shared\/usage-plugin\.cjs\r?\n\s+to: plugins\/shared\/usage-plugin\.cjs/,
+    )
     expect(packaging).not.toMatch(/to: task-progress-adapters\//)
     expect(packaging).not.toMatch(/adapters\/plane/)
+    expect(packaging).not.toMatch(/usage-adapters/)
     for (const directory of bundledPluginDirectories(false, repo, 'unused')) {
       expect(readPluginDirectory(directory, 'bundled', true)).toMatchObject({ status: 'ok' })
     }

@@ -88,6 +88,11 @@ export const PLUGIN_ACTION_DEADLINE_MS = 60_000
 export const PLUGIN_RESTART_DELAYS_MS = [1000, 2000, 4000, 8000, 16_000, 30_000]
 export const PLUGIN_CRASH_LIMIT = 5
 export const PLUGIN_CRASH_WINDOW_MS = 5 * 60_000
+/**
+ * Fixture seam read by the bundled usage plugins (usage-quota spec NEKODE-211 P10): only an
+ * unpackaged (development or smoke) app passes it to plugin processes.
+ */
+export const USAGE_TEST_BASE_URL_ENV = 'NEKODE_USAGE_TEST_BASE_URL'
 const ACTION_ERROR_MAX = 200
 const WSL_LIST_CACHE_MS = 30_000
 
@@ -114,6 +119,8 @@ export interface PluginServiceDeps {
   pickFile?: () => Promise<string | null>
   /** `<userData>` directory used to scan legacy `*-adapters` folders for migration notices. */
   userDataPath?: string
+  /** `app.isPackaged`: a packaged app removes test seams from plugin environments (rule 9). */
+  packaged?: boolean
   /** Whether a project id names an existing project (project overrides, rule 23). */
   projectExists?: (projectId: string) => boolean
   /** Project selected at app start; the renderer reports later changes. */
@@ -1336,6 +1343,15 @@ export class PluginService {
     }
     // Bundled `node` plugins run on the NeKode executable in Node mode.
     if (plugin.bundled && manifest.invocation.command === 'node') env.ELECTRON_RUN_AS_NODE = '1'
+    // Rule 9 (NEKODE-211 P10): Windows variable names are case-insensitive, so a variant reaches
+    // the child under the exact name and is removed too.
+    if (this.deps.packaged)
+      for (const key of Object.keys(env))
+        if (
+          key === USAGE_TEST_BASE_URL_ENV ||
+          (this.platform === 'win32' && key.toUpperCase() === USAGE_TEST_BASE_URL_ENV)
+        )
+          delete env[key]
     if (plugin.bundled && plugin.id === QUICK_NOTES_PLUGIN_ID && this.deps.quickNotesDirectory)
       env[QUICK_NOTES_DIRECTORY_ENV] = this.deps.quickNotesDirectory
     const current = () => runtime.generation === generation

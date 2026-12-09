@@ -349,7 +349,6 @@ describe('ipc payload validation', () => {
       IPC_CHANNEL.usageGetSettings,
       IPC_CHANNEL.usageListAdapters,
       IPC_CHANNEL.usageGetEnabled,
-      IPC_CHANNEL.usageOpenAdaptersFolder,
       IPC_CHANNEL.appUpdateLatest,
       IPC_CHANNEL.appUpdateDownload,
       IPC_CHANNEL.appUpdateLaunch,

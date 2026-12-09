@@ -110,7 +110,6 @@ export interface AppServices {
     | 'setEnabled'
     | 'setVisible'
     | 'shutdown'
-    | 'openAdaptersFolder'
   > & { pickFile(output: boolean): Promise<string | null> }
   appUpdate: {
     latest(): Promise<AppUpdateLatest>

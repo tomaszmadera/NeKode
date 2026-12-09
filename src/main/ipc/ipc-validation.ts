@@ -430,9 +430,6 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       },
       invoke: (args) => services.usage.setEnabled(args[0] as boolean),
     },
-    serviceChannel(IPC_CHANNEL.usageOpenAdaptersFolder, [], () =>
-      services.usage.openAdaptersFolder(),
-    ),
     serviceChannel(IPC_CHANNEL.dictationStatus, [], () => services.dictation.status()),
     serviceChannel(IPC_CHANNEL.dictationDesktopSetup, [], () => services.dictation.desktopSetup()),
     // The handler derives the window identity after sender and payload validation.

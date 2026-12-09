@@ -409,7 +409,6 @@ describe('usage IPC authorization', () => {
     ['pickFile', IPC_CHANNEL.usagePickFile, [false]],
     ['getEnabled', IPC_CHANNEL.usageGetEnabled, []],
     ['setEnabled', IPC_CHANNEL.usageSetEnabled, [true]],
-    ['openAdaptersFolder', IPC_CHANNEL.usageOpenAdaptersFolder, []],
     [
       'saveSettings',
       IPC_CHANNEL.usageSaveSettings,

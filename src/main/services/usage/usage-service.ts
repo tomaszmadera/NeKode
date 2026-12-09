@@ -41,7 +41,7 @@ import {
   usageObject,
 } from '@shared/contracts/usage-contract'
 import { AppError } from '@shared/ipc-error'
-import { assertLiveRefresh, discoverUsageAdapters, UsageAdapterHost } from './adapter-host'
+import { assertLiveRefresh, UsagePluginUnavailableError, type UsageSources } from './plugin-client'
 
 interface Storage {
   get(key: string): string | null
@@ -101,16 +101,11 @@ type ManualPlan =
 export interface UsageServiceDeps {
   state: Storage
   userDataPath: string
-  /** Shipped adapter directories, one per adapter (spec rule 17); see `bundledUsageAdapterDirectories`. */
-  bundledAdapterDirectories?: readonly string[]
+  /** Usage plugins (NEKODE-211): `UsagePluginClient` over the plugin service. */
+  sources: UsageSources
   safeStorage?: Encryption
   now?: () => number
-  host?: UsageAdapterHost
-  /** `app.isPackaged`: a packaged app never passes the adapter test seam to adapters. */
-  packaged?: boolean
   startTimer?: boolean
-  /** Opens a folder in the system file manager; resolves '' on success (shell.openPath). */
-  openPath?: (path: string) => Promise<string>
 }
 /** Spec L5: a manual refresh starts at most once per 60 seconds per account. */
 const MANUAL_REFRESH_MS = 60_000
@@ -347,7 +342,7 @@ export class UsageService {
   private connectionRevisions: Record<string, string> = {}
   private readonly runtime = new Map<string, Runtime>()
   private readonly now: () => number
-  private readonly host: UsageAdapterHost
+  private readonly sources: UsageSources
   private readonly cacheDirectory: string
   private readonly cachePath: string
   private readonly refreshResultsPath: string
@@ -367,7 +362,7 @@ export class UsageService {
   private pendingServiceIds = new Set<string>()
   constructor(private readonly deps: UsageServiceDeps) {
     this.now = deps.now ?? Date.now
-    this.host = deps.host ?? new UsageAdapterHost(undefined, { packaged: deps.packaged })
+    this.sources = deps.sources
     this.cacheDirectory = join(deps.userDataPath, 'usage')
     this.cachePath = join(this.cacheDirectory, 'observations.json')
     this.refreshResultsPath = join(this.cacheDirectory, REFRESH_RESULTS_FILE)
@@ -458,7 +453,7 @@ export class UsageService {
     try {
       adapters = this.discover()
     } catch {
-      /* An unreadable adapters folder leaves every id pending; collection reports the error. */
+      /* Unlisted plugins leave every id pending; collection reports the error. */
     }
     const pending = new Set<string>()
     const settings = {
@@ -516,18 +511,12 @@ export class UsageService {
     }
     return this.enabled
   }
+  /** NEKODE-211 P2: the usage plugins, read from the plugin system on every call. */
   listAdapters(): UsageAdapter[] {
-    try {
-      return this.discover()
-    } catch {
-      throw new AppError('io', 'Cannot read usage adapters directory. Check its permissions.')
-    }
+    return this.discover()
   }
   private discover(): UsageAdapter[] {
-    return discoverUsageAdapters(
-      join(this.deps.userDataPath, 'usage-adapters'),
-      this.deps.bundledAdapterDirectories,
-    )
+    return this.sources.list()
   }
   getSettings(): UsageSettings {
     const settings = structuredClone(this.settings)
@@ -541,12 +530,19 @@ export class UsageService {
     }
     return settings
   }
+  /**
+   * NEKODE-211 P9: an id that names no discovered usage plugin fails with `config`; a discovered
+   * plugin with that id that is `Invalid` or `Incompatible` fails with `config` naming it.
+   */
   private adapter(c: UsageConnection): UsageAdapter {
-    const adapters = this.discover()
-    const matches = adapters.filter((a) => a.id === c.adapterId)
-    if (matches.length !== 1 || matches[0].error)
-      throw new AppError('config', 'Usage adapter is unavailable. Select a valid adapter.')
-    return matches[0]
+    const entry = this.discover().find((a) => a.id === c.adapterId)
+    if (!entry) throw this.sources.missingError(c.adapterId)
+    if (entry.error)
+      throw new AppError(
+        'config',
+        `Usage plugin "${entry.name}" is invalid. Check it in Settings > Plugins.`,
+      )
+    return entry
   }
   private checkedPath(path: string, mustExist: boolean): string {
     if (!isAbsolute(path) || path.includes('\0') || path.split(/[\\/]/).includes('..'))
@@ -711,19 +707,6 @@ export class UsageService {
       return stored.serviceId
     return a.serviceId ?? a.id
   }
-  /** Spec rule 26: create the user adapters folder when missing and open it. */
-  async openAdaptersFolder(): Promise<void> {
-    const dir = join(this.deps.userDataPath, 'usage-adapters')
-    try {
-      mkdirSync(dir, { recursive: true })
-    } catch {
-      throw new AppError('io', 'Cannot create the usage adapters folder. Check its permissions.')
-    }
-    if (!this.deps.openPath)
-      throw new AppError('not_found', 'Cannot open folders in this NeKode build.')
-    if (await this.deps.openPath(dir))
-      throw new AppError('io', 'Cannot open the usage adapters folder.')
-  }
   /**
    * Why `pin` cannot target a metric under `next`, or null when it can. A kept pin of an unchanged
    * source without a report yet (U9 discards an old cache) survives; the next read that lacks its
@@ -831,7 +814,7 @@ export class UsageService {
     try {
       adapters = this.discover()
     } catch {
-      /* Collection reports an unreadable adapters directory on the account. */
+      /* Collection reports an unavailable plugin on the account. */
     }
     const at = (plan: ManualPlan) =>
       'skip' in plan ? new Date(plan.skip.until).toISOString() : null
@@ -1068,7 +1051,7 @@ export class UsageService {
     if (removedSource(c)) throw new AppError('config', USAGE_REMOVED_ADAPTER_MESSAGE)
     const a = this.adapter(c),
       config = this.secrets(c, a)
-    const result = await this.host.read(a, config, c.id, signal, action, {
+    const result = await this.sources.read(a, config, c.id, signal, action, {
       ...(refreshSources === undefined ? {} : { refreshSources }),
       ...(refreshSubscriptions === undefined ? {} : { refreshSubscriptions }),
     })
@@ -1175,6 +1158,9 @@ export class UsageService {
     } catch {
       /* Collection reports the actionable configuration failure. */
     }
+    // NEKODE-211 P5: a disabled or stopped plugin gets no request, so its failure restores these.
+    const manualStartedAt = r.manualStartedAt
+    const subscriptionManualStartedAt = new Map(r.subscriptionManualStartedAt)
     if (explicit && selection === null) r.manualStartedAt = startedAt
     for (const id of selection ?? []) r.subscriptionManualStartedAt.set(id, startedAt)
     r.due = startedAt + minimum
@@ -1278,6 +1264,18 @@ export class UsageService {
         )
           return
         const failure = safeFailure(error)
+        if (error instanceof UsagePluginUnavailableError) {
+          // NEKODE-211 P5: not a provider failure. No backoff, suspension or retry deadline; the
+          // next due read checks the plugin again. Cache and pin stay.
+          if (explicit) {
+            r.refreshError = failure
+            r.manualStartedAt = manualStartedAt
+            r.subscriptionManualStartedAt = subscriptionManualStartedAt
+            this.persistRefreshResults()
+          } else r.error = failure
+          this.exportDocument()
+          return
+        }
         const retryUntil =
           failure.code === 'rate_limited' && failure.retryAfterSeconds
             ? this.now() + failure.retryAfterSeconds * 1000
@@ -1474,6 +1472,5 @@ export class UsageService {
     this.revision++
     if (this.timer) clearInterval(this.timer)
     for (const r of this.runtime.values()) r.controller?.abort()
-    this.host.shutdown()
   }
 }

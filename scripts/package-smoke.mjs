@@ -20,12 +20,14 @@ const resources = join(dirname(executable), 'resources')
 for (const relative of [
   'app.asar',
   'dictation/desktop-shortcut.ps1',
-  'usage-adapters/usage-codex/index.cjs',
-  'usage-adapters/usage-codex/usage-adapter.json',
-  'usage-adapters/usage-claude/index.cjs',
-  'usage-adapters/usage-claude/usage-adapter.json',
+  'plugins/usage-codex/index.cjs',
+  'plugins/usage-codex/plugin.json',
+  'plugins/usage-claude/index.cjs',
+  'plugins/usage-claude/plugin.json',
+  'plugins/shared/usage-plugin.cjs',
 ])
   assert.ok(existsSync(join(resources, relative)), `Missing resource: ${relative}`)
+assert.ok(!existsSync(join(resources, 'usage-adapters')), 'Removed resource: usage-adapters')
 
 const scratch = mkdtempSync(join(tmpdir(), 'nekode-134-package-smoke-'))
 const profile = join(scratch, 'profile')
@@ -197,8 +199,8 @@ async function stop() {
 
 async function probeAdapter() {
   // This first invocation must also be isolated if RunAsNode has been disabled.
-  // Invalid config stops the real adapter before Codex or account access.
-  child = spawn(executable, [join(resources, 'usage-adapters/usage-codex/index.cjs')], {
+  // Invalid config stops the real usage plugin before Codex or account access.
+  child = spawn(executable, [join(resources, 'plugins/usage-codex/index.cjs')], {
     env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
     cwd: dirname(executable),
     windowsHide: true,
@@ -217,21 +219,37 @@ async function probeAdapter() {
     inputError = error
   })
   captureProcessTree()
-  child.stdin.end(
-    JSON.stringify({ protocolVersion: 2, action: 'read', config: { codexPath: 'not-absolute' } }),
+  // JSON-RPC 2.0 lines (usage-quota spec NEKODE-211 P13); `exit` ends the plugin.
+  const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+  send({ id: 1, method: 'initialize', params: { apiVersion: 3 } })
+  send({
+    id: 2,
+    method: 'usage/read',
+    params: { config: { codexPath: 'not-absolute' }, connectionId: 'package-smoke' },
+  })
+  const answer = await waitFor(
+    () =>
+      stdout
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .find((message) => message.id === 2),
+    'RunAsNode usage plugin answer',
   )
+  send({ method: 'exit' })
+  child.stdin.end()
   const [code] = await Promise.race([
     finished,
     delay(10000, null, { ref: false }).then(() => {
-      throw new Error('RunAsNode adapter timed out')
+      throw new Error('RunAsNode usage plugin did not exit')
     }),
   ])
   assert.ifError(inputError)
-  assert.equal(code, 1)
+  assert.equal(code, 0)
   assert.equal(
-    JSON.parse(stdout).error.code,
+    answer.error?.data?.code,
     'config',
-    'Bundled adapter must run through RunAsNode',
+    'Bundled usage plugin must run through RunAsNode',
   )
   child = undefined
 }

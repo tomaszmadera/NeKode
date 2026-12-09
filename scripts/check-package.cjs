@@ -1,5 +1,5 @@
 // afterPack hook and CLI. Only ASAR metadata is read, never file payloads.
-const { readdirSync, statSync } = require('node:fs')
+const { existsSync, readdirSync, statSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { getRawHeader } = require('@electron/asar')
 
@@ -145,6 +145,11 @@ const bundledPlugins = {
   'task-progress-agent-harness': ['dist/index.cjs', 'plugin.json'],
   // The Python Kanban plugin ships its source (NEKODE-210).
   plane: ['plane_adapter.py', 'plugin.json'],
+  // Usage plugins ship their plain CommonJS source (NEKODE-211).
+  'usage-claude': ['index.cjs', 'plugin.json'],
+  'usage-codex': ['index.cjs', 'plugin.json'],
+  // Not a plugin: the shared runtime the usage plugins require.
+  shared: ['usage-plugin.cjs'],
 }
 
 function listFiles(directory, prefix = '') {
@@ -156,6 +161,9 @@ function listFiles(directory, prefix = '') {
 }
 
 function checkBundledPlugins(resourcesDir) {
+  // Usage adapters ship as plugins since NEKODE-211 (usage-quota spec P14).
+  if (existsSync(join(resourcesDir, 'usage-adapters')))
+    throw new Error('Removed resources directory ships: usage-adapters')
   // Only bundled plugins ship; the author example (plugins/example) never does.
   let shipped = []
   try {

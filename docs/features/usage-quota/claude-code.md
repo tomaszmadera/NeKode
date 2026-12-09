@@ -2,7 +2,7 @@
 
 The bundled `Claude Code` service shows your Claude plan limits: the 5-hour window and the 7-day window, with daily slices for the 7-day window. It reads the Claude Code sign-in on this computer and asks Anthropic for the current values on every read. Contract: usage-quota spec L10-L14.
 
-Package: [adapters/usage-claude](../../../adapters/usage-claude), shipped with NeKode as `usage-adapters/usage-claude` and run on the NeKode executable in Node mode. Manifest id `claude-code-usage`, provider `claude`, source kind `api`, marked experimental. NeKode reads it at most every 300 seconds on schedule; a manual `Refresh usage` reads it live at most once per 60 seconds (spec L5).
+Package: [plugins/usage-claude](../../../plugins/usage-claude), shipped with NeKode as the bundled plugin `plugins/usage-claude` and run on the NeKode executable in Node mode. It is disabled until you enable it in `Settings > Plugins`. Plugin id `claude-code-usage`, service `claude-code`, source kind `api`, marked experimental. NeKode reads it at most every 300 seconds on schedule; a manual `Refresh usage` reads it live at most once per 60 seconds (spec L5).
 
 Tested against sanitized fixture credentials in a temporary config directory and a local fixture HTTP server only. A live read against `api.anthropic.com` with a real sign-in was not run (`not run: needs the user's Claude Code sign-in`); fixture results do not prove that your account or a later version of the endpoint works.
 

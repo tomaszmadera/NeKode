@@ -1,0 +1,21 @@
+{
+  "id": "codex-app-server",
+  "name": "Codex CLI",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "capabilities": ["usage"],
+  "slots": [],
+  "configSchema": [],
+  "usage": {
+    "serviceId": "codex-cli",
+    "summary": "ChatGPT plan limits read through the Codex CLI you are signed in to.",
+    "experimental": true,
+    "sourceKind": "cli",
+    "capabilities": ["window"],
+    "minimumRefreshSeconds": 120,
+    "configSchema": [
+      { "key": "codexPath", "label": "Codex executable (codex.exe)", "type": "text" }
+    ]
+  }
+}

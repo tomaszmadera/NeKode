@@ -15,17 +15,6 @@ afterPack: scripts/check-package.cjs
 extraResources:
   - from: resources/dictation/desktop-shortcut.ps1
     to: dictation/desktop-shortcut.ps1
-  # Shipped usage adapters (usage-quota spec rule 17, added 2026-10-21; the
-  # Claude Code snapshot writer was removed 2026-10-23, spec L8; the Claude
-  # Code usage adapter was added 2026-10-23, spec L10). Keep the
-  # adapter list in sync with BUNDLED_USAGE_ADAPTERS in
-  # src/main/services/usage/adapter-host.ts.
-  # Bundled `node` adapters run on the NeKode executable with
-  # ELECTRON_RUN_AS_NODE, so the RunAsNode Electron fuse must stay enabled.
-  - from: adapters/usage-claude
-    to: usage-adapters/usage-claude
-  - from: adapters/usage-codex
-    to: usage-adapters/usage-codex
   # Bundled plugins (plugin-system spec rule 1, Data/API). Keep in sync with
   # BUNDLED_PLUGINS in src/main/services/plugins/manifest.ts. Only the manifest
   # and the built file ship; `pnpm run build` compiles dist/index.cjs first.
@@ -59,6 +48,21 @@ extraResources:
     filter:
       - plugin.json
       - plane_adapter.py
+  # Usage plugins (usage-quota spec, NEKODE-211). Plain CommonJS, nothing is
+  # built: each ships its manifest and index.cjs, and both require the shared
+  # runtime copied below to plugins/shared.
+  - from: plugins/usage-claude
+    to: plugins/usage-claude
+    filter:
+      - plugin.json
+      - index.cjs
+  - from: plugins/usage-codex
+    to: plugins/usage-codex
+    filter:
+      - plugin.json
+      - index.cjs
+  - from: plugins/shared/usage-plugin.cjs
+    to: plugins/shared/usage-plugin.cjs
 
 # Windows application icon (added 2026-10-01, user request): the branded cat
 # rasterized from src/renderer/src/assets/brand/cat-icon.svg, a rounded tile

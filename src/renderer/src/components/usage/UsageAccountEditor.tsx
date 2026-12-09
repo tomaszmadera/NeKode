@@ -93,6 +93,10 @@ export function UsageAccountEditor({
         Adapter
         <input className={input} value={adapter.name} readOnly />
       </label>
+      {adapter.enabled ? null : (
+        // usage-quota spec NEKODE-211 P3: the source can be saved; reads wait for the plugin.
+        <p className="text-xs text-ink-secondary">Enable it in Settings &gt; Plugins.</p>
+      )}
       {adapter.description ? (
         <p className="text-xs text-ink-secondary">{adapter.description}</p>
       ) : null}

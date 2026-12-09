@@ -26,7 +26,6 @@ import { isTrustedRendererUrl } from './security/sender-guard'
 import { createServices } from './services/create-services'
 import { DesktopShortcutSender, desktopHelperPath } from './services/dictation/desktop-sender'
 import { bundledPluginDirectories } from './services/plugins/manifest'
-import { bundledUsageAdapterDirectories } from './services/usage/adapter-host'
 import { registerShutdown } from './shutdown'
 import { runPrimaryInstance } from './single-instance'
 
@@ -312,11 +311,6 @@ function startApplication(): void {
                 appQuitListeners.delete(listener)
               }
             },
-            bundledUsageAdapterDirectories: bundledUsageAdapterDirectories(
-              app.isPackaged,
-              app.getAppPath(),
-              process.resourcesPath,
-            ),
             bundledPluginDirectories: bundledPluginDirectories(
               app.isPackaged,
               app.getAppPath(),

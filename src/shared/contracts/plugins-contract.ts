@@ -8,6 +8,7 @@ import type { Unsubscribe } from '../ipc-contract'
 import type { KanbanConfigField } from './kanban-contract'
 import type { QuickNotesAction, QuickNotesResult } from './quick-notes-contract'
 import type { TaskProgressConfigField, TaskProgressEnvironment } from './task-progress-contract'
+import type { UsageAdapter } from './usage-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
 export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3]
@@ -109,6 +110,25 @@ export interface PluginKanbanSection {
   /** Present only when the manifest declares `true` (NEKODE-198). */
   requiresProjectDirectory?: true
 }
+
+/**
+ * API 3 `usage` manifest section (usage-quota spec, NEKODE-211 P1): per-account
+ * configuration owned by the usage service. It is not part of the App settings >
+ * Plugins form. Every key keeps the rules of the former usage adapter manifest.
+ */
+export type PluginUsageSection = Pick<
+  UsageAdapter,
+  | 'sourceKind'
+  | 'capabilities'
+  | 'minimumRefreshSeconds'
+  | 'configSchema'
+  | 'serviceId'
+  | 'summary'
+  | 'experimental'
+  | 'refreshOptions'
+  | 'errorActions'
+  | 'errorReasons'
+>
 
 export interface PluginConfigField {
   key: string

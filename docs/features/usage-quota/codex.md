@@ -1,8 +1,8 @@
 # Codex app-server usage adapter (experimental)
 
-This adapter reads ChatGPT rate limits for the Codex CLI's signed-in account through [`codex app-server`](https://learn.chatgpt.com/docs/app-server). The app-server is experimental upstream and not supported for production workloads, so this adapter is experimental too: its protocol can change with any Codex release. It is off until you install and enable it.
+This adapter reads ChatGPT rate limits for the Codex CLI's signed-in account through [`codex app-server`](https://learn.chatgpt.com/docs/app-server). The app-server is experimental upstream and not supported for production workloads, so this adapter is experimental too: its protocol can change with any Codex release. It is off until you enable it in `Settings > Plugins`.
 
-Package: [adapters/usage-codex](../../../adapters/usage-codex). Requires Node.js on `PATH` (the manifest runs `node index.cjs`).
+Package: [plugins/usage-codex](../../../plugins/usage-codex), a bundled plugin (plugin id `codex-app-server`) that runs on the NeKode executable in Node mode, so it needs no Node.js installation. It is disabled until you enable it in `Settings > Plugins`.
 
 Tested CLI version: `codex-cli 0.163.0` (protocol mapping checked against `codex app-server generate-json-schema` from that version, plus sanitized fixtures). Older versions are refused. A live read against a ChatGPT account was not run (`not run: account access unavailable`); fixture results do not prove that your account or a later Codex release works.
 

@@ -182,6 +182,7 @@ export function UsageSettings({
           >
             <span className="font-semibold">{a.name}</span>
             <span className="ml-2 text-xs">{origin(a)}</span>
+            {a.enabled ? null : <span className="ml-2 text-xs">Disabled</span>}
             {a.experimental ? <span className="ml-2 text-xs">Experimental</span> : null}
             {a.summary ? <span className="block text-xs text-ink-muted">{a.summary}</span> : null}
           </button>
@@ -425,24 +426,14 @@ export function UsageSettings({
               Adapters
             </span>
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label="Open adapters folder"
-            className={cn(secondaryClass, 'gap-1.5')}
-            onClick={() => void action(() => app.usage.openAdaptersFolder())}
-          >
-            <Icon.directory size={14} aria-hidden />
-            Open folder
-          </button>
         </div>
         {adaptersOpen ? (
           <GroupBox>
             <p className="px-4 py-3 text-xs text-ink-muted">
-              Adapters are trusted executables: enabling a source lets its adapter run with your
-              permissions. To add your own adapter, put a folder with a usage-adapter.json manifest
-              in the adapters folder; one with a shipped adapter's id replaces it. Reopen settings
-              to list it.
+              Adapters are usage plugins, managed in Settings &gt; Plugins: enable a plugin there
+              before its sources can read. Plugins are trusted executables that run with your
+              permissions. To add your own, install a plugin that declares the usage capability; one
+              with a shipped plugin's id replaces it. Reopen settings to list it.
             </p>
             <ul className="border-t border-edge" aria-label="Usage adapters">
               {byOrigin.map((a) => (
@@ -456,6 +447,8 @@ export function UsageSettings({
                       {a.id}
                     </span>
                     <span>{origin(a)}</span>
+                    <span>{a.enabled ? 'Enabled' : 'Disabled'}</span>
+                    <span>{a.running ? 'Running' : 'Not running'}</span>
                   </span>
                   <span>
                     {a.sourceKind}; {a.capabilities.join(', ')}

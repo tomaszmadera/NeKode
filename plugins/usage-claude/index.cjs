@@ -1,5 +1,7 @@
-// NeKode usage adapter for Claude Code plan limits (protocol version 3, usage-quota spec L10-L14).
-// The service is Claude Code (`claude-code`); the subscription it reports is Claude (`claude`).
+// Bundled NeKode usage plugin for Claude Code plan limits (usage-quota spec L10-L14, NEKODE-211
+// P11-P13). The service is Claude Code (`claude-code`); the subscription it reports is Claude
+// (`claude`). One long-lived JSON-RPC process (plugins/shared/usage-plugin.cjs) runs each
+// `usage/read` and `usage/refresh` request on its own.
 //
 // One read, for both `read` and `refresh`: read `<configDirectory>/.credentials.json`, take
 // `claudeAiOauth.accessToken` and `claudeAiOauth.expiresAt`, and send exactly one
@@ -12,6 +14,7 @@
 const { readFileSync, statSync } = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { CancelledError, runUsagePlugin } = require('../shared/usage-plugin.cjs')
 
 const SERVICE_ID = 'claude-code'
 const SUBSCRIPTION = { id: 'claude', label: 'Claude' }
@@ -123,8 +126,8 @@ function statusFailure(status, headers, now) {
   return new Failure('protocol', `Claude usage returned HTTP ${status}.`)
 }
 
-/** One bounded GET; transport errors are never echoed. */
-async function getJson(url, headers, { fetch, timeoutMs, now }) {
+/** One bounded GET; transport errors are never echoed. `signal` cancels the request (P6). */
+async function getJson(url, headers, { fetch, timeoutMs, now, signal }) {
   if (typeof fetch !== 'function')
     throw new Failure('unsupported', 'This Node.js has no fetch. Use Node.js 18 or later.')
   const controller = new AbortController()
@@ -133,6 +136,8 @@ async function getJson(url, headers, { fetch, timeoutMs, now }) {
     timedOut = true
     controller.abort()
   }, timeoutMs)
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel, { once: true })
   try {
     let response
     try {
@@ -143,6 +148,7 @@ async function getJson(url, headers, { fetch, timeoutMs, now }) {
         signal: controller.signal,
       })
     } catch {
+      if (signal?.aborted) throw new CancelledError()
       throw timedOut
         ? new Failure('timeout', 'Claude usage did not answer in time. Retry later.')
         : new Failure('network', 'Cannot reach Claude usage. Check the network and retry.')
@@ -167,6 +173,7 @@ async function getJson(url, headers, { fetch, timeoutMs, now }) {
     }
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
   }
 }
 
@@ -233,6 +240,7 @@ function mapUsage(body, observedAt) {
 /**
  * Run one read. `fetch`, `env`, `homedir`, `now` and `timeoutMs` exist for fixtures; production
  * uses the global fetch, the process environment, the OS home directory and the 10-second deadline.
+ * `signal` aborts the provider request when NeKode cancels it.
  */
 async function collect({
   connectionId,
@@ -242,6 +250,7 @@ async function collect({
   homedir = os.homedir,
   now = () => new Date(),
   timeoutMs = TOTAL_DEADLINE_MS,
+  signal,
 }) {
   if (typeof connectionId !== 'string' || !connectionId.trim() || connectionId.length > 256)
     throw new Failure('protocol', 'Missing usage connection id.')
@@ -249,7 +258,7 @@ async function collect({
   const body = await getJson(
     `${baseUrl(env)}${PATH}`,
     { Accept: 'application/json', Authorization: `Bearer ${token}`, 'anthropic-beta': BETA },
-    { fetch, timeoutMs, now },
+    { fetch, timeoutMs, now, signal },
   )
   // L4: the response carries no observation time, so its arrival time is the observation time.
   const metrics = mapUsage(body, now().toISOString())
@@ -269,52 +278,13 @@ async function collect({
   }
 }
 
-function respond(response, exitCode) {
-  process.stdout.write(JSON.stringify(response))
-  process.exitCode = exitCode
-}
-
 function main() {
-  let input = ''
-  process.stdin.setEncoding('utf8')
-  process.stdin.on('data', (chunk) => {
-    input += chunk
-    if (Buffer.byteLength(input) > 64 * 1024) process.exit(1)
-  })
-  process.stdin.on('end', async () => {
-    try {
-      let request
-      try {
-        request = JSON.parse(input)
-      } catch {
-        throw new Failure('protocol', 'Invalid usage adapter request.')
-      }
-      // Protocol 3 (L2, U1): every read asks the provider during this request, so the scheduled
-      // `read` and the manual live `refresh` share one path.
-      if (request.protocolVersion !== 3 || !['read', 'refresh'].includes(request.action))
-        throw new Failure('protocol', 'Unsupported usage adapter request.')
-      const data = await collect({
-        connectionId: request.params?.connectionId,
-        config: request.config,
-      })
-      respond({ protocolVersion: 3, ok: true, data }, 0)
-    } catch (error) {
-      const known = error instanceof Failure
-      respond(
-        {
-          protocolVersion: 3,
-          ok: false,
-          error: {
-            code: known ? error.code : 'protocol',
-            message: known ? error.message : 'Claude Code usage adapter failed.',
-            ...(known && error.retryAfterSeconds !== undefined
-              ? { retryAfterSeconds: error.retryAfterSeconds }
-              : {}),
-          },
-        },
-        1,
-      )
-    }
+  // Protocol 3 (L2, U1): every read asks the provider during this request, so the scheduled
+  // `usage/read` and the manual live `usage/refresh` share one path.
+  runUsagePlugin({
+    read: async ({ connectionId, config, signal }) => ({
+      data: await collect({ connectionId, config, signal }),
+    }),
   })
 }
 

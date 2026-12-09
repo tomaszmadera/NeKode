@@ -130,7 +130,6 @@ export const IPC_CHANNEL = {
   usagePickFile: 'usage:pickFile',
   usageGetEnabled: 'usage:getEnabled',
   usageSetEnabled: 'usage:setEnabled',
-  usageOpenAdaptersFolder: 'usage:openAdaptersFolder',
   dictationStatus: 'dictation:status',
   dictationDesktopSetup: 'dictation:desktopSetup',
   dictationDesktopConfigure: 'dictation:desktopConfigure',

@@ -6,7 +6,7 @@ import { QUICK_NOTES_RPC_METHOD } from '@shared/contracts/quick-notes-contract'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLUGIN_MAX_LINE_BYTES } from './plugin-connection'
-import { PluginService } from './plugin-service'
+import { PluginService, USAGE_TEST_BASE_URL_ENV } from './plugin-service'
 import { PLUGINS_STATE_KEY } from './plugin-settings'
 import {
   type FakeChild,
@@ -55,7 +55,12 @@ let service: PluginService
 let openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>
 
 function create(
-  options: { platform?: NodeJS.Platform; distributions?: string[]; quickNotes?: boolean } = {},
+  options: {
+    platform?: NodeJS.Platform
+    distributions?: string[]
+    quickNotes?: boolean
+    packaged?: boolean
+  } = {},
 ): PluginService {
   service = new PluginService({
     state,
@@ -67,6 +72,7 @@ function create(
     openExternal,
     listWslDistributions: async () => options.distributions ?? [],
     platform: options.platform ?? 'linux',
+    packaged: options.packaged,
     spawn: spawner.spawn,
     killTree: spawner.killTree,
     log: () => undefined,
@@ -260,6 +266,36 @@ describe('lifecycle', () => {
       source: 'bundled',
       displaySlots: ['titleBar'],
     })
+  })
+
+  // usage-quota spec NEKODE-211 P10, plugin-system rule 9. Each case sets one name, because a
+  // Windows test host treats both spellings as one variable.
+  it.each([
+    ['an unpackaged build passes it unchanged', 'linux', false, USAGE_TEST_BASE_URL_ENV, true],
+    ['a packaged build removes it', 'linux', true, USAGE_TEST_BASE_URL_ENV, false],
+    [
+      'a packaged Windows build removes a case variant',
+      'win32',
+      true,
+      'Nekode_Usage_Test_Base_Url',
+      false,
+    ],
+  ] as const)('the usage test seam: %s', async (_name, platform, packaged, name, kept) => {
+    const previous = process.env[name]
+    process.env[name] = 'http://127.0.0.1:9'
+    try {
+      create({ platform, packaged }).startAll()
+      await settle()
+      const env = plugin().options.env ?? {}
+      const seam = Object.entries(env).filter(
+        ([key]) => key.toUpperCase() === USAGE_TEST_BASE_URL_ENV,
+      )
+      expect(seam).toEqual(kept ? [[name, 'http://127.0.0.1:9']] : [])
+      expect(env.PATH ?? env.Path).toBeDefined()
+    } finally {
+      if (previous === undefined) delete process.env[name]
+      else process.env[name] = previous
+    }
   })
 
   it('treats a different apiVersion in the answer as a protocol error', async () => {

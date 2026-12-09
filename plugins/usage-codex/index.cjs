@@ -1,5 +1,8 @@
-// Experimental NeKode usage adapter for the Codex CLI app-server (protocol version 3).
-// The service is the Codex CLI (`codex-cli`); the subscription it reports is ChatGPT (`chatgpt`).
+// Experimental bundled NeKode usage plugin for the Codex CLI app-server (usage-quota spec,
+// NEKODE-211 P11-P13). The service is the Codex CLI (`codex-cli`); the subscription it reports is
+// ChatGPT (`chatgpt`). One long-lived JSON-RPC process (plugins/shared/usage-plugin.cjs) runs each
+// `usage/read` and `usage/refresh` request on its own; every request has its own app-server child,
+// closed when that request ends or is cancelled.
 //
 // One read: check `codex --version`, start `codex app-server` over stdio JSONL, send
 // `initialize`, `initialized`, `account/read` (refreshToken false) and
@@ -10,6 +13,7 @@
 // docs/features/usage-quota/codex.md.
 const { spawn } = require('node:child_process')
 const path = require('node:path')
+const { CancelledError, runUsagePlugin } = require('../shared/usage-plugin.cjs')
 
 const ADAPTER_VERSION = '1.0.0'
 /** Oldest Codex CLI whose app-server protocol was verified against this mapping. */
@@ -69,9 +73,9 @@ function waitForClose(child, ms) {
 }
 
 /**
- * Environment for the Codex CLI. NeKode starts this shipped adapter with ELECTRON_RUN_AS_NODE
- * (usage-quota spec rule 19); it must not reach children, where it would put any Electron-based
- * executable into Node mode.
+ * Environment for the Codex CLI. NeKode starts this bundled plugin with ELECTRON_RUN_AS_NODE
+ * (NEKODE-211 P12); it must not reach children, where it would put any Electron-based executable
+ * into Node mode.
  */
 function childEnv(env = process.env) {
   const copy = { ...env }
@@ -105,7 +109,7 @@ function versionAtLeast(version, minimum) {
   return true
 }
 
-function checkVersion(command, prefixArgs, env, timeoutMs) {
+function checkVersion(command, prefixArgs, env, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
     let child
     try {
@@ -124,6 +128,14 @@ function checkVersion(command, prefixArgs, env, timeoutMs) {
       terminate(child)
       reject(new Failure('timeout', 'Codex CLI did not report its version in time.'))
     }, timeoutMs)
+    const cancel = () => {
+      clearTimeout(timer)
+      terminate(child)
+      reject(new CancelledError())
+    }
+    if (signal?.aborted) cancel()
+    signal?.addEventListener('abort', cancel, { once: true })
+    child.once('close', () => signal?.removeEventListener('abort', cancel))
     child.stdout.on('data', (chunk) => {
       if (out.length < 4096) out += chunk
     })
@@ -248,7 +260,8 @@ function mapRateLimits(result, observedAt) {
 
 /**
  * Run one bounded app-server session. Options exist for fixtures: `prefixArgs` lets a test run a
- * fake server script through Node; production uses the configured executable only.
+ * fake server script through Node; production uses the configured executable only. `signal` ends
+ * the session and closes app-server when NeKode cancels the request (P13).
  */
 async function collect({
   connectionId,
@@ -258,12 +271,14 @@ async function collect({
   env = childEnv(),
   timeoutMs = TOTAL_DEADLINE_MS,
   now = () => new Date(),
+  signal,
 }) {
   if (!text(connectionId, 256)) throw new Failure('protocol', 'Missing usage connection id.')
+  if (signal?.aborted) throw new CancelledError()
   const deadlineAt = Date.now() + timeoutMs
   const reserve = Math.min(CLEANUP_RESERVE_MS, Math.floor(timeoutMs / 5))
   const remaining = () => Math.max(0, deadlineAt - reserve - Date.now())
-  const version = await checkVersion(command, prefixArgs, env, remaining())
+  const version = await checkVersion(command, prefixArgs, env, remaining(), signal)
   let child
   try {
     child = spawn(command, [...prefixArgs, 'app-server'], {
@@ -331,11 +346,15 @@ async function collect({
     failAll(new Failure('protocol', 'Codex app-server exited before answering. Update Codex.')),
   )
   let timer
+  let cancel
   const deadline = new Promise((_, reject) => {
     timer = setTimeout(
       () => reject(new Failure('timeout', 'Codex app-server timed out. Retry later.')),
       remaining(),
     )
+    cancel = () => reject(new CancelledError())
+    if (signal?.aborted) cancel()
+    else signal?.addEventListener('abort', cancel, { once: true })
   })
   try {
     const session = (async () => {
@@ -375,6 +394,7 @@ async function collect({
     }
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
     failAll(new Failure('protocol', 'Codex session closed.'))
     child.stdin.end()
     terminate(child)
@@ -382,52 +402,14 @@ async function collect({
   }
 }
 
-function respond(response, exitCode) {
-  process.stdout.write(JSON.stringify(response))
-  process.exitCode = exitCode
-}
-
 function main() {
-  let input = ''
-  process.stdin.setEncoding('utf8')
-  process.stdin.on('data', (chunk) => {
-    input += chunk
-    if (Buffer.byteLength(input) > 64 * 1024) process.exit(1)
-  })
-  process.stdin.on('end', async () => {
-    try {
-      let request
-      try {
-        request = JSON.parse(input)
-      } catch {
-        throw new Failure('protocol', 'Invalid usage adapter request.')
-      }
-      // Protocol 3 (usage-quota spec L2, U1): every read already asks the provider during this
-      // request, so the scheduled `read` and the manual live `refresh` share one path.
-      if (request.protocolVersion !== 3 || !['read', 'refresh'].includes(request.action))
-        throw new Failure('protocol', 'Unsupported usage adapter request.')
-      const { document } = await collect({
-        connectionId: request.params?.connectionId,
-        config: request.config,
-      })
-      respond({ protocolVersion: 3, ok: true, data: document }, 0)
-    } catch (error) {
-      const known = error instanceof Failure
-      respond(
-        {
-          protocolVersion: 3,
-          ok: false,
-          error: {
-            code: known ? error.code : 'protocol',
-            message: known ? error.message : 'Codex usage adapter failed.',
-            ...(known && error.retryAfterSeconds !== undefined
-              ? { retryAfterSeconds: error.retryAfterSeconds }
-              : {}),
-          },
-        },
-        1,
-      )
-    }
+  // Protocol 3 (usage-quota spec L2, U1): every read already asks the provider during this
+  // request, so the scheduled `usage/read` and the manual live `usage/refresh` share one path.
+  runUsagePlugin({
+    read: async ({ connectionId, config, signal }) => {
+      const { document } = await collect({ connectionId, config, signal })
+      return { data: document }
+    },
   })
 }
 

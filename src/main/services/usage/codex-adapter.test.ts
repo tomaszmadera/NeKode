@@ -1,12 +1,15 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { parseUsageDocument, type UsageAdapter } from '@shared/contracts/usage-contract'
-import { afterEach, describe, expect, it } from 'vitest'
-import { assertLiveRefresh, UsageAdapterHost } from './adapter-host'
+import { parseUsageDocument } from '@shared/contracts/usage-contract'
+import { AppError } from '@shared/ipc-error'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PluginService } from '../plugins/plugin-service'
+import { assertLiveRefresh } from './plugin-client'
+import { realUsagePlugins } from './usage-test-support'
 
-const adapterDirectory = resolve(__dirname, '../../../../adapters/usage-codex')
+const adapterDirectory = resolve(__dirname, '../../../../plugins/usage-codex')
 const codex = createRequire(__filename)(join(adapterDirectory, 'index.cjs')) as {
   ALLOWED_METHODS: Set<string>
   TOTAL_DEADLINE_MS: number
@@ -104,6 +107,17 @@ function scenario(mode: string, extra: Record<string, unknown> = {}) {
           .split('\n')
           .map((line) => JSON.parse(line))
       : []
+  /**
+   * POSIX only: the fake server as an executable `codex` file the plugin can start directly, with
+   * this scenario built in because the plugin process does not see FAKE_SCENARIO.
+   */
+  const executableFake = () => {
+    const file = join(dir, 'codex')
+    const server = FAKE_SERVER.replace('JSON.parse(process.env.FAKE_SCENARIO)', JSON.stringify(s))
+    writeFileSync(file, `#!${process.execPath}\n${server}`)
+    chmodSync(file, 0o755)
+    return file
+  }
   const run = (options: Record<string, unknown> = {}) =>
     codex.collect({
       connectionId: 'codex-account',
@@ -122,7 +136,7 @@ function scenario(mode: string, extra: Record<string, unknown> = {}) {
       return false
     }
   }
-  return { run, transcript, serverAlive }
+  return { run, transcript, serverAlive, executableFake }
 }
 async function eventuallyDead(alive: () => boolean) {
   for (let n = 0; n < 50 && alive(); n++) await new Promise((r) => setTimeout(r, 50))
@@ -275,28 +289,111 @@ describe('experimental Codex app-server usage adapter', () => {
       codex.collect({ connectionId: 'a', command: join(tmpdir(), 'missing-codex-binary.exe') }),
     ).rejects.toMatchObject({ code: 'config' })
   })
-  it('surfaces an unsupported CLI through the process host with a fixed next action', async () => {
-    const manifest = JSON.parse(readFileSync(join(adapterDirectory, 'usage-adapter.json'), 'utf8'))
-    const adapter: UsageAdapter = {
-      ...manifest,
-      invocation: { command: process.execPath, args: ['index.cjs'] },
-      directory: adapterDirectory,
-    }
-    // Node's own `--version` is not a Codex CLI version, so the adapter refuses it. Both protocol
-    // 2 actions reach the same live CLI read (spec L2).
+  it('ends app-server when the request is cancelled (NEKODE-211 P6, P13)', async () => {
+    const f = scenario('hang')
+    const controller = new AbortController()
+    const run = f.run({ signal: controller.signal })
+    await vi.waitFor(() => expect(f.serverAlive()).toBe(true), { timeout: 5000 })
+    controller.abort()
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' })
+    await eventuallyDead(f.serverAlive)
+  })
+})
+
+describe('Codex usage plugin as a real process (NEKODE-211)', () => {
+  let plugins: PluginService | undefined
+  afterEach(async () => {
+    await plugins?.shutdown()
+    plugins = undefined
+  })
+  async function started() {
+    const root = mkdtempSync(join(tmpdir(), 'nekode-usage-codex-plugin-'))
+    roots.push(root)
+    const host = await realUsagePlugins(root, ['codex-app-server'])
+    plugins = host.plugins
+    return { client: host.client, codex: () => host.adapter('codex-app-server') }
+  }
+
+  it('declares its manifest and surfaces an unsupported CLI with a fixed next action', async () => {
+    const { client, codex: adapter } = await started()
+    expect(adapter()).toMatchObject({
+      name: 'Codex CLI',
+      serviceId: 'codex-cli',
+      sourceKind: 'cli',
+      minimumRefreshSeconds: 120,
+      experimental: true,
+      configSchema: [{ key: 'codexPath', label: 'Codex executable (codex.exe)', type: 'text' }],
+    })
+    // Node's own `--version` is not a Codex CLI version, so the plugin refuses it. Both methods
+    // reach the same live CLI read (spec L2).
     for (const action of ['read', 'refresh'] as const)
       await expect(
-        new UsageAdapterHost().read(
-          adapter,
+        client.read(
+          adapter(),
           { codexPath: process.execPath },
           'codex-account',
           new AbortController().signal,
           action,
         ),
-      ).rejects.toMatchObject({
-        code: 'unsupported',
-        message:
+      ).rejects.toEqual(
+        new AppError(
+          'unsupported',
           'Usage source unsupported. Update the CLI or adapter to a supported version, then retry.',
-      })
-  })
+        ),
+      )
+  }, 30_000)
+
+  it.skipIf(process.platform === 'win32')(
+    'reads the fake app-server, and a cancel ends app-server while the plugin keeps running',
+    async () => {
+      const ok = scenario('ok')
+      const hang = scenario('hang')
+      const { client, codex: adapter } = await started()
+      const document = await client.read(
+        adapter(),
+        { codexPath: ok.executableFake() },
+        'codex-account',
+        new AbortController().signal,
+        'refresh',
+      )
+      expect(document.reports[0]).toMatchObject({ id: 'codex-account', serviceId: 'codex-cli' })
+      await eventuallyDead(ok.serverAlive)
+      const controller = new AbortController()
+      const call = client.read(
+        adapter(),
+        { codexPath: hang.executableFake() },
+        'codex-account',
+        controller.signal,
+      )
+      await vi.waitFor(() => expect(hang.serverAlive()).toBe(true), { timeout: 10_000 })
+      controller.abort()
+      await expect(call).rejects.toEqual(new AppError('config', 'Usage request was cancelled.'))
+      await eventuallyDead(hang.serverAlive)
+      expect(adapter().running).toBe(true)
+    },
+    30_000,
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'plugin shutdown closes the app-server child of an in-flight read (P13)',
+    async () => {
+      const hang = scenario('hang')
+      const { client, codex: adapter } = await started()
+      const call = client.read(
+        adapter(),
+        { codexPath: hang.executableFake() },
+        'codex-account',
+        new AbortController().signal,
+      )
+      const settled = call.then(
+        () => null,
+        (error: unknown) => error,
+      )
+      await vi.waitFor(() => expect(hang.serverAlive()).toBe(true), { timeout: 10_000 })
+      await plugins?.shutdown()
+      expect(await settled).toBeInstanceOf(AppError)
+      await eventuallyDead(hang.serverAlive)
+    },
+    30_000,
+  )
 })

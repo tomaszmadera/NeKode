@@ -14,6 +14,8 @@ afterEach(cleanup)
 const base = {
   protocolVersion: 3 as const,
   minimumRefreshSeconds: 60,
+  enabled: true,
+  running: true,
 }
 const OPENROUTER: UsageAdapter = {
   ...base,
@@ -34,7 +36,7 @@ const OPENROUTER: UsageAdapter = {
     },
   ],
   description: 'A Management key can create and delete API keys for your account.',
-  directory: 'C:/NeKode/resources/usage-adapters/usage-openrouter',
+  directory: 'C:/NeKode/resources/plugins/usage-openrouter',
   bundled: true,
 }
 const CODEX: UsageAdapter = {
@@ -46,27 +48,29 @@ const CODEX: UsageAdapter = {
   sourceKind: 'cli',
   capabilities: ['window'],
   configSchema: [],
-  directory: 'C:/NeKode/resources/usage-adapters/usage-codex',
+  directory: 'C:/NeKode/resources/plugins/usage-codex',
   bundled: true,
 }
 const MINE: UsageAdapter = {
   ...base,
   id: 'hub',
   name: 'My hub',
+  enabled: false,
+  running: false,
   invocation: { command: 'node', args: ['hub.cjs'] },
   sourceKind: 'api',
   capabilities: ['window'],
   configSchema: [{ key: 'input', label: 'Hub input file', type: 'file', required: true }],
-  directory: 'C:/profile/usage-adapters/hub',
+  directory: 'C:/profile/plugins/hub',
 }
 const BROKEN: UsageAdapter = {
   ...MINE,
   invocation: { command: '', args: [] },
   configSchema: [],
-  id: 'invalid:broken',
+  id: 'user:broken',
   name: 'broken',
-  directory: 'C:/profile/usage-adapters/broken',
-  error: 'Invalid usage-adapter.json.',
+  directory: 'C:/profile/plugins/broken',
+  error: 'Invalid plugin.json: usage has unknown field "providerId"',
 }
 const STORED: Settings = {
   connections: [
@@ -138,6 +142,8 @@ describe('Usage settings', () => {
       ...MINE,
       id: 'personal-data-hub',
       name: 'Personal Data Hub',
+      enabled: true,
+      running: true,
       serviceId: 'personal-data-hub',
       refreshOptions: ['subscriptions'],
       configSchema: [
@@ -148,7 +154,7 @@ describe('Usage settings', () => {
           description: 'Comma-separated subscription ids such as chatgpt, claude, opencode-go.',
         },
       ],
-      directory: 'C:/profile/usage-adapters/personal-data-hub',
+      directory: 'C:/profile/plugins/personal-data-hub',
     }
     vi.mocked(app.usage.listAdapters).mockResolvedValue([hub])
     vi.mocked(app.usage.getSettings).mockResolvedValue({
@@ -351,23 +357,56 @@ describe('Usage settings', () => {
     expect(sent.connections).toEqual(STORED.connections)
     expect(sent.export).toMatchObject({ enabled: true, path: 'C:/data/export.json' })
   })
-  it('shows adapter origin, executable and errors under Adapters and opens the folder', async () => {
-    const app = setup()
+  it('shows each usage plugin under Adapters with origin, state, executable and errors (P3)', async () => {
+    setup()
     const summary = await screen.findByRole('button', { name: 'Adapters' })
     expect(summary.getAttribute('aria-expanded')).toBe('true')
     const adapters = await screen.findByRole('list', { name: 'Usage adapters' })
     const rows = within(adapters).getAllByRole('listitem')
     expect(rows[0].textContent).toContain('Shipped')
+    expect(rows[0].textContent).toContain('Enabled')
+    expect(rows[0].textContent).toContain('Running')
     expect(rows[1].textContent).toContain('Shipped')
     expect(rows[2].textContent).toContain('Added by you')
+    expect(rows[2].textContent).toContain('Disabled')
+    expect(rows[2].textContent).toContain('Not running')
     expect(rows[1].textContent).toContain('Executable: C:/NeKode/nekode.exe index.cjs')
     expect(rows[2].textContent).toContain('Executable: node hub.cjs')
     expect(within(adapters).getByText(MINE.directory as string)).toBeTruthy()
-    expect(within(adapters).getByText('Invalid usage-adapter.json.')).toBeTruthy()
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Open adapters folder' }))
+    expect(
+      within(adapters).getByText('Invalid plugin.json: usage has unknown field "providerId"'),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(/Adapters are usage plugins, managed in Settings > Plugins/),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open adapters folder' })).toBeNull()
+    expect(document.body.textContent).not.toContain('usage-adapter.json')
+  })
+
+  it('offers a disabled plugin tagged Disabled and saves its source with the enable hint (P3)', async () => {
+    const app = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
+    const choices = screen.getByRole('group', { name: 'Choose an adapter' })
+    const mine = within(choices).getByRole('button', { name: /My hub/ })
+    expect(mine.textContent).toContain('Disabled')
+    expect(within(choices).getByRole('button', { name: /Codex CLI/ }).textContent).not.toContain(
+      'Disabled',
+    )
+    fireEvent.click(mine)
+    const editor = screen.getByRole('form', { name: 'New My hub source' })
+    expect(within(editor).getByText('Enable it in Settings > Plugins.')).toBeTruthy()
+    fireEvent.change(within(editor).getByLabelText('Name'), { target: { value: 'Hub' } })
+    fireEvent.change(within(editor).getByLabelText(/Hub input file/), {
+      target: { value: 'C:/data/hub.json' },
     })
-    expect(app.usage.openAdaptersFolder).toHaveBeenCalledOnce()
+    await act(async () => {
+      fireEvent.click(within(editor).getByRole('button', { name: 'Save' }))
+    })
+    expect(app.usage.saveSettings).toHaveBeenCalledOnce()
+    expect(vi.mocked(app.usage.saveSettings).mock.calls[0][0].connections.at(-1)).toMatchObject({
+      label: 'Hub',
+      adapterId: 'hub',
+    })
   })
 
   it.each([
