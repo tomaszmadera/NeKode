@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
+import { Icon } from '../../lib/icons'
 import { PluginEditorField } from './PluginEditorField'
 import type { useQuickNotes } from './useQuickNotes'
 
@@ -63,12 +64,19 @@ export function QuickNotesPanel({
   return (
     <div ref={surfaceRef} className="quick-notes">
       <div className="quick-notes-toolbar">
-        <button ref={newNote} type="button" className="plugin-action" onClick={notes.newNote}>
+        <button
+          ref={newNote}
+          type="button"
+          className="plugin-action plugin-action-primary"
+          onClick={notes.newNote}
+        >
+          <Icon.plus size={14} aria-hidden />
           New note
         </button>
         <div className="quick-notes-toolbar-group">
           {dictation.state === 'recording' ? (
             <button type="button" className="plugin-action" onClick={dictation.stop}>
+              <Icon.stop size={14} aria-hidden />
               Stop dictation
             </button>
           ) : dictation.state === 'preparing' ? (
@@ -91,6 +99,7 @@ export function QuickNotesPanel({
               title={dictation.unavailableReason ?? 'Record a voice note'}
               onClick={dictation.start}
             >
+              <Icon.dictation size={14} aria-hidden />
               Dictate note
             </button>
           )}
@@ -137,7 +146,7 @@ export function QuickNotesPanel({
               <li key={id}>
                 <button type="button" className="quick-notes-row" onClick={() => notes.select(id)}>
                   <span className="quick-notes-preview">{preview || 'Untitled note'}</span>
-                  {notes.hasDraft(id) && <span className="quick-notes-date">Draft</span>}
+                  {notes.hasDraft(id) && <span className="quick-notes-badge">Draft</span>}
                   <time className="quick-notes-date" dateTime={date.toISOString()}>
                     {dateFormat.format(date)}
                   </time>
@@ -163,7 +172,7 @@ export function QuickNotesPanel({
             <li key={id}>
               <button type="button" className="quick-notes-row" onClick={() => notes.select(id)}>
                 <span className="quick-notes-preview">{draft.text.trim() || 'Untitled note'}</span>
-                <span className="quick-notes-date">Draft</span>
+                <span className="quick-notes-badge">Draft</span>
               </button>
             </li>
           ))}
@@ -186,6 +195,7 @@ function NoteEditor({ notes }: { notes: Notes }) {
     <>
       <div className="quick-notes-toolbar">
         <button type="button" className="plugin-action" onClick={notes.back}>
+          <Icon.back size={14} aria-hidden />
           Back to notes
         </button>
         {notes.canDelete && !confirmDelete && (
@@ -205,6 +215,7 @@ function NoteEditor({ notes }: { notes: Notes }) {
           <div className="quick-notes-toolbar-group">
             {notes.dictation.state === 'recording' && (
               <button type="button" className="plugin-action" onClick={notes.dictation.stop}>
+                <Icon.stop size={14} aria-hidden />
                 Stop dictation
               </button>
             )}

@@ -203,6 +203,27 @@
   cursor: default;
   opacity: 0.6;
 }
+.plugin-action > svg {
+  flex-shrink: 0;
+}
+/* Primary action of a view (NEKODE-224): accent fill from the theme tokens,
+   so default and Float keep their own contrast pair. */
+.plugin-panel .plugin-action-primary,
+.plugin-slot .plugin-action-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+.plugin-panel .plugin-action-primary:hover:not(:disabled),
+.plugin-slot .plugin-action-primary:hover:not(:disabled) {
+  background: var(--color-accent);
+  filter: brightness(1.08);
+}
+.plugin-panel .plugin-action-primary:focus-visible,
+.plugin-slot .plugin-action-primary:focus-visible {
+  outline-offset: 2px;
+}
 
 .plugin-editor {
   display: grid;
@@ -253,7 +274,16 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px 0;
+  padding: 12px 14px 0;
+}
+.quick-notes .plugin-action,
+.quick-notes-toolbar .plugin-action,
+.quick-notes-dictation-bar .plugin-action,
+.quick-notes-confirm .plugin-action,
+.quick-notes-message .plugin-action {
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
 }
 .quick-notes-toolbar-group {
   display: flex;
@@ -279,12 +309,21 @@
 }
 .quick-notes-list {
   list-style: none;
-  margin: 8px 0;
+  margin: 12px 0 8px;
   padding: 0;
   border-block-start: 1px solid var(--color-edge);
 }
 .quick-notes-list li {
   border-block-end: 1px solid var(--color-edge);
+}
+/* Saved notes and unsaved drafts read as one list; the Draft badge marks
+   the drafts. */
+.quick-notes-list:has(+ .quick-notes-list) {
+  margin-bottom: 0;
+}
+.quick-notes-list + .quick-notes-list {
+  margin-top: 0;
+  border-block-start: none;
 }
 .quick-notes-row {
   display: flex;
@@ -292,7 +331,8 @@
   min-width: 0;
   align-items: baseline;
   gap: 8px;
-  padding: 8px 6px;
+  padding: 9px 8px;
+  border-radius: 6px;
   text-align: left;
   cursor: pointer;
 }
@@ -310,6 +350,16 @@
 }
 .quick-notes-date {
   flex: none;
+}
+.quick-notes-badge {
+  flex: none;
+  align-self: center;
+  padding: 0 6px;
+  border: 1px solid var(--color-edge);
+  border-radius: 6px;
+  color: var(--color-ink-secondary);
+  font-size: 10px;
+  line-height: 16px;
 }
 .quick-notes-message,
 .quick-notes-confirm {
