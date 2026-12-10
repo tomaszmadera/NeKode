@@ -28,6 +28,7 @@ import {
   resolveSshTileTemplate,
   validateSshTileTemplate,
 } from '../lib/ssh-tile-template'
+import { TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY } from '../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -63,6 +64,9 @@ interface SettingsState {
   terminalFontError: string | null
   terminalCtrlVPaste: boolean
   terminalPasteError: string | null
+  /** "Copy all output" copies the normal buffer even while a full-screen program runs. */
+  terminalCopyAllNormalBuffer: boolean
+  terminalCopyAllError: string | null
   terminalActionsVisible: boolean
   terminalActionsError: string | null
   contextUsageVisible: boolean
@@ -109,6 +113,7 @@ interface SettingsActions {
   setTerminalFontSize: (size: number) => void
   setTerminalFontFamilies: (families: TerminalFontFamilies) => void
   setTerminalCtrlVPaste: (enabled: boolean) => void
+  setTerminalCopyAllNormalBuffer: (enabled: boolean) => void
   setTerminalActionsVisible: (visible: boolean) => void
   setContextUsageVisible: (visible: boolean) => void
   toggleMascot: () => void
@@ -204,6 +209,14 @@ function readLocalSettings(): Omit<
   } catch {
     terminalPasteError = 'Failed to load the saved terminal paste setting.'
   }
+  let terminalCopyAllNormalBuffer = false
+  let terminalCopyAllError: string | null = null
+  try {
+    terminalCopyAllNormalBuffer =
+      localStorage.getItem(TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY) === '1'
+  } catch {
+    terminalCopyAllError = 'Failed to load the terminal copy setting.'
+  }
   let terminalActionsVisible = true
   let terminalActionsError: string | null = null
   try {
@@ -229,6 +242,8 @@ function readLocalSettings(): Omit<
     terminalFontError,
     terminalCtrlVPaste,
     terminalPasteError,
+    terminalCopyAllNormalBuffer,
+    terminalCopyAllError,
     terminalActionsVisible,
     terminalActionsError,
     contextUsageVisible,
@@ -244,6 +259,7 @@ export function settingsError(state: SettingsState): string | null {
     state.themeError ??
     state.quickThemeSwitchError ??
     state.terminalPasteError ??
+    state.terminalCopyAllError ??
     state.terminalActionsError ??
     state.contextUsageError ??
     state.terminalFontError ??
@@ -363,6 +379,18 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
         set({
           terminalCtrlVPaste: enabled,
           terminalPasteError: 'Failed to save the terminal paste setting.',
+        })
+      }
+    },
+    setTerminalCopyAllNormalBuffer: (enabled) => {
+      try {
+        localStorage.setItem(TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY, enabled ? '1' : '0')
+        set({ terminalCopyAllNormalBuffer: enabled, terminalCopyAllError: null })
+      } catch {
+        // The switch still applies for this run; only the save failed.
+        set({
+          terminalCopyAllNormalBuffer: enabled,
+          terminalCopyAllError: 'Failed to save the terminal copy setting.',
         })
       }
     },

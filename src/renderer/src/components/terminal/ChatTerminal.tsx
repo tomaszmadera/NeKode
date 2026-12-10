@@ -15,6 +15,7 @@ import { createOsc99Attention } from '../../lib/osc99-attention'
 import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
 import { writeSubmitLine } from '../../lib/pty-submit'
 import { cleanTerminalTitle } from '../../lib/session-title'
+import { bufferText } from '../../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -23,6 +24,7 @@ import {
   terminalFontStack,
 } from '../../lib/terminal-font'
 import { ownsWheel, planWheelScroll } from '../../lib/terminal-wheel'
+import { TEST_ID } from '../../lib/test-ids'
 import { themeColor } from '../lib/theme-color'
 import { isBottomPanelChord } from './bottom-panel-chord'
 import { chatSwitchDirection } from './chat-switch-chord'
@@ -34,6 +36,9 @@ interface Clipboard {
   writeText(text: string): Promise<void>
   readText(): Promise<string>
 }
+
+/** How long the Copy all output badge stays visible. */
+const COPY_NOTICE_MS = 2000
 
 /** Renderer clipboard (typed locally so tests can stub navigator.clipboard). */
 function navigatorClipboard(): Clipboard | null {
@@ -83,6 +88,8 @@ interface ChatTerminalProps {
   terminalFontFamilies?: TerminalFontFamilies
   /** Ctrl+V pastes text in full-screen programs; defaults on and applies live. */
   terminalCtrlVPaste?: boolean
+  /** Copy all output reads the normal buffer even in full-screen programs; defaults off. */
+  terminalCopyAllNormalBuffer?: boolean
   /** Hides action presentation while preserving console paste delivery. */
   terminalActionsVisible?: boolean
   /** Bottom terminals pass false: no field, Send, or Dictation. */
@@ -187,6 +194,7 @@ export function ChatTerminal({
   terminalFontSize,
   terminalFontFamilies = DEFAULT_TERMINAL_FONT_FAMILIES,
   terminalCtrlVPaste = true,
+  terminalCopyAllNormalBuffer = false,
   terminalActionsVisible = true,
   showPrompt = true,
   suppressSpawn = false,
@@ -222,6 +230,14 @@ export function ChatTerminal({
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const contextMenuRef = useRef<{ x: number; y: number } | null>(null)
   contextMenuRef.current = contextMenu
+  // Copy all output feedback (NEKODE-230): a short badge over this terminal.
+  // A fresh object per copy re-arms the timer even when the text repeats.
+  const [copyNotice, setCopyNotice] = useState<{ text: string } | null>(null)
+  useEffect(() => {
+    if (copyNotice === null) return
+    const timer = window.setTimeout(() => setCopyNotice(null), COPY_NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [copyNotice])
   // Latest PTY writer for the Send action below the terminal (assigned inside
   // the mount effect; null outside it). A submission is Enter semantics: the
   // line plus CR goes to the PTY and the Ctrl+D prompt base is re-collected
@@ -907,6 +923,14 @@ export function ChatTerminal({
               ref={containerRef}
               className="terminal-fit-host absolute inset-0 overflow-hidden"
             />
+            {copyNotice !== null ? (
+              <output
+                className="pointer-events-none absolute top-1 right-1 z-10 rounded-md border border-edge bg-panel px-2 py-1 text-xs text-ink-secondary shadow-lg"
+                data-testid={TEST_ID.terminalCopyNotice}
+              >
+                {copyNotice.text}
+              </output>
+            ) : null}
           </div>
           {showPrompt ? (
             <PromptActions
@@ -949,6 +973,32 @@ export function ChatTerminal({
           onSelectAll={() => {
             terminalRef.current?.selectAll()
             setContextMenu(null)
+          }}
+          onCopyAll={() => {
+            setContextMenu(null)
+            const terminal = terminalRef.current
+            if (terminal === null) return
+            const buffer = terminalCopyAllNormalBuffer
+              ? terminal.buffer.normal
+              : terminal.buffer.active
+            const { text, lineCount } = bufferText(buffer)
+            if (lineCount === 0) {
+              setCopyNotice({ text: 'Nothing to copy' })
+              return
+            }
+            const clipboard = navigatorClipboard()
+            if (clipboard === null) {
+              setCopyNotice({ text: 'Copy failed' })
+              return
+            }
+            clipboard
+              .writeText(text)
+              .then(() =>
+                setCopyNotice({
+                  text: `Copied ${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`,
+                }),
+              )
+              .catch(() => setCopyNotice({ text: 'Copy failed' }))
           }}
           onClose={() => setContextMenu(null)}
         />

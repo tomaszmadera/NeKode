@@ -54,6 +54,11 @@ export class MockBuffer {
   cursorX = 0
   cursorY = 0
 
+  /** Real `IBuffer.length`: scrollback plus screen rows. */
+  get length(): number {
+    return this.rows.length
+  }
+
   getLine(y: number): MockBufferLine | undefined {
     if (y < 0) {
       return undefined
@@ -80,7 +85,11 @@ export class MockTerminal {
   written: unknown[] = []
   loadedAddons: unknown[] = []
   disposed = false
-  buffer = { active: new MockBuffer() }
+  /** `active` starts as the normal buffer; tests swap in an alternate one. */
+  buffer: { active: MockBuffer; normal: MockBuffer } = (() => {
+    const normal = new MockBuffer()
+    return { active: normal, normal }
+  })()
   /** Scroll calls made through the public API (wheel path, tests). */
   scrollLines = vi.fn((_amount: number): void => undefined)
   scrollToBottom = vi.fn((): void => undefined)

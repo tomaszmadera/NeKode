@@ -426,6 +426,7 @@ export const TEST_ID = {
   settingsSshTileTemplateLegend: 'settings-ssh-tile-template-legend',
   /** App Settings: show project icons toggle. */
   settingsShowProjectIcons: 'settings-show-project-icons',
+  settingsTerminalCopyAllNormalBuffer: 'settings-terminal-copy-all-normal-buffer',
   /** Project Settings: project color section. */
   settingsProjectColorSection: 'settings-project-color-section',
   /** Project Settings Shell tab: read-only Environment group (spec project-environment-clarity 9). */
@@ -437,6 +438,8 @@ export const TEST_ID = {
   terminalContextPaste: 'terminal-context-paste',
   terminalContextPasteThroughProgram: 'terminal-context-paste-through-program',
   terminalContextSelectAll: 'terminal-context-select-all',
+  terminalContextCopyAll: 'terminal-context-copy-all',
+  terminalCopyNotice: 'terminal-copy-notice',
 } as const
 
 /** Test ids that depend on record ids (projects/chats/sessions/paths). */

@@ -1707,6 +1707,17 @@ at a shell prompt (normal buffer) and rechecks the alternate buffer when clicked
 After program paste, focus returns to the terminal. Both actions apply to chat
 and bottom-panel terminals.
 
+The terminal context menu ends with "Copy all output" (NEKODE-230). It copies
+the whole terminal buffer, scrollback included, to the clipboard as plain text:
+rows wrapped at the terminal width join back into one line, trailing spaces of
+each line are trimmed, and blank rows below the last output are dropped. By
+default it copies the active buffer, so a full-screen program yields its current
+screen. App Settings -> General -> Terminal "Copy all output from shell
+history", off by default and saved locally, makes it copy the shell's normal
+buffer instead, even while a full-screen program runs. A badge in the top-right
+corner of that terminal reports "Copied N lines", "Nothing to copy" or "Copy
+failed" for two seconds. There is no shortcut and no status-bar entry.
+
 Recommended future:
 
 ```text

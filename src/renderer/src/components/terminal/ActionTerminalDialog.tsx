@@ -14,6 +14,7 @@ interface ActionTerminalDialogProps {
   terminalFontSize: number
   terminalFontFamilies: TerminalFontFamilies
   terminalCtrlVPaste: boolean
+  terminalCopyAllNormalBuffer: boolean
   onClose: () => void
 }
 
@@ -23,6 +24,7 @@ export function ActionTerminalDialog({
   terminalFontSize,
   terminalFontFamilies,
   terminalCtrlVPaste,
+  terminalCopyAllNormalBuffer,
   onClose,
 }: ActionTerminalDialogProps): React.JSX.Element {
   const titleId = useId()
@@ -143,6 +145,7 @@ export function ActionTerminalDialog({
             terminalFontSize={terminalFontSize}
             terminalFontFamilies={terminalFontFamilies}
             terminalCtrlVPaste={terminalCtrlVPaste}
+            terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
             onReady={submitCommand}
             onSpawnError={setError}
             onExit={(code) => {

@@ -126,6 +126,8 @@ export function AppSettings({
     onTerminalFontSizeChange,
     terminalCtrlVPaste,
     onTerminalCtrlVPasteChange,
+    terminalCopyAllNormalBuffer,
+    onTerminalCopyAllNormalBufferChange,
     terminalActionsVisible,
     onTerminalActionsVisibleChange,
     contextUsageVisible,
@@ -175,6 +177,8 @@ export function AppSettings({
       onTerminalFontSizeChange: state.setTerminalFontSize,
       terminalCtrlVPaste: state.terminalCtrlVPaste,
       onTerminalCtrlVPasteChange: state.setTerminalCtrlVPaste,
+      terminalCopyAllNormalBuffer: state.terminalCopyAllNormalBuffer,
+      onTerminalCopyAllNormalBufferChange: state.setTerminalCopyAllNormalBuffer,
       terminalActionsVisible: state.terminalActionsVisible,
       onTerminalActionsVisibleChange: state.setTerminalActionsVisible,
       contextUsageVisible: state.contextUsageVisible,
@@ -323,6 +327,15 @@ export function AppSettings({
                 description="Show the action row below chat consoles."
                 checked={terminalActionsVisible}
                 onChange={onTerminalActionsVisibleChange}
+              />
+              <SettingsSwitch
+                id="app-terminal-copy-all-normal-buffer"
+                label="Copy all output from shell history"
+                description="When on, Copy all output copies the shell history even while a full-screen program is open. When off, it copies what the terminal shows."
+                checked={terminalCopyAllNormalBuffer}
+                divided
+                testId={TEST_ID.settingsTerminalCopyAllNormalBuffer}
+                onChange={onTerminalCopyAllNormalBufferChange}
               />
             </GroupBox>
           </SettingsGroup>

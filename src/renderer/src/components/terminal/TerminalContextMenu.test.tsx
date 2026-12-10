@@ -18,6 +18,7 @@ describe('TerminalContextMenu', () => {
         onPaste={vi.fn()}
         onPasteThroughProgram={vi.fn()}
         onSelectAll={vi.fn()}
+        onCopyAll={vi.fn()}
         onClose={onClose}
       />,
     )
@@ -45,6 +46,7 @@ describe('TerminalContextMenu', () => {
         onPaste={vi.fn()}
         onPasteThroughProgram={vi.fn()}
         onSelectAll={vi.fn()}
+        onCopyAll={vi.fn()}
         onClose={onClose}
       />,
     )
@@ -73,6 +75,7 @@ describe('TerminalContextMenu', () => {
         onPaste={vi.fn()}
         onPasteThroughProgram={vi.fn()}
         onSelectAll={onSelectAll}
+        onCopyAll={vi.fn()}
         onClose={vi.fn()}
       />,
     )
@@ -101,6 +104,7 @@ describe('TerminalContextMenu', () => {
         onPaste={vi.fn()}
         onPasteThroughProgram={vi.fn()}
         onSelectAll={vi.fn()}
+        onCopyAll={vi.fn()}
         onClose={vi.fn()}
       />,
     )
@@ -109,6 +113,8 @@ describe('TerminalContextMenu', () => {
     const pasteBtn = screen.getByTestId(TEST_ID.terminalContextPaste)
     const pasteThroughBtn = screen.getByTestId(TEST_ID.terminalContextPasteThroughProgram)
     const selectAllBtn = screen.getByTestId(TEST_ID.terminalContextSelectAll)
+    const copyAllBtn = screen.getByTestId(TEST_ID.terminalContextCopyAll)
+    expect((copyAllBtn as HTMLButtonElement).disabled).toBe(false)
     expect((copyBtn as HTMLButtonElement).disabled).toBe(true)
     expect((pasteThroughBtn as HTMLButtonElement).disabled).toBe(true)
 
@@ -129,7 +135,7 @@ describe('TerminalContextMenu', () => {
     })
     pasteBtn.focus()
     pasteBtn.dispatchEvent(shiftTabEvent)
-    expect(document.activeElement).toBe(selectAllBtn)
+    expect(document.activeElement).toBe(copyAllBtn)
   })
 
   it('clamps left and top coordinates against viewport boundaries', () => {
@@ -149,14 +155,15 @@ describe('TerminalContextMenu', () => {
           onPaste={vi.fn()}
           onPasteThroughProgram={vi.fn()}
           onSelectAll={vi.fn()}
+          onCopyAll={vi.fn()}
           onClose={vi.fn()}
         />,
       )
 
       const menu = screen.getByTestId(TEST_ID.terminalContextMenu)
-      // Clamped against 800 - 220 - 8 = 572, 600 - 150 - 8 = 442
+      // Clamped against 800 - 220 - 8 = 572, 600 - 180 - 8 = 412
       expect(Number.parseInt(menu.style.left, 10)).toBeLessThanOrEqual(572)
-      expect(Number.parseInt(menu.style.top, 10)).toBeLessThanOrEqual(442)
+      expect(Number.parseInt(menu.style.top, 10)).toBeLessThanOrEqual(412)
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth })
       Object.defineProperty(window, 'innerHeight', {

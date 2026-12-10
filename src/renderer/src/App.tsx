@@ -130,6 +130,7 @@ function AppContent({
       terminalFontSize: state.terminalFontSize,
       terminalFontFamilies: state.terminalFontFamilies,
       terminalCtrlVPaste: state.terminalCtrlVPaste,
+      terminalCopyAllNormalBuffer: state.terminalCopyAllNormalBuffer,
       terminalActionsVisible: state.terminalActionsVisible,
       autoSendHandoff: state.autoSendHandoff,
       setAutoSendHandoff: state.setAutoSendHandoff,
@@ -643,6 +644,7 @@ function AppContent({
               terminalFontSize={settings.terminalFontSize}
               terminalFontFamilies={settings.terminalFontFamilies}
               terminalCtrlVPaste={settings.terminalCtrlVPaste}
+              terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
               terminalActionsVisible={settings.terminalActionsVisible}
               onSessionStatus={terminals.handleSessionStatus}
               onSessionReady={terminals.handleSessionReady}
@@ -818,6 +820,7 @@ function AppContent({
           terminalFontSize={settings.terminalFontSize}
           terminalFontFamilies={settings.terminalFontFamilies}
           terminalCtrlVPaste={settings.terminalCtrlVPaste}
+          terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
           onClose={() => setModalTerminal(null)}
         />
       ) : null}
@@ -830,6 +833,7 @@ function AppContent({
         terminalFontSize={settings.terminalFontSize}
         terminalFontFamilies={settings.terminalFontFamilies}
         terminalCtrlVPaste={settings.terminalCtrlVPaste}
+        terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
         activeTabId={
           tabProjectId === null
             ? null

@@ -16,14 +16,17 @@ interface Props {
   onPaste: () => void
   onPasteThroughProgram: () => void
   onSelectAll: () => void
+  /** Copies the whole buffer, scrollback included (NEKODE-230). */
+  onCopyAll: () => void
   onClose: () => void
 }
 
 /**
- * Right-click menu: Copy / Paste text / Paste through program / Select All. Same
- * backdrop-dismiss pattern as the project context menu (LeftNavigation):
- * a full-viewport fixed overlay closes on backdrop click, Escape or a second
- * right-click; menu-item clicks run their own action and close through it.
+ * Right-click menu: Copy / Paste text / Paste through program / Select All /
+ * Copy all output. Same backdrop-dismiss pattern as the project context menu
+ * (LeftNavigation): a full-viewport fixed overlay closes on backdrop click,
+ * Escape or a second right-click; menu-item clicks run their own action and
+ * close through it.
  */
 export function TerminalContextMenu({
   x,
@@ -34,10 +37,11 @@ export function TerminalContextMenu({
   onPaste,
   onPasteThroughProgram,
   onSelectAll,
+  onCopyAll,
   onClose,
 }: Props): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null)
-  const position = clampMenuPosition(x, y, { menuWidth: 220, menuHeight: 150 })
+  const position = clampMenuPosition(x, y, { menuWidth: 220, menuHeight: 180 })
 
   useDialogFocusTrap({
     containerRef: menuRef,
@@ -146,6 +150,15 @@ export function TerminalContextMenu({
           onClick={onSelectAll}
         >
           Select All
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink"
+          data-testid={TEST_ID.terminalContextCopyAll}
+          onClick={onCopyAll}
+        >
+          Copy all output
         </button>
       </div>
     </div>

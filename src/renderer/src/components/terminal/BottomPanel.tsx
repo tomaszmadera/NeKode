@@ -35,6 +35,7 @@ interface BottomPanelProps {
   terminalFontFamilies?: TerminalFontFamilies
   terminalFontSize?: number
   terminalCtrlVPaste?: boolean
+  terminalCopyAllNormalBuffer?: boolean
 }
 
 export function BottomPanel({
@@ -56,6 +57,7 @@ export function BottomPanel({
   terminalFontFamilies,
   terminalFontSize,
   terminalCtrlVPaste,
+  terminalCopyAllNormalBuffer,
 }: BottomPanelProps): React.JSX.Element {
   const visibleTabs =
     activeProjectId === null ? [] : tabs.filter((tab) => tab.projectId === activeProjectId)
@@ -143,6 +145,7 @@ export function BottomPanel({
                 terminalFontSize={terminalFontSize}
                 terminalFontFamilies={terminalFontFamilies}
                 terminalCtrlVPaste={terminalCtrlVPaste}
+                terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
                 showPrompt={false}
                 onExit={() => onExit(tab.id)}
                 onClose={(options) => onCloseTab(tab.id, options)}

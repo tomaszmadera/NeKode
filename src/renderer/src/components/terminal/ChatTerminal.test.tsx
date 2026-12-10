@@ -8,6 +8,7 @@ import { createAppApiStub } from '../../test/app-api-stub'
 import { createDictationApiStub } from '../../test/dictation-api-stub'
 import { mockFitAddonInstances, resetMockFitAddons } from '../../test/fit-addon-mock'
 import {
+  MockBuffer,
   mockTerminalInstances,
   resetMockTerminals,
   setMockScreenHeight,
@@ -928,6 +929,7 @@ describe('ChatTerminal lifecycle', () => {
     onClose: () => void,
     terminalCtrlVPaste?: boolean,
     platform?: string,
+    terminalCopyAllNormalBuffer?: boolean,
   ): {
     terminal: (typeof mockTerminalInstances)[number]
     bundle: AppMockBundle
@@ -944,6 +946,7 @@ describe('ChatTerminal lifecycle', () => {
         onClose={onClose}
         onSpawnError={() => undefined}
         terminalCtrlVPaste={terminalCtrlVPaste}
+        terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
       />,
     )
     return { terminal: mockTerminalInstances[mockTerminalInstances.length - 1], bundle }
@@ -1614,6 +1617,114 @@ describe('ChatTerminal lifecycle', () => {
 
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(screen.queryByTestId(TEST_ID.terminalContextMenu)).toBeNull()
+    })
+
+    // NEKODE-230: Copy all output copies the whole buffer, not the selection.
+    function copyAll(): void {
+      fireEvent.contextMenu(screen.getByTestId('terminal-canvas-t1'))
+      fireEvent.click(screen.getByTestId(TEST_ID.terminalContextCopyAll))
+    }
+
+    function fullScreenProgram(terminal: (typeof mockTerminalInstances)[number]): void {
+      const alternate = new MockBuffer()
+      alternate.type = 'alternate'
+      alternate.rows = ['vim screen', '~']
+      terminal.buffer.active = alternate
+    }
+
+    it('Copy all output copies scrollback and screen and shows a notice', async () => {
+      const clipboard = stubClipboard()
+      const { terminal } = renderTerminal(vi.fn())
+      terminal.buffer.normal.rows = ['$ ls   ', 'a.txt  b.txt', '$ ', '', '']
+      terminal.setSelection('a.txt')
+
+      copyAll()
+
+      await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('$ ls\na.txt  b.txt\n$'))
+      expect(screen.queryByTestId(TEST_ID.terminalContextMenu)).toBeNull()
+      expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe('Copied 3 lines')
+    })
+
+    it('Copy all output copies the full-screen program screen by default', async () => {
+      const clipboard = stubClipboard()
+      const { terminal } = renderTerminal(vi.fn())
+      terminal.buffer.normal.rows = ['$ vim notes.md']
+      fullScreenProgram(terminal)
+
+      copyAll()
+
+      await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('vim screen\n~'))
+    })
+
+    it('Copy all output copies the shell history in full-screen programs when the setting is on', async () => {
+      const clipboard = stubClipboard()
+      const { terminal } = renderTerminal(vi.fn(), undefined, undefined, true)
+      terminal.buffer.normal.rows = ['$ vim notes.md']
+      fullScreenProgram(terminal)
+
+      copyAll()
+
+      await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('$ vim notes.md'))
+      expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe('Copied 1 line')
+    })
+
+    it('Copy all output of an empty terminal writes nothing and says so', () => {
+      const clipboard = stubClipboard()
+      renderTerminal(vi.fn())
+
+      copyAll()
+
+      expect(clipboard.writeText).not.toHaveBeenCalled()
+      expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe('Nothing to copy')
+    })
+
+    it('Copy all output reports a clipboard failure', async () => {
+      const clipboard = stubClipboard()
+      clipboard.writeText.mockReturnValue(Promise.reject(new Error('denied')))
+      const { terminal } = renderTerminal(vi.fn())
+      terminal.buffer.normal.rows = ['output']
+
+      copyAll()
+
+      await waitFor(() =>
+        expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe('Copy failed'),
+      )
+    })
+
+    it('the Copy all output notice disappears after two seconds', async () => {
+      vi.useFakeTimers()
+      try {
+        stubClipboard()
+        const { terminal } = renderTerminal(vi.fn())
+        terminal.buffer.normal.rows = ['output']
+        copyAll()
+        // Let the clipboard promise settle without advancing timers.
+        await act(async () => {
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe('Copied 1 line')
+
+        // A second copy with the same text restarts the two seconds.
+        act(() => {
+          vi.advanceTimersByTime(1500)
+        })
+        copyAll()
+        await act(async () => {
+          await Promise.resolve()
+          await Promise.resolve()
+        })
+        act(() => {
+          vi.advanceTimersByTime(1999)
+        })
+        expect(screen.getByTestId(TEST_ID.terminalCopyNotice)).toBeTruthy()
+        act(() => {
+          vi.advanceTimersByTime(1)
+        })
+        expect(screen.queryByTestId(TEST_ID.terminalCopyNotice)).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 

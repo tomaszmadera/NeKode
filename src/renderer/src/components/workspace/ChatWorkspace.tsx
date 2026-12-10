@@ -107,6 +107,7 @@ interface ChatWorkspaceProps {
   terminalFontFamilies?: TerminalFontFamilies
   terminalFontSize?: number
   terminalCtrlVPaste?: boolean
+  terminalCopyAllNormalBuffer?: boolean
   terminalActionsVisible?: boolean
   onSessionStatus?: (chatId: string, live: boolean) => void
   onSessionReady?: (chatId: string) => void
@@ -180,6 +181,7 @@ export function ChatWorkspace({
   terminalFontFamilies,
   terminalFontSize,
   terminalCtrlVPaste,
+  terminalCopyAllNormalBuffer,
   terminalActionsVisible,
   onSessionStatus,
   onSessionReady,
@@ -565,6 +567,7 @@ export function ChatWorkspace({
                 terminalFontSize={terminalFontSize}
                 terminalFontFamilies={terminalFontFamilies}
                 terminalCtrlVPaste={terminalCtrlVPaste}
+                terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
                 terminalActionsVisible={terminalActionsVisible}
                 suppressSpawn={heldLaunches[chatId] !== undefined}
                 registerActivity={activity.register}

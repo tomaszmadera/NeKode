@@ -8,6 +8,7 @@ import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ATTENTION_SETTINGS } from '../lib/attention-settings'
 import { DEFAULT_SSH_TILE_TEMPLATE } from '../lib/ssh-tile-template'
+import { TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY } from '../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
@@ -67,6 +68,7 @@ describe('settings store: device-local settings', () => {
         TERMINAL_FONT_SIZE_STORAGE_KEY,
         TERMINAL_FONT_FAMILIES_STORAGE_KEY,
         TERMINAL_CTRL_V_PASTE_STORAGE_KEY,
+        TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY,
         TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
         CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
       ].sort(),
@@ -77,6 +79,7 @@ describe('settings store: device-local settings', () => {
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       terminalFontFamilies: DEFAULT_TERMINAL_FONT_FAMILIES,
       terminalCtrlVPaste: true,
+      terminalCopyAllNormalBuffer: false,
       terminalActionsVisible: true,
       mascotVisible: true,
       autoSendHandoff: false,
@@ -96,6 +99,7 @@ describe('settings store: device-local settings', () => {
     actions.setQuickThemeSwitch(true)
     actions.setTerminalFontSize(18)
     actions.setTerminalCtrlVPaste(false)
+    actions.setTerminalCopyAllNormalBuffer(true)
     actions.setTerminalActionsVisible(false)
     actions.toggleMascot()
 
@@ -103,6 +107,7 @@ describe('settings store: device-local settings', () => {
     expect(localStorage.getItem(QUICK_THEME_SWITCH_STORAGE_KEY)).toBe('1')
     expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe('18')
     expect(localStorage.getItem(TERMINAL_CTRL_V_PASTE_STORAGE_KEY)).toBe('0')
+    expect(localStorage.getItem(TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY)).toBe('1')
     expect(localStorage.getItem(TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY)).toBe('0')
     expect(localStorage.getItem(MASCOT_VISIBLE_STORAGE_KEY)).toBe('0')
     actions.setTerminalFontFamilies(DEFAULT_TERMINAL_FONT_FAMILIES)
@@ -118,6 +123,7 @@ describe('settings store: device-local settings', () => {
       quickThemeSwitch: true,
       terminalFontSize: 18,
       terminalCtrlVPaste: false,
+      terminalCopyAllNormalBuffer: true,
       terminalActionsVisible: false,
       mascotVisible: false,
     })
@@ -141,6 +147,8 @@ describe('settings store: device-local settings', () => {
       terminalFontError: 'Failed to load the saved terminal fonts.',
       terminalCtrlVPaste: true,
       terminalPasteError: 'Failed to load the saved terminal paste setting.',
+      terminalCopyAllNormalBuffer: false,
+      terminalCopyAllError: 'Failed to load the terminal copy setting.',
       terminalActionsVisible: true,
       terminalActionsError: 'Failed to load the terminal actions setting.',
       mascotVisible: true,
@@ -185,6 +193,11 @@ describe('settings store: device-local settings', () => {
     actions.setTerminalCtrlVPaste(false)
     expect(store.getState().terminalCtrlVPaste).toBe(false)
     expect(settingsError(store.getState())).toBe('Failed to save the terminal paste setting.')
+    actions.setTerminalCopyAllNormalBuffer(true)
+    expect(store.getState()).toMatchObject({
+      terminalCopyAllNormalBuffer: true,
+      terminalCopyAllError: 'Failed to save the terminal copy setting.',
+    })
     actions.setQuickThemeSwitch(true)
     expect(store.getState().quickThemeSwitch).toBe(false)
     expect(settingsError(store.getState())).toBe('Failed to save the quick theme switch setting.')
