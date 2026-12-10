@@ -1,5 +1,14 @@
-import type { ActionControl, ActionFileStatus, ActionList } from '@shared/ipc-contract'
-import { projectColorKey } from '@shared/ipc-contract'
+import type {
+  ActionControl,
+  ActionFileStatus,
+  ActionList,
+  ProjectListSection,
+} from '@shared/ipc-contract'
+import {
+  projectColorKey,
+  projectFavoriteKey,
+  projectSectionCollapsedKey,
+} from '@shared/ipc-contract'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { errorMessage } from '../../lib/app-error-message'
@@ -230,4 +239,114 @@ export function useProjectColors(app: AppApi) {
     },
     [setProjectColors],
   )
+}
+
+const PROJECT_LIST_SECTIONS: readonly ProjectListSection[] = ['favorites', 'other']
+
+// Favorite projects and the collapse state of the Projects view sections
+// (left-panel spec, NEKODE-228), kept in app_state on this device. A failed
+// read or write is reported and leaves the shown state unchanged.
+export function useProjectFavorites(app: AppApi, setNotice: SetNotice) {
+  const { projects, favoriteProjectIds, collapsedProjectSections } = useProjectStore(
+    useShallow((state) => ({
+      projects: state.projects,
+      favoriteProjectIds: state.favoriteProjectIds,
+      collapsedProjectSections: state.collapsedProjectSections,
+    })),
+  )
+  const setFavoriteProjectIds = useProjectStore((state) => state.setFavoriteProjectIds)
+  const setCollapsedProjectSections = useProjectStore((state) => state.setCollapsedProjectSections)
+  // A write started after a read began makes that read stale.
+  const writeGenerationRef = useRef(0)
+
+  useEffect(() => {
+    let alive = true
+    if (projects.length === 0) return
+    const generation = writeGenerationRef.current
+    void Promise.all(
+      projects.map(async (project) => {
+        const value = await app.state.get(projectFavoriteKey(project.id))
+        return [project.id, value === 'true'] as const
+      }),
+    ).then(
+      (entries) => {
+        if (!alive || generation !== writeGenerationRef.current) return
+        setFavoriteProjectIds(new Set(entries.filter(([, favorite]) => favorite).map(([id]) => id)))
+      },
+      (error: unknown) => {
+        if (alive) setNotice(errorMessage(error, 'Failed to load favorite projects.'))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [projects, app.state, setFavoriteProjectIds, setNotice])
+
+  useEffect(() => {
+    let alive = true
+    const generation = writeGenerationRef.current
+    void Promise.all(
+      PROJECT_LIST_SECTIONS.map(async (section) => {
+        const value = await app.state.get(projectSectionCollapsedKey(section))
+        return [section, value === 'true'] as const
+      }),
+    ).then(
+      (entries) => {
+        if (!alive || generation !== writeGenerationRef.current) return
+        setCollapsedProjectSections(
+          new Set(entries.filter(([, collapsed]) => collapsed).map(([section]) => section)),
+        )
+      },
+      (error: unknown) => {
+        if (alive) setNotice(errorMessage(error, 'Failed to load project list sections.'))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [app.state, setCollapsedProjectSections, setNotice])
+
+  const toggleFavoriteProject = useCallback(
+    (projectId: string): void => {
+      writeGenerationRef.current += 1
+      const favorite = !favoriteProjectIds.has(projectId)
+      app.state.set(projectFavoriteKey(projectId), favorite ? 'true' : 'false').then(
+        () => {
+          setFavoriteProjectIds((previous) => {
+            const next = new Set(previous)
+            if (favorite) next.add(projectId)
+            else next.delete(projectId)
+            return next
+          })
+        },
+        (error: unknown) => {
+          setNotice(errorMessage(error, 'Failed to update favorite projects.'))
+        },
+      )
+    },
+    [app.state, favoriteProjectIds, setFavoriteProjectIds, setNotice],
+  )
+
+  const toggleProjectSection = useCallback(
+    (section: ProjectListSection): void => {
+      writeGenerationRef.current += 1
+      const collapsed = !collapsedProjectSections.has(section)
+      app.state.set(projectSectionCollapsedKey(section), collapsed ? 'true' : 'false').then(
+        () => {
+          setCollapsedProjectSections((previous) => {
+            const next = new Set(previous)
+            if (collapsed) next.add(section)
+            else next.delete(section)
+            return next
+          })
+        },
+        (error: unknown) => {
+          setNotice(errorMessage(error, 'Failed to save the project list section.'))
+        },
+      )
+    },
+    [app.state, collapsedProjectSections, setCollapsedProjectSections, setNotice],
+  )
+
+  return { toggleFavoriteProject, toggleProjectSection }
 }

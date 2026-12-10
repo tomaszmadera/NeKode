@@ -3,6 +3,7 @@ import type {
   AgentProfilesDocument,
   AppApi,
   ChatInfo,
+  ProjectListSection,
   SessionStatus,
   SessionTaskProgress,
 } from '@shared/ipc-contract'
@@ -43,6 +44,10 @@ export interface LeftNavigationProps {
   onSelectChat: (projectId: string, chatId: string) => void
   onAddProject: () => void
   onRemoveProject: (projectId: string) => void
+  /** Marks or unmarks a favorite project (NEKODE-228); absent hides the menu item. */
+  onToggleFavoriteProject?: (projectId: string) => void
+  /** Collapses or expands a Projects view section shown when favorites exist. */
+  onToggleProjectSection?: (section: ProjectListSection) => void
   onOpenProjectFiles: (projectId: string) => void
   /** Two-panel layout opens the tree from this control. Three-panel disables it. */
   fileTreeEnabled?: boolean
@@ -131,6 +136,8 @@ export function LeftNavigation({
   onSelectChat,
   onAddProject,
   onRemoveProject,
+  onToggleFavoriteProject,
+  onToggleProjectSection,
   onOpenProjectFiles,
   fileTreeEnabled = true,
   onOpenProjectSettings,
@@ -146,16 +153,25 @@ export function LeftNavigation({
   children,
   app,
 }: LeftNavigationProps): React.JSX.Element {
-  const { projects, projectColors, expandedProjectIds, selectedProjectId, setExpandedProjectIds } =
-    useProjectStore(
-      useShallow((state) => ({
-        setExpandedProjectIds: state.setExpandedProjectIds,
-        projects: state.projects,
-        projectColors: state.projectColors,
-        expandedProjectIds: state.expandedProjectIds,
-        selectedProjectId: state.selectedProjectId,
-      })),
-    )
+  const {
+    projects,
+    projectColors,
+    expandedProjectIds,
+    selectedProjectId,
+    setExpandedProjectIds,
+    favoriteProjectIds,
+    collapsedProjectSections,
+  } = useProjectStore(
+    useShallow((state) => ({
+      setExpandedProjectIds: state.setExpandedProjectIds,
+      projects: state.projects,
+      projectColors: state.projectColors,
+      expandedProjectIds: state.expandedProjectIds,
+      selectedProjectId: state.selectedProjectId,
+      favoriteProjectIds: state.favoriteProjectIds,
+      collapsedProjectSections: state.collapsedProjectSections,
+    })),
+  )
   const { chatsByProject, selectedChatId, attention, activity, terminalTitles } = useChatStore(
     useShallow((state) => ({
       chatsByProject: state.chatsByProject,
@@ -408,6 +424,433 @@ export function LeftNavigation({
     )
   }
 
+  function renderProject(project: (typeof projects)[number]): React.JSX.Element {
+    const isExpanded = expandedProjectIds.has(project.id)
+    const isSelected = project.id === selectedProjectId
+    const chats = chatsByProject[project.id] ?? []
+    const projectColor = getProjectColor(project, projectColors?.[project.id])
+    const initials = getProjectInitials(project.name)
+    // The stored path alone decides the badge (spec
+    // project-environment-clarity Behaviour 7).
+    const environment = projectEnvironment(project.path)
+    const wslLocation = environment.kind === 'wsl' ? environment : null
+    const sshTarget = environment.kind === 'ssh' ? environment.target : null
+
+    let runningCount = 0
+    let waitingCount = 0
+    for (const chat of chats) {
+      const attentionState = attention[chat.id]
+      const isChatSelected = chat.id === selectedChatId && isSelected
+      const badgeVisible =
+        attentionState !== undefined &&
+        (isChatSelected ? attentionActiveIndicatorEnabled : attentionBadgeEnabled)
+      const st = resolveChatStatus(chat, sessionStatuses, activity, badgeVisible)
+      if (st === 'running') runningCount++
+      if (st === 'waiting') waitingCount++
+    }
+
+    return (
+      <li key={project.id} style={{ listStyle: 'none' }}>
+        <section className="nk-project-section" data-expanded={isExpanded}>
+          {/* Project row: 34px, rounded (8px) inset tint when active */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: project row wrapper handles context menu and shortcut gestures */}
+          <div
+            className="nk-project-row"
+            data-testid={testIdFor.projectRow(project.id)}
+            data-selected={isSelected ? 'true' : 'false'}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              openContextMenu(project.id, event.clientX, event.clientY)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                event.preventDefault()
+                event.stopPropagation()
+                const rect = event.currentTarget.getBoundingClientRect()
+                openContextMenu(project.id, rect.left, rect.bottom)
+              }
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              minHeight: 34,
+              height: 34,
+              borderRadius: floating ? 8 : 0,
+              backgroundColor: isSelected
+                ? 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
+                : 'transparent',
+            }}
+          >
+            {/* Toggle button fills the row */}
+            <button
+              type="button"
+              aria-expanded={isExpanded}
+              aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
+              onClick={() => onToggleProject(project.id)}
+              data-testid={testIdFor.projectToggle(project.id)}
+              style={{
+                flex: '1 1 0%',
+                minWidth: 0,
+                minHeight: 34,
+                height: 34,
+                padding: '0 4px 0 6px',
+                gap: 8,
+                border: 0,
+                borderRadius: 8,
+                background: 'transparent',
+                display: 'flex',
+                alignItems: 'center',
+                textAlign: 'left',
+                color: 'var(--color-ink-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              {/* 1. Chevron */}
+              <svg
+                className="nk-project-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="var(--color-ink-muted)"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{
+                  transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+                  flexShrink: 0,
+                }}
+                aria-hidden="true"
+              >
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+
+              {/* 2. Avatar */}
+              {showProjectIcons ? (
+                <span
+                  aria-hidden="true"
+                  data-testid={testIdFor.projectAvatar(project.id)}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    minWidth: 22,
+                    borderRadius: floating ? 6 : 0,
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: projectColor,
+                    backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    userSelect: 'none',
+                  }}
+                >
+                  {initials}
+                </span>
+              ) : null}
+
+              {/* 3. Name */}
+              {/* biome-ignore lint/a11y/noStaticElementInteractions: the name selects the project and opens its home tab; the surrounding row button owns expansion */}
+              {/* biome-ignore lint/a11y/useKeyWithClickEvents: the surrounding row button handles keyboard events */}
+              <span
+                data-testid={testIdFor.projectSelect(project.id)}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onSelectProject(project.id)
+                }}
+                className={
+                  isExpanded || isSelected
+                    ? 'text-project-title'
+                    : 'text-project-title-collapsed hover:text-project-title transition-colors'
+                }
+                style={{
+                  flex: '1 1 0%',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 13,
+                  fontWeight: isExpanded || isSelected ? 700 : 500,
+                  color:
+                    isExpanded || isSelected ? 'var(--color-ink)' : 'var(--color-ink-secondary)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                <span className="truncate">
+                  {projectNamesUppercase ? project.name.toUpperCase() : project.name}
+                </span>
+                {wslLocation !== null ? (
+                  <span
+                    style={{
+                      borderRadius: floating ? 4 : 0,
+                      border: '1px solid var(--color-edge)',
+                      backgroundColor: 'var(--color-highlight)',
+                      padding: '2px 4px',
+                      marginLeft: 6,
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 10,
+                      lineHeight: 1,
+                      color: 'var(--color-ink-muted)',
+                      flexShrink: 0,
+                    }}
+                    title={`WSL: ${wslLocation.distribution}`}
+                  >
+                    WSL
+                  </span>
+                ) : null}
+                {sshTarget !== null ? (
+                  <span
+                    style={{
+                      borderRadius: floating ? 4 : 0,
+                      border: '1px solid var(--color-edge)',
+                      backgroundColor: 'var(--color-highlight)',
+                      padding: '2px 4px',
+                      marginLeft: 6,
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: 10,
+                      lineHeight: 1,
+                      color: 'var(--color-ink-muted)',
+                      flexShrink: 0,
+                    }}
+                    title={`SSH: ${sshEnvironmentTarget(sshTarget)}`}
+                    data-testid={testIdFor.projectEnvironmentBadge(project.id)}
+                  >
+                    SSH
+                  </span>
+                ) : null}
+              </span>
+
+              {isExpanded && app ? <ProjectGitLabel app={app} projectId={project.id} /> : null}
+
+              {/* 5. Status badges (collapsed only) */}
+              {!isExpanded && (runningCount > 0 || waitingCount > 0) ? (
+                <span
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: 11,
+                    flexShrink: 0,
+                  }}
+                >
+                  {runningCount > 0 ? (
+                    <span style={{ color: 'var(--color-success)' }}>● {runningCount}</span>
+                  ) : null}
+                  {waitingCount > 0 ? (
+                    <span style={{ color: 'var(--color-warning)' }}>● {waitingCount}</span>
+                  ) : null}
+                </span>
+              ) : null}
+            </button>
+
+            {/* Row action 1: New session */}
+            <button
+              type="button"
+              aria-label={`New session in ${project.name}`}
+              title="New session"
+              onClick={() => void onCreateChat(project.id)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                openNewChatMenu(project.id, event.clientX, event.clientY)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  openNewChatMenu(project.id, rect.left, rect.bottom)
+                }
+              }}
+              data-testid={TEST_ID.newChatButton}
+              className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard"
+              style={{
+                width: 32,
+                height: 32,
+                minWidth: 32,
+                flex: 'none',
+                border: 0,
+                borderRadius: 8,
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M12 7v6M9 10h6" />
+              </svg>
+            </button>
+
+            {/* Row action 2: File tree */}
+            <button
+              type="button"
+              aria-label={
+                fileTreeEnabled
+                  ? `Open file tree of ${project.name}`
+                  : `File tree of ${project.name}`
+              }
+              title="File tree"
+              disabled={!fileTreeEnabled}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (!fileTreeEnabled) {
+                  return
+                }
+                onOpenProjectFiles(project.id)
+              }}
+              data-testid={testIdFor.projectFiles(project.id)}
+              className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard disabled:cursor-default disabled:opacity-40"
+              style={{
+                width: 32,
+                height: 32,
+                minWidth: 32,
+                flex: 'none',
+                border: 0,
+                borderRadius: 8,
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </button>
+          </div>
+
+          {isExpanded ? (
+            <div>
+              {chats.length > 0 ? (
+                <div className="nk-recent-sessions-heading">Recent sessions</div>
+              ) : null}
+              <div className="nk-project-sessions" data-testid={testIdFor.projectChats(project.id)}>
+                {chats.length > 0 ? (
+                  <ul className="nk-project-session-list">
+                    {allSessions
+                      .filter((item) => item.project.id === project.id)
+                      .map((item) => (
+                        <li key={item.chat.id}>{renderSession(item)}</li>
+                      ))}
+                  </ul>
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={`New session in ${project.name}`}
+                  onClick={() => void onCreateChat(project.id)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    openNewChatMenu(project.id, event.clientX, event.clientY)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      openNewChatMenu(project.id, rect.left, rect.bottom)
+                    }
+                  }}
+                  className="nk-new-session-action nk-icon-btn"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>New session</span>
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      </li>
+    )
+  }
+
+  // Favorites list first in source order under their own section; without
+  // favorites the list has no section headings (left-panel spec, NEKODE-228).
+  function renderProjectList(): React.ReactNode {
+    const favorites = projects.filter((project) => favoriteProjectIds.has(project.id))
+    if (favorites.length === 0) return projects.map(renderProject)
+    const others = projects.filter((project) => !favoriteProjectIds.has(project.id))
+    const sections: Array<{
+      section: ProjectListSection
+      title: string
+      members: typeof projects
+    }> = [
+      { section: 'favorites', title: 'Favorites', members: favorites },
+      { section: 'other', title: 'Other projects', members: others },
+    ]
+    return sections
+      .filter(({ members }) => members.length > 0)
+      .map(({ section, title, members }) => {
+        const collapsed = collapsedProjectSections.has(section)
+        return (
+          <li key={`section-${section}`} className="nk-project-group">
+            <button
+              type="button"
+              className="nk-project-group-heading"
+              aria-expanded={!collapsed}
+              data-testid={testIdFor.projectSection(section)}
+              onClick={() => onToggleProjectSection?.(section)}
+            >
+              <svg
+                className="nk-project-chevron"
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                style={{ transform: collapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
+                aria-hidden="true"
+              >
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+              <span>{title}</span>
+              <span className="nk-project-group-count">{members.length}</span>
+            </button>
+            {collapsed ? null : (
+              <ul className="nk-project-group-list" aria-label={title}>
+                {members.map(renderProject)}
+              </ul>
+            )}
+          </li>
+        )
+      })
+  }
+
   return (
     <div className="nk-projects-pane flex h-full min-h-0 w-full flex-col bg-panel">
       <NoticeBanner notice={notice} />
@@ -587,399 +1030,7 @@ export function LeftNavigation({
                 No projects yet. Add a project to start working.
               </p>
             ) : (
-              projects.map((project) => {
-                const isExpanded = expandedProjectIds.has(project.id)
-                const isSelected = project.id === selectedProjectId
-                const chats = chatsByProject[project.id] ?? []
-                const projectColor = getProjectColor(project, projectColors?.[project.id])
-                const initials = getProjectInitials(project.name)
-                // The stored path alone decides the badge (spec
-                // project-environment-clarity Behaviour 7).
-                const environment = projectEnvironment(project.path)
-                const wslLocation = environment.kind === 'wsl' ? environment : null
-                const sshTarget = environment.kind === 'ssh' ? environment.target : null
-
-                let runningCount = 0
-                let waitingCount = 0
-                for (const chat of chats) {
-                  const attentionState = attention[chat.id]
-                  const isChatSelected = chat.id === selectedChatId && isSelected
-                  const badgeVisible =
-                    attentionState !== undefined &&
-                    (isChatSelected ? attentionActiveIndicatorEnabled : attentionBadgeEnabled)
-                  const st = resolveChatStatus(chat, sessionStatuses, activity, badgeVisible)
-                  if (st === 'running') runningCount++
-                  if (st === 'waiting') waitingCount++
-                }
-
-                return (
-                  <li key={project.id} style={{ listStyle: 'none' }}>
-                    <section className="nk-project-section" data-expanded={isExpanded}>
-                      {/* Project row: 34px, rounded (8px) inset tint when active */}
-                      {/* biome-ignore lint/a11y/noStaticElementInteractions: project row wrapper handles context menu and shortcut gestures */}
-                      <div
-                        className="nk-project-row"
-                        data-testid={testIdFor.projectRow(project.id)}
-                        data-selected={isSelected ? 'true' : 'false'}
-                        onContextMenu={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          openContextMenu(project.id, event.clientX, event.clientY)
-                        }}
-                        onKeyDown={(event) => {
-                          if (
-                            event.key === 'ContextMenu' ||
-                            (event.key === 'F10' && event.shiftKey)
-                          ) {
-                            event.preventDefault()
-                            event.stopPropagation()
-                            const rect = event.currentTarget.getBoundingClientRect()
-                            openContextMenu(project.id, rect.left, rect.bottom)
-                          }
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          minHeight: 34,
-                          height: 34,
-                          borderRadius: floating ? 8 : 0,
-                          backgroundColor: isSelected
-                            ? 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
-                            : 'transparent',
-                        }}
-                      >
-                        {/* Toggle button fills the row */}
-                        <button
-                          type="button"
-                          aria-expanded={isExpanded}
-                          aria-label={
-                            isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`
-                          }
-                          onClick={() => onToggleProject(project.id)}
-                          data-testid={testIdFor.projectToggle(project.id)}
-                          style={{
-                            flex: '1 1 0%',
-                            minWidth: 0,
-                            minHeight: 34,
-                            height: 34,
-                            padding: '0 4px 0 6px',
-                            gap: 8,
-                            border: 0,
-                            borderRadius: 8,
-                            background: 'transparent',
-                            display: 'flex',
-                            alignItems: 'center',
-                            textAlign: 'left',
-                            color: 'var(--color-ink-secondary)',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {/* 1. Chevron */}
-                          <svg
-                            className="nk-project-chevron"
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="var(--color-ink-muted)"
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            style={{
-                              transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
-                              flexShrink: 0,
-                            }}
-                            aria-hidden="true"
-                          >
-                            <path d="M9 6l6 6-6 6" />
-                          </svg>
-
-                          {/* 2. Avatar */}
-                          {showProjectIcons ? (
-                            <span
-                              aria-hidden="true"
-                              data-testid={testIdFor.projectAvatar(project.id)}
-                              style={{
-                                width: 22,
-                                height: 22,
-                                minWidth: 22,
-                                borderRadius: floating ? 6 : 0,
-                                fontFamily: 'var(--font-mono)',
-                                fontSize: 10,
-                                fontWeight: 700,
-                                color: projectColor,
-                                backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                userSelect: 'none',
-                              }}
-                            >
-                              {initials}
-                            </span>
-                          ) : null}
-
-                          {/* 3. Name */}
-                          {/* biome-ignore lint/a11y/noStaticElementInteractions: the name selects the project and opens its home tab; the surrounding row button owns expansion */}
-                          {/* biome-ignore lint/a11y/useKeyWithClickEvents: the surrounding row button handles keyboard events */}
-                          <span
-                            data-testid={testIdFor.projectSelect(project.id)}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              onSelectProject(project.id)
-                            }}
-                            className={
-                              isExpanded || isSelected
-                                ? 'text-project-title'
-                                : 'text-project-title-collapsed hover:text-project-title transition-colors'
-                            }
-                            style={{
-                              flex: '1 1 0%',
-                              minWidth: 0,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              fontFamily: 'var(--font-mono)',
-                              fontSize: 13,
-                              fontWeight: isExpanded || isSelected ? 700 : 500,
-                              color:
-                                isExpanded || isSelected
-                                  ? 'var(--color-ink)'
-                                  : 'var(--color-ink-secondary)',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <span className="truncate">
-                              {projectNamesUppercase ? project.name.toUpperCase() : project.name}
-                            </span>
-                            {wslLocation !== null ? (
-                              <span
-                                style={{
-                                  borderRadius: floating ? 4 : 0,
-                                  border: '1px solid var(--color-edge)',
-                                  backgroundColor: 'var(--color-highlight)',
-                                  padding: '2px 4px',
-                                  marginLeft: 6,
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: 10,
-                                  lineHeight: 1,
-                                  color: 'var(--color-ink-muted)',
-                                  flexShrink: 0,
-                                }}
-                                title={`WSL: ${wslLocation.distribution}`}
-                              >
-                                WSL
-                              </span>
-                            ) : null}
-                            {sshTarget !== null ? (
-                              <span
-                                style={{
-                                  borderRadius: floating ? 4 : 0,
-                                  border: '1px solid var(--color-edge)',
-                                  backgroundColor: 'var(--color-highlight)',
-                                  padding: '2px 4px',
-                                  marginLeft: 6,
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: 10,
-                                  lineHeight: 1,
-                                  color: 'var(--color-ink-muted)',
-                                  flexShrink: 0,
-                                }}
-                                title={`SSH: ${sshEnvironmentTarget(sshTarget)}`}
-                                data-testid={testIdFor.projectEnvironmentBadge(project.id)}
-                              >
-                                SSH
-                              </span>
-                            ) : null}
-                          </span>
-
-                          {isExpanded && app ? (
-                            <ProjectGitLabel app={app} projectId={project.id} />
-                          ) : null}
-
-                          {/* 5. Status badges (collapsed only) */}
-                          {!isExpanded && (runningCount > 0 || waitingCount > 0) ? (
-                            <span
-                              style={{
-                                display: 'flex',
-                                gap: 8,
-                                fontFamily: 'var(--font-mono)',
-                                fontSize: 11,
-                                flexShrink: 0,
-                              }}
-                            >
-                              {runningCount > 0 ? (
-                                <span style={{ color: 'var(--color-success)' }}>
-                                  ● {runningCount}
-                                </span>
-                              ) : null}
-                              {waitingCount > 0 ? (
-                                <span style={{ color: 'var(--color-warning)' }}>
-                                  ● {waitingCount}
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                        </button>
-
-                        {/* Row action 1: New session */}
-                        <button
-                          type="button"
-                          aria-label={`New session in ${project.name}`}
-                          title="New session"
-                          onClick={() => void onCreateChat(project.id)}
-                          onContextMenu={(event) => {
-                            event.preventDefault()
-                            event.stopPropagation()
-                            openNewChatMenu(project.id, event.clientX, event.clientY)
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              event.key === 'ContextMenu' ||
-                              (event.key === 'F10' && event.shiftKey)
-                            ) {
-                              event.preventDefault()
-                              event.stopPropagation()
-                              const rect = event.currentTarget.getBoundingClientRect()
-                              openNewChatMenu(project.id, rect.left, rect.bottom)
-                            }
-                          }}
-                          data-testid={TEST_ID.newChatButton}
-                          className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard"
-                          style={{
-                            width: 32,
-                            height: 32,
-                            minWidth: 32,
-                            flex: 'none',
-                            border: 0,
-                            borderRadius: 8,
-                          }}
-                        >
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                            <path d="M12 7v6M9 10h6" />
-                          </svg>
-                        </button>
-
-                        {/* Row action 2: File tree */}
-                        <button
-                          type="button"
-                          aria-label={
-                            fileTreeEnabled
-                              ? `Open file tree of ${project.name}`
-                              : `File tree of ${project.name}`
-                          }
-                          title="File tree"
-                          disabled={!fileTreeEnabled}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            if (!fileTreeEnabled) {
-                              return
-                            }
-                            onOpenProjectFiles(project.id)
-                          }}
-                          data-testid={testIdFor.projectFiles(project.id)}
-                          className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard disabled:cursor-default disabled:opacity-40"
-                          style={{
-                            width: 32,
-                            height: 32,
-                            minWidth: 32,
-                            flex: 'none',
-                            border: 0,
-                            borderRadius: 8,
-                          }}
-                        >
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M5 12h14M13 6l6 6-6 6" />
-                          </svg>
-                        </button>
-                      </div>
-
-                      {isExpanded ? (
-                        <div>
-                          {chats.length > 0 ? (
-                            <div className="nk-recent-sessions-heading">Recent sessions</div>
-                          ) : null}
-                          <div
-                            className="nk-project-sessions"
-                            data-testid={testIdFor.projectChats(project.id)}
-                          >
-                            {chats.length > 0 ? (
-                              <ul className="nk-project-session-list">
-                                {allSessions
-                                  .filter((item) => item.project.id === project.id)
-                                  .map((item) => (
-                                    <li key={item.chat.id}>{renderSession(item)}</li>
-                                  ))}
-                              </ul>
-                            ) : null}
-                            <button
-                              type="button"
-                              aria-label={`New session in ${project.name}`}
-                              onClick={() => void onCreateChat(project.id)}
-                              onContextMenu={(event) => {
-                                event.preventDefault()
-                                event.stopPropagation()
-                                openNewChatMenu(project.id, event.clientX, event.clientY)
-                              }}
-                              onKeyDown={(event) => {
-                                if (
-                                  event.key === 'ContextMenu' ||
-                                  (event.key === 'F10' && event.shiftKey)
-                                ) {
-                                  event.preventDefault()
-                                  event.stopPropagation()
-                                  const rect = event.currentTarget.getBoundingClientRect()
-                                  openNewChatMenu(project.id, rect.left, rect.bottom)
-                                }
-                              }}
-                              className="nk-new-session-action nk-icon-btn"
-                            >
-                              <svg
-                                width="18"
-                                height="18"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M12 5v14M5 12h14" />
-                              </svg>
-                              <span>New session</span>
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-                    </section>
-                  </li>
-                )
-              })
+              renderProjectList()
             )}
           </ul>
         ) : (
@@ -1053,7 +1104,16 @@ export function LeftNavigation({
         <ContextMenuOverlay
           state={contextMenu}
           projectName={projects.find((project) => project.id === contextMenu.projectId)?.name ?? ''}
+          favorite={favoriteProjectIds.has(contextMenu.projectId)}
           onClose={() => setContextMenu(null)}
+          onToggleFavorite={
+            onToggleFavoriteProject === undefined
+              ? undefined
+              : (projectId) => {
+                  setContextMenu(null)
+                  onToggleFavoriteProject(projectId)
+                }
+          }
           onRemoveProject={(projectId) => {
             setContextMenu(null)
             onRemoveProject(projectId)
@@ -1172,7 +1232,9 @@ function ProjectsContextMenu({
 function ContextMenuOverlay({
   state,
   projectName,
+  favorite,
   onClose,
+  onToggleFavorite,
   onRemoveProject,
   onOpenInFileExplorer,
   onOpenProjectSettings,
@@ -1180,7 +1242,9 @@ function ContextMenuOverlay({
 }: {
   state: ContextMenuState & { projectId: string }
   projectName: string
+  favorite: boolean
   onClose: () => void
+  onToggleFavorite?: (projectId: string) => void
   onRemoveProject: (projectId: string) => void
   onOpenInFileExplorer: (projectId: string) => void
   onOpenProjectSettings: (projectId: string) => void
@@ -1253,6 +1317,20 @@ function ContextMenuOverlay({
         >
           Project Settings
         </button>
+        {onToggleFavorite !== undefined ? (
+          <>
+            <hr className="my-1 border-edge" />
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+              data-testid={testIdFor.toggleFavoriteProject(state.projectId)}
+              onClick={() => onToggleFavorite(state.projectId)}
+            >
+              {favorite ? 'Remove from favorites' : 'Add to favorites'}
+            </button>
+          </>
+        ) : null}
         <hr className="my-1 border-edge" />
         <button
           type="button"

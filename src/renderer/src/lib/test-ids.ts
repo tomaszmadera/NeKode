@@ -442,6 +442,8 @@ export const TEST_ID = {
 /** Test ids that depend on record ids (projects/chats/sessions/paths). */
 export const testIdFor = {
   projectRow: (projectId: string): string => `project-row-${projectId}`,
+  projectSection: (section: string): string => `project-section-${section}`,
+  toggleFavoriteProject: (projectId: string): string => `toggle-favorite-project-${projectId}`,
   projectSelect: (projectId: string): string => `project-select-${projectId}`,
   projectAvatar: (projectId: string): string => `project-avatar-${projectId}`,
   /** Environment badge of a project row (spec project-environment-clarity 7). */

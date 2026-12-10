@@ -1,4 +1,4 @@
-import type { ProjectInfo } from '@shared/ipc-contract'
+import type { ProjectInfo, ProjectListSection } from '@shared/ipc-contract'
 import { createContext, useContext } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
@@ -9,6 +9,8 @@ interface ProjectState {
   expandedProjectIds: ReadonlySet<string>
   selectedProjectId: string | null
   projectColors: Record<string, string>
+  favoriteProjectIds: ReadonlySet<string>
+  collapsedProjectSections: ReadonlySet<ProjectListSection>
   kanbanProjectIds: ReadonlySet<string>
   localFileProjectIds: ReadonlySet<string>
   settledKanbanProjects: ReadonlySet<string>
@@ -20,6 +22,10 @@ interface ProjectActions {
   setExpandedProjectIds: (update: StoreUpdate<ProjectState['expandedProjectIds']>) => void
   setSelectedProjectId: (update: StoreUpdate<ProjectState['selectedProjectId']>) => void
   setProjectColors: (update: StoreUpdate<ProjectState['projectColors']>) => void
+  setFavoriteProjectIds: (update: StoreUpdate<ProjectState['favoriteProjectIds']>) => void
+  setCollapsedProjectSections: (
+    update: StoreUpdate<ProjectState['collapsedProjectSections']>,
+  ) => void
   setKanbanProjectIds: (update: StoreUpdate<ProjectState['kanbanProjectIds']>) => void
   setLocalFileProjectIds: (update: StoreUpdate<ProjectState['localFileProjectIds']>) => void
   setSettledKanbanProjects: (update: StoreUpdate<ProjectState['settledKanbanProjects']>) => void
@@ -32,6 +38,8 @@ function initialState(): ProjectState {
     expandedProjectIds: new Set(),
     selectedProjectId: null,
     projectColors: {},
+    favoriteProjectIds: new Set(),
+    collapsedProjectSections: new Set(),
     kanbanProjectIds: new Set(),
     localFileProjectIds: new Set(),
     settledKanbanProjects: new Set(),
@@ -52,6 +60,12 @@ export function createProjectStore() {
       set((state) => ({ selectedProjectId: resolveUpdate(update, state.selectedProjectId) })),
     setProjectColors: (update) =>
       set((state) => ({ projectColors: resolveUpdate(update, state.projectColors) })),
+    setFavoriteProjectIds: (update) =>
+      set((state) => ({ favoriteProjectIds: resolveUpdate(update, state.favoriteProjectIds) })),
+    setCollapsedProjectSections: (update) =>
+      set((state) => ({
+        collapsedProjectSections: resolveUpdate(update, state.collapsedProjectSections),
+      })),
     setKanbanProjectIds: (update) =>
       set((state) => ({ kanbanProjectIds: resolveUpdate(update, state.kanbanProjectIds) })),
     setLocalFileProjectIds: (update) =>

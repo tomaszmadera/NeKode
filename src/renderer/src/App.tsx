@@ -62,6 +62,7 @@ import { useProjectLifecycle } from './hooks/app/useProjectLifecycle'
 import {
   useActionsList,
   useProjectColors,
+  useProjectFavorites,
   useTaskProgressObservation,
   useUsageQuota,
 } from './hooks/app/useProjectMetadata'
@@ -199,6 +200,7 @@ function AppContent({
   const taskProgress = useTaskProgressObservation(app, setNotice)
   useEffect(() => settingsStore.getState().hydrate(), [settingsStore])
   const handleProjectColorChange = useProjectColors(app)
+  const favorites = useProjectFavorites(app, setNotice)
   const projectSettings = useProjectSettingsDialog(setNotice, kanban.refreshKanbanBindings)
   const terminals = useChatTerminals(runtime)
   const selection = useChatSelection(runtime, terminals.setTerminalCwds)
@@ -517,6 +519,8 @@ function AppContent({
                 onSelectChat={selection.handleSelectChat}
                 onAddProject={lifecycle.handleAddProject}
                 onRemoveProject={lifecycle.handleRemoveProject}
+                onToggleFavoriteProject={favorites.toggleFavoriteProject}
+                onToggleProjectSection={favorites.toggleProjectSection}
                 onOpenProjectFiles={openProjectFilesFromLeft}
                 fileTreeEnabled={layout.mode === 'two'}
                 onOpenProjectKanban={selection.handleOpenProjectKanban}

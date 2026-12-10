@@ -3724,9 +3724,10 @@ describe('project and chat data flow', () => {
       'Open in file explorer',
       'Open project tasks',
       'Project Settings',
+      'Add to favorites',
       'Remove Project',
     ])
-    expect(within(menu).getAllByRole('separator')).toHaveLength(1)
+    expect(within(menu).getAllByRole('separator')).toHaveLength(2)
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open in file explorer' }))
     await waitFor(() => expect(app.files.openRoot).toHaveBeenCalledWith('p1'))

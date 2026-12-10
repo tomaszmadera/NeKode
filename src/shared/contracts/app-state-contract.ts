@@ -162,6 +162,22 @@ export function projectColorKey(projectId: string): string {
   return `project.color:${projectId}`
 }
 
+/**
+ * Per-project favorite flag (left-panel spec, NEKODE-228). `true` marks a
+ * favorite; any other value, or no row, means not a favorite.
+ */
+export function projectFavoriteKey(projectId: string): string {
+  return `project.favorite:${projectId}`
+}
+
+/** The Projects view's collapsible sections when favorites exist (NEKODE-228). */
+export type ProjectListSection = 'favorites' | 'other'
+
+/** Collapse flag of one Projects view section: `true` collapsed, otherwise expanded. */
+export function projectSectionCollapsedKey(section: ProjectListSection): string {
+  return `projects.section.${section}.collapsed`
+}
+
 /** Custom Linux shells belong to one project and its persisted distribution. */
 export function projectWslShellsKey(projectId: string): string {
   return `project.wslShells:${projectId}`

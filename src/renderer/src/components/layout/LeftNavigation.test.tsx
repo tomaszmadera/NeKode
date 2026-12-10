@@ -1304,3 +1304,73 @@ describe('LeftNavigation session titles', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+describe('LeftNavigation favorite projects (NEKODE-228)', () => {
+  function rowOrder(): string[] {
+    return screen
+      .getAllByTestId(/^project-row-/)
+      .map((row) => row.getAttribute('data-testid') ?? '')
+  }
+
+  it('shows no section headings without favorites', () => {
+    render(navigation(defaultProps()))
+    expect(screen.queryByTestId(testIdFor.projectSection('favorites'))).toBeNull()
+    expect(screen.queryByTestId(testIdFor.projectSection('other'))).toBeNull()
+    expect(rowOrder()).toEqual([testIdFor.projectRow('p1'), testIdFor.projectRow('p2')])
+  })
+
+  it('lists favorites first under Favorites and the rest under Other projects', () => {
+    const projectStore = createProjectStore()
+    projectStore.setState({ favoriteProjectIds: new Set(['p2']) })
+    render(navigation(defaultProps(), projectStore))
+    expect(screen.getByTestId(testIdFor.projectSection('favorites')).textContent).toBe('Favorites1')
+    expect(screen.getByTestId(testIdFor.projectSection('other')).textContent).toBe(
+      'Other projects1',
+    )
+    expect(rowOrder()).toEqual([testIdFor.projectRow('p2'), testIdFor.projectRow('p1')])
+  })
+
+  it('omits the Other projects heading when every project is a favorite', () => {
+    const projectStore = createProjectStore()
+    projectStore.setState({ favoriteProjectIds: new Set(['p1', 'p2']) })
+    render(navigation(defaultProps(), projectStore))
+    expect(screen.getByTestId(testIdFor.projectSection('favorites'))).toBeTruthy()
+    expect(screen.queryByTestId(testIdFor.projectSection('other'))).toBeNull()
+    expect(rowOrder()).toEqual([testIdFor.projectRow('p1'), testIdFor.projectRow('p2')])
+  })
+
+  it('hides the projects of a collapsed section and reports heading toggles', () => {
+    const projectStore = createProjectStore()
+    projectStore.setState({
+      favoriteProjectIds: new Set(['p2']),
+      collapsedProjectSections: new Set(['other'] as const),
+    })
+    const onToggleProjectSection = vi.fn()
+    render(navigation({ ...defaultProps(), onToggleProjectSection }, projectStore))
+    const other = screen.getByTestId(testIdFor.projectSection('other'))
+    expect(other.getAttribute('aria-expanded')).toBe('false')
+    expect(
+      screen.getByTestId(testIdFor.projectSection('favorites')).getAttribute('aria-expanded'),
+    ).toBe('true')
+    expect(rowOrder()).toEqual([testIdFor.projectRow('p2')])
+    fireEvent.click(other)
+    expect(onToggleProjectSection).toHaveBeenCalledWith('other')
+  })
+
+  it('toggles a favorite from the project context menu', () => {
+    const projectStore = createProjectStore()
+    projectStore.setState({ favoriteProjectIds: new Set(['p2']) })
+    const onToggleFavoriteProject = vi.fn()
+    render(navigation({ ...defaultProps(), onToggleFavoriteProject }, projectStore))
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow('p1')))
+    let item = screen.getByTestId(testIdFor.toggleFavoriteProject('p1'))
+    expect(item.textContent).toBe('Add to favorites')
+    fireEvent.click(item)
+    expect(onToggleFavoriteProject).toHaveBeenCalledWith('p1')
+    expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull()
+
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow('p2')))
+    item = screen.getByTestId(testIdFor.toggleFavoriteProject('p2'))
+    expect(item.textContent).toBe('Remove from favorites')
+  })
+})
