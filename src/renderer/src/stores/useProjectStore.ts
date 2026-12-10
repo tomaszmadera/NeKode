@@ -82,6 +82,13 @@ export function createProjectStore() {
 export type ProjectStoreApi = ReturnType<typeof createProjectStore>
 export const ProjectStoreContext = createContext<ProjectStoreApi | null>(null)
 
+/** The store itself, for event handlers that read current state once. */
+export function useProjectStoreApi(): ProjectStoreApi {
+  const store = useContext(ProjectStoreContext)
+  if (store === null) throw new Error('useProjectStoreApi requires ProjectChatStoresProvider.')
+  return store
+}
+
 export function useProjectStore<T>(selector: (state: ProjectStore) => T): T {
   const store = useContext(ProjectStoreContext)
   if (store === null) throw new Error('useProjectStore requires ProjectChatStoresProvider.')

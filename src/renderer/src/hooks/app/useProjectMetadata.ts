@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { errorMessage } from '../../lib/app-error-message'
 import { useChatStore } from '../../stores/useChatStore'
-import { useProjectStore } from '../../stores/useProjectStore'
+import { useProjectStore, useProjectStoreApi } from '../../stores/useProjectStore'
 import type { AppApi, SetNotice } from './useWorkspaceRuntime'
 
 /**
@@ -244,16 +244,13 @@ export function useProjectColors(app: AppApi) {
 const PROJECT_LIST_SECTIONS: readonly ProjectListSection[] = ['favorites', 'other']
 
 // Favorite projects and the collapse state of the Projects view sections
-// (left-panel spec, NEKODE-228), kept in app_state on this device. A failed
-// read or write is reported and leaves the shown state unchanged.
+// (left-panel spec, NEKODE-228), kept in app_state on this device. A toggle
+// shows at once and is computed from the current store state, so quick
+// repeated clicks each toggle; a failed read or write is reported, and a
+// failed write restores the previous value unless a later toggle replaced it.
 export function useProjectFavorites(app: AppApi, setNotice: SetNotice) {
-  const { projects, favoriteProjectIds, collapsedProjectSections } = useProjectStore(
-    useShallow((state) => ({
-      projects: state.projects,
-      favoriteProjectIds: state.favoriteProjectIds,
-      collapsedProjectSections: state.collapsedProjectSections,
-    })),
-  )
+  const projectStore = useProjectStoreApi()
+  const projects = useProjectStore((state) => state.projects)
   const setFavoriteProjectIds = useProjectStore((state) => state.setFavoriteProjectIds)
   const setCollapsedProjectSections = useProjectStore((state) => state.setCollapsedProjectSections)
   // A write started after a read began makes that read stale.
@@ -309,44 +306,45 @@ export function useProjectFavorites(app: AppApi, setNotice: SetNotice) {
   const toggleFavoriteProject = useCallback(
     (projectId: string): void => {
       writeGenerationRef.current += 1
-      const favorite = !favoriteProjectIds.has(projectId)
-      app.state.set(projectFavoriteKey(projectId), favorite ? 'true' : 'false').then(
-        () => {
-          setFavoriteProjectIds((previous) => {
-            const next = new Set(previous)
-            if (favorite) next.add(projectId)
-            else next.delete(projectId)
-            return next
-          })
-        },
-        (error: unknown) => {
+      const favorite = !projectStore.getState().favoriteProjectIds.has(projectId)
+      setFavoriteProjectIds((previous) => withMember(previous, projectId, favorite))
+      app.state
+        .set(projectFavoriteKey(projectId), favorite ? 'true' : 'false')
+        .catch((error: unknown) => {
+          setFavoriteProjectIds((current) =>
+            current.has(projectId) === favorite
+              ? withMember(current, projectId, !favorite)
+              : current,
+          )
           setNotice(errorMessage(error, 'Failed to update favorite projects.'))
-        },
-      )
+        })
     },
-    [app.state, favoriteProjectIds, setFavoriteProjectIds, setNotice],
+    [app.state, projectStore, setFavoriteProjectIds, setNotice],
   )
 
   const toggleProjectSection = useCallback(
     (section: ProjectListSection): void => {
       writeGenerationRef.current += 1
-      const collapsed = !collapsedProjectSections.has(section)
-      app.state.set(projectSectionCollapsedKey(section), collapsed ? 'true' : 'false').then(
-        () => {
-          setCollapsedProjectSections((previous) => {
-            const next = new Set(previous)
-            if (collapsed) next.add(section)
-            else next.delete(section)
-            return next
-          })
-        },
-        (error: unknown) => {
+      const collapsed = !projectStore.getState().collapsedProjectSections.has(section)
+      setCollapsedProjectSections((previous) => withMember(previous, section, collapsed))
+      app.state
+        .set(projectSectionCollapsedKey(section), collapsed ? 'true' : 'false')
+        .catch((error: unknown) => {
+          setCollapsedProjectSections((current) =>
+            current.has(section) === collapsed ? withMember(current, section, !collapsed) : current,
+          )
           setNotice(errorMessage(error, 'Failed to save the project list section.'))
-        },
-      )
+        })
     },
-    [app.state, collapsedProjectSections, setCollapsedProjectSections, setNotice],
+    [app.state, projectStore, setCollapsedProjectSections, setNotice],
   )
 
   return { toggleFavoriteProject, toggleProjectSection }
+}
+
+function withMember<T>(set: ReadonlySet<T>, member: T, present: boolean): ReadonlySet<T> {
+  const next = new Set(set)
+  if (present) next.add(member)
+  else next.delete(member)
+  return next
 }

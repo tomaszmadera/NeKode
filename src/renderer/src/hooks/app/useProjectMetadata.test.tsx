@@ -111,7 +111,23 @@ describe('useProjectFavorites', () => {
     expect([...store.getState().collapsedProjectSections]).toEqual(['favorites'])
   })
 
-  it('reports a failed write and keeps the shown state', async () => {
+  it('toggles twice on two quick clicks before the first write finishes', async () => {
+    const { values, set, store, hook } = setup({})
+    const pending = deferred<void>()
+    set.mockImplementationOnce(async (key: string, value: string) => {
+      await pending.promise
+      values.set(key, value)
+    })
+    act(() => hook.result.current.toggleProjectSection('other'))
+    expect([...store.getState().collapsedProjectSections]).toEqual(['other'])
+    act(() => hook.result.current.toggleProjectSection('other'))
+    expect(store.getState().collapsedProjectSections.size).toBe(0)
+    await act(async () => pending.resolve())
+    expect(set.mock.calls.map(([, value]) => value)).toEqual(['true', 'false'])
+    expect(store.getState().collapsedProjectSections.size).toBe(0)
+  })
+
+  it('reports a failed write and restores the previous value', async () => {
     const { store, setNotice, hook } = setup({}, { failSet: true })
     await act(async () => hook.result.current.toggleFavoriteProject('p1'))
     expect(setNotice).toHaveBeenCalledWith('Failed to update favorite projects.')
