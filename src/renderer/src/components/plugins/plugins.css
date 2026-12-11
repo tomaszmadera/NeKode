@@ -264,6 +264,13 @@
   justify-content: flex-end;
   gap: 8px;
 }
+/* Editor actions match the Quick notes action bar (NEKODE-229), for every
+   plugin that renders PluginEditorField. */
+.plugin-editor-actions .plugin-action {
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+}
 
 .quick-notes {
   padding: 0 14px 12px;
@@ -279,7 +286,6 @@
 .quick-notes .plugin-action,
 .quick-notes-toolbar .plugin-action,
 .quick-notes-dictation-bar .plugin-action,
-.quick-notes-confirm .plugin-action,
 .quick-notes-message .plugin-action {
   height: 28px;
   padding: 0 10px;
