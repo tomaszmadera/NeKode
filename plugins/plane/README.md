@@ -18,7 +18,7 @@ The files in this directory:
 
 | File | Purpose |
 | --- | --- |
-| `plugin.json` | Plugin manifest: id `plane`, name `Plane (CE)`, `apiVersion` 3, capability `kanban`, invocation `python plane_adapter.py`, and the per-project fields below in its `kanban.configSchema`. |
+| `plugin.json` | Plugin manifest: id `plane`, name `Plane (CE)`, `apiVersion` 3, capability `kanban`, invocation `python plane_adapter.py`, and the per-project fields below in its `kanban.configSchema`. It declares `kanban.subtasks: true` (parent and child work items). |
 | `plane_adapter.py` | The plugin process. |
 | `test_*.py` | Python unit tests, run by `pnpm run test:adapters`. |
 
@@ -142,13 +142,16 @@ result is the action's data:
   workspace, project id and state count.
 - `kanban/listStates`: the project's concrete states, normalized to
   `{ id, name, group, order }` and ordered by Plane `sequence`.
-- `kanban/listItems`: work items, normalized to the `WorkItem` shape, optionally
+- `kanban/listItems`: work items, normalized to the `WorkItem` shape (Plane
+  `parent` becomes `parentId`, absent without a parent), optionally
   filtered by `stateId` or `stateGroup`.
 - `kanban/getItem`: one work item by reference (a `PREFIX-<n>` ref or a UUID).
-- `kanban/createItem`: create a work item.
+- `kanban/createItem`: create a work item. A `parentId` param is sent as the
+  Plane `parent`.
 - `kanban/updateItem`: patch an existing work item; only provided fields change.
   A present JSON `null` for `priority` clears it to Plane `none`. An omitted
-  `priority` stays unchanged. Plugin extension: `"dryRun": true` in `params`
+  `priority` stays unchanged. A string `parentId` sets the Plane `parent`, a
+  present `null` clears it, and an omitted one leaves it unchanged. Plugin extension: `"dryRun": true` in `params`
   returns the computed `{ "dryRun": true, "method": "PATCH", "path": ..., "payload": ... }`
   without calling Plane.
 - `kanban/listComments`: the work item's comments as plain text.

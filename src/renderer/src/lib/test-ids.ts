@@ -341,6 +341,8 @@ export const TEST_ID = {
   kanbanNewTaskDictation: 'kanban-new-task-dictation',
   kanbanNewTaskDictationError: 'kanban-new-task-dictation-error',
   kanbanNewTaskError: 'kanban-new-task-error',
+  /** New task Parent select; only for a source with subtasks (NEKODE-212). */
+  kanbanNewTaskParent: 'kanban-new-task-parent',
   /** Item review opened from the board or the list. Status and priority can change there. */
   kanbanReview: 'kanban-review',
   kanbanReviewBack: 'kanban-review-back',
@@ -361,6 +363,14 @@ export const TEST_ID = {
   kanbanReviewCommentsEmpty: 'kanban-review-comments-empty',
   kanbanReviewCommentsList: 'kanban-review-comments-list',
   kanbanReviewCommentsError: 'kanban-review-comments-error',
+  /** Review subtask parts (NEKODE-212): the parent line, its button, the select and its error. */
+  kanbanReviewParentLine: 'kanban-review-parent-line',
+  kanbanReviewParentOpen: 'kanban-review-parent-open',
+  kanbanReviewParent: 'kanban-review-parent',
+  kanbanReviewParentError: 'kanban-review-parent-error',
+  /** Review `Subtasks` section and its `New subtask` button. */
+  kanbanReviewSubtasks: 'kanban-review-subtasks',
+  kanbanReviewNewSubtask: 'kanban-review-new-subtask',
   /** Start confirmation. Rendered by the app shell, not inside the board. */
   kanbanStartDialog: 'kanban-start-dialog',
   kanbanStartMenu: 'kanban-start-menu',
@@ -496,6 +506,10 @@ export const testIdFor = {
   kanbanItemTitle: (ref: string): string => `kanban-item-title-${ref}`,
   /** Priority cell of a row: the dot and label, or empty for None. */
   kanbanItemPriority: (ref: string): string => `kanban-item-priority-${ref}`,
+  /** `Subtask of <ref>` text of a row (NEKODE-212); absent without a parent. */
+  kanbanItemSubtask: (ref: string): string => `kanban-item-subtask-${ref}`,
+  /** One child button in the review `Subtasks` section, keyed by the child ref. */
+  kanbanReviewSubtask: (ref: string): string => `kanban-review-subtask-${ref}`,
   /** Coloured priority dot of a row; absent for None. */
   kanbanItemPriorityDot: (ref: string): string => `kanban-item-priority-dot-${ref}`,
   /** Visible Start control. Opens the launch confirmation in the app shell. */

@@ -1,5 +1,13 @@
 import type { AppApi, KanbanComment } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
@@ -7,6 +15,7 @@ import { kanbanBoardFixture, kanbanWorkItem } from '../../test/kanban-fixtures'
 import {
   KanbanItemReview,
   type KanbanItemReviewProps,
+  type ReviewSubtasks,
   ReviewTextMenu,
   useReviewComments,
 } from './KanbanItemReview'
@@ -304,5 +313,134 @@ describe('useReviewComments', () => {
     rerender({ ref: null })
     expect(result.current).toEqual({ comments: null, loading: false, error: null })
     expect(getComments).toHaveBeenCalledTimes(2)
+  })
+})
+
+// Subtasks amendment (NEKODE-212) rules 12, 13 and 15.
+describe('KanbanItemReview subtasks', () => {
+  const sub = (ref: string, title: string, parentRef?: string, stateName = 'Backlog') => ({
+    ...kanbanWorkItem(ref, title, 's1'),
+    stateName,
+    ...(parentRef === undefined ? {} : { parentId: `id-${parentRef}` }),
+  })
+  // NK-2 is the reviewed item: parent NK-1, children NK-4 then NK-3, grandchild NK-5.
+  const REVIEWED = sub('NK-2', 'Reviewed', 'NK-1')
+  const ITEMS = [
+    sub('NK-1', 'Parent task'),
+    REVIEWED,
+    sub('NK-4', 'Later child', 'NK-2', 'Done'),
+    sub('NK-3', 'Child task', 'NK-2', 'In Progress'),
+    sub('NK-5', 'Grandchild', 'NK-4'),
+    sub('NK-6', 'Unrelated'),
+  ]
+  function subtasks(overrides: Partial<ReviewSubtasks> = {}): ReviewSubtasks {
+    return {
+      items: ITEMS,
+      parentValue: 'id-NK-1',
+      parentError: null,
+      onParentChange: vi.fn(),
+      onOpenItem: vi.fn(),
+      onNewSubtask: vi.fn(),
+      ...overrides,
+    }
+  }
+
+  it('shows the parent as a button named by ref and title that opens its review', () => {
+    const parts = subtasks()
+    renderReview({ item: REVIEWED, subtasks: parts })
+    expect(screen.getByTestId(TEST_ID.kanbanReviewParentLine).textContent).toBe(
+      'Parent:NK-1 Parent task',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'NK-1 Parent task' }))
+    expect(parts.onOpenItem).toHaveBeenCalledWith('NK-1')
+  })
+
+  it('shows a parent missing from the loaded items without a button', () => {
+    renderReview({
+      item: sub('NK-9', 'Orphan', 'GONE'),
+      subtasks: subtasks({ parentValue: 'id-GONE' }),
+    })
+    expect(screen.getByTestId(TEST_ID.kanbanReviewParentLine).textContent).toBe(
+      'Parent:not on this board',
+    )
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewParentOpen)).toBeNull()
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    expect(parent.value).toBe('id-GONE')
+    expect(parent.selectedOptions[0]?.textContent).toBe('Not on this board')
+    expect(parent.selectedOptions[0]?.disabled).toBe(true)
+  })
+
+  it('shows a current parent that cyclic data makes a descendant as a disabled ref and title', () => {
+    // NK-4 is a child of NK-2, so it is excluded from NK-2's options.
+    renderReview({ item: REVIEWED, subtasks: subtasks({ parentValue: 'id-NK-4' }) })
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    expect(parent.value).toBe('id-NK-4')
+    expect(parent.selectedOptions[0]?.textContent).toBe('NK-4 Later child')
+    expect(parent.selectedOptions[0]?.disabled).toBe(true)
+    expect(
+      [...parent.options].filter((option) => !option.disabled).map((option) => option.textContent),
+    ).toEqual(['None', 'NK-1 Parent task', 'NK-6 Unrelated'])
+  })
+
+  it('lists direct children in board order with status, each opening its review, then New subtask', () => {
+    const parts = subtasks()
+    renderReview({ item: REVIEWED, subtasks: parts })
+    const section = screen.getByRole('region', { name: 'Subtasks' })
+    expect(
+      within(section)
+        .getAllByRole('listitem')
+        .map((row) => row.textContent),
+    ).toEqual(['NK-4 Later childDone', 'NK-3 Child taskIn Progress'])
+    fireEvent.click(within(section).getByRole('button', { name: 'NK-3 Child task' }))
+    expect(parts.onOpenItem).toHaveBeenCalledWith('NK-3')
+    fireEvent.click(within(section).getByRole('button', { name: 'New subtask' }))
+    expect(parts.onNewSubtask).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows only New subtask and no parent line for an item without parent or children', () => {
+    renderReview({ item: sub('NK-6', 'Unrelated'), subtasks: subtasks({ parentValue: null }) })
+    const section = screen.getByRole('region', { name: 'Subtasks' })
+    expect(within(section).queryAllByRole('listitem')).toEqual([])
+    expect(within(section).getByRole('button', { name: 'New subtask' })).toBeTruthy()
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewParentLine)).toBeNull()
+  })
+
+  it('offers None and every loaded item except the item and its descendants, and writes the choice', () => {
+    const parts = subtasks()
+    renderReview({ item: REVIEWED, subtasks: parts })
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    expect(parent.value).toBe('id-NK-1')
+    expect([...parent.options].map((option) => option.textContent)).toEqual([
+      'None',
+      'NK-1 Parent task',
+      'NK-6 Unrelated',
+    ])
+    fireEvent.change(parent, { target: { value: 'id-NK-6' } })
+    fireEvent.change(parent, { target: { value: '' } })
+    expect(parts.onParentChange).toHaveBeenNthCalledWith(1, 'id-NK-6')
+    expect(parts.onParentChange).toHaveBeenNthCalledWith(2, null)
+  })
+
+  it('disables Parent with the other review fields and shows its error', () => {
+    renderReview({
+      item: REVIEWED,
+      fieldsDisabled: true,
+      subtasks: subtasks({ parentError: 'Plane rejected the parent.' }),
+    })
+    expect((screen.getByLabelText('Parent') as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByTestId(TEST_ID.kanbanReviewStatus) as HTMLSelectElement).disabled).toBe(
+      true,
+    )
+    expect(screen.getByTestId(TEST_ID.kanbanReviewParentError).textContent).toBe(
+      'Plane rejected the parent.',
+    )
+  })
+
+  it('shows no subtask text, section or control without the capability', () => {
+    renderReview({ item: REVIEWED })
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewParentLine)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewSubtasks)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewParent)).toBeNull()
+    expect(screen.queryByText('New subtask')).toBeNull()
   })
 })

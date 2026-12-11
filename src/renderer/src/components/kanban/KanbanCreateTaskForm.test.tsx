@@ -375,3 +375,33 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
     expect(order).toEqual([`${TEST_ID.kanbanNewTaskDescription}:3`])
   })
 })
+
+// Subtasks amendment (NEKODE-212) rule 14: a labelled Parent select with
+// `None` first, only for a source with subtasks.
+describe('KanbanCreateTaskForm Parent select', () => {
+  it('lists None and the given items as `<ref> <title>`, and sets or clears the parent', () => {
+    const items = kanbanBoardFixture.items
+    const props = renderForm({
+      parentOptions: items,
+      draft: { ...EMPTY_DRAFT, parentId: 'id-NK-3' },
+    })
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    expect(parent.value).toBe('id-NK-3')
+    expect([...parent.options].map((option) => option.textContent)).toEqual([
+      'None',
+      'NK-1 First task',
+      'NK-3 Third task',
+      'NK-2 Second task',
+    ])
+    fireEvent.change(parent, { target: { value: 'id-NK-1' } })
+    expect(props.onChange).toHaveBeenLastCalledWith({ ...EMPTY_DRAFT, parentId: 'id-NK-1' })
+    fireEvent.change(parent, { target: { value: '' } })
+    const cleared = vi.mocked(props.onChange).mock.lastCall?.[0]
+    expect(cleared?.parentId).toBeUndefined()
+  })
+
+  it('has no Parent select without the capability', () => {
+    renderForm()
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskParent)).toBeNull()
+  })
+})

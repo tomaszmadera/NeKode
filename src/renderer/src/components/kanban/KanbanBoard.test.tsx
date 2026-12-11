@@ -3138,3 +3138,178 @@ describe('kanban review title and description edit (NEKODE-196)', () => {
     expect(updateItem.mock.calls[0]).toEqual(['p1', 'NK-1', { title: 'Rev' }, 7])
   })
 })
+
+// Subtasks amendment (NEKODE-212): row text, review navigation, the Parent
+// select on the single review write lock, and New subtask, all only when the
+// bound source declares `subtasks`.
+describe('kanban board - subtasks (NEKODE-212)', () => {
+  const parentItem = item('NK-1', 'Parent task', 's1')
+  const childItem: WorkItem = { ...item('NK-2', 'Child task', 's1'), parentId: 'id-NK-1' }
+  const orphan: WorkItem = { ...item('NK-3', 'Orphan task', 's1'), parentId: 'id-GONE' }
+  const subtaskBoard = (): KanbanBoardData => ({
+    states: fixture.states,
+    items: [parentItem, childItem, orphan],
+  })
+
+  it('shows Subtask of <ref> and Subtask on rows, and navigates between parent and child', async () => {
+    render(
+      <KanbanBoard
+        app={appWith(vi.fn().mockResolvedValue(subtaskBoard()))}
+        projectId="p1"
+        onConfigure={vi.fn()}
+        subtasks
+      />,
+    )
+    expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-2'))).textContent).toBe(
+      'Subtask of NK-1',
+    )
+    expect(screen.getByTestId(testIdFor.kanbanItemSubtask('NK-3')).textContent).toBe('Subtask')
+    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-1'))).toBeNull()
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanReviewSubtask('NK-2')))
+    expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe('Child task')
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewParentOpen))
+    expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe('Parent task')
+  })
+
+  it('sets and clears the parent through updateItem under the shared review lock', async () => {
+    const pendingSet = deferred<WorkItem>()
+    const updateItem = vi
+      .fn()
+      .mockReturnValueOnce(pendingSet.promise)
+      .mockResolvedValueOnce(item('NK-3', 'Orphan task', 's1'))
+    const app = appWith(vi.fn().mockResolvedValue(subtaskBoard()))
+    app.kanban.updateItem = updateItem
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-3')))
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    fireEvent.change(parent, { target: { value: 'id-NK-1' } })
+    expect(updateItem).toHaveBeenLastCalledWith('p1', 'NK-3', { parentId: 'id-NK-1' })
+    expect(parent.disabled).toBe(true)
+    expect((screen.getByTestId(TEST_ID.kanbanReviewStatus) as HTMLSelectElement).disabled).toBe(
+      true,
+    )
+    expect((screen.getByTestId(TEST_ID.kanbanReviewPriority) as HTMLSelectElement).disabled).toBe(
+      true,
+    )
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanReviewStatus), { target: { value: 's2' } })
+    expect(updateItem).toHaveBeenCalledTimes(1)
+    await act(async () => pendingSet.resolve({ ...orphan, parentId: 'id-NK-1' }))
+    expect(parent.disabled).toBe(false)
+    expect(parent.value).toBe('id-NK-1')
+    expect(screen.getByTestId(TEST_ID.kanbanReviewParentOpen).textContent).toBe('NK-1 Parent task')
+    fireEvent.change(parent, { target: { value: '' } })
+    expect(updateItem).toHaveBeenLastCalledWith('p1', 'NK-3', { parentId: null })
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.kanbanReviewParentLine)).toBeNull())
+    expect(parent.value).toBe('')
+  })
+
+  it('restores the confirmed parent and shows the error when the update fails', async () => {
+    const app = appWith(vi.fn().mockResolvedValue(subtaskBoard()))
+    app.kanban.updateItem = vi.fn().mockRejectedValue({
+      nekodeAppError: true,
+      code: 'validation',
+      message: 'A task cannot be its own parent.',
+    })
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-2')))
+    const parent = screen.getByLabelText('Parent') as HTMLSelectElement
+    fireEvent.change(parent, { target: { value: '' } })
+    expect((await screen.findByTestId(TEST_ID.kanbanReviewParentError)).textContent).toBe(
+      'A task cannot be its own parent.',
+    )
+    expect(parent.value).toBe('id-NK-1')
+  })
+
+  it('New subtask opens New task with the reviewed item as parent and creates with parentId', async () => {
+    const created: WorkItem = { ...item('NK-4', 'New child', 's1'), parentId: 'id-NK-1' }
+    const app = appWith(vi.fn().mockResolvedValue(subtaskBoard()))
+    app.kanban.createItem = vi.fn().mockResolvedValue(created)
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewNewSubtask))
+    expect(screen.queryByTestId(TEST_ID.kanbanReview)).toBeNull()
+    const parent = screen.getByTestId(TEST_ID.kanbanNewTaskParent) as HTMLSelectElement
+    expect(parent.value).toBe('id-NK-1')
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), {
+      target: { value: 'New child' },
+    })
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskStatus), { target: { value: 's1' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCreate))
+    await waitFor(() => expect(app.kanban.createItem).toHaveBeenCalledTimes(1))
+    expect(app.kanban.createItem).toHaveBeenCalledWith('p1', {
+      title: 'New child',
+      stateRef: 's1',
+      priority: 'medium',
+      parentId: 'id-NK-1',
+    })
+    expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-4'))).textContent).toBe(
+      'Subtask of NK-1',
+    )
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    expect(screen.getByTestId(testIdFor.kanbanReviewSubtask('NK-4'))).toBeTruthy()
+  })
+
+  it('resets the New task parent to None when it leaves the loaded items, and Create sends none', async () => {
+    const listBoard = vi
+      .fn()
+      .mockResolvedValueOnce(subtaskBoard())
+      .mockResolvedValueOnce({ states: fixture.states, items: [childItem, orphan] })
+    const app = appWith(listBoard)
+    app.kanban.createItem = vi.fn().mockResolvedValue(item('NK-5', 'Plain', 's1'))
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewNewSubtask))
+    const parent = screen.getByTestId(TEST_ID.kanbanNewTaskParent) as HTMLSelectElement
+    expect(parent.value).toBe('id-NK-1')
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.kanbanItem('NK-1'))).toBeNull())
+    expect(parent.value).toBe('')
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { target: { value: 'Plain' } })
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskStatus), { target: { value: 's1' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCreate))
+    await waitFor(() => expect(app.kanban.createItem).toHaveBeenCalledTimes(1))
+    expect(app.kanban.createItem).toHaveBeenCalledWith('p1', {
+      title: 'Plain',
+      stateRef: 's1',
+      priority: 'medium',
+    })
+  })
+
+  it('New task sends no parentId while the Parent select stays None', async () => {
+    const app = appWith(vi.fn().mockResolvedValue(subtaskBoard()))
+    app.kanban.createItem = vi.fn().mockResolvedValue(item('NK-5', 'Plain', 's1'))
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    await screen.findByTestId(testIdFor.kanbanItem('NK-1'))
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTask))
+    expect((screen.getByTestId(TEST_ID.kanbanNewTaskParent) as HTMLSelectElement).value).toBe('')
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { target: { value: 'Plain' } })
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskStatus), { target: { value: 's1' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCreate))
+    await waitFor(() => expect(app.kanban.createItem).toHaveBeenCalledTimes(1))
+    expect(app.kanban.createItem).toHaveBeenCalledWith('p1', {
+      title: 'Plain',
+      stateRef: 's1',
+      priority: 'medium',
+    })
+  })
+
+  it('shows no subtask text, section or control without the capability', async () => {
+    render(
+      <KanbanBoard
+        app={appWith(vi.fn().mockResolvedValue(subtaskBoard()))}
+        projectId="p1"
+        onConfigure={vi.fn()}
+      />,
+    )
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    expect(screen.queryByText(/^Subtask/)).toBeNull()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTask))
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskParent)).toBeNull()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCancel))
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-2')))
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewParentLine)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.kanbanReviewSubtasks)).toBeNull()
+    expect(screen.queryByLabelText('Parent')).toBeNull()
+  })
+})

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,7 @@ const DEMO = kanbanPlugin('demo', 'Demo', {
     configSchema: [{ key: 'token', label: 'Token', type: 'secret', required: true }],
     agentSkill: 'SKILL.md',
     requiresProjectDirectory: true,
+    subtasks: true,
   },
 })
 
@@ -114,6 +115,7 @@ describe('KanbanPluginClient.list', () => {
         enabled: false,
         running: false,
         bundled: true,
+        subtasks: true,
       },
       {
         id: 'zeta',
@@ -148,6 +150,29 @@ describe('KanbanPluginClient.list', () => {
       expect.stringContaining(
         `Legacy Kanban adapter "plane-custom legacy" (${legacy}) no longer runs.`,
       ),
+    )
+  })
+})
+
+describe('KanbanPluginClient.list notices', () => {
+  it('logs each notice once while it persists, and again after it reappears', () => {
+    const { h, client, log } = setup([
+      kanbanPlugin('broken', 'Broken', { kanban: { configSchema: [{ key: 'x', type: 'url' }] } }),
+    ])
+    const legacy = writeLegacyKanbanAdapter(h.userDataPath, 'plane-custom')
+    client.list()
+    expect(log).toHaveBeenCalledTimes(2)
+    client.list()
+    client.list()
+    expect(log).toHaveBeenCalledTimes(2)
+    rmSync(legacy, { recursive: true })
+    client.list()
+    expect(log).toHaveBeenCalledTimes(2)
+    writeLegacyKanbanAdapter(h.userDataPath, 'plane-custom')
+    client.list()
+    expect(log).toHaveBeenCalledTimes(3)
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringContaining('Legacy Kanban adapter "plane-custom legacy"'),
     )
   })
 })

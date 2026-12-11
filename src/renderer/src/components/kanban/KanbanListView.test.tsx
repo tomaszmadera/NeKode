@@ -271,3 +271,28 @@ describe('ItemCopyMenu', () => {
     }
   })
 })
+
+// Subtasks amendment (NEKODE-212) rule 11: the board passes the row text only
+// for a source with subtasks; rows keep their order.
+describe('KanbanListView subtask text', () => {
+  it('shows the given subtask text beside the title and keeps the row order', () => {
+    renderList({
+      subtaskText: (item: WorkItem) => (item.ref === 'NK-3' ? 'Subtask of NK-1' : null),
+    })
+    expect(screen.getByTestId(testIdFor.kanbanItemSubtask('NK-3')).textContent).toBe(
+      'Subtask of NK-1',
+    )
+    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-1'))).toBeNull()
+    const backlog = screen.getByTestId(testIdFor.kanbanListGroup('s1'))
+    const refs = within(backlog)
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('button')?.textContent)
+    expect(refs).toEqual(['NK-1', 'NK-3'])
+  })
+
+  it('shows no subtask text without the capability', () => {
+    renderList()
+    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-3'))).toBeNull()
+    expect(screen.queryByText(/^Subtask/)).toBeNull()
+  })
+})

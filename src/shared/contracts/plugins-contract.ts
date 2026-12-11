@@ -109,6 +109,8 @@ export interface PluginKanbanSection {
   agentSkill?: string
   /** Present only when the manifest declares `true` (NEKODE-198). */
   requiresProjectDirectory?: true
+  /** Present only when the manifest declares `true` (NEKODE-212). */
+  subtasks?: true
 }
 
 /**

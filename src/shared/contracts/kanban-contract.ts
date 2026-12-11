@@ -56,6 +56,11 @@ export interface WorkItem {
   assignee: string | null
   url: string | null
   updatedAt: string | null
+  /**
+   * Backend-native id of the parent item (NEKODE-212), present only when the
+   * item has a parent and the source declares `subtasks`.
+   */
+  parentId?: string
 }
 
 export interface KanbanComment {
@@ -183,6 +188,8 @@ export interface KanbanAdapterInfo {
   running?: boolean
   /** Plugin sources only: shipped with NeKode. */
   bundled?: true
+  /** The source supports parent and child items (NEKODE-212); `local-file` never does. */
+  subtasks?: true
 }
 
 /** kanban:getConfig result: secret values never leave main (spec Business rules). */

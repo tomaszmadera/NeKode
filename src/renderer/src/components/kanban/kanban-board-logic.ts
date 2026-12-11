@@ -102,8 +102,10 @@ export function boardColumns(board: KanbanBoardData): KanbanColumn[] {
   return [...columns, ...unmatched.values()]
 }
 
+/** Same fields on both sides; an optional field present on one side only differs. */
 export function workItemsMatch(left: WorkItem, right: WorkItem): boolean {
-  return (Object.keys(right) as (keyof WorkItem)[]).every((key) => left[key] === right[key])
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)] as (keyof WorkItem)[])
+  return [...keys].every((key) => left[key] === right[key])
 }
 
 /** Retain unchanged normalized records; React keys retain same-group DOM nodes. */
@@ -467,6 +469,54 @@ export interface NewTaskDraft {
   title: string
   description: string
   priority: KanbanPriority | null
+  /** Selected parent item id (NEKODE-212); absent for `None`. */
+  parentId?: string
+}
+
+// Subtasks (kanban-adapter-interface, Subtasks amendment NEKODE-212). The
+// renderer derives children from the loaded items (rule 8); nothing here
+// reads another level than the direct parent and the direct children.
+
+/** Direct children of an item among the loaded items, in board order. */
+export function childItems(items: readonly WorkItem[], id: string): WorkItem[] {
+  return items.filter((entry) => entry.parentId === id)
+}
+
+/** Ids of the loaded descendants of an item. A cycle in the data ends the walk. */
+export function descendantIds(items: readonly WorkItem[], id: string): Set<string> {
+  const found = new Set<string>()
+  const queue = [id]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const child of childItems(items, next)) {
+      if (child.id === id || found.has(child.id)) continue
+      found.add(child.id)
+      queue.push(child.id)
+    }
+  }
+  return found
+}
+
+/**
+ * `Parent` select options in board order (rule 13-14): every loaded item, or
+ * for an existing item every loaded item except itself and its descendants.
+ */
+export function parentOptions(items: readonly WorkItem[], item: WorkItem | null): WorkItem[] {
+  if (item === null) return [...items]
+  const excluded = descendantIds(items, item.id)
+  excluded.add(item.id)
+  return items.filter((entry) => !excluded.has(entry.id))
+}
+
+/** Option label and accessible name of a parent or child: `<ref> <title>`. */
+export function itemLabel(item: WorkItem): string {
+  return `${item.ref} ${item.title}`
+}
+
+/** Row text of rule 11, or null for an item without a parent. */
+export function subtaskText(items: readonly WorkItem[], item: WorkItem): string | null {
+  if (item.parentId === undefined) return null
+  const parent = items.find((entry) => entry.id === item.parentId)
+  return parent === undefined ? 'Subtask' : `Subtask of ${parent.ref}`
 }
 
 /** Title and description being edited in the review (NEKODE-196). */

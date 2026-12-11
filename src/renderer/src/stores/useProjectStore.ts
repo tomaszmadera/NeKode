@@ -13,6 +13,8 @@ interface ProjectState {
   collapsedProjectSections: ReadonlySet<ProjectListSection>
   kanbanProjectIds: ReadonlySet<string>
   localFileProjectIds: ReadonlySet<string>
+  /** Projects whose bound task source declares `subtasks` (NEKODE-212). */
+  subtaskProjectIds: ReadonlySet<string>
   settledKanbanProjects: ReadonlySet<string>
   kanbanBindingsError: string | null
 }
@@ -28,6 +30,7 @@ interface ProjectActions {
   ) => void
   setKanbanProjectIds: (update: StoreUpdate<ProjectState['kanbanProjectIds']>) => void
   setLocalFileProjectIds: (update: StoreUpdate<ProjectState['localFileProjectIds']>) => void
+  setSubtaskProjectIds: (update: StoreUpdate<ProjectState['subtaskProjectIds']>) => void
   setSettledKanbanProjects: (update: StoreUpdate<ProjectState['settledKanbanProjects']>) => void
   setKanbanBindingsError: (update: StoreUpdate<ProjectState['kanbanBindingsError']>) => void
 }
@@ -42,6 +45,7 @@ function initialState(): ProjectState {
     collapsedProjectSections: new Set(),
     kanbanProjectIds: new Set(),
     localFileProjectIds: new Set(),
+    subtaskProjectIds: new Set(),
     settledKanbanProjects: new Set(),
     kanbanBindingsError: null,
   }
@@ -70,6 +74,8 @@ export function createProjectStore() {
       set((state) => ({ kanbanProjectIds: resolveUpdate(update, state.kanbanProjectIds) })),
     setLocalFileProjectIds: (update) =>
       set((state) => ({ localFileProjectIds: resolveUpdate(update, state.localFileProjectIds) })),
+    setSubtaskProjectIds: (update) =>
+      set((state) => ({ subtaskProjectIds: resolveUpdate(update, state.subtaskProjectIds) })),
     setSettledKanbanProjects: (update) =>
       set((state) => ({
         settledKanbanProjects: resolveUpdate(update, state.settledKanbanProjects),

@@ -222,6 +222,34 @@ describe('adapter-protocol', () => {
       const item = normalizeItem(validItem, 'getItem')
       expect(item).toEqual(validItem)
     })
+
+    // NEKODE-212 rules 4-5: parentId only from a source with `subtasks`.
+    it('keeps a non-empty parentId and treats absent or null as no parent with subtasks', () => {
+      expect(normalizeItem({ ...validItem, parentId: 'parent-uuid' }, 'getItem', true)).toEqual({
+        ...validItem,
+        parentId: 'parent-uuid',
+      })
+      expect(normalizeItem({ ...validItem, parentId: null }, 'getItem', true)).toEqual(validItem)
+      expect(normalizeItem(validItem, 'getItem', true)).not.toHaveProperty('parentId')
+    })
+
+    it.each([42, '', {}, true])('rejects a parentId of %j with subtasks', (parentId) => {
+      expect(() => normalizeItem({ ...validItem, parentId }, 'getItem data', true)).toThrowError(
+        new KanbanProtocolError('getItem data: "parentId" must be a non-empty string or null'),
+      )
+    })
+
+    it('drops parentId, valid or not, from a source without subtasks', () => {
+      expect(normalizeItem({ ...validItem, parentId: 'parent-uuid' }, 'getItem')).toEqual(validItem)
+      expect(normalizeItem({ ...validItem, parentId: 42 }, 'getItem', false)).toEqual(validItem)
+    })
+
+    it('normalizes parentId in every listItems entry with subtasks', () => {
+      expect(() => normalizeItems([{ ...validItem, parentId: 7 }], true)).toThrowError(
+        new KanbanProtocolError('listItems[0]: "parentId" must be a non-empty string or null'),
+      )
+      expect(normalizeItems([{ ...validItem, parentId: 'p' }], true)[0]?.parentId).toBe('p')
+    })
   })
 
   describe('normalizeItems', () => {

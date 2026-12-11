@@ -12,11 +12,12 @@ import type { WorkspaceRuntime } from './useWorkspaceRuntime'
  * that the action row renders.
  */
 export function useKanbanHome(runtime: WorkspaceRuntime) {
-  const { app, projectsRef } = runtime
+  const { app, projectsRef, setNotice } = runtime
   const {
     projects,
     setKanbanProjectIds,
     setLocalFileProjectIds,
+    setSubtaskProjectIds,
     setSettledKanbanProjects,
     setKanbanBindingsError,
   } = useProjectStore(
@@ -24,6 +25,7 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
       projects: state.projects,
       setKanbanProjectIds: state.setKanbanProjectIds,
       setLocalFileProjectIds: state.setLocalFileProjectIds,
+      setSubtaskProjectIds: state.setSubtaskProjectIds,
       setSettledKanbanProjects: state.setSettledKanbanProjects,
       setKanbanBindingsError: state.setKanbanBindingsError,
     })),
@@ -34,7 +36,10 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   // failed read (null after a successful one); the read covers all projects
   // in one batch and fails as a whole, so the error is global. Bound projects
   // whose source is the built-in `local-file` are tracked too (project-home
-  // spec Edge cases: a missing task file offers `Use a local task list`).
+  // spec Edge cases: a missing task file offers `Use a local task list`), and
+  // so are bound projects whose source declares `subtasks` (NEKODE-212). A
+  // failed capability read is not a bindings failure: the boards still show,
+  // without subtask UI, and the error goes to the shell notice.
   const kanbanBindingsGeneration = useRef(0)
   const [kanbanVersions, setKanbanVersions] = useState<Record<string, number>>({})
   const [kanbanToolbarByProject, setKanbanToolbarByProject] = useState<
@@ -89,13 +94,25 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
     const requestGen = ++kanbanBindingsGeneration.current
     const targetProjects = projects
     try {
-      const bindings = await Promise.all(
-        targetProjects.map(async (project) => ({
-          id: project.id,
-          adapterId: await app.state.get(projectKanbanAdapterKey(project.id)),
-        })),
-      )
+      const [bindings, sources] = await Promise.all([
+        Promise.all(
+          targetProjects.map(async (project) => ({
+            id: project.id,
+            adapterId: await app.state.get(projectKanbanAdapterKey(project.id)),
+          })),
+        ),
+        app.kanban.adaptersList().then(
+          (list) => ({ list, error: null }),
+          (error: unknown) => ({ list: [], error }),
+        ),
+      ])
       if (requestGen !== kanbanBindingsGeneration.current) return
+      if (sources.error !== null) {
+        setNotice(errorMessage(sources.error, 'Failed to read task source capabilities.'))
+      }
+      const subtaskSources = new Set(
+        sources.list.filter((source) => source.subtasks === true).map((source) => source.id),
+      )
       setKanbanProjectIds(
         new Set(bindings.filter((binding) => binding.adapterId).map((binding) => binding.id)),
       )
@@ -103,6 +120,15 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
         new Set(
           bindings
             .filter((binding) => binding.adapterId === LOCAL_FILE_ADAPTER_ID)
+            .map((binding) => binding.id),
+        ),
+      )
+      setSubtaskProjectIds(
+        new Set(
+          bindings
+            .filter(
+              (binding) => binding.adapterId !== null && subtaskSources.has(binding.adapterId),
+            )
             .map((binding) => binding.id),
         ),
       )
@@ -117,7 +143,9 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   }, [
     app,
     projects,
+    setNotice,
     setLocalFileProjectIds,
+    setSubtaskProjectIds,
     setKanbanBindingsError,
     setSettledKanbanProjects,
     setKanbanProjectIds,

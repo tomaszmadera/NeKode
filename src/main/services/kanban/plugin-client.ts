@@ -91,6 +91,8 @@ export class KanbanPluginClient implements KanbanSources {
   readonly #userDataPath: string | null
   readonly #timeoutMs: number
   readonly #log: (message: string) => void
+  /** Notices of the previous `list()`; a notice is logged when it first appears. */
+  #shownNotices = new Set<string>()
 
   constructor(deps: KanbanPluginClientDeps) {
     this.#plugins = deps.plugins
@@ -102,13 +104,16 @@ export class KanbanPluginClient implements KanbanSources {
   /**
    * Plugins with status `ok` declaring `kanban`, bundled first, then user
    * plugins, each by name (Behaviour 2). The reserved `local-file` id, invalid
-   * or incompatible `kanban` plugins and legacy adapters go to the main log.
+   * or incompatible `kanban` plugins and legacy adapters go to the main log,
+   * each once while it persists: repeated lists (every binding refresh reads
+   * the capabilities) do not log it again.
    */
   list(): KanbanPluginSource[] {
     const sources: KanbanPluginSource[] = []
+    const notices: string[] = []
     for (const plugin of this.#descriptors()) {
       if (plugin.id === LOCAL_FILE_ADAPTER_ID) {
-        this.#log(
+        notices.push(
           `Plugin in "${plugin.directory}" uses the reserved id "${LOCAL_FILE_ADAPTER_ID}"; skipped.`,
         )
         continue
@@ -116,11 +121,15 @@ export class KanbanPluginClient implements KanbanSources {
       sources.push(pluginSource(plugin))
     }
     for (const plugin of this.#plugins.unavailableByCapability(KANBAN_CAPABILITY)) {
-      this.#log(
+      notices.push(
         `Kanban plugin "${plugin.name}" (${plugin.directory}) is ${PLUGIN_STATUS_LABEL[plugin.status]}: ${plugin.error}`,
       )
     }
-    for (const notice of this.#legacyNotices()) this.#log(legacyMessage(notice))
+    for (const notice of this.#legacyNotices()) notices.push(legacyMessage(notice))
+    for (const notice of notices) {
+      if (!this.#shownNotices.has(notice)) this.#log(notice)
+    }
+    this.#shownNotices = new Set(notices)
     return sources.sort(
       (a, b) =>
         Number(b.info.bundled === true) - Number(a.info.bundled === true) ||
@@ -225,6 +234,7 @@ function pluginSource(plugin: DomainPluginDescriptor): KanbanPluginSource {
       enabled: plugin.enabled,
       running: plugin.running,
       ...(plugin.source === 'bundled' ? { bundled: true as const } : {}),
+      ...(section?.subtasks === true ? { subtasks: true as const } : {}),
     },
     directory: plugin.directory,
     ...(section?.agentSkill === undefined ? {} : { agentSkill: section.agentSkill }),

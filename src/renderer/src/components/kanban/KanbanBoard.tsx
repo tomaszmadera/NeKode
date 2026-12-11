@@ -26,10 +26,12 @@ import {
   type KanbanBoardPhase,
   type KanbanToolbarControls,
   type NewTaskDraft,
+  parentOptions,
   type ReviewTextDraft,
   reconcileBoardResponse,
   reviewTextDraftOf,
   reviewTextPatch,
+  subtaskText,
   upsertWorkItem,
   visibleBoardColumns,
   writeFailureMessage,
@@ -59,6 +61,10 @@ import {
 // retains each visited project session while hidden; activation and Refresh
 // share a background load. Inline states are in KanbanBoardStatus. No
 // drag-and-drop. Start and Resume (KanbanItemActions) only ask the host.
+// For a source with subtasks (Subtasks amendment NEKODE-212) the rows show
+// the parent, the review shows the parent and children, the review `Parent`
+// select writes `parentId` through the same review lock, and `New subtask`
+// closes the review and opens New task with that item as parent.
 
 interface KanbanBoardProps {
   app: AppApi
@@ -107,6 +113,8 @@ interface KanbanBoardProps {
   dictation?: UseDictationReturn
   /** OpenWhispr desktop shortcut control for the New task form. */
   desktopDictation?: DesktopDictationControl
+  /** The bound source declares `subtasks` (NEKODE-212); without it no subtask UI shows. */
+  subtasks?: boolean
 }
 
 export function KanbanBoard({
@@ -124,6 +132,7 @@ export function KanbanBoard({
   onToolbarControls,
   dictation,
   desktopDictation,
+  subtasks = false,
 }: KanbanBoardProps): React.JSX.Element {
   const [phase, setPhase] = useState<KanbanBoardPhase>('loading')
   const [board, setBoard] = useState<KanbanBoardData>({ states: [], items: [] })
@@ -155,6 +164,8 @@ export function KanbanBoard({
   const [statusError, setStatusError] = useState<string | null>(null)
   const [priorityChoice, setPriorityChoice] = useState<KanbanPriority | null | undefined>(undefined)
   const [priorityError, setPriorityError] = useState<string | null>(null)
+  const [parentChoice, setParentChoice] = useState<string | null | undefined>(undefined)
+  const [parentError, setParentError] = useState<string | null>(null)
   const [textDraft, setTextDraft] = useState<ReviewTextDraft | null>(null)
   const [textError, setTextError] = useState<string | null>(null)
   const [reviewCopy, setReviewCopy] = useState<{ text: string; x: number; y: number } | null>(null)
@@ -215,6 +226,8 @@ export function KanbanBoard({
     setStatusError(null)
     setPriorityChoice(undefined)
     setPriorityError(null)
+    setParentChoice(undefined)
+    setParentError(null)
     setTextDraft(null)
     setTextError(null)
     setReviewCopy(null)
@@ -334,16 +347,37 @@ export function KanbanBoard({
       ? (board.items.find((entry) => entry.ref === reviewRef) ?? null)
       : null
 
-  const openNewTask = useCallback((): void => {
-    if (draft !== null || createBusy.current) return
-    setCreateError(null)
-    setDraft({
-      stateRef: defaultNewTaskStateRef(board.states),
-      title: '',
-      description: '',
-      priority: 'medium',
+  // Rule 14: a selected parent that left the loaded items resets to `None`,
+  // so Create never sends a parent the select no longer shows.
+  const draftParentId = draft?.parentId
+  useEffect(() => {
+    if (draftParentId === undefined) return
+    if (board.items.some((entry) => entry.id === draftParentId)) return
+    setDraft((current) => {
+      if (current === null || current.parentId !== draftParentId) return current
+      const { parentId: _gone, ...rest } = current
+      return rest
     })
-  }, [draft, board.states])
+  }, [draftParentId, board.items])
+
+  const openTaskDraft = useCallback(
+    (parentId?: string): void => {
+      if (draft !== null || createBusy.current) return
+      setCreateError(null)
+      setDraft({
+        stateRef: defaultNewTaskStateRef(board.states),
+        title: '',
+        description: '',
+        priority: 'medium',
+        ...(parentId === undefined ? {} : { parentId }),
+      })
+    },
+    [draft, board.states],
+  )
+
+  const openNewTask = useCallback((): void => {
+    openTaskDraft()
+  }, [openTaskDraft])
 
   async function submitNewTask(): Promise<void> {
     if (draft === null || createBusy.current) return
@@ -355,6 +389,7 @@ export function KanbanBoard({
     const input: KanbanCreateInput = { title, stateRef }
     if (description.trim() !== '') input.description = description
     if (priority !== null) input.priority = priority
+    if (draft.parentId !== undefined) input.parentId = draft.parentId
     const request = ++createGeneration.current
     const sourceProject = projectId
     createBusy.current = true
@@ -396,6 +431,7 @@ export function KanbanBoard({
     write:
       | { field: 'status'; stateRef: string }
       | { field: 'priority'; priority: KanbanPriority | null }
+      | { field: 'parent'; parentId: string | null }
       | { field: 'text'; draft: ReviewTextDraft },
   ): Promise<void> {
     // A second change must not bump the generation: that drops this success
@@ -412,6 +448,9 @@ export function KanbanBoard({
     } else if (write.field === 'priority') {
       if (priorityChoice === undefined && write.priority === current.priority) return
       patch = { priority: write.priority }
+    } else if (write.field === 'parent') {
+      if (parentChoice === undefined && write.parentId === (current.parentId ?? null)) return
+      patch = { parentId: write.parentId }
     } else {
       if (write.draft.title.trim() === '') return
       patch = reviewTextPatch(current, write.draft)
@@ -427,11 +466,14 @@ export function KanbanBoard({
     setUpdatingReview(true)
     setStatusError(null)
     setPriorityError(null)
+    setParentError(null)
     setTextError(null)
     if (write.field === 'status') {
       setStatusChoice(write.stateRef)
     } else if (write.field === 'priority') {
       setPriorityChoice(write.priority)
+    } else if (write.field === 'parent') {
+      setParentChoice(write.parentId)
     }
     try {
       const writeRevision = revisionRef.current
@@ -455,11 +497,14 @@ export function KanbanBoard({
           setStatusChoice(null)
         } else if (write.field === 'priority') {
           setPriorityChoice(undefined)
+        } else if (write.field === 'parent') {
+          setParentChoice(undefined)
         } else {
           setTextDraft(null)
         }
         setStatusError(null)
         setPriorityError(null)
+        setParentError(null)
         setTextError(null)
       }
     } catch (cause) {
@@ -473,6 +518,9 @@ export function KanbanBoard({
       } else if (write.field === 'priority') {
         setPriorityChoice(undefined)
         setPriorityError(writeFailureMessage(cause, 'Could not update the priority.'))
+      } else if (write.field === 'parent') {
+        setParentChoice(undefined)
+        setParentError(writeFailureMessage(cause, 'Could not update the parent.'))
       } else {
         // The draft stays so the edit is not lost.
         setTextError(writeFailureMessage(cause, 'Could not update the task.'))
@@ -491,6 +539,8 @@ export function KanbanBoard({
     setStatusError(null)
     setPriorityChoice(undefined)
     setPriorityError(null)
+    setParentChoice(undefined)
+    setParentError(null)
     setTextDraft(null)
     setTextError(null)
     setReviewCopy(null)
@@ -506,9 +556,18 @@ export function KanbanBoard({
     setStatusError(null)
     setPriorityChoice(undefined)
     setPriorityError(null)
+    setParentChoice(undefined)
+    setParentError(null)
     setTextDraft(null)
     setTextError(null)
     setReviewRef(ref)
+  }
+
+  // `New subtask` (rule 14): the New task form shows only without a review.
+  const openNewSubtask = (parent: WorkItem): void => {
+    if (createBusy.current) return
+    closeReview()
+    openTaskDraft(parent.id)
   }
 
   const openCopyMenu = (item: WorkItem, x: number, y: number): void => {
@@ -577,6 +636,7 @@ export function KanbanBoard({
           onCancel={closeNewTask}
           dictation={dictation}
           desktopDictation={desktopDictation}
+          parentOptions={subtasks ? parentOptions(board.items, null) : undefined}
         />
       ) : null}
       {handoff.phase !== 'loading' ? (
@@ -638,6 +698,23 @@ export function KanbanBoard({
           onCopyText={(text, x, y) => {
             setReviewCopy({ text, x, y })
           }}
+          subtasks={
+            subtasks
+              ? {
+                  items: board.items,
+                  parentValue:
+                    parentChoice !== undefined ? parentChoice : (reviewItem.parentId ?? null),
+                  parentError,
+                  onParentChange: (parentId) => {
+                    void submitReviewWrite({ field: 'parent', parentId })
+                  },
+                  onOpenItem: openReview,
+                  onNewSubtask: () => {
+                    openNewSubtask(reviewItem)
+                  },
+                }
+              : undefined
+          }
         />
       ) : null}
       {phase === 'ready' && reviewItem === null && !showEmpty ? (
@@ -655,6 +732,7 @@ export function KanbanBoard({
           onOpenStartMenu={startMenuOpener}
           onOpenResumeMenu={resumeMenuOpener}
           resumeMenuRef={resumeMenu?.item.ref ?? null}
+          subtaskText={subtasks ? (entry) => subtaskText(board.items, entry) : undefined}
         />
       ) : null}
       {copyMenu !== null ? (

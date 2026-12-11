@@ -31,7 +31,8 @@ import {
 // not a row. An open non-empty group is one rounded container whose rows share
 // hairlines. A row shows the ref, the title, the priority dot and label, and
 // the launch actions. Only the ref and the title open the review; their menu
-// copies the ref or `WorkItem.url`.
+// copies the ref or `WorkItem.url`. For a source with subtasks (NEKODE-212
+// rule 11) a subtask's title is followed by `Subtask of <parent ref>`.
 
 /** Row track: ID, title, priority, and the launch actions. */
 const LIST_ROW_COLUMNS = '96px minmax(0, 1fr) auto minmax(72px, auto)'
@@ -129,15 +130,28 @@ function identityHandlers(
 function ItemColumns({
   item,
   closed,
+  subtask,
   onOpen,
   onOpenMenu,
 }: {
   item: WorkItem
   closed: boolean
+  /** `Subtask of <ref>` or `Subtask`, or null for no secondary text. */
+  subtask: string | null
   onOpen: (ref: string) => void
   onOpenMenu: OpenItemMenu
 }): React.JSX.Element {
   const handlers = identityHandlers(item, onOpen, onOpenMenu)
+  const title = (
+    <button
+      type="button"
+      className={`${ROW_IDENTITY_CLASS} ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
+      data-testid={testIdFor.kanbanItemTitle(item.ref)}
+      {...handlers}
+    >
+      {item.title}
+    </button>
+  )
   return (
     <>
       <button
@@ -148,14 +162,19 @@ function ItemColumns({
       >
         {item.ref}
       </button>
-      <button
-        type="button"
-        className={`${ROW_IDENTITY_CLASS} ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
-        data-testid={testIdFor.kanbanItemTitle(item.ref)}
-        {...handlers}
-      >
-        {item.title}
-      </button>
+      {subtask === null ? (
+        title
+      ) : (
+        <div className="flex min-w-0 items-baseline gap-2">
+          {title}
+          <span
+            className="shrink-0 text-[12px] whitespace-nowrap text-ink-muted"
+            data-testid={testIdFor.kanbanItemSubtask(item.ref)}
+          >
+            {subtask}
+          </span>
+        </div>
+      )}
     </>
   )
 }
@@ -278,6 +297,7 @@ export function ItemCopyMenu({
 function WorkItemSurface({
   item,
   closed,
+  subtask,
   resumeEnabled,
   resumeMenuOpen,
   onOpen,
@@ -289,6 +309,7 @@ function WorkItemSurface({
 }: {
   item: WorkItem
   closed: boolean
+  subtask: string | null
   resumeEnabled: boolean
   resumeMenuOpen: boolean
   onOpen: (ref: string) => void
@@ -304,7 +325,13 @@ function WorkItemSurface({
       style={{ minHeight: 40, gridTemplateColumns: LIST_ROW_COLUMNS }}
       data-testid={testIdFor.kanbanItem(item.ref)}
     >
-      <ItemColumns item={item} closed={closed} onOpen={onOpen} onOpenMenu={onOpenMenu} />
+      <ItemColumns
+        item={item}
+        closed={closed}
+        subtask={subtask}
+        onOpen={onOpen}
+        onOpenMenu={onOpenMenu}
+      />
       <PriorityCell item={item} />
       <ItemLaunchButtons
         item={item}
@@ -340,6 +367,11 @@ export interface KanbanListViewProps {
   onOpenResumeMenu?: OpenResumeMenu
   /** Ref of the item whose Resume menu is open. */
   resumeMenuRef?: string | null
+  /**
+   * Secondary subtask text of a row (NEKODE-212 rule 11). Present only for a
+   * source with subtasks.
+   */
+  subtaskText?: (item: WorkItem) => string | null
 }
 
 export function KanbanListView({
@@ -356,6 +388,7 @@ export function KanbanListView({
   onOpenStartMenu,
   onOpenResumeMenu,
   resumeMenuRef = null,
+  subtaskText,
 }: KanbanListViewProps): React.JSX.Element {
   return (
     <div className="flex min-w-0 flex-col gap-[14px]" data-testid={TEST_ID.kanbanList}>
@@ -407,6 +440,7 @@ export function KanbanListView({
                     key={item.ref}
                     item={item}
                     closed={isClosedGroup(column.group)}
+                    subtask={subtaskText?.(item) ?? null}
                     resumeEnabled={itemResumable(item)}
                     resumeMenuOpen={resumeMenuRef === item.ref}
                     onOpen={onOpen}

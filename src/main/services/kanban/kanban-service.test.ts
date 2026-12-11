@@ -779,3 +779,173 @@ describe('SSH projects and adapters that need the project directory (NEKODE-198)
     expect(invoke).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('subtasks (NEKODE-212)', () => {
+  const SUBTASK_ADAPTER: KanbanPluginSource = {
+    ...DEMO_EMPTY_SCHEMA_ADAPTER,
+    info: { ...DEMO_EMPTY_SCHEMA_ADAPTER.info, name: 'Plane (CE)', subtasks: true },
+  }
+  const BOUND = { 'project.kanbanAdapter:p1': 'demo' }
+  const child: WorkItem = { ...item, ref: 'DEMO-2', id: 'native-2', parentId: 'native-1' }
+
+  /** Answers each action from the map; any other action fails the test. */
+  function answer(results: Record<string, unknown>) {
+    return async (_adapter: unknown, request: AdapterRequest): Promise<unknown> => {
+      if (!(request.action in results)) throw new Error(`unexpected ${request.action}`)
+      return results[request.action]
+    }
+  }
+
+  it('forwards parentId on create and returns the normalized parent', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockImplementation(answer({ createItem: child }))
+    await expect(
+      service.createItem('p1', { title: 'Child', stateRef: 'todo', parentId: 'native-1' }),
+    ).resolves.toEqual(child)
+    const request = invoke.mock.calls[0]?.[1] as AdapterRequest
+    expect(request.params).toEqual({ title: 'Child', stateRef: 'todo', parentId: 'native-1' })
+  })
+
+  it('omits parentId from create params when the input has none', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockImplementation(answer({ createItem: item }))
+    await service.createItem('p1', { title: 'Plain' })
+    expect((invoke.mock.calls[0]?.[1] as AdapterRequest | undefined)?.params).toEqual({
+      title: 'Plain',
+    })
+  })
+
+  it('sets a parent after reading the item id, and clears one without that read', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockImplementation(
+      answer({ getItem: { ...item, ref: 'DEMO-2', id: 'native-2' }, updateItem: child }),
+    )
+    await expect(service.updateItem('p1', 'DEMO-2', { parentId: 'native-1' })).resolves.toEqual(
+      child,
+    )
+    const actions = invoke.mock.calls.map((call) => (call[1] as AdapterRequest).action)
+    expect(actions).toEqual(['getItem', 'updateItem'])
+    expect((invoke.mock.calls[1]?.[1] as AdapterRequest | undefined)?.params).toEqual({
+      ref: 'DEMO-2',
+      parentId: 'native-1',
+    })
+    invoke.mockClear()
+    invoke.mockImplementation(answer({ updateItem: { ...child, parentId: undefined } }))
+    const cleared = await service.updateItem('p1', 'DEMO-2', { parentId: null })
+    expect(cleared).not.toHaveProperty('parentId')
+    expect(invoke).toHaveBeenCalledTimes(1)
+    expect((invoke.mock.calls[0]?.[1] as AdapterRequest | undefined)?.params).toEqual({
+      ref: 'DEMO-2',
+      parentId: null,
+    })
+  })
+
+  it('rejects an own parent with validation before the update request', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockImplementation(answer({ getItem: item }))
+    await expect(
+      service.updateItem('p1', 'DEMO-1', { parentId: 'native-1' }),
+    ).rejects.toMatchObject({
+      code: 'validation',
+      message: 'A task cannot be its own parent.',
+      channel: 'kanban:updateItem',
+    })
+    const actions = invoke.mock.calls.map((call) => (call[1] as AdapterRequest).action)
+    expect(actions).toEqual(['getItem'])
+  })
+
+  it('reports a failed own-parent pre-read on the update channel with its code and message', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockRejectedValueOnce(
+      new AppError('not_found', 'Work item DEMO-9 not found.', 'kanban:getItem'),
+    )
+    await expect(
+      service.updateItem('p1', 'DEMO-9', { parentId: 'native-1' }),
+    ).rejects.toMatchObject({
+      code: 'not_found',
+      message: 'Work item DEMO-9 not found.',
+      channel: 'kanban:updateItem',
+    })
+    invoke.mockImplementation(answer({ getItem: { ...item, parentId: 7 } }))
+    await expect(
+      service.updateItem('p1', 'DEMO-1', { parentId: 'native-2' }),
+    ).rejects.toMatchObject({
+      code: 'protocol',
+      message: expect.stringContaining('"parentId" must be a non-empty string or null'),
+      channel: 'kanban:updateItem',
+    })
+    const actions = invoke.mock.calls.map((call) => (call[1] as AdapterRequest).action)
+    expect(actions).toEqual(['getItem', 'getItem'])
+  })
+
+  it('rejects parentId with unsupported before any request for a source without subtasks', async () => {
+    const { service, invoke } = makeService({
+      adapters: [
+        { ...DEMO_EMPTY_SCHEMA_ADAPTER, info: { ...SUBTASK_ADAPTER.info, subtasks: undefined } },
+      ],
+      store: BOUND,
+    })
+    const unsupported = (channel: string) => ({
+      code: 'unsupported',
+      message: 'The "Plane (CE)" task source does not support subtasks.',
+      channel,
+    })
+    await expect(
+      service.createItem('p1', { title: 'Child', parentId: 'native-1' }),
+    ).rejects.toMatchObject(unsupported('kanban:createItem'))
+    await expect(
+      service.updateItem('p1', 'DEMO-2', { parentId: 'native-1' }),
+    ).rejects.toMatchObject(unsupported('kanban:updateItem'))
+    await expect(service.updateItem('p1', 'DEMO-2', { parentId: null })).rejects.toMatchObject(
+      unsupported('kanban:updateItem'),
+    )
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('rejects parentId with unsupported for local-file before reading or writing the file', async () => {
+    // The project folder does not exist: a file read or write first would fail with another code.
+    const { service, invoke } = makeService({
+      store: { 'project.kanbanAdapter:p1': 'local-file' },
+      projectPath: '/nonexistent/nekode-212-project',
+    })
+    const unsupported = {
+      code: 'unsupported',
+      message: 'The "Local file" task source does not support subtasks.',
+    }
+    await expect(
+      service.createItem('p1', { title: 'Child', parentId: 'x' }, 1),
+    ).rejects.toMatchObject(unsupported)
+    await expect(service.updateItem('p1', 'LOCAL-1', { parentId: null }, 1)).rejects.toMatchObject(
+      unsupported,
+    )
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('drops parentId from a source without subtasks and keeps it from one with subtasks', async () => {
+    const plain = makeService({ adapters: [DEMO_EMPTY_SCHEMA_ADAPTER], store: BOUND })
+    plain.invoke.mockImplementation(
+      answer({ listStates: [state], listItems: [child], getItem: child }),
+    )
+    const [listed] = (await plain.service.listBoard('p1')).items
+    expect(listed).not.toHaveProperty('parentId')
+    expect(listed?.ref).toBe('DEMO-2')
+    expect(await plain.service.getItem('p1', 'DEMO-2')).not.toHaveProperty('parentId')
+    const capable = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    capable.invoke.mockImplementation(answer({ listStates: [state], listItems: [child] }))
+    expect((await capable.service.listBoard('p1')).items).toEqual([child])
+  })
+
+  it('a parentId of the wrong type from a source with subtasks is protocol', async () => {
+    const { service, invoke } = makeService({ adapters: [SUBTASK_ADAPTER], store: BOUND })
+    invoke.mockImplementation(
+      answer({ listStates: [state], listItems: [{ ...item, parentId: 5 }] }),
+    )
+    await expect(service.listBoard('p1')).rejects.toEqual(
+      new AppError(
+        'protocol',
+        'Kanban plugin "demo" (listItems): listItems[0]: "parentId" must be a non-empty string or null',
+        'kanban:listItems',
+      ),
+    )
+  })
+})

@@ -1149,3 +1149,73 @@ Renderer component tests for `KanbanItemReview` (form, note, blank title, lock, 
 ## New task dictation and Ctrl+Enter amendment (NEKODE-223)
 
 The New task form of Behaviour 14 gains a `Dictation` button, the F8 dictation shortcut, and Ctrl+Enter submission. The [dictation hotkey spec](../dictation-hotkey/spec.md) Behaviour 5-9 owns these rules; the rest of Behaviour 14 stays in force.
+
+## Subtasks amendment (NEKODE-212)
+
+User decision of 2026-12-10: the bundled Plane plugin supports parent and child work items in this task, so the feature works end to end on Plane without HARNESS-158. This section amends the normalized `WorkItem`, `kanban:createItem` and `kanban:updateItem`, the `kanban` manifest section of NEKODE-210 Behaviour 1, and the board, list, review and New task UI of Behaviour 14. Every other rule stays in force.
+
+### Goal and scope
+
+A user of a source that supports subtasks sees which task is a subtask of which, opens the parent or a child from the review, creates a subtask from its parent, and changes or clears a task's parent. Sources without subtask support, including `local-file`, look and behave as before.
+
+Out of scope: more than one level shown at a time (the review shows the direct parent and direct children only), drag and drop to change the parent, collapsing or nesting rows on the board or the list, Plane modules and epics (NEKODE-213), and the agent-harness CLI and adapter (HARNESS-158).
+
+### Capability
+
+1. The `kanban` manifest section accepts an optional `subtasks` boolean. Any other type gives the plugin status `Invalid` with the message `kanban.subtasks must be a boolean`. `KanbanAdapterInfo` gains `subtasks?: true`, present only when the manifest sets `subtasks: true`.
+2. `local-file` never declares `subtasks`. Its document format and `schemaVersion: 1` do not change.
+3. The bundled `plane` plugin sets `kanban.subtasks: true`.
+
+### Data
+
+4. `WorkItem` gains `parentId?: string`: the backend-native id of the parent item, present only when the item has a parent. A source without `subtasks` never yields it: main drops a `parentId` such an adapter returns.
+5. Normalization: from a source with `subtasks`, `parentId` absent or `null` means no parent, a non-empty string is the parent id, and any other value is a protocol violation (`"parentId" must be a non-empty string or null`).
+6. `kanban:createItem` accepts an optional `parentId` (non-empty string). `kanban:updateItem` accepts `parentId` as a non-empty string to set the parent or `null` to clear it; omitting it leaves the parent unchanged. `parentId` is a patchable field and counts as a change.
+7. Main sends `parentId` to the adapter in the `createItem` and `updateItem` params only when the input carries it. When the bound source does not declare `subtasks` (including `local-file`), a `parentId` in the input fails with `unsupported` and the message `The "<source name>" task source does not support subtasks.`, before any adapter request or file write. An update whose `parentId` equals the updated item's own id fails with `validation` and the message `A task cannot be its own parent.`. To find the item's own id, main reads the item with the adapter's `getItem` before such an update; an error of that read is reported on the `kanban:updateItem` channel with its code and message.
+8. Children are not a separate field: the renderer derives an item's children from the loaded board items whose `parentId` equals that item's `id`.
+
+### Plane plugin
+
+9. `listItems`, `getItem`, `createItem` and `updateItem` map Plane's `parent` field to `parentId` (absent when Plane returns no parent).
+10. `createItem` with `parentId` sends `parent` in the POST payload. `updateItem` with a string `parentId` sends `parent: <id>`; with `null` it sends `parent: null`. A Plane error, such as a parent from another project or a cycle Plane rejects, surfaces through the existing error mapping.
+
+### UI
+
+All controls in this section appear only when the bound source declares `subtasks`.
+
+11. Board card and list row: an item with a parent shows `Subtask of <parent ref>` in secondary text under or beside its title. When the parent is not among the loaded board items, the text reads `Subtask`. Rows and cards keep their order, grouping and filtering.
+12. Review, left column: under the title, an item with a parent shows `Parent:` and the parent's ref and title as a button that opens the parent's review. A parent missing from the loaded items shows `Parent: not on this board` without a button. Below the description, a `Subtasks` section lists the direct children by ref, title and status in board order, each a button that opens its review, followed by a `New subtask` button. With no children, the section shows only `New subtask`.
+13. Review, right column: a `Parent` select under Status. Its options are `None` and the loaded items except the item itself and its descendants, labelled `<ref> <title>` in board order. When the current parent is not among those options (it is not on the board, or cyclic data makes it a descendant), the select shows it as one extra disabled option, `Not on this board` or its `<ref> <title>`, so the current value never reads as `None` and cannot be chosen again. Changing it sends `updateItem` with `parentId` (`null` for `None`). It shares the single review write lock with Status, Priority and Edit, and follows the same success, failure and `local-file` revision rules.
+14. New task form: a `Parent` select with the same option labels, default `None`. When the selected parent leaves the loaded items while the form is open, the selection resets to `None`. `New subtask` opens the New task form with the reviewed item preselected as parent. Create sends `parentId` only when a parent is selected.
+15. Keyboard and screen reader: the parent and child buttons are focusable and named by ref and title; the selects have visible labels.
+
+### Errors and edge cases
+
+- An `unsupported` or `validation` error from rule 7, or an adapter error, shows in the place the write was started (review or New task form), as for Status.
+- A parent deleted or moved out of the board after load shows as rule 11 and 12 describe on the next `listBoard`.
+- When the renderer cannot read the source capabilities (`kanban:adaptersList` fails), boards still render without subtask UI and the shell notice shows the error, or `Failed to read task source capabilities.` without a message. Main logs each invalid, unavailable or legacy plugin notice once while it persists, and again after it disappears and returns.
+- A cycle that the option filter of rule 13 cannot see (for example a descendant outside the loaded items) is left to the backend; its error shows as above.
+
+### Compatibility
+
+- Adapters without `subtasks`, `local-file`, stored bindings and config keys work unchanged. No migration.
+- `KanbanAdapterInfo`, `WorkItem`, `KanbanCreateInput` and `KanbanUpdatePatch` change only by the optional fields above.
+- Start, Resume, the Start prompt, comments and `Teach agents` text do not change.
+
+### Acceptance criteria
+
+1. On Plane with the bundled plugin, an item with a parent shows `Subtask of <parent ref>` on the board and the list, and its review shows the parent and the parent's review lists it under `Subtasks`.
+2. `New subtask` creates an item whose parent is the reviewed item, and the new item appears in the parent's `Subtasks` after the write.
+3. Changing `Parent` in the review to another item or to `None` updates Plane and the board.
+4. The `Parent` select never offers the item itself or its loaded descendants.
+5. With `local-file` or a source without `subtasks`, no subtask text, section or control appears, and a `parentId` sent through IPC fails with `unsupported` without a write.
+6. An adapter with `subtasks` that returns a `parentId` of the wrong type gives `protocol`.
+
+### Required verification
+
+- Manifest parser: `kanban.subtasks` true, false, absent and of the wrong type.
+- Schemas: `parentId` in create (string only) and update (string or null, counts as a change).
+- `adapter-protocol` normalization of `parentId`, and `KanbanService`: params forwarding, dropping `parentId` from a source without `subtasks`, `unsupported` before any request for `local-file` and a source without `subtasks`, and the own-parent `validation`.
+- Plane plugin Python tests: `parent` mapping in both directions, `null` clears, without network.
+- Renderer logic and components: children and descendant derivation, card and row text, review parent and `Subtasks` section, `Parent` select options and write lock, New task `Parent` select and `New subtask` preset, and the hidden state without the capability.
+- Manual check against the maintainer's Plane instance in the running app (acceptance criteria 1-3), recorded in the task record.

@@ -153,6 +153,7 @@ function AppContent({
     projectColors,
     kanbanProjectIds,
     localFileProjectIds,
+    subtaskProjectIds,
     settledKanbanProjects,
     kanbanBindingsError,
   } = useProjectStore(
@@ -162,6 +163,7 @@ function AppContent({
       projectColors: state.projectColors,
       kanbanProjectIds: state.kanbanProjectIds,
       localFileProjectIds: state.localFileProjectIds,
+      subtaskProjectIds: state.subtaskProjectIds,
       settledKanbanProjects: state.settledKanbanProjects,
       kanbanBindingsError: state.kanbanBindingsError,
     })),
@@ -671,6 +673,7 @@ function AppContent({
               activeProjectId={activeKanbanProjectId}
               versions={kanban.kanbanVersions}
               localFileProjectIds={localFileProjectIds}
+              subtaskProjectIds={subtaskProjectIds}
               projectNames={Object.fromEntries(
                 projects.map((project) => [project.id, project.name]),
               )}

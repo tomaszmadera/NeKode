@@ -13,6 +13,8 @@ interface Props {
   versions: Readonly<Record<string, number>>
   /** Projects bound to the built-in `local-file` source. */
   localFileProjectIds?: ReadonlySet<string>
+  /** Projects whose bound source declares `subtasks` (NEKODE-212). */
+  subtaskProjectIds?: ReadonlySet<string>
   /** Display names for the empty board state, keyed by project id. */
   projectNames?: Readonly<Record<string, string>>
   /** `Use a local task list` for a bound project whose task file is missing. */
@@ -41,6 +43,7 @@ function KanbanSessionItem({
   version,
   projectName,
   active,
+  subtasks,
   onUseLocalTaskList,
   onConfigure,
   onConfigureHandoffs,
@@ -57,6 +60,7 @@ function KanbanSessionItem({
   version: number
   projectName?: string
   active: boolean
+  subtasks: boolean
   onUseLocalTaskList?: (projectId: string) => Promise<void>
   onConfigure: () => void
   onConfigureHandoffs?: (projectId: string) => void
@@ -129,6 +133,7 @@ function KanbanSessionItem({
         onToolbarControls={onToolbarControls === undefined ? undefined : handleControls}
         dictation={dictation}
         desktopDictation={desktopDictation}
+        subtasks={subtasks}
       />
     </div>
   )
@@ -141,6 +146,7 @@ export function KanbanSessions({
   activeProjectId,
   versions,
   localFileProjectIds,
+  subtaskProjectIds,
   projectNames,
   onUseLocalTaskList,
   onConfigure,
@@ -179,6 +185,7 @@ export function KanbanSessions({
           version={version}
           projectName={projectNames?.[id]}
           active={activeProjectId === id}
+          subtasks={subtaskProjectIds?.has(id) === true}
           onUseLocalTaskList={localFileProjectIds?.has(id) ? onUseLocalTaskList : undefined}
           onConfigure={onConfigure}
           onConfigureHandoffs={onConfigureHandoffs}

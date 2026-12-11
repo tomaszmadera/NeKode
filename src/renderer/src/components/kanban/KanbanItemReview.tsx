@@ -20,11 +20,14 @@ import {
   type OpenResumeMenu,
 } from './KanbanItemActions'
 import {
+  childItems,
   commentTimestamp,
   descriptionText,
   extraStatusNames,
+  itemLabel,
   PRIORITY_COLOR,
   PRIORITY_OPTIONS,
+  parentOptions,
   priorityFromSelect,
   prioritySelectValue,
   type ReviewTextDraft,
@@ -40,7 +43,10 @@ import {
 // states in adapter order; its label and value are the state name. Priority
 // lists Urgent, High, Medium, Low, and None. The selects, Edit, and Save stay
 // disabled while a review write is in flight. The review's own menu copies the
-// text selection.
+// text selection. For a source with subtasks (Subtasks amendment NEKODE-212,
+// rules 12-13) the left column adds the parent line under the title and a
+// `Subtasks` section with `New subtask`, and the right column a `Parent`
+// select under Status that shares the review write lock.
 
 /** Shown under the description field: the tracker may hold rich text. */
 export const PLAIN_TEXT_NOTE =
@@ -314,6 +320,156 @@ function ReviewComments({
   )
 }
 
+/** Subtask parts of the review; the board passes them only for a source with subtasks. */
+export interface ReviewSubtasks {
+  /** The loaded board items, in board order. */
+  items: readonly WorkItem[]
+  /** Shown parent id: the pending choice, else the item's parent; null for None. */
+  parentValue: string | null
+  parentError: string | null
+  onParentChange: (parentId: string | null) => void
+  /** Opens the review of a parent or child by its ref. */
+  onOpenItem: (ref: string) => void
+  onNewSubtask: () => void
+}
+
+const LINK_BUTTON_CLASS =
+  'min-w-0 truncate rounded-sm text-left text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+
+/** Rule 12: `Parent:` with the parent as a button, or `not on this board`. */
+function ReviewParentLine({
+  item,
+  subtasks,
+}: {
+  item: WorkItem
+  subtasks: ReviewSubtasks
+}): React.JSX.Element | null {
+  if (item.parentId === undefined) return null
+  const parent = subtasks.items.find((entry) => entry.id === item.parentId)
+  return (
+    <p
+      className="mt-1 flex min-w-0 items-baseline gap-1.5 text-ink-secondary"
+      data-testid={TEST_ID.kanbanReviewParentLine}
+    >
+      <span className="shrink-0">Parent:</span>
+      {parent === undefined ? (
+        <span>not on this board</span>
+      ) : (
+        <button
+          type="button"
+          className={LINK_BUTTON_CLASS}
+          data-testid={TEST_ID.kanbanReviewParentOpen}
+          onClick={() => {
+            subtasks.onOpenItem(parent.ref)
+          }}
+        >
+          {itemLabel(parent)}
+        </button>
+      )}
+    </p>
+  )
+}
+
+/** Rule 12: direct children by ref, title and status, then `New subtask`. */
+function ReviewSubtaskList({
+  item,
+  subtasks,
+}: {
+  item: WorkItem
+  subtasks: ReviewSubtasks
+}): React.JSX.Element {
+  const children = childItems(subtasks.items, item.id)
+  return (
+    <section aria-label="Subtasks" data-testid={TEST_ID.kanbanReviewSubtasks}>
+      <h4 className="mt-4 cursor-text font-semibold text-ink">Subtasks</h4>
+      {children.length > 0 ? (
+        <ul className="mt-1 flex flex-col gap-1">
+          {children.map((child) => (
+            <li key={child.id} className="flex min-w-0 items-baseline gap-2">
+              <button
+                type="button"
+                className={LINK_BUTTON_CLASS}
+                data-testid={testIdFor.kanbanReviewSubtask(child.ref)}
+                onClick={() => {
+                  subtasks.onOpenItem(child.ref)
+                }}
+              >
+                {itemLabel(child)}
+              </button>
+              <span className="shrink-0 text-[12px] text-ink-secondary">{child.stateName}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <button
+        type="button"
+        className={`${SECONDARY_BUTTON_CLASS} mt-2 border border-edge`}
+        data-testid={TEST_ID.kanbanReviewNewSubtask}
+        onClick={subtasks.onNewSubtask}
+      >
+        New subtask
+      </button>
+    </section>
+  )
+}
+
+/** Rule 13: `Parent` select under Status; `None` clears the parent. */
+function ReviewParentSelect({
+  item,
+  subtasks,
+  disabled,
+}: {
+  item: WorkItem
+  subtasks: ReviewSubtasks
+  disabled: boolean
+}): React.JSX.Element {
+  const options = parentOptions(subtasks.items, item)
+  const value = subtasks.parentValue
+  // A parent outside the options (not loaded, or excluded by inconsistent
+  // data) stays shown as the current value instead of reading as None, as a
+  // disabled option so it cannot be chosen again.
+  const outside = value !== null && !options.some((entry) => entry.id === value)
+  const outsideItem = outside ? subtasks.items.find((entry) => entry.id === value) : undefined
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewParent}>
+        Parent
+      </label>
+      <select
+        id={TEST_ID.kanbanReviewParent}
+        className={`h-control ${KANBAN_FIELD_CLASS} disabled:opacity-50`}
+        data-testid={TEST_ID.kanbanReviewParent}
+        value={value ?? ''}
+        disabled={disabled}
+        onChange={(event) => {
+          subtasks.onParentChange(event.target.value === '' ? null : event.target.value)
+        }}
+      >
+        <option value="">None</option>
+        {options.map((entry) => (
+          <option key={entry.id} value={entry.id}>
+            {itemLabel(entry)}
+          </option>
+        ))}
+        {outside ? (
+          <option value={value ?? ''} disabled>
+            {outsideItem === undefined ? 'Not on this board' : itemLabel(outsideItem)}
+          </option>
+        ) : null}
+      </select>
+      {subtasks.parentError !== null ? (
+        <p
+          role="alert"
+          className="text-[12.6px] text-error"
+          data-testid={TEST_ID.kanbanReviewParentError}
+        >
+          {subtasks.parentError}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 export interface KanbanItemReviewProps {
   item: WorkItem
   states: readonly KanbanState[]
@@ -345,6 +501,8 @@ export interface KanbanItemReviewProps {
   onCancelText: () => void
   /** Context menu on review text: the current selection and the pointer position. */
   onCopyText: (text: string, x: number, y: number) => void
+  /** Subtask parts; absent for a source without subtasks. */
+  subtasks?: ReviewSubtasks
 }
 
 export function KanbanItemReview({
@@ -373,6 +531,7 @@ export function KanbanItemReview({
   comments,
   commentsLoading,
   commentsError,
+  subtasks,
 }: KanbanItemReviewProps): React.JSX.Element {
   const ordered = statesInAdapterOrder(states)
   const extras = extraStatusNames(ordered, item.stateName, statusValue)
@@ -422,6 +581,7 @@ export function KanbanItemReview({
               >
                 {item.title}
               </h3>
+              {subtasks !== undefined ? <ReviewParentLine item={item} subtasks={subtasks} /> : null}
               <h4 className="mt-4 cursor-text font-semibold text-ink">Description</h4>
               <p
                 className="mt-1 cursor-text whitespace-pre-wrap break-words text-ink-secondary"
@@ -431,6 +591,7 @@ export function KanbanItemReview({
               </p>
             </>
           )}
+          {subtasks !== undefined ? <ReviewSubtaskList item={item} subtasks={subtasks} /> : null}
           <h4 className="mt-4 cursor-text font-semibold text-ink">Comments</h4>
           <ReviewComments comments={comments} loading={commentsLoading} error={commentsError} />
         </div>
@@ -516,6 +677,9 @@ export function KanbanItemReview({
               </p>
             ) : null}
           </div>
+          {subtasks !== undefined ? (
+            <ReviewParentSelect item={item} subtasks={subtasks} disabled={fieldsDisabled} />
+          ) : null}
         </div>
       </div>
     </article>

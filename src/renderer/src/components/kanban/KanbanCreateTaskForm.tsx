@@ -1,4 +1,4 @@
-import type { KanbanState } from '@shared/ipc-contract'
+import type { KanbanState, WorkItem } from '@shared/ipc-contract'
 import type React from 'react'
 import { useEffect, useRef } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
@@ -8,6 +8,7 @@ import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { KANBAN_FIELD_CLASS } from './KanbanItemActions'
 import {
+  itemLabel,
   type NewTaskDraft,
   PRIORITY_COLOR,
   PRIORITY_OPTIONS,
@@ -25,7 +26,8 @@ import {
 // Behaviour 14). The board owns the draft and the `kanban:createItem` call;
 // this form edits the draft, submits it (also on Ctrl+Enter), and cancels on
 // Escape unless busy. Dictation and the F8 shortcut follow spec
-// dictation-hotkey Behaviour 5-9.
+// dictation-hotkey Behaviour 5-9. For a source with subtasks a `Parent`
+// select (default `None`) sets the new item's parent (NEKODE-212 rule 14).
 
 export interface KanbanCreateTaskFormProps {
   states: readonly KanbanState[]
@@ -40,6 +42,8 @@ export interface KanbanCreateTaskFormProps {
   dictation?: UseDictationReturn
   /** OpenWhispr desktop shortcut control (desktop method). */
   desktopDictation?: DesktopDictationControl
+  /** `Parent` options in board order; absent for a source without subtasks. */
+  parentOptions?: readonly WorkItem[]
 }
 
 /** Ctrl+Enter alone: AltGr (Ctrl+Alt) and other chords never submit. */
@@ -59,6 +63,7 @@ export function KanbanCreateTaskForm({
   onCancel,
   dictation,
   desktopDictation,
+  parentOptions,
 }: KanbanCreateTaskFormProps): React.JSX.Element {
   const formRef = useRef<HTMLFormElement | null>(null)
   const titleRef = useRef<HTMLInputElement | null>(null)
@@ -174,6 +179,30 @@ export function KanbanCreateTaskForm({
           ))}
         </select>
       </div>
+      {parentOptions !== undefined ? (
+        <div className="flex flex-col gap-1">
+          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskParent}>
+            Parent
+          </label>
+          <select
+            id={TEST_ID.kanbanNewTaskParent}
+            className={`h-control ${KANBAN_FIELD_CLASS}`}
+            data-testid={TEST_ID.kanbanNewTaskParent}
+            value={draft.parentId ?? ''}
+            onChange={(event) => {
+              const parentId = event.target.value
+              onChange({ ...draft, parentId: parentId === '' ? undefined : parentId })
+            }}
+          >
+            <option value="">None</option>
+            {parentOptions.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {itemLabel(entry)}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-1">
         <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskTitle}>
           Title

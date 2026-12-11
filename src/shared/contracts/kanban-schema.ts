@@ -30,6 +30,8 @@ export const kanbanCreateInputSchema = z.object(
     /** State name or group alias; resolved by the adapter, never by main. */
     stateRef: nonBlankSchema.optional(),
     priority: z.enum(KANBAN_PRIORITIES, { error: `must be one of ${PRIORITY_LIST}` }).optional(),
+    /** Backend-native id of the parent item (NEKODE-212). */
+    parentId: nonEmptyIdSchema.optional(),
   },
   { error: 'must be an object' },
 )
@@ -48,6 +50,11 @@ const kanbanUpdatePatchShape = {
     .enum(KANBAN_PRIORITIES, { error: `must be one of ${PRIORITY_LIST} or null` })
     .nullable()
     .optional(),
+  /**
+   * Parent item id, or null to clear the parent (NEKODE-212). Omit the field
+   * to leave the parent unchanged.
+   */
+  parentId: nonEmptyIdSchema.nullable().optional(),
 }
 
 const PATCHABLE_FIELDS = Object.keys(kanbanUpdatePatchShape)

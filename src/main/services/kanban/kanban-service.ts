@@ -523,7 +523,9 @@ export class KanbanService {
     // Both requests go to the plugin at the same time (NEKODE-210 Behaviour 6).
     const [states, items] = await Promise.all([
       this.invoke(projectId, 'listStates', undefined, {}, normalizeStates),
-      this.invoke(projectId, 'listItems', undefined, {}, normalizeItems),
+      this.invoke(projectId, 'listItems', undefined, {}, (data, adapter) =>
+        normalizeItems(data, adapter.info.subtasks === true),
+      ),
     ])
     return { states, items }
   }
@@ -534,6 +536,7 @@ export class KanbanService {
     input: KanbanCreateInput,
     revision?: number,
   ): Promise<KanbanItemWriteResult> {
+    if (input.parentId !== undefined) this.assertSubtasks(projectId, CHANNEL.createItem)
     if (this.boundToLocalFile(projectId)) {
       return await this.#localFile.createItem(projectId, input, revision, CHANNEL.createItem)
     }
@@ -546,8 +549,9 @@ export class KanbanService {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.stateRef !== undefined ? { stateRef: input.stateRef } : {}),
         ...(input.priority !== undefined ? { priority: input.priority } : {}),
+        ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
       },
-      (data) => normalizeItem(data, 'createItem data'),
+      (data, adapter) => normalizeItem(data, 'createItem data', adapter.info.subtasks === true),
     )
   }
 
@@ -577,6 +581,9 @@ export class KanbanService {
     if (patch.priority !== undefined) {
       patchRecord.priority = patch.priority
     }
+    if (patch.parentId !== undefined) {
+      patchRecord.parentId = patch.parentId
+    }
     if (Object.keys(patchRecord).length === 0) {
       throw new AppError(
         'validation',
@@ -584,11 +591,38 @@ export class KanbanService {
         CHANNEL.updateItem,
       )
     }
+    if (patch.parentId !== undefined) this.assertSubtasks(projectId, CHANNEL.updateItem)
     if (this.boundToLocalFile(projectId)) {
       return await this.#localFile.updateItem(projectId, ref, patch, revision, CHANNEL.updateItem)
     }
-    return await this.invoke(projectId, 'updateItem', undefined, { ref, ...patchRecord }, (data) =>
-      normalizeItem(data, 'updateItem data'),
+    if (typeof patch.parentId === 'string') {
+      // Main knows the item by ref only; its id comes from the live item. A
+      // failed read is this update's failure (rule 7): same code and message
+      // on the update channel.
+      let target: WorkItem
+      try {
+        target = await this.getItem(projectId, ref)
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error
+        throw new AppError(
+          error.code,
+          error.message,
+          CHANNEL.updateItem,
+          error.kind,
+          error.detail,
+          error.data,
+        )
+      }
+      if (target.id === patch.parentId) {
+        throw new AppError('validation', 'A task cannot be its own parent.', CHANNEL.updateItem)
+      }
+    }
+    return await this.invoke(
+      projectId,
+      'updateItem',
+      undefined,
+      { ref, ...patchRecord },
+      (data, adapter) => normalizeItem(data, 'updateItem data', adapter.info.subtasks === true),
     )
   }
 
@@ -606,8 +640,8 @@ export class KanbanService {
       // adapter spec's); for the local file that is the document on disk.
       return await this.#localFile.getItem(projectId, ref, CHANNEL.getItem)
     }
-    return await this.invoke(projectId, 'getItem', undefined, { ref }, (data) =>
-      normalizeItem(data, 'getItem data'),
+    return await this.invoke(projectId, 'getItem', undefined, { ref }, (data, adapter) =>
+      normalizeItem(data, 'getItem data', adapter.info.subtasks === true),
     )
   }
 
@@ -656,6 +690,24 @@ export class KanbanService {
     return this.#sources.find(adapterId)?.info.configSchema ?? []
   }
 
+  /**
+   * A `parentId` in a write needs a bound source that declares `subtasks`
+   * (NEKODE-212 rule 7). Checked before any adapter request or file write.
+   */
+  private assertSubtasks(projectId: string, channel: string): void {
+    let sourceName = LOCAL_FILE_ADAPTER_NAME
+    if (!this.boundToLocalFile(projectId)) {
+      const adapter = this.boundAdapter(projectId, channel)
+      if (adapter.info.subtasks === true) return
+      sourceName = adapter.info.name
+    }
+    throw new AppError(
+      'unsupported',
+      `The "${sourceName}" task source does not support subtasks.`,
+      channel,
+    )
+  }
+
   private boundAdapter(projectId: string, channel: string): KanbanPluginSource {
     const adapterId = this.#state.get(projectKanbanAdapterKey(projectId))
     if (adapterId === null || adapterId.trim().length === 0) {
@@ -698,7 +750,7 @@ export class KanbanService {
     action: KanbanAction,
     valuesOverride: Record<string, string> | undefined,
     params: Record<string, unknown>,
-    normalize: (data: unknown) => T,
+    normalize: (data: unknown, adapter: KanbanPluginSource) => T,
   ): Promise<T> {
     const channel = `kanban:${action}`
     const project = this.assertProject(projectId)
@@ -722,7 +774,7 @@ export class KanbanService {
       params,
     })
     try {
-      return normalize(data)
+      return normalize(data, adapter)
     } catch (error) {
       throw normalizationError(adapter.info.id, action, error)
     }

@@ -75,8 +75,25 @@ export function normalizeStates(data: unknown): KanbanState[] {
   })
 }
 
-/** Parses and validates one item entry of a listItems/getItem/create/update payload. */
-export function normalizeItem(entry: unknown, what: string): WorkItem {
+/**
+ * `parentId` of an item from a source with `subtasks` (NEKODE-212 rule 5):
+ * absent or null is no parent, a non-empty string is the parent id.
+ */
+function optionalParentId(record: Record<string, unknown>, what: string): string | undefined {
+  const value = record.parentId
+  if (value === null || value === undefined) return undefined
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new KanbanProtocolError(`${what}: "parentId" must be a non-empty string or null`)
+  }
+  return value
+}
+
+/**
+ * Parses and validates one item entry of a listItems/getItem/create/update
+ * payload. `subtasks` is the source's capability: without it a returned
+ * `parentId` is dropped (NEKODE-212 rule 4).
+ */
+export function normalizeItem(entry: unknown, what: string, subtasks = false): WorkItem {
   if (!isRecord(entry)) {
     throw new KanbanProtocolError(`${what} must be an object`)
   }
@@ -106,6 +123,7 @@ export function normalizeItem(entry: unknown, what: string): WorkItem {
   if (description !== null && description !== undefined && typeof description !== 'string') {
     throw new KanbanProtocolError(`${what}: "description" must be a string or null`)
   }
+  const parentId = subtasks ? optionalParentId(entry, what) : undefined
   return {
     ref: requireString(entry, 'ref', what),
     id: requireString(entry, 'id', what),
@@ -118,15 +136,16 @@ export function normalizeItem(entry: unknown, what: string): WorkItem {
     assignee: optional('assignee'),
     url: optional('url'),
     updatedAt: optional('updatedAt'),
+    ...(parentId === undefined ? {} : { parentId }),
   }
 }
 
 /** Parses and validates the listItems payload (an array of items). */
-export function normalizeItems(data: unknown): WorkItem[] {
+export function normalizeItems(data: unknown, subtasks = false): WorkItem[] {
   if (!Array.isArray(data)) {
     throw new KanbanProtocolError('listItems data must be an array')
   }
-  return data.map((entry, index) => normalizeItem(entry, `listItems[${index}]`))
+  return data.map((entry, index) => normalizeItem(entry, `listItems[${index}]`, subtasks))
 }
 
 /** Parses and validates the listComments payload (an array of KanbanComment objects). */

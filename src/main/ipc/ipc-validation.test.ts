@@ -1486,6 +1486,37 @@ describe('ipc payload validation', () => {
     expect(services.kanban.createItem).not.toHaveBeenCalled()
   })
 
+  // NEKODE-212 rule 6: create takes a parent id; update sets it or clears it with null.
+  it('accepts parentId on kanban:createItem and kanban:updateItem by their rules', () => {
+    const services = fakeServices()
+    const channels = new Map<string, ReturnType<typeof buildValidatedChannels>[number]>()
+    for (const entry of buildValidatedChannels(services)) {
+      channels.set(entry.channel, entry)
+    }
+    const createItem = channels.get('kanban:createItem')
+    const updateItem = channels.get('kanban:updateItem')
+    createItem?.invoke(createItem.parse(['p1', { title: 'Child', parentId: 'parent-1' }]))
+    expect(services.kanban.createItem).toHaveBeenCalledWith('p1', {
+      title: 'Child',
+      parentId: 'parent-1',
+    })
+    for (const parentId of [null, '', '  ', 5])
+      expect(() => createItem?.parse(['p1', { title: 'Child', parentId }])).toThrow(ValidationError)
+    // A parentId alone is a change.
+    updateItem?.invoke(updateItem.parse(['p1', 'DEMO-2', { parentId: 'parent-1' }]))
+    updateItem?.invoke(updateItem.parse(['p1', 'DEMO-2', { parentId: null }]))
+    expect(services.kanban.updateItem).toHaveBeenNthCalledWith(1, 'p1', 'DEMO-2', {
+      parentId: 'parent-1',
+    })
+    expect(services.kanban.updateItem).toHaveBeenNthCalledWith(2, 'p1', 'DEMO-2', {
+      parentId: null,
+    })
+    for (const parentId of ['', 5, {}])
+      expect(() => updateItem?.parse(['p1', 'DEMO-2', { parentId }])).toThrow(ValidationError)
+    expect(services.kanban.createItem).toHaveBeenCalledTimes(1)
+    expect(services.kanban.updateItem).toHaveBeenCalledTimes(2)
+  })
+
   it('validates kanban:getItem and kanban:launchTask before the service', () => {
     const services = fakeServices()
     const channels = new Map<string, ReturnType<typeof buildValidatedChannels>[number]>()

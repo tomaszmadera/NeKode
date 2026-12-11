@@ -342,7 +342,7 @@ describe('kanban manifest section (NEKODE-210)', () => {
     throw new Error('manifest was accepted')
   }
 
-  it('parses every field type, agentSkill and requiresProjectDirectory', () => {
+  it('parses every field type, agentSkill, requiresProjectDirectory and subtasks', () => {
     expect(
       parseSection({
         configSchema: [
@@ -353,6 +353,7 @@ describe('kanban manifest section (NEKODE-210)', () => {
         ],
         agentSkill: 'skills/SKILL.md',
         requiresProjectDirectory: true,
+        subtasks: true,
       }),
     ).toEqual({
       configSchema: [
@@ -376,12 +377,14 @@ describe('kanban manifest section (NEKODE-210)', () => {
       ],
       agentSkill: 'skills/SKILL.md',
       requiresProjectDirectory: true,
+      subtasks: true,
     })
   })
 
-  it('defaults configSchema to empty and keeps requiresProjectDirectory false absent', () => {
+  it('defaults configSchema to empty and keeps requiresProjectDirectory and subtasks false absent', () => {
     expect(parseSection({})).toEqual({ configSchema: [] })
     expect(parseSection({ requiresProjectDirectory: false })).toEqual({ configSchema: [] })
+    expect(parseSection({ subtasks: false })).toEqual({ configSchema: [] })
     const without = parsePluginManifest(JSON.stringify(domain(undefined)))
     expect(without.kanban).toBeUndefined()
   })
@@ -429,6 +432,8 @@ describe('kanban manifest section (NEKODE-210)', () => {
     [{ agentSkill: 'a\\b.md' }, 'kanban.agentSkill must be a relative path'],
     [{ agentSkill: '' }, 'kanban.agentSkill must be a relative path'],
     [{ requiresProjectDirectory: 'yes' }, 'kanban.requiresProjectDirectory must be a boolean'],
+    [{ subtasks: 'yes' }, 'kanban.subtasks must be a boolean'],
+    [{ subtasks: 1 }, 'kanban.subtasks must be a boolean'],
   ])('rejects %j naming the field', (kanban, message) => {
     expect(sectionReason(kanban)).toContain(message)
   })

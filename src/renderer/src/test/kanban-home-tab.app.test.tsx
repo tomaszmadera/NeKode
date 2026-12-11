@@ -766,3 +766,58 @@ describe('local task list (project-home spec Behaviour 7, AC5, AC7, Edge cases)'
     expect(app.kanban.bindLocalFile).not.toHaveBeenCalled()
   })
 })
+
+// Subtasks amendment (NEKODE-212): the shell reads which bound sources declare
+// `subtasks` and only their boards show subtask text.
+describe('subtask capability of the bound source (NEKODE-212)', () => {
+  let app: AppApi
+
+  beforeEach(() => {
+    app = createAppApiStub()
+    resetMockTerminals()
+    resetMockFitAddons()
+  })
+  afterEach(() => {
+    cleanup()
+  })
+
+  const subtaskFixture: KanbanBoard = {
+    ...fixture,
+    items: [fixture.items[0], { ...fixture.items[1], parentId: fixture.items[0].id }],
+  }
+
+  it.each([
+    [true, 'Subtask of NK-1'],
+    [false, null],
+  ])('a bound source with subtasks %s shows the row text %s', async (subtasks, text) => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(subtaskFixture)
+    vi.mocked(app.kanban.adaptersList).mockResolvedValue([
+      { id: 'plane', name: 'Plane', configSchema: [], ...(subtasks ? { subtasks: true } : {}) },
+    ])
+    mockBindings(app, ['p1'])
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    if (text === null) {
+      expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-2'))).toBeNull()
+    } else {
+      expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-2'))).textContent).toBe(
+        text,
+      )
+    }
+  })
+
+  it('keeps the boards without subtask UI and shows a notice when the capability read fails', async () => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(subtaskFixture)
+    vi.mocked(app.kanban.adaptersList).mockRejectedValue(new Error('plugin host down'))
+    mockBindings(app, ['p1'])
+    render(<App app={app} />)
+    expect(await screen.findByText('Failed to read task source capabilities.')).toBeTruthy()
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    expect(screen.queryByTestId(TEST_ID.projectHomeError)).toBeNull()
+    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-2'))).toBeNull()
+  })
+})

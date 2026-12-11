@@ -625,7 +625,7 @@ def map_issue(
         first = str(assignees[0])
         assignee = member_map(cfg).get(first, first) or None
 
-    return {
+    mapped: dict[str, Any] = {
         "ref": ref,
         "id": str(issue.get("id") or ""),
         "title": str(issue.get("name") or ""),
@@ -638,6 +638,20 @@ def map_issue(
         "url": issue_url(cfg, project_id, issue.get("id")),
         "updatedAt": normalize_updated_at(issue.get("updated_at")),
     }
+    parent = parent_id_of(issue)
+    if parent is not None:
+        mapped["parentId"] = parent
+    return mapped
+
+
+def parent_id_of(issue: dict[str, Any]) -> str | None:
+    """Plane `parent`: a work item id, or an expanded object with an `id`; None when absent."""
+    parent = issue.get("parent")
+    if isinstance(parent, dict):
+        parent = parent.get("id")
+    if parent is None or parent == "":
+        return None
+    return str(parent)
 
 
 def map_single_issue(cfg: dict[str, Any], issue: Any, project_id: str) -> dict[str, Any]:
@@ -760,6 +774,8 @@ def action_create_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str,
         payload["state"] = resolve_state_ref(cfg, cfg["project"], str(params["stateRef"]))
     if params.get("priority") is not None:
         payload["priority"] = to_plane_priority(params["priority"])
+    if params.get("parentId") is not None:
+        payload["parent"] = str(params["parentId"])
 
     path = f"/workspaces/{cfg['workspace']}/projects/{cfg['project']}/work-items/"
     _, data = api_request(cfg, "POST", path, payload=payload)
@@ -784,6 +800,10 @@ def action_update_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str,
     # params.get cannot tell those apart, so the key itself is the signal.
     if "priority" in params:
         payload["priority"] = to_plane_priority(params.get("priority"))
+    # Same rule for the parent: a present null clears it.
+    if "parentId" in params:
+        parent = params.get("parentId")
+        payload["parent"] = None if parent is None else str(parent)
     if not payload:
         raise AdapterError("config", "updateItem requires at least one field to change")
 

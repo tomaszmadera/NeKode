@@ -8,9 +8,12 @@ import type { KanbanBoard as KanbanBoardData, WorkItem } from '@shared/ipc-contr
 import { describe, expect, it } from 'vitest'
 import { kanbanWorkItem } from '../../test/kanban-fixtures'
 import {
+  childItems,
   DEFAULT_KANBAN_SORT,
+  descendantIds,
   descriptionText,
   PRIORITY_OPTIONS,
+  parentOptions,
   parseCollapsedStateIds,
   parseKanbanSort,
   priorityFromSelect,
@@ -19,6 +22,7 @@ import {
   reconcileBoardResponse,
   reviewTextPatch,
   sortWorkItems,
+  subtaskText,
   upsertWorkItem,
   workItemsMatch,
   writeFailureMessage,
@@ -400,5 +404,57 @@ describe('reviewTextPatch (NEKODE-196)', () => {
     ).toEqual({
       description: 'Added',
     })
+  })
+})
+
+// Subtasks amendment (NEKODE-212) rules 8, 11, 13: children come from the
+// loaded items, the row text names the parent ref, and the Parent options
+// leave out the item and its loaded descendants.
+describe('kanban board logic - subtasks', () => {
+  const sub = (ref: string, parentRef?: string): WorkItem => ({
+    ...item(ref, `Title ${ref}`, 's1'),
+    ...(parentRef === undefined ? {} : { parentId: `id-${parentRef}` }),
+  })
+  // A-1 has children A-2 and A-4 (board order); A-3 is a child of A-2.
+  const items = [sub('A-1'), sub('A-2', 'A-1'), sub('A-3', 'A-2'), sub('A-4', 'A-1'), sub('B-1')]
+
+  it('derives direct children in board order and every loaded descendant', () => {
+    expect(childItems(items, 'id-A-1').map((entry) => entry.ref)).toEqual(['A-2', 'A-4'])
+    expect(childItems(items, 'id-B-1')).toEqual([])
+    expect([...descendantIds(items, 'id-A-1')].sort()).toEqual(['id-A-2', 'id-A-3', 'id-A-4'])
+  })
+
+  it('ends the descendant walk on a cycle in the data', () => {
+    const cycle = [sub('C-1', 'C-2'), sub('C-2', 'C-1')]
+    expect([...descendantIds(cycle, 'id-C-1')]).toEqual(['id-C-2'])
+  })
+
+  it('offers every loaded item except the item itself and its descendants', () => {
+    expect(parentOptions(items, items[1] ?? null).map((entry) => entry.ref)).toEqual([
+      'A-1',
+      'A-4',
+      'B-1',
+    ])
+    expect(parentOptions(items, null).map((entry) => entry.ref)).toEqual([
+      'A-1',
+      'A-2',
+      'A-3',
+      'A-4',
+      'B-1',
+    ])
+  })
+
+  it('names the loaded parent ref, falls back to Subtask, and is null without a parent', () => {
+    expect(subtaskText(items, sub('A-2', 'A-1'))).toBe('Subtask of A-1')
+    expect(subtaskText(items, sub('X-1', 'GONE-1'))).toBe('Subtask')
+    expect(subtaskText(items, sub('B-1'))).toBeNull()
+  })
+
+  it('treats a cleared parent as a change so the board replaces the stored item', () => {
+    const withParent = sub('A-2', 'A-1')
+    const cleared = sub('A-2')
+    expect(workItemsMatch(withParent, cleared)).toBe(false)
+    expect(workItemsMatch(cleared, withParent)).toBe(false)
+    expect(upsertWorkItem([withParent], cleared)).toEqual([cleared])
   })
 })
