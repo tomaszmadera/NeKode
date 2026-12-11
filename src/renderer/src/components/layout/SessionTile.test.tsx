@@ -1,6 +1,6 @@
 import type { ChatInfo } from '@shared/ipc-contract'
 import { projectEnvironment } from '@shared/project-environment'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { testIdFor } from '../../lib/test-ids'
@@ -250,5 +250,61 @@ describe('SessionTile shell, agent, and environment labels', () => {
     const row = screen.getByTestId(testIdFor.chatRow('c-agy'))
     expect(row.querySelector('.nk-agent-badge')?.textContent).toBe('agy')
     expect(row.getAttribute('aria-label')).toContain('AntiGravity')
+  })
+})
+
+// Behaviour 8 focus rule on the tile side (spec session-titles): after an
+// Enter save, focus returns to the tile only while it is on nothing or inside
+// the tile. The saving field is disabled, so a browser drops its focus to
+// nothing (a blur without relatedTarget, which sets no focus-left flag); a
+// later move to another element must survive the end of the save.
+describe('SessionTile rename focus', () => {
+  function renaming(
+    busy: boolean,
+    onSubmit = vi.fn(),
+  ): Partial<React.ComponentProps<typeof SessionTile>> {
+    return {
+      rename: { initialValue: 'Build', error: null, busy, onSubmit, onCancel: vi.fn() },
+    }
+  }
+
+  function saveWithEnterThenDropFocus(rerender: (ui: React.ReactElement) => void): void {
+    const onSubmit = vi.fn()
+    rerender(tile(undefined, renaming(false, onSubmit)))
+    const input = screen.getByTestId(testIdFor.chatRenameInput(chat.id)) as HTMLInputElement
+    expect(document.activeElement).toBe(input)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onSubmit).toHaveBeenCalledWith('Build')
+    rerender(tile(undefined, renaming(true, onSubmit)))
+    expect(input.disabled).toBe(true)
+    // jsdom keeps focus on a disabled field and ignores blur() on it. Focus
+    // moves to a temporary element inside the editor (a blur that sets no
+    // focus-left flag, like the browser's drop) and then to nothing.
+    const temporary = document.createElement('button')
+    input.parentElement?.appendChild(temporary)
+    act(() => temporary.focus())
+    temporary.remove()
+    expect(document.activeElement).toBe(document.body)
+  }
+
+  it('keeps focus where the user moved it while an Enter save was in flight', () => {
+    const { rerender } = render(tile(undefined))
+    const outside = document.createElement('button')
+    document.body.appendChild(outside)
+    try {
+      saveWithEnterThenDropFocus(rerender)
+      act(() => outside.focus())
+      rerender(tile(undefined))
+      expect(document.activeElement).toBe(outside)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it('returns focus to the tile after an Enter save when focus stayed on nothing', () => {
+    const { rerender } = render(tile(undefined))
+    saveWithEnterThenDropFocus(rerender)
+    rerender(tile(undefined))
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.chatRow(chat.id)))
   })
 })
