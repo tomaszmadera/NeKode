@@ -31,6 +31,7 @@ import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_STORAGE_KEY } from './lib/theme'
 import { createAppApiStub as appApiStub } from './test/app-api-stub'
 import { resetMockFitAddons } from './test/fit-addon-mock'
 import { openProjectHome } from './test/open-project-home'
+import { emitShellPrompt } from './test/shell-prompt'
 import { mockTerminalInstances, resetMockTerminals } from './test/xterm-mock'
 
 // xterm.js needs a real canvas; mock it at the module boundary so App renders
@@ -1838,6 +1839,9 @@ describe('action row and settings', () => {
     await act(async () => {
       finishSpawn?.('t2')
     })
+    // The session exists, but the shell has not drawn its prompt yet.
+    expect(vi.mocked(app.terminals.write).mock.calls.filter(([id]) => id === 't2')).toHaveLength(0)
+    await emitShellPrompt(app, 't2')
     await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('t2', 'pnpm dev'))
     expect(app.terminals.write).toHaveBeenCalledWith('t2', '\r')
     expect(vi.mocked(app.terminals.write).mock.calls.filter(([id]) => id === 't2')).toHaveLength(2)
@@ -1875,6 +1879,7 @@ describe('action row and settings', () => {
     })
     await renderSelectedChat()
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    await emitShellPrompt(app, 't2')
     expect((await screen.findByTestId(TEST_ID.actionNotice)).textContent).toContain(
       'Session ended.',
     )
@@ -2031,6 +2036,8 @@ describe('action row and settings', () => {
     await act(async () => {
       finishSpawn?.('bottom:p1:tab-1')
     })
+    expect(vi.mocked(app.terminals.write).mock.calls).toHaveLength(0)
+    await emitShellPrompt(app, 'bottom:p1:tab-1')
     // Exact bytes: the command, then CR 0x0D as its own write (split-write
     // submission), each exactly once.
     await waitFor(() =>
@@ -2074,6 +2081,7 @@ describe('action row and settings', () => {
       }
     })
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    await emitShellPrompt(app, 'bottom:p1:tab-1')
     expect((await screen.findByTestId(TEST_ID.actionNotice)).textContent).toContain(
       'Session ended.',
     )
@@ -2186,6 +2194,8 @@ describe('action row and settings', () => {
     await act(async () => {
       finishSpawn?.('bottom:p1:modal-1')
     })
+    expect(vi.mocked(app.terminals.write).mock.calls).toEqual([])
+    await emitShellPrompt(app, 'bottom:p1:modal-1')
     await waitFor(() =>
       expect(vi.mocked(app.terminals.write).mock.calls).toEqual([
         ['bottom:p1:modal-1', 'pnpm check'],
@@ -2324,6 +2334,7 @@ describe('action row and settings', () => {
       })
       fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
       const firstDialog = await screen.findByRole('dialog', { name: 'Inspect' })
+      await emitShellPrompt(app, 'bottom:p1:modal-w1')
       expect((await within(firstDialog).findByRole('alert')).textContent).toBe(
         'First write failed.',
       )
@@ -2345,6 +2356,7 @@ describe('action row and settings', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
     const secondDialog = await screen.findByRole('dialog', { name: 'Inspect' })
+    await emitShellPrompt(app, 'bottom:p1:modal-w2')
     expect((await within(secondDialog).findByRole('alert')).textContent).toBe(
       'Second write failed.',
     )
@@ -2478,6 +2490,7 @@ describe('action row and settings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
     const dialog = (await screen.findByRole('dialog', { name: 'Inspect' })) as HTMLDialogElement
+    await emitShellPrompt(app, 'bottom:p1:modal-strict')
     await waitFor(() =>
       expect(
         vi.mocked(app.terminals.write).mock.calls.filter(([id]) => id === 'bottom:p1:modal-strict'),

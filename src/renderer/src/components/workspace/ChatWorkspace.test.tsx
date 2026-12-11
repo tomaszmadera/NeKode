@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
 import { playAttentionChime } from '../../lib/chime'
+import { DRAFT_STARTUP_FALLBACK_MS } from '../../lib/draft-paste-readiness'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { createDictationApiStub } from '../../test/dictation-api-stub'
@@ -925,6 +926,9 @@ describe('ChatWorkspace recent terminal output', () => {
     })
     act(() => vi.advanceTimersByTime(250))
     expect(publish).toHaveBeenCalledTimes(4)
+    // The reopened view's shell never drew a prompt: its startup gate falls
+    // back (NEKODE-220) and leaves no timer behind.
+    act(() => vi.advanceTimersByTime(DRAFT_STARTUP_FALLBACK_MS))
     expect(vi.getTimerCount()).toBe(0)
   })
 })

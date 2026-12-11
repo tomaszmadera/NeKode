@@ -125,7 +125,17 @@ interface ChatTerminalProps {
   onAttention?: (signal: { message: string | null }) => void
   /** Delivered input to THIS chat's PTY (attention spec Behaviour 6 / AC6). */
   onInputDelivered?: () => void
+  /** The PTY session exists (`terminals:create` resolved); the shell may still be starting. */
   onReady?: () => void
+  /**
+   * The shell inside the PTY can take a command (NEKODE-220): the session exists
+   * and the startup readiness gate (`draft-paste-readiness.ts`: bracketed paste
+   * enabled, visible output plus a settle window, or the fallback timeout) has
+   * passed. Fires at most once per mount. Hosts deliver queued commands here, not
+   * in `onReady`: input written before the shell's line editor starts is echoed
+   * by the TTY before the prompt and drawn again after it.
+   */
+  onShellReady?: () => void
   /**
    * Terminal title (spec session-titles Behaviour 3-5): OSC 0/2 titles,
    * cleaned, reported only when the cleaned value changes; an empty string
@@ -187,6 +197,7 @@ export function ChatTerminal({
   onAttention,
   onInputDelivered,
   onReady,
+  onShellReady,
   onTitleChange,
   registerActivity,
   injected = null,
@@ -251,6 +262,7 @@ export function ChatTerminal({
   const onAttentionRef = useRef(onAttention)
   const onInputDeliveredRef = useRef(onInputDelivered)
   const onReadyRef = useRef(onReady)
+  const onShellReadyRef = useRef(onShellReady)
   const onTitleChangeRef = useRef(onTitleChange)
   const registerActivityRef = useRef(registerActivity)
   const terminalCtrlVPasteRef = useRef(terminalCtrlVPaste)
@@ -273,6 +285,7 @@ export function ChatTerminal({
   onAttentionRef.current = onAttention
   onInputDeliveredRef.current = onInputDelivered
   onReadyRef.current = onReady
+  onShellReadyRef.current = onShellReady
   onTitleChangeRef.current = onTitleChange
   registerActivityRef.current = registerActivity
   terminalCtrlVPasteRef.current = terminalCtrlVPaste
@@ -337,9 +350,23 @@ export function ChatTerminal({
     }
 
     setStartupReady(false)
+    // Shell readiness (onShellReady) needs both the created session and the
+    // startup gate; whichever arrives second delivers it, once.
+    let sessionCreated = false
+    let shellStarted = false
+    let shellReadyDelivered = false
+    const deliverShellReady = (): void => {
+      if (!sessionCreated || !shellStarted || shellReadyDelivered) return
+      shellReadyDelivered = true
+      onShellReadyRef.current?.()
+    }
     const startupReadiness = suppressSpawnRef.current
       ? null
-      : createDraftPasteReadiness(() => setStartupReady(true))
+      : createDraftPasteReadiness(() => {
+          setStartupReady(true)
+          shellStarted = true
+          deliverShellReady()
+        })
     startupReadinessRef.current = startupReadiness
     const writeToTerminal = (data: string): void => {
       startupReadiness?.onChunkWritten(data)
@@ -765,6 +792,10 @@ export function ChatTerminal({
           if (disposed) return
           fitAndResize()
           onReadyRef.current?.()
+          sessionCreated = true
+          // A shell-ready consumer is waiting: arm the settle/fallback timers.
+          if (onShellReadyRef.current) startupReadiness?.arm()
+          deliverShellReady()
         })
         .catch((error: unknown) => {
           if (disposed) return

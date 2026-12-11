@@ -27,7 +27,7 @@ interface BottomPanelProps {
   onExit: (tabId: string) => void
   onSpawnError: (tabId: string, message: string) => void
   onRetry: (tabId: string) => void
-  /** Bottom-terminal delivery: the tab's terminal view is subscribed and ready. */
+  /** Bottom-terminal delivery: the tab's session exists and its shell can take input. */
   onSessionReady: (tabId: string) => void
   onResizeStart: (event: React.PointerEvent<HTMLElement>) => void
   onResizeNudge: (delta: number) => void
@@ -150,7 +150,7 @@ export function BottomPanel({
                 onExit={() => onExit(tab.id)}
                 onClose={(options) => onCloseTab(tab.id, options)}
                 onSpawnError={(message) => onSpawnError(tab.id, message)}
-                onReady={() => onSessionReady(tab.id)}
+                onShellReady={() => onSessionReady(tab.id)}
               />
               {tab.status === 'error' && visible ? (
                 <div

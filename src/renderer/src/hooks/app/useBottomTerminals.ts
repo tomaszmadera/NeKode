@@ -327,7 +327,7 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   // hidden (plain open: no chord auto-tab, so exactly one new tab lands per
   // execution), the tab is added to the tab-strip project (never a chat,
   // never a selection change), and the command plus CR (0x0D) is written once
-  // that tab's terminal view is subscribed and ready (handleBottomSessionReady).
+  // that tab's shell is ready to take input (handleBottomSessionReady).
   const handleBottomTerminalAction = useCallback(
     (execution: ActionExecution, projectId: string): void => {
       const tabId = execution.bottomTabId

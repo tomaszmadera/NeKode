@@ -467,6 +467,67 @@ describe('ChatTerminal lifecycle', () => {
     expect(onSpawnError).not.toHaveBeenCalled()
   })
 
+  // NEKODE-220: a command written as soon as the session exists is echoed by
+  // the TTY before the prompt and drawn again by the line editor after it.
+  it('reports shell readiness only after the session exists and the shell enabled bracketed paste', async () => {
+    const onReady = vi.fn()
+    const onShellReady = vi.fn()
+    const bundle = createAppMock()
+    render(
+      <ChatTerminal
+        app={bundle.app}
+        chatId="t1"
+        cwd="D:/code/demo"
+        visible
+        onExit={() => undefined}
+        onClose={() => undefined}
+        onSpawnError={() => undefined}
+        onReady={onReady}
+        onShellReady={onShellReady}
+      />,
+    )
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1))
+    expect(onShellReady).not.toHaveBeenCalled()
+
+    act(() => {
+      bundle.emitData('\x1b]0;user@host: ~\x07')
+    })
+    expect(onShellReady).not.toHaveBeenCalled()
+
+    act(() => {
+      bundle.emitData('\x1b[?2004huser@host:~$ ')
+    })
+    expect(onShellReady).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      bundle.emitData('\x1b[?2004l\r\n\x1b[?2004huser@host:~$ ')
+    })
+    expect(onShellReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports shell readiness after visible output settles for a shell without bracketed paste', async () => {
+    const onShellReady = vi.fn()
+    const bundle = createAppMock()
+    render(
+      <ChatTerminal
+        app={bundle.app}
+        chatId="t1"
+        cwd="D:/code/demo"
+        visible
+        onExit={() => undefined}
+        onClose={() => undefined}
+        onSpawnError={() => undefined}
+        onShellReady={onShellReady}
+      />,
+    )
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalled())
+    act(() => {
+      bundle.emitData('PS D:\\code\\demo> ')
+    })
+    expect(onShellReady).not.toHaveBeenCalled()
+    await waitFor(() => expect(onShellReady).toHaveBeenCalledTimes(1))
+  })
+
   it('writes session data into xterm and sends user input to the PTY', async () => {
     const bundle = createAppMock()
     render(

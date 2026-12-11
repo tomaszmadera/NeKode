@@ -146,7 +146,7 @@ export function ActionTerminalDialog({
             terminalFontFamilies={terminalFontFamilies}
             terminalCtrlVPaste={terminalCtrlVPaste}
             terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
-            onReady={submitCommand}
+            onShellReady={submitCommand}
             onSpawnError={setError}
             onExit={(code) => {
               deliveryRef.current = 'ended'

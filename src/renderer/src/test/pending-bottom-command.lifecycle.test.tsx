@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App, TEST_ID, testIdFor } from '../App'
 import { createAppApiStub as appApiStub } from './app-api-stub'
 import { resetMockFitAddons } from './fit-addon-mock'
+import { emitShellPrompt } from './shell-prompt'
 import { resetMockTerminals } from './xterm-mock'
 
 // Regression guard for the bottom-terminal delivery contract (review:4
@@ -234,9 +235,11 @@ describe('staged bottom-terminal commands do not outlive their tab', () => {
     expect(vi.mocked(app.terminals.write).mock.calls).toEqual([])
 
     fireEvent.click(screen.getByTestId(TEST_ID.bottomTerminalRetry))
-    // The retry remounts the terminal view; its ready event delivers the
+    // The retry remounts the terminal view; its shell-ready event delivers the
     // staged command exactly once (split-write submission: the line, then
     // the CR as its own write).
+    await waitFor(() => expect(vi.mocked(app.terminals.create).mock.calls.length).toBe(3))
+    await emitShellPrompt(app, 'bottom:p1:tab-1')
     await waitFor(() =>
       expect(app.terminals.write).toHaveBeenCalledWith('bottom:p1:tab-1', 'pnpm test'),
     )

@@ -581,10 +581,8 @@ export function ChatWorkspace({
                     ? (title) => onTerminalTitleChange(chatId, title)
                     : undefined
                 }
-                onReady={() => {
-                  onSessionStatusRef.current?.(chatId, true)
-                  onSessionReadyRef.current?.(chatId)
-                }}
+                onReady={() => onSessionStatusRef.current?.(chatId, true)}
+                onShellReady={() => onSessionReadyRef.current?.(chatId)}
                 injected={injection}
                 onInjected={
                   injection !== null && injectionNonce !== null && onPromptInjected
