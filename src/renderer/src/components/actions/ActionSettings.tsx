@@ -325,6 +325,45 @@ export function ActionSettings({
     })
   }
 
+  /**
+   * Copies an action under the same scope with a `copy` title suffix
+   * (NEKODE-237). A file action is appended to its `.nekode/actions.json`
+   * under the listed revision; a project action without a file follows the
+   * same storage rule as Add action. An untrusted file action is never
+   * cloned, because creating it would store trust the user has not given.
+   */
+  async function clone(action: ActionControl): Promise<void> {
+    if (action.source === 'file' && !action.trusted) return
+    const input: ActionInput = {
+      scope: action.scope,
+      projectId: action.projectId,
+      title: `${action.title} copy`,
+      icon: action.icon,
+      group: action.group,
+      command: action.command,
+      cwd: action.cwd,
+      runMode: action.runMode,
+      confirm: action.confirm,
+      sortOrder: nextSortOrder(actions),
+    }
+    const fileRevision = fileRevisionFor(action.source === 'file' ? action : undefined, input)
+    await guard.run(async () => {
+      try {
+        if (fileRevision === undefined) await app.actions.create(input)
+        else await app.actions.create(input, fileRevision)
+      } catch (cause) {
+        await reportWriteError(cause, 'Failed to clone action.')
+        return
+      }
+      setError(null)
+      try {
+        await onRefresh()
+      } catch (cause) {
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
+      }
+    })
+  }
+
   /** `Move actions to` / `Create` the project file (spec Behaviour 14-15). */
   async function writeProjectFile(
     write: (projectId: string) => Promise<void>,
@@ -494,6 +533,20 @@ export function ActionSettings({
                           <button type="button" className={quietClass} onClick={() => edit(action)}>
                             <Icon.edit size={13} aria-hidden />
                             Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={guard.busy || (action.source === 'file' && !action.trusted)}
+                            className={quietClass}
+                            title={
+                              action.source === 'file' && !action.trusted
+                                ? 'Confirm this file action before cloning it.'
+                                : undefined
+                            }
+                            onClick={() => void clone(action)}
+                          >
+                            <Icon.copy size={13} aria-hidden />
+                            Clone
                           </button>
                           <button
                             type="button"

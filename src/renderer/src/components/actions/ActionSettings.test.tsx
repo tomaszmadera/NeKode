@@ -988,3 +988,152 @@ describe('project actions file', () => {
     expect(screen.getByRole('alert').textContent).toBe('Could not read .nekode/actions.json.')
   })
 })
+
+describe('clone action', () => {
+  const stored: ActionControl = {
+    id: 'a1',
+    source: 'database',
+    scope: 'global',
+    projectId: null,
+    title: 'Build',
+    icon: 'build',
+    group: 'Release',
+    command: 'pnpm build',
+    cwd: null,
+    runMode: 'background',
+    confirm: true,
+    sortOrder: 3,
+  }
+  const ok = { projectId: 'p1', state: 'ok' as const, revision: 2, message: null }
+
+  function renderActions(
+    app: AppApi,
+    actions: ActionControl[] = [stored],
+    fileStatus: React.ComponentProps<typeof ActionSettings>['fileStatus'] = null,
+  ) {
+    const onRefresh = vi.fn().mockResolvedValue(undefined)
+    render(
+      <ActionSettings
+        app={app}
+        actions={actions}
+        fileStatus={fileStatus}
+        projectId={fileStatus === null ? null : 'p1'}
+        projectPath={fileStatus === null ? null : '/repo'}
+        initialTab="actions"
+        onRefresh={onRefresh}
+        onClose={vi.fn()}
+      />,
+    )
+    return { onRefresh }
+  }
+
+  it('creates a copy with a copy title, the same fields and the next sort order', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'a2' })
+    const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
+    const { onRefresh } = renderActions(app)
+    fireEvent.click(screen.getByRole('button', { name: 'Clone' }))
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledExactlyOnceWith({
+        scope: 'global',
+        projectId: null,
+        title: 'Build copy',
+        icon: 'build',
+        group: 'Release',
+        command: 'pnpm build',
+        cwd: null,
+        runMode: 'background',
+        confirm: true,
+        sortOrder: 4,
+      }),
+    )
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledOnce())
+  })
+
+  it('clones a trusted file action into its file under the listed revision', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'file:p1:dev-copy' })
+    const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
+    const fileAction: ActionControl = {
+      id: 'file:p1:dev',
+      source: 'file',
+      scope: 'project',
+      projectId: 'p1',
+      title: 'Dev',
+      icon: null,
+      group: null,
+      command: 'pnpm dev',
+      cwd: 'web',
+      runMode: 'new-terminal',
+      confirm: false,
+      sortOrder: 0,
+      fileRevision: 2,
+      trusted: true,
+    }
+    renderActions(app, [fileAction], ok)
+    fireEvent.click(screen.getByRole('button', { name: 'Clone' }))
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scope: 'project',
+          projectId: 'p1',
+          title: 'Dev copy',
+          cwd: 'web',
+        }),
+        2,
+      ),
+    )
+  })
+
+  it('disables Clone for an untrusted file action and never creates it', () => {
+    const create = vi.fn()
+    const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
+    const untrusted: ActionControl = {
+      id: 'file:p1:dev',
+      source: 'file',
+      scope: 'project',
+      projectId: 'p1',
+      title: 'Dev',
+      icon: null,
+      group: null,
+      command: 'pnpm dev',
+      cwd: null,
+      runMode: 'background',
+      confirm: false,
+      sortOrder: 0,
+      fileRevision: 2,
+      trusted: false,
+    }
+    renderActions(app, [untrusted], ok)
+    const clone = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
+    expect(clone.disabled).toBe(true)
+    expect(clone.title).toBe('Confirm this file action before cloning it.')
+    fireEvent.click(clone)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('routes a database action copy into the existing project file', async () => {
+    const create = vi.fn().mockResolvedValue({ id: 'file:p1:build-copy' })
+    const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
+    const databaseAction: ActionControl = {
+      id: 'db-1',
+      source: 'database',
+      scope: 'project',
+      projectId: 'p1',
+      title: 'Build',
+      icon: null,
+      group: null,
+      command: 'make',
+      cwd: null,
+      runMode: 'background',
+      confirm: false,
+      sortOrder: 0,
+    }
+    renderActions(app, [databaseAction], ok)
+    fireEvent.click(screen.getByRole('button', { name: 'Clone' }))
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'project', projectId: 'p1', title: 'Build copy' }),
+        2,
+      ),
+    )
+  })
+})
