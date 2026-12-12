@@ -160,9 +160,10 @@ function SessionRenameEditor({
         onFocus={() => onFocusLeftChange(false)}
         onBlur={(event) => {
           if (finishedRef.current) return
-          // Reported before submitting: an unchanged value closes the editor
-          // synchronously inside this blur, while document.activeElement is
-          // still body, so the tile must already know not to take focus.
+          // Reported before submitting: an unchanged value closes the editor,
+          // and React commits that close right after this handler, before the
+          // browser moves focus (document.activeElement is still body), so
+          // the tile must already know not to take focus.
           const next = event.relatedTarget
           if (next instanceof Node && !event.currentTarget.parentElement?.contains(next)) {
             onFocusLeftChange(true)
