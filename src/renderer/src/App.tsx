@@ -72,6 +72,7 @@ import { useWorkspaceHydration } from './hooks/app/useWorkspaceHydration'
 import { type SetNotice, useWorkspaceRuntime } from './hooks/app/useWorkspaceRuntime'
 import { useDesktopDictation } from './hooks/useDesktopDictation'
 import { useDictation } from './hooks/useDictation'
+import { parseActionBarLayout } from './lib/action-bar-layout'
 import { errorMessage } from './lib/app-error-message'
 import { installDictationHotkey } from './lib/dictation/hotkey'
 import { getProjectColor } from './lib/project-avatar'
@@ -138,7 +139,12 @@ function AppContent({
       continueInstruction: state.continueInstruction,
       startInstruction: state.startInstruction,
       resumeInstruction: state.resumeInstruction,
+      actionBarLayout: state.actionBarLayout,
     })),
+  )
+  const actionBarLayout = useMemo(
+    () => parseActionBarLayout(settings.actionBarLayout),
+    [settings.actionBarLayout],
   )
 
   useEffect(() => {
@@ -607,6 +613,7 @@ function AppContent({
               onPromptCommand={terminals.handlePromptCommand}
               handoffInstruction={settings.handoffInstruction}
               continueInstruction={settings.continueInstruction}
+              layout={actionBarLayout}
               onResume={() => {
                 if (tabProjectId !== null) {
                   setHandoffPickerOpen(true)

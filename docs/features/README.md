@@ -29,6 +29,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 
 | Feature | Title | Status |
 |---|---|---|
+| [action-bar-layout](action-bar-layout/spec.md) | Action bar layout: configurable template for the action row | Specified (NEKODE-239) |
 | [attention-alert-settings](attention-alert-settings/spec.md) | Attention alert settings | Delivered |
 | [bottom-auxiliary-terminal](bottom-auxiliary-terminal/spec.md) | Bottom auxiliary terminal | Delivered |
 | [center-layout-tabs-actions](center-layout-tabs-actions/spec.md) | Center Layout: Tab Strip, Action Row, and Status Bar | Delivered |

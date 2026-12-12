@@ -15,6 +15,12 @@ import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { createContext, useContext } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
+import {
+  DEFAULT_ACTION_BAR_LAYOUT,
+  invalidStoredActionBarLayout,
+  resolveActionBarLayout,
+  validateActionBarLayout,
+} from '../lib/action-bar-layout'
 import { errorMessage } from '../lib/app-error-message'
 import {
   ATTENTION_SETTING_KEYS,
@@ -105,6 +111,10 @@ interface SettingsState {
   sshTileTemplate: string
   /** Visible warning when the stored SSH tile template is invalid and the default is used. */
   sshTileTemplateError: string | null
+  /** Effective action row layout template (spec action-bar-layout). */
+  actionBarLayout: string
+  /** Visible warning when the stored action bar layout is invalid and the default is used. */
+  actionBarLayoutError: string | null
 }
 
 interface SettingsActions {
@@ -135,6 +145,9 @@ interface SettingsActions {
   /** Returns a validation message and writes nothing, or null after saving. */
   setSshTileTemplate: (next: string) => string | null
   resetSshTileTemplate: () => void
+  /** Returns a validation message and writes nothing, or null after saving. */
+  setActionBarLayout: (next: string) => string | null
+  resetActionBarLayout: () => void
   /** Loads the app_state settings once; the returned function drops late results. */
   hydrate: () => () => void
 }
@@ -165,6 +178,8 @@ function readLocalSettings(): Omit<
   | 'attentionSettings'
   | 'sshTileTemplate'
   | 'sshTileTemplateError'
+  | 'actionBarLayout'
+  | 'actionBarLayoutError'
 > {
   let mascotVisible = true
   let mascotError: string | null = null
@@ -337,6 +352,8 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     attentionSettings: DEFAULT_ATTENTION_SETTINGS,
     sshTileTemplate: DEFAULT_SSH_TILE_TEMPLATE,
     sshTileTemplateError: null,
+    actionBarLayout: DEFAULT_ACTION_BAR_LAYOUT,
+    actionBarLayoutError: null,
 
     setTheme: (theme) => {
       try {
@@ -564,6 +581,35 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
         'Failed to save the SSH tile format.',
       )
     },
+    setActionBarLayout: (next) => {
+      const checked = validateActionBarLayout(next)
+      if (!checked.ok) return checked.message
+      const previous = get().actionBarLayout
+      const accept = (value: string, error: string | null): void =>
+        set({ actionBarLayout: value, actionBarLayoutError: error })
+      accept(checked.value, null)
+      saveInstructionText(
+        APP_STATE_KEY.actionBarLayout,
+        checked.value,
+        previous,
+        accept,
+        'Failed to save the action bar layout.',
+      )
+      return null
+    },
+    resetActionBarLayout: () => {
+      const previous = get().actionBarLayout
+      const accept = (value: string, error: string | null): void =>
+        set({ actionBarLayout: value, actionBarLayoutError: error })
+      accept(DEFAULT_ACTION_BAR_LAYOUT, null)
+      saveInstructionText(
+        APP_STATE_KEY.actionBarLayout,
+        '',
+        previous,
+        accept,
+        'Failed to save the action bar layout.',
+      )
+    },
 
     hydrate: () => {
       let alive = true
@@ -648,6 +694,16 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
           set({
             sshTileTemplate: resolveSshTileTemplate(value),
             sshTileTemplateError: invalidStoredSshTileTemplate(value),
+          })
+        })
+        .catch(loadFailed)
+      void app.state
+        .get(APP_STATE_KEY.actionBarLayout)
+        .then((value) => {
+          if (!alive) return
+          set({
+            actionBarLayout: resolveActionBarLayout(value),
+            actionBarLayoutError: invalidStoredActionBarLayout(value),
           })
         })
         .catch(loadFailed)

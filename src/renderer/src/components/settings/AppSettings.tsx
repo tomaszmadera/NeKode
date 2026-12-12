@@ -9,6 +9,7 @@ import { isThemeId, THEME_IDS, THEMES } from '../../lib/theme'
 import { settingsError, useSettingsStore } from '../../stores/useSettingsStore'
 import { PluginsSettings } from '../plugins/PluginsSettings'
 import { UsageSettings } from '../usage/UsageSettings'
+import { ActionBarLayoutSettings } from './ActionBarLayoutSettings'
 import { AppUpdateBlock } from './AppUpdateBlock'
 import { DictationDictionary } from './DictationDictionary'
 import { DictationSettings } from './DictationSettings'
@@ -156,6 +157,10 @@ export function AppSettings({
     sshTileTemplateError,
     onSaveSshTileTemplate,
     onResetSshTileTemplate,
+    actionBarLayout,
+    actionBarLayoutError,
+    onSaveActionBarLayout,
+    onResetActionBarLayout,
   } = useSettingsStore(
     useShallow((state) => ({
       theme: state.theme,
@@ -207,6 +212,10 @@ export function AppSettings({
       sshTileTemplateError: state.sshTileTemplateError,
       onSaveSshTileTemplate: state.setSshTileTemplate,
       onResetSshTileTemplate: state.resetSshTileTemplate,
+      actionBarLayout: state.actionBarLayout,
+      actionBarLayoutError: state.actionBarLayoutError,
+      onSaveActionBarLayout: state.setActionBarLayout,
+      onResetActionBarLayout: state.resetActionBarLayout,
     })),
   )
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
@@ -364,6 +373,12 @@ export function AppSettings({
             storedError={sshTileTemplateError}
             onSave={onSaveSshTileTemplate}
             onReset={onResetSshTileTemplate}
+          />
+          <ActionBarLayoutSettings
+            value={actionBarLayout}
+            storedError={actionBarLayoutError}
+            onSave={onSaveActionBarLayout}
+            onReset={onResetActionBarLayout}
           />
           <SettingsGroup label="Attention">
             <SectionLabel title="Attention" />

@@ -6,6 +6,7 @@ import {
 } from '@shared/contracts/action-instructions-contract'
 import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_ACTION_BAR_LAYOUT } from '../lib/action-bar-layout'
 import { DEFAULT_ATTENTION_SETTINGS } from '../lib/attention-settings'
 import { DEFAULT_SSH_TILE_TEMPLATE } from '../lib/ssh-tile-template'
 import { TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY } from '../lib/terminal-copy-all'
@@ -249,6 +250,7 @@ describe('settings store: app_state settings', () => {
         APP_STATE_KEY.resumeInstruction,
         APP_STATE_KEY.resumeMigration,
         APP_STATE_KEY.sshSessionTileTemplate,
+        APP_STATE_KEY.actionBarLayout,
       ].sort(),
     )
     await flush()
@@ -508,6 +510,60 @@ describe('settings store: app_state settings', () => {
 
     expect(store.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
     expect(reportError).toHaveBeenCalledWith('Failed to save the SSH tile format.')
+  })
+
+  it('hydrates the action bar layout: missing, blank and valid values, invalid with a warning', async () => {
+    const cases: Array<[string | null, string, boolean]> = [
+      [null, DEFAULT_ACTION_BAR_LAYOUT, false],
+      ['  ', DEFAULT_ACTION_BAR_LAYOUT, false],
+      ['{stop}|{continue} {actions}', '{stop}|{continue} {actions}', false],
+      ['{bogus}', DEFAULT_ACTION_BAR_LAYOUT, true],
+    ]
+    for (const [stored, effective, warned] of cases) {
+      const store = createSettingsStore({
+        app: fakeApp({ [APP_STATE_KEY.actionBarLayout]: stored }),
+        reportError: vi.fn(),
+      })
+      store.getState().hydrate()
+      await flush()
+      expect(store.getState().actionBarLayout).toBe(effective)
+      expect(store.getState().actionBarLayoutError !== null).toBe(warned)
+    }
+  })
+
+  it('saves a valid action bar layout, rejects an invalid one and resets to empty', () => {
+    const app = fakeApp()
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    const actions = store.getState()
+
+    expect(actions.setActionBarLayout('{stop} {stop}')).toBe('{stop} appears more than once.')
+    expect(app.state.set).not.toHaveBeenCalled()
+    expect(store.getState().actionBarLayout).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+
+    expect(actions.setActionBarLayout(' {actions} {newChat} ')).toBeNull()
+    expect(app.state.set).toHaveBeenLastCalledWith(
+      APP_STATE_KEY.actionBarLayout,
+      '{actions} {newChat}',
+    )
+    expect(store.getState().actionBarLayout).toBe('{actions} {newChat}')
+
+    actions.resetActionBarLayout()
+    expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.actionBarLayout, '')
+    expect(store.getState().actionBarLayout).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+  })
+
+  it('restores the previous action bar layout when the save fails', async () => {
+    const app = fakeApp()
+    const reportError = vi.fn()
+    const store = createSettingsStore({ app, reportError })
+    app.state.set.mockRejectedValueOnce(new Error('disk'))
+
+    expect(store.getState().setActionBarLayout('{actions}')).toBeNull()
+    expect(store.getState().actionBarLayout).toBe('{actions}')
+    await flush()
+
+    expect(store.getState().actionBarLayout).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+    expect(reportError).toHaveBeenCalledWith('Failed to save the action bar layout.')
   })
 
   it('reports a failed load, except the silent show-icons read', async () => {

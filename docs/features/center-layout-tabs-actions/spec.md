@@ -16,6 +16,7 @@ Restructure the center column and the window bottom of NeKode per the user's lay
 - `docs/UX-UI.md` §5 (global layout — to be revised), §7–§8 (action bar and interaction — placement revised), §14–§16 (context header content and presentation — moves to the status bar), §49 (action configuration), §50 (project file navigation), §65 (responsive context display), §68–§69 (layout examples — to be revised).
 - Navigation and file-preview behavior inherited from `docs/features/project-files-view/spec.md` (where not superseded by the tab model here).
 - Action grouping in the action row: `docs/features/action-groups/spec.md` extends Behaviour 9, 13, and 17 below.
+- Configurable action row layout: `docs/features/action-bar-layout/spec.md` makes the Behaviour 9 order the default of an app-global layout template.
 - Project actions stored in the repository file `.nekode/actions.json` (second storage, trust gate, live reload): `docs/features/project-actions-file/spec.md` extends the action model, persistence and execution rules below.
 
 ## Scope

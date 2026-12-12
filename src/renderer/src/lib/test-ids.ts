@@ -436,6 +436,11 @@ export const TEST_ID = {
   settingsSshTileTemplateReset: 'settings-ssh-tile-template-reset',
   settingsSshTileTemplateError: 'settings-ssh-tile-template-error',
   settingsSshTileTemplateLegend: 'settings-ssh-tile-template-legend',
+  settingsActionBarLayout: 'settings-action-bar-layout',
+  settingsActionBarLayoutSave: 'settings-action-bar-layout-save',
+  settingsActionBarLayoutReset: 'settings-action-bar-layout-reset',
+  settingsActionBarLayoutError: 'settings-action-bar-layout-error',
+  settingsActionBarLayoutLegend: 'settings-action-bar-layout-legend',
   /** App Settings: show project icons toggle. */
   settingsShowProjectIcons: 'settings-show-project-icons',
   settingsTerminalCopyAllNormalBuffer: 'settings-terminal-copy-all-normal-buffer',

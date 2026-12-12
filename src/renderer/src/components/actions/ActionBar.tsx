@@ -11,8 +11,14 @@ import {
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  type ActionBarButton,
+  type ActionBarEntry,
+  DEFAULT_ACTION_BAR_LAYOUT,
+  parseActionBarLayout,
+} from '../../lib/action-bar-layout'
 import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
 import { writeSubmitLine } from '../../lib/pty-submit'
@@ -88,6 +94,11 @@ interface ActionBarProps {
   isKanban?: boolean
   /** Active board's toolbar controls when isKanban is true. */
   kanbanControls?: KanbanToolbarControls | null
+  /**
+   * Parsed effective layout of the chat-view row (spec action-bar-layout).
+   * Defaults to the built-in layout; the Kanban view ignores it.
+   */
+  layout?: ActionBarEntry[]
 }
 
 type FixedAction = 'handoff' | 'resume' | 'stop' | 'continue' | 'copy' | 'paste'
@@ -102,12 +113,26 @@ const fixed: Array<{ label: string; action: FixedAction; icon: LucideIcon; iconO
   { label: 'Paste', action: 'paste', icon: Icon.paste, iconOnly: true },
 ]
 
-/** Fixed groups in row order (center-layout Behaviour 9, window-screenshot-terminal-clipboard Behaviour 4). */
-const fixedGroups = [
-  { name: 'Handoff and Resume', items: fixed.slice(0, 2) },
-  { name: 'Stop and Continue', items: fixed.slice(2, 4) },
-  { name: 'Copy and Paste', items: fixed.slice(4) },
-]
+const fixedByAction = new Map(fixed.map((item) => [item.action, item]))
+
+const NEW_CHAT_LABEL = 'New session'
+
+/**
+ * Built-in layout: today's row (center-layout Behaviour 9,
+ * window-screenshot-terminal-clipboard Behaviour 4, action-bar-layout Behaviour 4).
+ */
+const DEFAULT_LAYOUT = parseActionBarLayout(DEFAULT_ACTION_BAR_LAYOUT)
+
+function buttonLabel(button: ActionBarButton): string {
+  return button === 'newChat' ? NEW_CHAT_LABEL : (fixedByAction.get(button)?.label ?? button)
+}
+
+/** Accessible group name: `Handoff and Resume`, or `A, B and C`. */
+function groupName(buttons: ActionBarButton[]): string {
+  const labels = buttons.map(buttonLabel)
+  if (labels.length === 1) return labels[0]
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`
+}
 
 export const COPY_NOTHING_SELECTED = 'Select text in the terminal to copy.'
 export const COPY_FAILED = 'Failed to copy from the terminal.'
@@ -185,6 +210,7 @@ export function ActionBar({
   projectTaskProgress,
   isKanban = false,
   kanbanControls = null,
+  layout = DEFAULT_LAYOUT,
 }: ActionBarProps): React.JSX.Element {
   const sessionTask = isKanban || projectTaskProgress != null ? undefined : task
   const taskPanel = useTaskProgressDisclosure(
@@ -613,6 +639,139 @@ export function ActionBar({
             entry.kind === 'group' && entry.name === groupMenu.name && entry.actions.length > 1,
         ) ?? null)
 
+  const newChatButton = (
+    <button
+      type="button"
+      disabled={!projectId || !onNewChat}
+      className="nk-tb !px-2"
+      aria-label={NEW_CHAT_LABEL}
+      title={NEW_CHAT_LABEL}
+      data-testid={TEST_ID.actionNewChat}
+      onClick={() => {
+        onNewChat?.()
+      }}
+      onContextMenu={(event) => {
+        if (!projectId || !loadAgentProfiles || !onCreateAgentChat || !onConfigureAgents) return
+        event.preventDefault()
+        setNewChatMenu({ projectId, x: event.clientX, y: event.clientY })
+      }}
+      onKeyDown={(event) => {
+        if (!projectId || !loadAgentProfiles || !onCreateAgentChat || !onConfigureAgents) return
+        if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+          event.preventDefault()
+          const rect = event.currentTarget.getBoundingClientRect()
+          setNewChatMenu({ projectId, x: rect.left, y: rect.bottom })
+        }
+      }}
+    >
+      <Icon.newChat
+        size={15}
+        aria-hidden
+        className={!projectId || !onNewChat ? 'text-ink-disabled' : 'text-ink-secondary'}
+      />
+    </button>
+  )
+
+  const renderFixedButton = (action: FixedAction): React.JSX.Element | null => {
+    const item = fixedByAction.get(action)
+    if (item === undefined) return null
+    const FixedIcon = item.icon
+    const isDisabled = !chatIsLive || !activeChatId
+    return (
+      <button
+        type="button"
+        disabled={isDisabled}
+        className={item.iconOnly ? 'nk-tb !px-2' : 'nk-tb'}
+        aria-label={item.iconOnly ? item.label : undefined}
+        title={item.iconOnly ? item.label : undefined}
+        data-fixed-action={item.action}
+        onClick={() => {
+          runFixed(item.action)
+        }}
+      >
+        <FixedIcon
+          size={15}
+          aria-hidden
+          className={isDisabled ? 'text-ink-disabled' : 'text-ink-secondary'}
+        />
+        {item.iconOnly ? null : item.label}
+      </button>
+    )
+  }
+
+  const renderButton = (button: ActionBarButton): React.JSX.Element | null =>
+    button === 'newChat' ? newChatButton : renderFixedButton(button)
+
+  // A lone New session keeps its plain button group; every other group is a
+  // named fieldset with the 1px hairline between its buttons (action-bar-layout
+  // Behaviour 3).
+  const renderButtonGroup = (buttons: ActionBarButton[]): React.JSX.Element => {
+    const key = `buttons:${buttons.join('|')}`
+    if (buttons.length === 1 && buttons[0] === 'newChat') {
+      return (
+        <div key={key} className="nk-btn-group shrink-0">
+          {newChatButton}
+        </div>
+      )
+    }
+    return (
+      <fieldset key={key} className="nk-btn-group shrink-0">
+        <legend className="sr-only">{groupName(buttons)}</legend>
+        {buttons.map((button, index) => (
+          <div key={button} className="flex items-center">
+            {index > 0 ? (
+              // Toolbar separator from design reference (1px x 16px hairline)
+              <span aria-hidden="true" className="h-4 w-px bg-edge" />
+            ) : null}
+            {renderButton(button)}
+          </div>
+        ))}
+      </fieldset>
+    )
+  }
+
+  const progressNode =
+    projectTaskProgress ??
+    (sessionTask ? <TaskProgressButton task={sessionTask} panel={taskPanel} /> : null)
+  const fileAlert =
+    fileStatus?.state === 'error' ? (
+      <span
+        role="alert"
+        title={fileStatus.message ?? undefined}
+        className="flex max-w-[320px] shrink items-center gap-1 truncate text-xs text-error"
+      >
+        <Icon.fail size={13} aria-hidden className="shrink-0" />
+        <span className="truncate">{fileStatus.message}</span>
+      </span>
+    ) : null
+  // Task progress and the actions-file alert travel with the configurable
+  // actions (action-bar-layout Behaviour 6). The non-shrinking wrapper keeps
+  // them unsquashed wherever `{actions}` stands, and an empty cluster renders
+  // nothing so it leaves no gap.
+  const actionsCluster =
+    progressNode !== null || fileAlert !== null || entries.length > 0 ? (
+      <div className="flex shrink-0 items-center gap-2">
+        {progressNode}
+        {fileAlert}
+        {entries.map(renderEntry)}
+      </div>
+    ) : null
+  const markdownToggle =
+    markdownView !== null ? (
+      <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />
+    ) : null
+
+  const renderLayoutEntry = (entry: ActionBarEntry): React.ReactNode => {
+    if (entry.kind === 'buttons') return renderButtonGroup(entry.buttons)
+    if (entry.kind === 'actions') return <Fragment key="actions">{actionsCluster}</Fragment>
+    return null
+  }
+  // Entries after `{spacer}` join the right-aligned part of the row.
+  const spacerIndex = layout.findIndex((entry) => entry.kind === 'spacer')
+  const leftEntries = spacerIndex === -1 ? layout : layout.slice(0, spacerIndex)
+  const rightEntries = spacerIndex === -1 ? [] : layout.slice(spacerIndex + 1)
+  const hasActionsEntry = layout.some((entry) => entry.kind === 'actions')
+
   const toolbar = (
     <div
       role="toolbar"
@@ -621,49 +780,9 @@ export function ActionBar({
       data-testid={TEST_ID.actionRowSlot}
       data-kanban={isKanban ? 'true' : undefined}
     >
-      <div className="nk-btn-group shrink-0">
-        <button
-          type="button"
-          disabled={!projectId || !onNewChat}
-          className="nk-tb !px-2"
-          aria-label="New session"
-          title="New session"
-          data-testid={TEST_ID.actionNewChat}
-          onClick={() => {
-            onNewChat?.()
-          }}
-          onContextMenu={(event) => {
-            if (!projectId || !loadAgentProfiles || !onCreateAgentChat || !onConfigureAgents) return
-            event.preventDefault()
-            setNewChatMenu({ projectId, x: event.clientX, y: event.clientY })
-          }}
-          onKeyDown={(event) => {
-            if (!projectId || !loadAgentProfiles || !onCreateAgentChat || !onConfigureAgents) return
-            if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-              event.preventDefault()
-              const rect = event.currentTarget.getBoundingClientRect()
-              setNewChatMenu({ projectId, x: rect.left, y: rect.bottom })
-            }
-          }}
-        >
-          <Icon.newChat
-            size={15}
-            aria-hidden
-            className={!projectId || !onNewChat ? 'text-ink-disabled' : 'text-ink-secondary'}
-          />
-        </button>
-      </div>
-      {newChatMenu && loadAgentProfiles && onCreateAgentChat && onConfigureAgents ? (
-        <NewChatAgentMenu
-          state={newChatMenu}
-          loadProfiles={loadAgentProfiles}
-          onCreateChat={onCreateAgentChat}
-          onConfigureAgents={onConfigureAgents}
-          onClose={() => setNewChatMenu(null)}
-        />
-      ) : null}
       {isKanban ? (
         <>
+          <div className="nk-btn-group shrink-0">{newChatButton}</div>
           <div className="nk-btn-group shrink-0">
             <button
               type="button"
@@ -760,64 +879,35 @@ export function ActionBar({
               disabled={kanbanControls?.phase !== 'ready' || kanbanControls?.isReviewing}
             />
           </div>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {actionsCluster}
+            {markdownToggle}
+          </div>
         </>
       ) : (
-        fixedGroups.map((group) => (
-          <fieldset key={group.name} className="nk-btn-group shrink-0">
-            <legend className="sr-only">{group.name}</legend>
-            {group.items.map((item, index) => {
-              const FixedIcon = item.icon
-              const isDisabled = !chatIsLive || !activeChatId
-              return (
-                <div key={item.label} className="flex items-center">
-                  {index > 0 ? (
-                    // Toolbar separator from design reference (1px x 16px hairline)
-                    <span aria-hidden="true" className="h-4 w-px bg-edge" />
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={isDisabled}
-                    className={item.iconOnly ? 'nk-tb !px-2' : 'nk-tb'}
-                    aria-label={item.iconOnly ? item.label : undefined}
-                    title={item.iconOnly ? item.label : undefined}
-                    data-fixed-action={item.action}
-                    onClick={() => {
-                      runFixed(item.action)
-                    }}
-                  >
-                    <FixedIcon
-                      size={15}
-                      aria-hidden
-                      className={isDisabled ? 'text-ink-disabled' : 'text-ink-secondary'}
-                    />
-                    {item.iconOnly ? null : item.label}
-                  </button>
-                </div>
-              )
-            })}
-          </fieldset>
-        ))
+        <>
+          {leftEntries.map(renderLayoutEntry)}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {rightEntries.map(renderLayoutEntry)}
+            {hasActionsEntry ? null : (
+              <>
+                {progressNode}
+                {fileAlert}
+              </>
+            )}
+            {markdownToggle}
+          </div>
+        </>
       )}
-      {/* Right side: custom actions are always right-aligned across all tabs,
-          followed by Markdown Code | Preview if active. */}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        {projectTaskProgress ??
-          (sessionTask ? <TaskProgressButton task={sessionTask} panel={taskPanel} /> : null)}
-        {fileStatus?.state === 'error' ? (
-          <span
-            role="alert"
-            title={fileStatus.message ?? undefined}
-            className="flex max-w-[320px] shrink items-center gap-1 truncate text-xs text-error"
-          >
-            <Icon.fail size={13} aria-hidden className="shrink-0" />
-            <span className="truncate">{fileStatus.message}</span>
-          </span>
-        ) : null}
-        {entries.map(renderEntry)}
-        {markdownView !== null ? (
-          <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />
-        ) : null}
-      </div>
+      {newChatMenu && loadAgentProfiles && onCreateAgentChat && onConfigureAgents ? (
+        <NewChatAgentMenu
+          state={newChatMenu}
+          loadProfiles={loadAgentProfiles}
+          onCreateChat={onCreateAgentChat}
+          onConfigureAgents={onConfigureAgents}
+          onClose={() => setNewChatMenu(null)}
+        />
+      ) : null}
       {contextMenu !== null ? (
         <ActionContextMenu
           x={contextMenu.x}

@@ -12,6 +12,7 @@ import type {
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_ACTION_BAR_LAYOUT, parseActionBarLayout } from '../../lib/action-bar-layout'
 import { sessionTaskProgress } from '../../lib/task-progress'
 import { registerTerminalClipboard } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -1568,5 +1569,131 @@ describe('Copy and Paste fixed group (window-screenshot-terminal-clipboard)', ()
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(onError).toHaveBeenCalledWith(COPY_FAILED))
     off()
+  })
+})
+
+describe('Action bar layout template (spec action-bar-layout)', () => {
+  function bar(
+    template: string,
+    overrides: { isKanban?: boolean; fileError?: boolean; progress?: boolean; app?: AppApi } = {},
+  ) {
+    return (
+      <ActionBar
+        app={overrides.app ?? makeAppMock()}
+        actions={[customAction]}
+        fileStatus={
+          overrides.fileError
+            ? { projectId: 'p1', state: 'error', revision: null, message: 'Bad actions file' }
+            : null
+        }
+        projectId="p1"
+        activeChatId="c1"
+        chatIsLive
+        onNewChat={vi.fn()}
+        onNewTerminal={vi.fn()}
+        onBottomTerminal={vi.fn()}
+        onPromptCommand={vi.fn()}
+        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+        onResume={vi.fn()}
+        onError={vi.fn()}
+        markdownView={{ mode: 'preview', onChange: vi.fn() }}
+        projectTaskProgress={
+          overrides.progress ? <span data-testid="project-progress">progress</span> : undefined
+        }
+        isKanban={overrides.isKanban ?? false}
+        layout={parseActionBarLayout(template)}
+      />
+    )
+  }
+
+  /** Row controls in DOM order, named by accessible name or text. */
+  function controlOrder(): string[] {
+    const row = screen.getByTestId(TEST_ID.actionRowSlot)
+    return Array.from(
+      row.querySelectorAll('button, [role="alert"], [data-testid="project-progress"]'),
+    )
+      .map((element) =>
+        element.getAttribute('role') === 'alert'
+          ? 'alert'
+          : (element.getAttribute('aria-label') ?? element.textContent ?? ''),
+      )
+      .filter((name) => name !== '')
+  }
+
+  function rightAligned(element: Element): boolean {
+    return element.closest('.ml-auto') !== null
+  }
+
+  it('renders the default as today row: groups, actions on the right, Code | Preview last (AC1)', () => {
+    render(bar(DEFAULT_ACTION_BAR_LAYOUT, { fileError: true, progress: true }))
+    expect(controlOrder()).toEqual([
+      'New session',
+      'Handoff',
+      'Resume',
+      'Stop',
+      'Continue',
+      'Copy',
+      'Paste',
+      'progress',
+      'alert',
+      'Start',
+      'Code',
+      'Preview',
+    ])
+    for (const name of ['Handoff and Resume', 'Stop and Continue', 'Copy and Paste']) {
+      expect(screen.getByRole('group', { name })).toBeTruthy()
+    }
+    expect(screen.getByTestId(TEST_ID.actionNewChat).parentElement?.tagName).toBe('DIV')
+    expect(rightAligned(screen.getByRole('button', { name: 'Handoff' }))).toBe(false)
+    expect(rightAligned(screen.getByTestId(testIdFor.actionButton('action-1')))).toBe(true)
+  })
+
+  it('reorders, regroups and hides buttons from a custom template (AC2)', () => {
+    render(bar('{stop}|{continue} {actions} {spacer} {newChat}'))
+    expect(controlOrder()).toEqual(['Stop', 'Continue', 'Start', 'New session', 'Code', 'Preview'])
+    for (const name of ['Handoff', 'Resume', 'Copy', 'Paste']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByRole('group', { name: 'Stop and Continue' })).toBeTruthy()
+    expect(rightAligned(screen.getByTestId(testIdFor.actionButton('action-1')))).toBe(false)
+    expect(rightAligned(screen.getByTestId(TEST_ID.actionNewChat))).toBe(true)
+  })
+
+  it('names a mixed group of three and keeps each button behaviour (AC3)', () => {
+    const app = makeAppMock()
+    render(bar('{newChat}|{stop}|{paste}', { app }))
+    expect(screen.getByRole('group', { name: 'New session, Stop and Paste' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(app.terminals.write).toHaveBeenCalledWith('c1', '\x03')
+    expect(screen.getByRole('button', { name: 'Paste' }).getAttribute('title')).toBe('Paste')
+  })
+
+  it('keeps task progress and the actions-file alert at the right without {actions} (Behaviour 6)', () => {
+    render(bar('{handoff} {stop}', { fileError: true, progress: true }))
+    expect(screen.queryByTestId(testIdFor.actionButton('action-1'))).toBeNull()
+    expect(controlOrder()).toEqual(['Handoff', 'Stop', 'progress', 'alert', 'Code', 'Preview'])
+    expect(rightAligned(screen.getByRole('alert'))).toBe(true)
+    expect(rightAligned(screen.getByTestId('project-progress'))).toBe(true)
+  })
+
+  it('left-aligns every entry without {spacer} and right-aligns every entry after a leading one', () => {
+    const view = render(bar('{actions} {stop}'))
+    expect(rightAligned(screen.getByTestId(testIdFor.actionButton('action-1')))).toBe(false)
+    expect(rightAligned(screen.getByRole('button', { name: 'Stop' }))).toBe(false)
+    expect(rightAligned(screen.getByTestId(TEST_ID.fileMarkdownPreview))).toBe(true)
+    view.unmount()
+
+    render(bar('{spacer} {stop} {actions}'))
+    expect(rightAligned(screen.getByRole('button', { name: 'Stop' }))).toBe(true)
+    expect(rightAligned(screen.getByTestId(testIdFor.actionButton('action-1')))).toBe(true)
+  })
+
+  it('leaves the Kanban row unchanged for any template (AC6)', () => {
+    render(bar('{stop}', { isKanban: true }))
+    expect(screen.getByTestId(TEST_ID.actionNewChat)).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.kanbanBoardRefresh)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
+    expect(screen.getByTestId(testIdFor.actionButton('action-1'))).toBeTruthy()
   })
 })

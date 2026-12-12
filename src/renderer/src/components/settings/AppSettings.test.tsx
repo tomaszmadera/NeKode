@@ -1,6 +1,7 @@
 import { APP_STATE_KEY } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_ACTION_BAR_LAYOUT } from '../../lib/action-bar-layout'
 import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
 import { DEFAULT_SSH_TILE_TEMPLATE } from '../../lib/ssh-tile-template'
 import { DEFAULT_TERMINAL_FONT_FAMILIES, DEFAULT_TERMINAL_FONT_SIZE } from '../../lib/terminal-font'
@@ -176,6 +177,83 @@ describe('AppSettings SSH session tile format', () => {
     expect(field.value).toBe(DEFAULT_SSH_TILE_TEMPLATE)
     expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.sshSessionTileTemplate, '')
     expect(settingsStore.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
+  })
+})
+
+describe('AppSettings action bar layout (spec action-bar-layout)', () => {
+  function renderGeneral() {
+    const app = createAppApiStub()
+    const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
+    render(
+      <SettingsStoreContext.Provider value={settingsStore}>
+        <AppSettings
+          app={app}
+          dictationApi={app.dictation}
+          desktopDictation={desktopDictation(null)}
+          initialTab="general"
+          onClose={vi.fn()}
+        />
+      </SettingsStoreContext.Provider>,
+    )
+    return { app, settingsStore }
+  }
+
+  it('prefills the default and lists every placeholder and the grouping syntax (AC7)', () => {
+    renderGeneral()
+    const field = screen.getByLabelText('Action bar layout') as HTMLInputElement
+    expect(field.value).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+    const legend = screen.getByTestId(TEST_ID.settingsActionBarLayoutLegend)
+    const names = ['newChat', 'handoff', 'resume', 'stop', 'continue', 'copy', 'paste']
+    for (const name of [...names, 'actions', 'spacer']) {
+      expect(legend.textContent).toContain(`{${name}}`)
+    }
+    expect(legend.textContent).toContain('Separates groups of buttons')
+    expect(legend.textContent).toContain('Joins buttons into one group')
+  })
+
+  it('rejects an invalid layout without saving, then saves a valid one with Enter (AC4)', () => {
+    const { app, settingsStore } = renderGeneral()
+    const field = screen.getByTestId(TEST_ID.settingsActionBarLayout)
+
+    fireEvent.change(field, { target: { value: '{stop} {stop}' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionBarLayoutSave))
+    expect(screen.getByTestId(TEST_ID.settingsActionBarLayoutError).textContent).toBe(
+      '{stop} appears more than once.',
+    )
+    expect(app.state.set).not.toHaveBeenCalledWith(APP_STATE_KEY.actionBarLayout, expect.anything())
+
+    fireEvent.change(field, { target: { value: '{stop}|{continue} {actions}' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(screen.queryByTestId(TEST_ID.settingsActionBarLayoutError)).toBeNull()
+    expect(app.state.set).toHaveBeenCalledWith(
+      APP_STATE_KEY.actionBarLayout,
+      '{stop}|{continue} {actions}',
+    )
+    expect(settingsStore.getState().actionBarLayout).toBe('{stop}|{continue} {actions}')
+    expect(screen.getByText('Saved')).toBeTruthy()
+  })
+
+  it('shows the warning for an invalid stored layout', () => {
+    const { settingsStore } = renderGeneral()
+    act(() => {
+      settingsStore.setState({ actionBarLayoutError: 'The saved action bar layout is invalid.' })
+    })
+    expect(screen.getByTestId(TEST_ID.settingsActionBarLayoutError).textContent).toBe(
+      'The saved action bar layout is invalid.',
+    )
+  })
+
+  it('restores the default and stores the empty value (AC5)', () => {
+    const { app, settingsStore } = renderGeneral()
+    const field = screen.getByTestId(TEST_ID.settingsActionBarLayout) as HTMLInputElement
+    fireEvent.change(field, { target: { value: '{actions}' } })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionBarLayoutSave))
+
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionBarLayoutReset))
+    expect(field.value).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+    expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.actionBarLayout, '')
+    expect(settingsStore.getState().actionBarLayout).toBe(DEFAULT_ACTION_BAR_LAYOUT)
+    expect(screen.getByText('Default restored')).toBeTruthy()
   })
 })
 

@@ -75,6 +75,12 @@ export const APP_STATE_KEY = {
    */
   sshSessionTileTemplate: 'sessionTiles.sshTemplate',
   /**
+   * Action row layout template shared by every project (spec action-bar-layout),
+   * with `{newChat}`, `{handoff}`, `{resume}`, `{stop}`, `{continue}`, `{copy}`,
+   * `{paste}`, `{actions}` and `{spacer}`. Missing or blank means the default.
+   */
+  actionBarLayout: 'actionBar.layout',
+  /**
    * JSON array of absolute executable paths the user added as custom shells
    * (spec project-shell-selection). App-level, shared across projects;
    * re-validated (dead paths pruned) on every shell detection run.
