@@ -928,6 +928,8 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     // Parse-only entry: ipc-handlers serves files:openInWindow with the
     // main-owned preview window registry (file-preview-window Behaviour 2-4).
     serviceChannel(IPC_CHANNEL.filesOpenInWindow, ['string', 'relativePath'], () => undefined),
+    // Routed through ipc-handlers: the capture needs the invoking webContents.
+    serviceChannel(IPC_CHANNEL.windowCopyScreenshot, [], () => undefined),
     serviceChannel(IPC_CHANNEL.resumeSourcesList, [], () => services.resumeSources.list()),
     {
       channel: IPC_CHANNEL.resumeSourcesPut,

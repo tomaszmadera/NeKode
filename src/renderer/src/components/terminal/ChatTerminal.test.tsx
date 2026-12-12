@@ -3,6 +3,7 @@ import { emptyGitWorktree } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ITerminalOptions } from '@xterm/xterm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { terminalClipboardFor } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { createDictationApiStub } from '../../test/dictation-api-stub'
@@ -42,6 +43,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
     resumeSources: createAppApiStub().resumeSources,
     usage: createAppApiStub().usage,
     plugins: createAppApiStub().plugins,
+    window: createAppApiStub().window,
     appUpdate: createAppApiStub().appUpdate,
     dictation: createDictationApiStub(),
     actions: {
@@ -1458,6 +1460,48 @@ describe('ChatTerminal lifecycle', () => {
       // The paste went through xterm.paste (bracketed paste on the real
       // terminal), not as a raw chord byte.
       expect(terminal.paste).toHaveBeenCalledWith('pasted text')
+    })
+
+    it('keeps a terminal without the prompt (bottom or modal) out of the Copy and Paste registry', () => {
+      const bundle = createAppMock()
+      render(
+        <ChatTerminal
+          app={bundle.app}
+          chatId="bottom-1"
+          cwd="D:/code/demo"
+          visible
+          showPrompt={false}
+          onExit={() => undefined}
+          onSpawnError={() => undefined}
+        />,
+      )
+      expect(terminalClipboardFor('bottom-1')).toBeNull()
+    })
+
+    it('registers action-row Copy and Paste for this chat and removes them on unmount', async () => {
+      const clipboard = stubClipboard()
+      const { terminal, bundle } = renderTerminal(vi.fn())
+      showPrompt(terminal, bundle)
+      const entry = terminalClipboardFor('t1')
+      expect(entry).not.toBeNull()
+
+      // No selection: nothing copied, the clipboard is untouched.
+      await expect(entry?.copy()).resolves.toBe(false)
+      expect(clipboard.writeText).not.toHaveBeenCalled()
+
+      terminal.setSelection('selected output')
+      await expect(entry?.copy()).resolves.toBe(true)
+      expect(clipboard.writeText).toHaveBeenCalledWith('selected output')
+
+      await entry?.paste()
+      // Same paste path as Ctrl+Shift+V with exactly the clipboard text: no CR, no submit.
+      expect(vi.mocked(terminal.paste).mock.calls).toEqual([['pasted text']])
+
+      clipboard.readText.mockRejectedValueOnce(new Error('denied'))
+      await expect(entry?.paste()).rejects.toThrow('denied')
+
+      cleanup()
+      expect(terminalClipboardFor('t1')).toBeNull()
     })
 
     it('Ctrl+V pastes through xterm.paste and the raw \\x16 never reaches the shell', async () => {

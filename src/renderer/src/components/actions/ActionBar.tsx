@@ -17,6 +17,7 @@ import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
 import { writeSubmitLine } from '../../lib/pty-submit'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
+import { terminalClipboardFor } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { MarkdownViewToggle } from '../files/MarkdownViewToggle'
 import type { MarkdownViewMode } from '../files/markdown-path'
@@ -89,14 +90,28 @@ interface ActionBarProps {
   kanbanControls?: KanbanToolbarControls | null
 }
 
-type FixedAction = 'handoff' | 'resume' | 'stop' | 'continue'
+type FixedAction = 'handoff' | 'resume' | 'stop' | 'continue' | 'copy' | 'paste'
 
-const fixed: Array<{ label: string; action: FixedAction; icon: LucideIcon }> = [
+const fixed: Array<{ label: string; action: FixedAction; icon: LucideIcon; iconOnly?: boolean }> = [
   { label: 'Handoff', action: 'handoff', icon: Icon.handoff },
   { label: 'Resume', action: 'resume', icon: Icon.resume },
   { label: 'Stop', action: 'stop', icon: Icon.stop },
   { label: 'Continue', action: 'continue', icon: Icon.continue },
+  // Icon-only (user decision 2026-12-12); the label stays the accessible name and tooltip.
+  { label: 'Copy', action: 'copy', icon: Icon.copy, iconOnly: true },
+  { label: 'Paste', action: 'paste', icon: Icon.paste, iconOnly: true },
 ]
+
+/** Fixed groups in row order (center-layout Behaviour 9, window-screenshot-terminal-clipboard Behaviour 4). */
+const fixedGroups = [
+  { name: 'Handoff and Resume', items: fixed.slice(0, 2) },
+  { name: 'Stop and Continue', items: fixed.slice(2, 4) },
+  { name: 'Copy and Paste', items: fixed.slice(4) },
+]
+
+export const COPY_NOTHING_SELECTED = 'Select text in the terminal to copy.'
+export const COPY_FAILED = 'Failed to copy from the terminal.'
+export const PASTE_FAILED = 'Failed to paste into the terminal.'
 
 function message(error: unknown): string {
   return parseAppErrorPayload(error)?.message ?? 'Action failed.'
@@ -374,6 +389,21 @@ export function ActionBar({
       onResume()
     } else if (action === 'stop') {
       void sendFixed('\x03')
+    } else if (action === 'copy' || action === 'paste') {
+      // Copy and Paste act on the chat active at click time through its
+      // registered terminal (window-screenshot-terminal-clipboard Behaviour 6-8).
+      const terminal = terminalClipboardFor(activeChatId)
+      if (terminal === null) return
+      if (action === 'copy') {
+        terminal.copy().then(
+          (copied) => {
+            if (!copied) onError(COPY_NOTHING_SELECTED)
+          },
+          () => onError(COPY_FAILED),
+        )
+      } else {
+        terminal.paste().catch(() => onError(PASTE_FAILED))
+      }
     } else {
       cancelContinueCrRef.current?.()
       cancelContinueCrRef.current = writeSubmitLine((data) => {
@@ -732,10 +762,7 @@ export function ActionBar({
           </div>
         </>
       ) : (
-        [
-          { name: 'Handoff and Resume', items: fixed.slice(0, 2) },
-          { name: 'Stop and Continue', items: fixed.slice(2) },
-        ].map((group) => (
+        fixedGroups.map((group) => (
           <fieldset key={group.name} className="nk-btn-group shrink-0">
             <legend className="sr-only">{group.name}</legend>
             {group.items.map((item, index) => {
@@ -750,7 +777,9 @@ export function ActionBar({
                   <button
                     type="button"
                     disabled={isDisabled}
-                    className="nk-tb"
+                    className={item.iconOnly ? 'nk-tb !px-2' : 'nk-tb'}
+                    aria-label={item.iconOnly ? item.label : undefined}
+                    title={item.iconOnly ? item.label : undefined}
                     data-fixed-action={item.action}
                     onClick={() => {
                       runFixed(item.action)
@@ -761,7 +790,7 @@ export function ActionBar({
                       aria-hidden
                       className={isDisabled ? 'text-ink-disabled' : 'text-ink-secondary'}
                     />
-                    {item.label}
+                    {item.iconOnly ? null : item.label}
                   </button>
                 </div>
               )

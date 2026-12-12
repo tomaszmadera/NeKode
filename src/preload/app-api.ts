@@ -100,6 +100,9 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
   return {
     platform,
     homeDir,
+    window: {
+      copyScreenshot: () => invoke<void>(IPC_CHANNEL.windowCopyScreenshot),
+    },
     appUpdate: {
       latest: () => invoke(IPC_CHANNEL.appUpdateLatest),
       download: () => invoke(IPC_CHANNEL.appUpdateDownload),

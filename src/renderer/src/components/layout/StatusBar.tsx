@@ -1,6 +1,7 @@
 import { shortenHomePath } from '@shared/home-path'
 import type { AppApi, GitStatus, GitWorktreeStatus, ProjectInfo } from '@shared/ipc-contract'
 import { emptyGitWorktree } from '@shared/ipc-contract'
+import { parseAppErrorPayload } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -56,7 +57,15 @@ export interface StatusBarProps {
   onToggleLeft?: () => void
   /** Shows or hides the right panel. */
   onToggleRight?: () => void
+  /**
+   * Screenshot failure notice (window-screenshot-terminal-clipboard Errors).
+   * Without it the Screenshot button is not shown.
+   */
+  onScreenshotError?: (message: string) => void
 }
+
+/** How long the Screenshot button shows `Copied` after a capture (spec Behaviour 3). */
+export const SCREENSHOT_CONFIRM_MS = 1_500
 
 const NEWLINE = String.fromCharCode(10)
 
@@ -111,6 +120,7 @@ export function StatusBar({
   rightToggleEnabled = true,
   onToggleLeft,
   onToggleRight,
+  onScreenshotError,
 }: StatusBarProps): React.JSX.Element {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
   const [gitRefreshing, setGitRefreshing] = useState(false)
@@ -201,6 +211,9 @@ export function StatusBar({
     }
   }, [projectId, refreshTrigger])
 
+  const screenshotShown = onScreenshotError !== undefined
+  const themeShown = Boolean(quickThemeSwitch && onThemeChange && theme)
+  const panelTogglesShown = onToggleLeft !== undefined && onToggleRight !== undefined
   const labels = runtimeLabels(project?.runtimeLabel ?? null)
   const visibleLabels = labels.slice(0, MAX_RUNTIME_BADGES)
   const hiddenLabels = labels.slice(MAX_RUNTIME_BADGES)
@@ -258,13 +271,14 @@ export function StatusBar({
       {quickThemeSwitch && onThemeChange && theme ? (
         <ThemeSwitchSection theme={theme} onThemeChange={onThemeChange} />
       ) : null}
-      {onToggleLeft !== undefined && onToggleRight !== undefined ? (
+      {/* One contiguous icon row on the right; Screenshot leads it (user
+          decision 2026-12-12), so it sits flush with the toggles. */}
+      {screenshotShown || panelTogglesShown || onToggleBottom ? (
         <div
-          className={cn(
-            'flex shrink-0 items-center',
-            !(quickThemeSwitch && onThemeChange && theme) && 'ml-auto',
-          )}
+          className={cn('flex shrink-0 items-center', !themeShown && 'ml-auto')}
+          data-testid={TEST_ID.statusIconRow}
         >
+          {screenshotShown ? <ScreenshotButton app={app} onError={onScreenshotError} /> : null}
           {onToggleBottom ? (
             <TerminalToggleSection
               open={bottomOpen}
@@ -272,35 +286,106 @@ export function StatusBar({
               hasLeadingRightItem
             />
           ) : null}
-          <PanelToggleButton
-            open={leftOpen}
-            enabled
-            testId={TEST_ID.statusLeftToggle}
-            icon={Icon.panelLeft}
-            showLabel="Show left panel"
-            hideLabel="Hide left panel"
-            shortcut="Ctrl+B"
-            onToggle={onToggleLeft}
-          />
-          <PanelToggleButton
-            open={rightOpen}
-            enabled={rightToggleEnabled}
-            testId={TEST_ID.statusRightToggle}
-            icon={Icon.panelRight}
-            showLabel="Show right panel"
-            hideLabel="Hide right panel"
-            shortcut="Ctrl+Alt+B"
-            onToggle={onToggleRight}
-          />
+          {panelTogglesShown ? (
+            <>
+              <PanelToggleButton
+                open={leftOpen}
+                enabled
+                testId={TEST_ID.statusLeftToggle}
+                icon={Icon.panelLeft}
+                showLabel="Show left panel"
+                hideLabel="Hide left panel"
+                shortcut="Ctrl+B"
+                onToggle={onToggleLeft}
+              />
+              <PanelToggleButton
+                open={rightOpen}
+                enabled={rightToggleEnabled}
+                testId={TEST_ID.statusRightToggle}
+                icon={Icon.panelRight}
+                showLabel="Show right panel"
+                hideLabel="Hide right panel"
+                shortcut="Ctrl+Alt+B"
+                onToggle={onToggleRight}
+              />
+            </>
+          ) : null}
         </div>
-      ) : onToggleBottom ? (
-        <TerminalToggleSection
-          open={bottomOpen}
-          onToggle={onToggleBottom}
-          hasLeadingRightItem={Boolean(quickThemeSwitch && onThemeChange && theme)}
-        />
       ) : null}
     </footer>
+  )
+}
+
+/**
+ * Copies an image of the window to the clipboard (window-screenshot-terminal-
+ * clipboard Behaviour 1-3): one capture at a time, a short `Copied`
+ * confirmation, failures through the shell notice.
+ */
+function ScreenshotButton({
+  app,
+  onError,
+}: {
+  app: AppApi
+  onError: (message: string) => void
+}): React.JSX.Element {
+  const [phase, setPhase] = useState<'idle' | 'busy' | 'copied'>('idle')
+  const busyRef = useRef(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (phase !== 'copied') return
+    const timer = window.setTimeout(() => setPhase('idle'), SCREENSHOT_CONFIRM_MS)
+    return () => window.clearTimeout(timer)
+  }, [phase])
+
+  function capture(): void {
+    if (busyRef.current) return
+    busyRef.current = true
+    setPhase('busy')
+    app.window
+      .copyScreenshot()
+      .then(
+        () => {
+          if (mountedRef.current) setPhase('copied')
+        },
+        (error: unknown) => {
+          if (!mountedRef.current) return
+          setPhase('idle')
+          onError(parseAppErrorPayload(error)?.message ?? 'Failed to copy the window screenshot.')
+        },
+      )
+      .finally(() => {
+        busyRef.current = false
+      })
+  }
+
+  const copied = phase === 'copied'
+  return (
+    <button
+      type="button"
+      className={cn(
+        'flex h-5 min-w-5 shrink-0 cursor-pointer select-none items-center justify-center gap-1 rounded transition-colors focus-visible:outline focus-visible:outline-info',
+        copied && 'px-1',
+        copied ? 'text-ink' : 'text-ink-muted hover:bg-highlight hover:text-ink',
+      )}
+      data-testid={TEST_ID.statusScreenshot}
+      aria-label="Copy window screenshot"
+      aria-busy={phase === 'busy'}
+      title="Copy window screenshot"
+      onClick={capture}
+    >
+      <Icon.screenshot size={13} aria-hidden />
+      {copied ? (
+        <span role="status" className="text-xs">
+          Copied
+        </span>
+      ) : null}
+    </button>
   )
 }
 
@@ -391,7 +476,9 @@ function ThemeSwitchSection({
   return (
     <button
       type="button"
-      className="status-bar-theme-switcher ml-auto flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded border border-edge bg-button px-2 py-0.5 text-xs text-ink transition-colors hover:bg-button-hover hover:text-ink focus-visible:outline focus-visible:outline-info"
+      className={cn(
+        'status-bar-theme-switcher ml-auto flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded border border-edge bg-button px-2 py-0.5 text-xs text-ink transition-colors hover:bg-button-hover hover:text-ink focus-visible:outline focus-visible:outline-info',
+      )}
       data-testid={TEST_ID.statusThemeSwitcher}
       aria-label={`Current theme: ${currentTheme.label}. Click to switch to ${nextLabel}`}
       title={`Current theme: ${currentTheme.label} (click to switch to ${nextLabel})`}

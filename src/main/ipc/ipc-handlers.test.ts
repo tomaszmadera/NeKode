@@ -239,6 +239,7 @@ interface Harness {
   invoke: ReturnType<typeof createFakeIpcMain>['invoke']
   showOpenDialog: ReturnType<typeof vi.fn>
   openPreviewWindow: ReturnType<typeof vi.fn>
+  copyWindowScreenshot: ReturnType<typeof vi.fn>
 }
 
 interface HarnessOverrides {
@@ -382,9 +383,11 @@ function createHarness(
   const { ipcMain, invoke } = createFakeIpcMain()
   const showOpenDialog = vi.fn(() => Promise.resolve({ canceled: true, filePaths: [] as string[] }))
   const openPreviewWindow = vi.fn((_projectId: string, _relativePath: string) => Promise.resolve())
+  const copyWindowScreenshot = vi.fn((_contents: unknown) => Promise.resolve())
   registerAppIpcHandlers(ipcMain, services, {
     desktopWindow: () => desktopHandle,
     openPreviewWindow,
+    copyWindowScreenshot,
     isPreviewSender: (webContentsId) => webContentsId === 99,
     showOpenDialog: showOpenDialog as never,
     trustedRendererUrls: ['file:///renderer/index.html'],
@@ -397,7 +400,7 @@ function createHarness(
   ;(services as unknown as { __listeners: typeof terminalListeners }).__listeners =
     terminalListeners
 
-  return { services, broadcasts, invoke, showOpenDialog, openPreviewWindow }
+  return { services, broadcasts, invoke, showOpenDialog, openPreviewWindow, copyWindowScreenshot }
 }
 
 describe('usage IPC authorization', () => {
@@ -449,6 +452,20 @@ describe('usage IPC authorization', () => {
 })
 
 describe('registered ipc handlers', () => {
+  it('captures the invoking main window for window:copyScreenshot and rejects other senders', async () => {
+    const { invoke, copyWindowScreenshot } = createHarness()
+    expect(() => invoke(IPC_CHANNEL.windowCopyScreenshot, [], 'https://untrusted.test')).toThrow(
+      'Rejected untrusted',
+    )
+    expect(() =>
+      invoke(IPC_CHANNEL.windowCopyScreenshot, [], 'file:///renderer/index.html', true, 99),
+    ).toThrow('Rejected untrusted')
+    expect(() => invoke(IPC_CHANNEL.windowCopyScreenshot, ['extra'])).toThrow()
+    expect(copyWindowScreenshot).not.toHaveBeenCalled()
+    await invoke(IPC_CHANNEL.windowCopyScreenshot, [])
+    expect(copyWindowScreenshot).toHaveBeenCalledOnce()
+    expect(copyWindowScreenshot.mock.calls[0]?.[0]).toMatchObject({ id: 1 })
+  })
   it('routes files:openInWindow to the main preview registry from the trusted main window only', async () => {
     const { invoke, openPreviewWindow } = createHarness()
     expect(() =>

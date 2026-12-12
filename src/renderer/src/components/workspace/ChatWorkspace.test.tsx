@@ -62,6 +62,7 @@ function createAppMock(): AppMockBundle {
     resumeSources: createAppApiStub().resumeSources,
     usage: createAppApiStub().usage,
     plugins: createAppApiStub().plugins,
+    window: createAppApiStub().window,
     appUpdate: createAppApiStub().appUpdate,
     dictation: createDictationApiStub(),
     actions: {

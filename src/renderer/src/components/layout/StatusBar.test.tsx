@@ -3,8 +3,9 @@ import { emptyGitWorktree } from '@shared/ipc-contract'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
+import { BASE_THEME_ID } from '../../lib/theme'
 import { createAppApiStub as appApiStub } from '../../test/app-api-stub'
-import { StatusBar } from './StatusBar'
+import { SCREENSHOT_CONFIRM_MS, StatusBar } from './StatusBar'
 
 // Status bar (UX-UI §14–16 / center-layout-tabs-actions spec Behaviour 18):
 // project name, visually truncated path (full on hover), runtime badges with
@@ -422,7 +423,8 @@ describe('status bar — bottom terminal toggle', () => {
     const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
     expect(toggle).toBeTruthy()
     expect(toggle.textContent).toBe('')
-    expect(toggle.className).toContain('ml-auto')
+    // The icon row carries the auto margin; the toggle sits flush inside it.
+    expect(toggle.parentElement?.className).toContain('ml-auto')
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
     expect(toggle.getAttribute('aria-label')).toBe('Open bottom terminal')
     expect(toggle.getAttribute('title')).toBe('Open bottom terminal (Ctrl+`)')
@@ -466,7 +468,8 @@ describe('status bar — bottom terminal toggle', () => {
     render(<StatusBar app={app} project={null} onToggleBottom={vi.fn()} />)
     const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
     expect(toggle).toBeTruthy()
-    expect(toggle.className).toContain('ml-auto')
+    // The icon row carries the auto margin; the toggle sits flush inside it.
+    expect(toggle.parentElement?.className).toContain('ml-auto')
   })
 })
 
@@ -552,5 +555,77 @@ describe('status bar — panel toggles', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.statusTerminalToggle))
     expect(onToggleLeft).toHaveBeenCalledTimes(1)
     expect(onToggleBottom).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('status bar — window screenshot (window-screenshot-terminal-clipboard)', () => {
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('hides the button without a notice callback', () => {
+    render(<StatusBar app={createAppApiStub()} project={null} />)
+    expect(screen.queryByTestId(TEST_ID.statusScreenshot)).toBeNull()
+  })
+
+  it('copies once per click while in flight, then shows Copied briefly', async () => {
+    const app = createAppApiStub()
+    let resolve: () => void = () => undefined
+    vi.mocked(app.window.copyScreenshot).mockImplementation(
+      () =>
+        new Promise<void>((done) => {
+          resolve = done
+        }),
+    )
+    render(<StatusBar app={app} project={null} onScreenshotError={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Copy window screenshot' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(app.window.copyScreenshot).toHaveBeenCalledOnce()
+    resolve()
+    await waitFor(() => expect(button.textContent).toBe('Copied'))
+    await waitFor(() => expect(button.textContent).toBe(''), {
+      timeout: SCREENSHOT_CONFIRM_MS + 1000,
+    })
+    fireEvent.click(button)
+    expect(app.window.copyScreenshot).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a failed capture through the notice callback', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.window.copyScreenshot).mockRejectedValue(new Error('boom'))
+    const onScreenshotError = vi.fn()
+    render(<StatusBar app={app} project={null} onScreenshotError={onScreenshotError} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Copy window screenshot' }))
+    await waitFor(() =>
+      expect(onScreenshotError).toHaveBeenCalledWith('Failed to copy the window screenshot.'),
+    )
+    expect(screen.getByRole('button', { name: 'Copy window screenshot' }).textContent).toBe('')
+  })
+
+  it('leads the right-side icon row, flush with the toggles', () => {
+    render(
+      <StatusBar
+        app={createAppApiStub()}
+        project={null}
+        onScreenshotError={vi.fn()}
+        theme={BASE_THEME_ID}
+        quickThemeSwitch
+        onThemeChange={vi.fn()}
+        onToggleBottom={vi.fn()}
+        onToggleLeft={vi.fn()}
+        onToggleRight={vi.fn()}
+      />,
+    )
+    const row = screen.getByTestId(TEST_ID.statusIconRow)
+    expect(Array.from(row.querySelectorAll('button')).map((b) => b.dataset.testid)).toEqual([
+      TEST_ID.statusScreenshot,
+      TEST_ID.statusTerminalToggle,
+      TEST_ID.statusLeftToggle,
+      TEST_ID.statusRightToggle,
+    ])
+    // One auto margin only (the theme switcher), so the row stays contiguous.
+    expect(screen.getByTestId(TEST_ID.statusBar).querySelectorAll('.ml-auto')).toHaveLength(1)
   })
 })

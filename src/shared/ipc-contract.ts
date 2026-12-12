@@ -194,6 +194,8 @@ export const IPC_CHANNEL = {
   filesShowInFolder: 'files:showInFolder',
   filesTrash: 'files:trash',
   filesOpenInWindow: 'files:openInWindow',
+  /** Copies an image of the invoking main window to the clipboard (window-screenshot-terminal-clipboard). */
+  windowCopyScreenshot: 'window:copyScreenshot',
   actionsList: 'actions:list',
   actionsCreate: 'actions:create',
   actionsUpdate: 'actions:update',
@@ -283,6 +285,14 @@ export interface AppApi {
    * shortening.
    */
   homeDir?: string
+  window: {
+    /**
+     * Copies an image of the main window's content to the system clipboard
+     * (window-screenshot-terminal-clipboard spec Behaviour 2). Rejects with a
+     * typed `unknown` AppError when the capture is empty or fails.
+     */
+    copyScreenshot(): Promise<void>
+  }
   appUpdate: {
     latest(): Promise<AppUpdateLatest>
     /** Download and checksum the latest published Windows installer when it is newer. */

@@ -871,6 +871,7 @@ function AppContent({
         rightOpen={layout.mode === 'three' && layout.rightOpen}
         onToggleLeft={layout.toggleLeft}
         onToggleRight={layout.toggleRight}
+        onScreenshotError={setNotice}
       />
     </div>
   )

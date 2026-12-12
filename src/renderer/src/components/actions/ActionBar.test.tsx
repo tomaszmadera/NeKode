@@ -13,9 +13,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionTaskProgress } from '../../lib/task-progress'
+import { registerTerminalClipboard } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
-import { ActionBar } from './ActionBar'
+import { ActionBar, COPY_FAILED, COPY_NOTHING_SELECTED, PASTE_FAILED } from './ActionBar'
 
 afterEach(() => {
   cleanup()
@@ -196,6 +197,8 @@ describe('ActionBar', () => {
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Paste' })).toBeNull()
 
     // Kanban controls exist on the left
     expect(screen.getByTestId('kanban-sort-by')).toBeTruthy()
@@ -1475,5 +1478,95 @@ describe('file actions and the trust dialog', () => {
     expect(screen.getByRole('alert').textContent).toBe(
       'The action file .nekode/actions.json is not valid: revision must be a positive integer.',
     )
+  })
+})
+
+describe('Copy and Paste fixed group (window-screenshot-terminal-clipboard)', () => {
+  function bar(
+    app: AppApi,
+    overrides: { activeChatId?: string | null; chatIsLive?: boolean; onError?: () => void } = {},
+  ) {
+    return (
+      <ActionBar
+        app={app}
+        actions={[customAction]}
+        projectId="p1"
+        activeChatId={overrides.activeChatId === undefined ? 'c1' : overrides.activeChatId}
+        chatIsLive={overrides.chatIsLive ?? true}
+        onNewTerminal={vi.fn()}
+        onBottomTerminal={vi.fn()}
+        onPromptCommand={vi.fn()}
+        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+        onResume={vi.fn()}
+        onError={overrides.onError ?? vi.fn()}
+        markdownView={null}
+      />
+    )
+  }
+
+  it('places Copy | Paste right after Stop | Continue and before configurable actions', () => {
+    render(bar(makeAppMock()))
+    const labels = Array.from(document.querySelectorAll('button')).map(
+      (b) => b.getAttribute('aria-label') ?? b.textContent,
+    )
+    const order = ['Handoff', 'Resume', 'Stop', 'Continue', 'Copy', 'Paste', 'Start'].map((label) =>
+      labels.indexOf(label),
+    )
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(screen.getByRole('group', { name: 'Copy and Paste' })).toBeTruthy()
+    // Icon-only: no visible text, the label is the accessible name and tooltip.
+    for (const name of ['Copy', 'Paste']) {
+      const button = screen.getByRole('button', { name })
+      expect(button.textContent).toBe('')
+      expect(button.getAttribute('title')).toBe(name)
+    }
+  })
+
+  it('disables Copy and Paste without a live active chat', () => {
+    const view = render(bar(makeAppMock(), { chatIsLive: false }))
+    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Paste' }) as HTMLButtonElement).disabled).toBe(true)
+    view.rerender(bar(makeAppMock(), { activeChatId: null }))
+    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('copies and pastes through the active chat terminal only', async () => {
+    const active = { copy: vi.fn(async () => true), paste: vi.fn(async () => {}) }
+    const hidden = { copy: vi.fn(async () => true), paste: vi.fn(async () => {}) }
+    const offActive = registerTerminalClipboard('c1', active)
+    const offHidden = registerTerminalClipboard('c2', hidden)
+    const onError = vi.fn()
+    render(bar(makeAppMock(), { onError }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
+    await waitFor(() => expect(active.paste).toHaveBeenCalledOnce())
+    expect(active.copy).toHaveBeenCalledOnce()
+    expect(hidden.copy).not.toHaveBeenCalled()
+    expect(hidden.paste).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    offActive()
+    offHidden()
+  })
+
+  it('reports an empty selection and clipboard failures through the notice', async () => {
+    const entry = {
+      copy: vi.fn(async () => false),
+      paste: vi.fn(async () => {
+        throw new Error('denied')
+      }),
+    }
+    const off = registerTerminalClipboard('c1', entry)
+    const onError = vi.fn()
+    render(bar(makeAppMock(), { onError }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(COPY_NOTHING_SELECTED))
+    fireEvent.click(screen.getByRole('button', { name: 'Paste' }))
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(PASTE_FAILED))
+    entry.copy.mockRejectedValueOnce(new Error('denied'))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(COPY_FAILED))
+    off()
   })
 })

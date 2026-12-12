@@ -14,6 +14,7 @@ import {
 import { AppError, type AppErrorPayload, toTransportError } from '@shared/ipc-error'
 import { dialog, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import { type InvokeSenderInfo, isTrustedSender } from '../security/sender-guard'
+import { type CapturableContents, copyWindowScreenshot } from '../window/window-screenshot'
 import { buildValidatedChannels, type ValidatedChannel } from './ipc-validation'
 import type { AppServices } from './service-registry'
 
@@ -57,6 +58,8 @@ export interface RegisterHandlersOptions {
    * check (the dev-server root accepts any query).
    */
   isPreviewSender?: (webContentsId: number) => boolean
+  /** Window screenshot sink; injectable for tests (default writes the Electron clipboard). */
+  copyWindowScreenshot?: (contents: CapturableContents) => Promise<void>
 }
 
 export function registerAppIpcHandlers(
@@ -233,9 +236,20 @@ export function registerAppIpcHandlers(
     return options.openPreviewWindow(projectId, relativePath)
   })
 
+  // window:copyScreenshot captures the invoking window: the sender guard has
+  // already rejected preview windows and untrusted frames, so the sender is
+  // the main window (window-screenshot-terminal-clipboard Data / API).
+  handle(IPC_CHANNEL.windowCopyScreenshot, (payload, event) => {
+    const entry = validated.get(IPC_CHANNEL.windowCopyScreenshot)
+    if (!entry) throw new AppError('validation', 'Screenshot validation is unavailable.')
+    entry.parse(payload)
+    return (options.copyWindowScreenshot ?? copyWindowScreenshot)(event.sender)
+  })
+
   for (const [channel, entry] of validated) {
     if (
       channel === IPC_CHANNEL.filesOpenInWindow ||
+      channel === IPC_CHANNEL.windowCopyScreenshot ||
       channel === IPC_CHANNEL.dictationDesktopActivate ||
       channel === IPC_CHANNEL.projectsAdd ||
       channel === IPC_CHANNEL.projectsRemove ||

@@ -110,6 +110,12 @@ describe('preload app api', () => {
     ])
   })
 
+  it('routes the window screenshot call with no arguments', async () => {
+    const ipc = createIpcMock()
+    await createAppApi(ipc).window.copyScreenshot()
+    expect(ipc.invocations).toEqual([{ channel: IPC_CHANNEL.windowCopyScreenshot, args: [] }])
+  })
+
   it('routes the typed global usage API with no project scope', async () => {
     const ipc = createIpcMock(),
       api = createAppApi(ipc).usage

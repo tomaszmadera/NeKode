@@ -352,6 +352,7 @@ describe('ipc payload validation', () => {
       IPC_CHANNEL.appUpdateLatest,
       IPC_CHANNEL.appUpdateDownload,
       IPC_CHANNEL.appUpdateLaunch,
+      IPC_CHANNEL.windowCopyScreenshot,
       IPC_CHANNEL.chatsContextUsage,
     ])
       expect(() => channel(name).parse(['extra'])).toThrow()

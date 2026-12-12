@@ -1761,7 +1761,7 @@ describe('action row and settings', () => {
       [...row.querySelectorAll('button')].map(
         (button) => button.getAttribute('aria-label') ?? button.textContent,
       ),
-    ).toEqual(['New session', 'Handoff', 'Resume', 'Stop', 'Continue', 'Build'])
+    ).toEqual(['New session', 'Handoff', 'Resume', 'Stop', 'Continue', 'Copy', 'Paste', 'Build'])
     expect(app.actions.execute).not.toHaveBeenCalled()
     const statusReadsAtIdle = vi.mocked(app.actions.status).mock.calls.length
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
@@ -2543,6 +2543,8 @@ describe('action row and settings', () => {
         'Resume',
         'Stop',
         'Continue',
+        'Copy',
+        'Paste',
         'Task progress',
         'Lint',
         'Build',
@@ -2560,6 +2562,8 @@ describe('action row and settings', () => {
         'Resume',
         'Stop',
         'Continue',
+        'Copy',
+        'Paste',
         'Task progress',
         'Lint',
         'Test',

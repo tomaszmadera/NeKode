@@ -15,6 +15,7 @@ import { createOsc99Attention } from '../../lib/osc99-attention'
 import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
 import { writeSubmitLine } from '../../lib/pty-submit'
 import { cleanTerminalTitle } from '../../lib/session-title'
+import { registerTerminalClipboard } from '../../lib/terminal-clipboard-registry'
 import { bufferText } from '../../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
@@ -231,6 +232,28 @@ export function ChatTerminal({
     },
     [focusTerminal],
   )
+  // Action-row Copy and Paste (window-screenshot-terminal-clipboard Behaviour
+  // 6-8): chat terminals only, addressed by chat id. Unlike the chords, a
+  // clipboard failure propagates so the action row can show the notice.
+  useEffect(() => {
+    if (!showPrompt) return
+    return registerTerminalClipboard(chatId, {
+      copy: async () => {
+        const terminal = terminalRef.current
+        if (terminal === null || !terminal.hasSelection()) return false
+        const clipboard = navigatorClipboard()
+        if (clipboard === null) throw new Error('Clipboard unavailable.')
+        await clipboard.writeText(terminal.getSelection())
+        return true
+      },
+      paste: async () => {
+        const clipboard = navigatorClipboard()
+        if (clipboard === null) throw new Error('Clipboard unavailable.')
+        const text = await clipboard.readText()
+        if (text.length > 0) pasteToTerminal(text)
+      },
+    })
+  }, [chatId, showPrompt, pasteToTerminal])
   const fontReadyRef = useRef(false)
   const pendingOutputRef = useRef<string[]>([])
   const pendingOutputLengthRef = useRef(0)

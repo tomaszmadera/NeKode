@@ -45,6 +45,8 @@ export const TEST_ID = {
   statusGitNone: 'status-git-none',
   /** Quick theme switcher in the status bar. */
   statusThemeSwitcher: 'status-theme-switcher',
+  statusScreenshot: 'status-screenshot',
+  statusIconRow: 'status-icon-row',
   /** Toggle button for the left panel in the status bar. */
   statusLeftToggle: 'status-left-toggle',
   /** Toggle button for the right panel in the status bar. */

@@ -72,6 +72,9 @@ export function createAppApiStub(): AppApi {
       skillPreview: vi.fn(async () => workRecordSkillPreviewStub()),
       writeSkill: vi.fn().mockResolvedValue(undefined),
     },
+    window: {
+      copyScreenshot: vi.fn().mockResolvedValue(undefined),
+    },
     appUpdate: {
       latest: vi.fn().mockResolvedValue({ canInstall: false, version: null, error: null }),
       download: vi.fn().mockResolvedValue(undefined),

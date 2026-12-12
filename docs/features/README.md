@@ -64,6 +64,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [test-suite-simplification](test-suite-simplification/spec.md) | Test suite audit and simplification | Delivered |
 | [themes](themes/spec.md) | Themes | Delivered |
 | [usage-quota](usage-quota/spec.md) | Usage quota | Delivered (Stages 1-3 implemented, reviewed and fully verified; live provider reads not run) |
+| [window-screenshot-terminal-clipboard](window-screenshot-terminal-clipboard/spec.md) | Window screenshot and terminal clipboard buttons | Draft (NEKODE-238) |
 | [work-items-work-record-separation](work-items-work-record-separation/spec.md) | Work items and work record: separate settings and agent skills | Delivered (separate `Work items` and `Work record` tabs and two independent skill files; existing projects re-teach explicitly) |
 | [work-record-progress](work-record-progress/spec.md) | Work record progress and bundled progress adapters | Delivered (NEKODE-192) |
 | [workspace-layout](workspace-layout/spec.md) | Workspace layout modes | Delivered |
