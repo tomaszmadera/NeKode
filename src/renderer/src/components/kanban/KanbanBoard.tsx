@@ -348,17 +348,19 @@ export function KanbanBoard({
       : null
 
   // Rule 14: a selected parent that left the loaded items resets to `None`,
-  // so Create never sends a parent the select no longer shows.
-  const draftParentId = draft?.parentId
-  useEffect(() => {
-    if (draftParentId === undefined) return
-    if (board.items.some((entry) => entry.id === draftParentId)) return
-    setDraft((current) => {
-      if (current === null || current.parentId !== draftParentId) return current
-      const { parentId: _gone, ...rest } = current
-      return rest
-    })
-  }, [draftParentId, board.items])
+  // so Create never sends a parent the select no longer shows. The reset runs
+  // during render, not in an effect: an effect leaves a committed render whose
+  // select shows `None` while the draft still holds the parent, and a form
+  // change in that window spreads the stale draft back over the reset
+  // (NEKODE-240).
+  if (
+    draft !== null &&
+    draft.parentId !== undefined &&
+    !board.items.some((entry) => entry.id === draft.parentId)
+  ) {
+    const { parentId: _gone, ...rest } = draft
+    setDraft(rest)
+  }
 
   const openTaskDraft = useCallback(
     (parentId?: string): void => {
