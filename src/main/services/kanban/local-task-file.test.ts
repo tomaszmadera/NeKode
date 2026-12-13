@@ -131,9 +131,10 @@ describe('Use a local task list (Behaviour 7, AC5)', () => {
           states: [
             { id: 'backlog', name: 'Backlog', group: 'backlog', order: 0 },
             { id: 'todo', name: 'Todo', group: 'unstarted', order: 1 },
-            { id: 'in-progress', name: 'In Progress', group: 'started', order: 2 },
-            { id: 'done', name: 'Done', group: 'completed', order: 3 },
-            { id: 'cancelled', name: 'Cancelled', group: 'cancelled', order: 4 },
+            { id: 'on-hold', name: 'On Hold', group: 'unstarted', order: 2 },
+            { id: 'in-progress', name: 'In Progress', group: 'started', order: 3 },
+            { id: 'done', name: 'Done', group: 'completed', order: 4 },
+            { id: 'cancelled', name: 'Cancelled', group: 'cancelled', order: 5 },
           ],
           items: [],
         },
@@ -151,6 +152,7 @@ describe('Use a local task list (Behaviour 7, AC5)', () => {
     expect(board.states.map((entry) => entry.name)).toEqual([
       'Backlog',
       'Todo',
+      'On Hold',
       'In Progress',
       'Done',
       'Cancelled',
@@ -273,6 +275,36 @@ describe('local-file list, create and update (Behaviour 8-9, AC5-6)', () => {
     expect(item.stateName).toBe('In Progress')
     expect(await service.getComments('p1', 'T-1')).toEqual([])
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('resolves On Hold by id and by name, and Todo stays the lowest-order unstarted state', async () => {
+    const { service } = makeService(bound)
+    await service.bindLocalFile('p1')
+    const board = await service.listBoard('p1')
+    expect(board.states).toHaveLength(6)
+    const unstarted = board.states
+      .filter((entry) => entry.group === 'unstarted')
+      .sort((a, b) => a.order - b.order)
+    expect(unstarted.map((entry) => entry.id)).toEqual(['todo', 'on-hold'])
+
+    const byId = await service.createItem('p1', { title: 'By id', stateRef: 'on-hold' }, 1)
+    expect(byId).toMatchObject({
+      stateId: 'on-hold',
+      stateName: 'On Hold',
+      stateGroup: 'unstarted',
+    })
+    const byName = await service.createItem('p1', { title: 'By name', stateRef: 'On Hold' }, 2)
+    expect(byName).toMatchObject({
+      stateId: 'on-hold',
+      stateName: 'On Hold',
+      stateGroup: 'unstarted',
+    })
+    const byGroup = await service.createItem('p1', { title: 'By group', stateRef: 'unstarted' }, 3)
+    expect(byGroup).toMatchObject({
+      stateId: 'todo',
+      stateName: 'Todo',
+      stateGroup: 'unstarted',
+    })
   })
 
   it('nextRef only increases', async () => {

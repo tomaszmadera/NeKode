@@ -31,13 +31,14 @@ const TASK_DIR = '.nekode'
 const TASK_FILE = 'tasks.json'
 const SCHEMA_VERSION = 1
 
-/** The five fixed states of a new document (spec Behaviour 8). */
+/** The six fixed states of a new document (spec Behaviour 8). */
 const INITIAL_STATES: readonly KanbanState[] = [
   { id: 'backlog', name: 'Backlog', group: 'backlog', order: 0 },
   { id: 'todo', name: 'Todo', group: 'unstarted', order: 1 },
-  { id: 'in-progress', name: 'In Progress', group: 'started', order: 2 },
-  { id: 'done', name: 'Done', group: 'completed', order: 3 },
-  { id: 'cancelled', name: 'Cancelled', group: 'cancelled', order: 4 },
+  { id: 'on-hold', name: 'On Hold', group: 'unstarted', order: 2 },
+  { id: 'in-progress', name: 'In Progress', group: 'started', order: 3 },
+  { id: 'done', name: 'Done', group: 'completed', order: 4 },
+  { id: 'cancelled', name: 'Cancelled', group: 'cancelled', order: 5 },
 ]
 
 /** `New task` default (spec Behaviour 9): the state named Todo. */
