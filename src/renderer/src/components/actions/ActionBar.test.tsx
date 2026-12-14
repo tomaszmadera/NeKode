@@ -283,6 +283,7 @@ describe('ActionBar', () => {
 
     const backButton = screen.getByTestId('kanban-review-back')
     expect(backButton).toBeTruthy()
+    expect(screen.getAllByRole('button')[0]).toBe(backButton)
     fireEvent.click(backButton)
     expect(onCloseReview).toHaveBeenCalled()
 

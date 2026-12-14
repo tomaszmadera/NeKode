@@ -11,7 +11,7 @@ import type {
 } from './kanban-board-logic'
 
 // Internal board header, rendered when no host toolbar takes the controls.
-// Back sits immediately after the title while the review is open and uses
+// Back is the first control in the row while the review is open and uses
 // the bordered style of Back to Projects. When the board is ready and the
 // review is closed, the header shows New task (a bordered button with a plus
 // before the label), the search, and the sort controls. Refresh sits on the
@@ -40,7 +40,6 @@ export function KanbanHeader({
   const listControls = phase === 'ready' && !isReviewing
   return (
     <div className="sticky top-0 z-10 -mx-4 -mt-2.5 mb-3 flex shrink-0 items-center gap-2 bg-app px-4 py-2">
-      <h2 className="text-[14.7px] font-semibold text-ink">Tasks</h2>
       {isReviewing ? (
         <button
           type="button"
@@ -54,6 +53,7 @@ export function KanbanHeader({
           Back
         </button>
       ) : null}
+      <h2 className="text-[14.7px] font-semibold text-ink">Tasks</h2>
       {listControls ? (
         <button
           type="button"

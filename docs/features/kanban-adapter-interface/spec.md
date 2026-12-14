@@ -1219,3 +1219,11 @@ All controls in this section appear only when the bound source declares `subtask
 - Plane plugin Python tests: `parent` mapping in both directions, `null` clears, without network.
 - Renderer logic and components: children and descendant derivation, card and row text, review parent and `Subtasks` section, `Parent` select options and write lock, New task `Parent` select and `New subtask` preset, and the hidden state without the capability.
 - Manual check against the maintainer's Plane instance in the running app (acceptance criteria 1-3), recorded in the task record.
+
+## Kanban review Back placement amendment (NEKODE-244)
+
+This section replaces the Back button placement in the Kanban row and review amendment (user decision 2026-10-12), both the decision paragraph and acceptance criterion 2, for the toolbar row. The task preview keeps the Back button's border, panel background, icon and accessible name `Back`; it is the first control in the toolbar row, before the new chat and Refresh controls in the ActionBar and before the `Tasks` heading in the standalone header.
+
+### Acceptance criteria
+
+1. While the Kanban task preview is open, the Back button is the first control in the toolbar row.

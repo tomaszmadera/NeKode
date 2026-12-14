@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
+import { Icon } from '../../lib/icons'
 import { PluginEditorField } from './PluginEditorField'
 import { pluginsInSlot } from './PluginSlots'
 import { PluginViewBody } from './PluginView'
@@ -86,6 +87,36 @@ function PluginTitleBarItem({
   )
   const notesAtRisk = notes.atRisk
   const [quitWarningError, setQuitWarningError] = useState(false)
+  const quickNotesReady = Boolean(noteInstanceId)
+  const dictationState = notes.dictation.state
+  const dictationBusy =
+    dictationState === 'preparing' ||
+    dictationState === 'transcribing' ||
+    dictationState === 'saving'
+  const dictationDisabled =
+    quickNotes &&
+    (dictationBusy ||
+      (dictationState !== 'recording' &&
+        (!quickNotesReady || Boolean(notes.dictation.unavailableReason))))
+  const dictationLabel =
+    dictationState === 'recording'
+      ? 'Stop dictation'
+      : dictationState === 'preparing'
+        ? 'Starting…'
+        : dictationState === 'transcribing'
+          ? 'Transcribing…'
+          : dictationState === 'saving'
+            ? 'Saving…'
+            : 'Dictate note'
+  const dictationError = dictationState === 'idle' ? notes.dictation.error : undefined
+  const dictationTitle =
+    notes.dictation.unavailableReason ??
+    (!quickNotesReady ? (plugin?.error ?? 'Quick notes is unavailable.') : undefined) ??
+    (dictationState === 'recording'
+      ? 'Stop dictation'
+      : dictationBusy
+        ? (notes.dictation.status ?? dictationLabel)
+        : (dictationError ?? notes.dictation.status ?? 'Dictate note'))
   const summary = plugin?.view?.editor ? undefined : plugin?.view?.summary
   const tone =
     summary?.tone ??
@@ -132,6 +163,29 @@ function PluginTitleBarItem({
 
   return (
     <>
+      {quickNotes && (
+        <button
+          type="button"
+          className={`plugin-trigger plugin-dictation-trigger no-drag${dictationError ? ' plugin-dictation-error' : ''}`}
+          aria-label={`${plugin.name}: ${dictationLabel}`}
+          title={dictationTitle}
+          disabled={dictationDisabled}
+          aria-busy={dictationBusy}
+          onClick={() => {
+            if (dictationDisabled) return
+            if (dictationState === 'recording') notes.dictation.stop()
+            else if (dictationState === 'idle') notes.dictation.start()
+          }}
+        >
+          {dictationState === 'recording' ? (
+            <Icon.stop size={14} aria-hidden />
+          ) : dictationBusy ? (
+            <Icon.running size={14} className="animate-spin" aria-hidden />
+          ) : (
+            <Icon.dictation size={14} aria-hidden />
+          )}
+        </button>
+      )}
       <button
         ref={trigger}
         type="button"

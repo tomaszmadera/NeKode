@@ -58,7 +58,9 @@ describe('KanbanHeader', () => {
 
     expect(screen.queryByTestId(TEST_ID.kanbanNewTask)).toBeNull()
     expect(screen.queryByTestId(TEST_ID.kanbanSortBy)).toBeNull()
-    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
+    const back = screen.getByTestId(TEST_ID.kanbanReviewBack)
+    expect(back.parentElement?.firstElementChild).toBe(back)
+    fireEvent.click(back)
     expect(props.onCloseReview).toHaveBeenCalledTimes(1)
   })
 

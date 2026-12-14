@@ -564,6 +564,86 @@ describe('Quick notes dictation', () => {
     }
   })
 
+  it('dictates from the title-bar icon without opening the popover and saves the note', async () => {
+    const h = dictationHarness()
+    const saved: QuickNote[] = []
+    let now = 5000
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        return {
+          kind: 'list',
+          notes: saved.map(({ text, ...meta }) => ({ ...meta, preview: text })),
+          hasMore: false,
+        }
+      }
+      if (request.kind === 'create') {
+        const note: QuickNote = {
+          id: request.id,
+          text: request.text,
+          revision: 1,
+          createdAt: ++now,
+        }
+        saved.unshift(note)
+        return { kind: 'create', note }
+      }
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(
+      <QuickNotesWithDictation
+        pluginsApi={api}
+        dictationApi={h.api}
+        recorder={h.recorder}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+      />,
+    )
+
+    const dictate = await screen.findByRole('button', { name: 'Quick notes: Dictate note' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(dictate.getAttribute('title')).toBe('Dictate note')
+    fireEvent.click(dictate)
+    const stop = await screen.findByRole('button', { name: 'Quick notes: Stop dictation' })
+    expect(h.api.start).toHaveBeenCalledExactlyOnceWith({ kind: 'quick-notes' }, null)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
+
+    fireEvent.click(stop)
+    const transcribing = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Quick notes: Transcribing…',
+    })
+    expect(transcribing.disabled).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => h.emit({ text: 'Title bar note' }))
+
+    await waitFor(() => expect(saved).toHaveLength(1))
+    expect(saved[0].text).toBe('Title bar note')
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Quick notes: Dictate note' })).toBeTruthy()
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(1)
+
+    // A failed take stays visible from the title bar without opening the popover
+    fireEvent.click(screen.getByRole('button', { name: 'Quick notes: Dictate note' }))
+    await screen.findByRole('button', { name: 'Quick notes: Stop dictation' })
+    fireEvent.click(screen.getByRole('button', { name: 'Quick notes: Stop dictation' }))
+    await screen.findByRole('button', { name: 'Quick notes: Transcribing…' })
+    act(() => h.emit({ outcome: 'failed', error: 'timeout', text: '' }))
+    const failed = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Quick notes: Dictate note',
+    })
+    expect(failed.className).toContain('plugin-dictation-error')
+    expect(failed.title).toBe('Dictation timed out. Try again.')
+    expect(saved).toHaveLength(1)
+
+    openNotes()
+    expect(await screen.findByRole('button', { name: /^Title bar note/ })).toBeTruthy()
+  })
+
   it('dictates two notes in order, opens each when popover stays open, and manages quit warning', async () => {
     const h = dictationHarness()
     const saved: QuickNote[] = []
@@ -788,6 +868,12 @@ describe('Quick notes dictation', () => {
       />,
     )
 
+    const titleBarDictate = await screen.findByRole<HTMLButtonElement>('button', {
+      name: 'Quick notes: Dictate note',
+    })
+    expect(titleBarDictate.disabled).toBe(true)
+    expect(titleBarDictate.title).toMatch(/OpenWhispr Desktop shortcut mode/)
+
     openNotes()
     const dictate = screen.getByRole<HTMLButtonElement>('button', { name: 'Dictate note' })
     expect(dictate.disabled).toBe(true)
@@ -842,5 +928,10 @@ describe('Quick notes dictation', () => {
       true,
     )
     expect(screen.getByText(/chat dictation/)).toBeTruthy()
+    const busyTitleBarDictate = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Quick notes: Dictate note',
+    })
+    expect(busyTitleBarDictate.disabled).toBe(true)
+    expect(busyTitleBarDictate.title).toMatch(/chat dictation/)
   })
 })

@@ -28,6 +28,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Icon-only title-bar trigger (Quick notes dictation, NEKODE-243). */
+.plugin-dictation-trigger {
+  width: 32px;
+  padding: 0;
+  flex-shrink: 0;
+  justify-content: center;
+}
+.plugin-dictation-trigger:hover:not(:disabled) {
+  background: var(--color-usage-pin);
+}
+.plugin-dictation-trigger:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.plugin-dictation-error {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
 .plugin-dot {
   width: 8px;
   height: 8px;

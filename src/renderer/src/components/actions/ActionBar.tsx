@@ -782,6 +782,21 @@ export function ActionBar({
     >
       {isKanban ? (
         <>
+          {kanbanControls?.isReviewing ? (
+            <div className="nk-btn-group shrink-0">
+              <button
+                type="button"
+                className="nk-tb"
+                data-testid={TEST_ID.kanbanReviewBack}
+                aria-label="Back"
+                title="Back"
+                onClick={kanbanControls.onCloseReview}
+              >
+                <Icon.back size={15} aria-hidden className="text-ink-secondary" />
+                Back
+              </button>
+            </div>
+          ) : null}
           <div className="nk-btn-group shrink-0">{newChatButton}</div>
           <div className="nk-btn-group shrink-0">
             <button
@@ -800,21 +815,6 @@ export function ActionBar({
               />
             </button>
           </div>
-          {kanbanControls?.isReviewing ? (
-            <div className="nk-btn-group shrink-0">
-              <button
-                type="button"
-                className="nk-tb"
-                data-testid={TEST_ID.kanbanReviewBack}
-                aria-label="Back"
-                title="Back"
-                onClick={kanbanControls.onCloseReview}
-              >
-                <Icon.back size={15} aria-hidden className="text-ink-secondary" />
-                Back
-              </button>
-            </div>
-          ) : null}
           {kanbanControls && !kanbanControls.isReviewing && kanbanControls.phase === 'ready' ? (
             <div className="nk-btn-group shrink-0">
               <button
