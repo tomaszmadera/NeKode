@@ -103,9 +103,9 @@ export function SessionTaskProgressPanel({
       aria-labelledby={headingId}
       data-testid={TEST_ID.taskProgressPanel}
     >
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pt-3">
         <h2 id={headingId} className="min-w-0 [overflow-wrap:anywhere]">
-          <TaskProgressTitle identifier={task.taskId} title={task.taskTitle} />
+          <TaskProgressTitle identifier={task.taskId} title={task.taskTitle} inline />
         </h2>
         <div className="flex shrink-0 items-center gap-1.5">
           {location === 'archived' ? <TaskProgressArchivedBadge /> : null}

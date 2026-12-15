@@ -65,18 +65,30 @@ export function TaskProgressStatus({ state }: { state: TaskProgressTaskState }):
 export function TaskProgressTitle({
   identifier,
   title,
+  inline = false,
 }: {
   identifier: string
   title?: string | null
+  inline?: boolean
 }): React.JSX.Element {
   return (
     <>
       <span className="font-mono text-xs font-medium text-accent">{identifier}</span>
       {title ? (
-        <>
-          {' '}
-          <span className="block font-semibold">{title}</span>
-        </>
+        inline ? (
+          <>
+            {' '}
+            <span aria-hidden="true" className="text-ink-secondary">
+              ·
+            </span>{' '}
+            <span className="font-semibold">{title}</span>
+          </>
+        ) : (
+          <>
+            {' '}
+            <span className="block font-semibold">{title}</span>
+          </>
+        )
       ) : null}
     </>
   )
@@ -117,9 +129,14 @@ export function TaskProgressDetails({
   stepLayout = 'list',
   stepSummary,
 }: TaskProgressDetailsProps): React.JSX.Element {
-  const phasesWithSteps = phases.filter((phase) => phase.steps.length > 0)
-  const allSteps = phasesWithSteps.flatMap((phase) => phase.steps)
+  const allSteps = phases.flatMap((phase) => phase.steps)
   const totalSteps = allSteps.length
+  const visiblePhases = totalSteps > 0 ? phases : []
+  const phaseKeyCounts = new Map<string, number>()
+  const timelineColumns = visiblePhases.reduce(
+    (sum, phase) => sum + Math.max(1, phase.steps.length),
+    0,
+  )
   const completedSteps = allSteps.filter((step) => step.done).length
   const stepIds = new Set(allSteps.map((step) => step.id))
   const checkpointByStep = new Map<string, string>()
@@ -218,22 +235,31 @@ export function TaskProgressDetails({
         aria-label={isTimeline ? 'Step timeline' : undefined}
         tabIndex={isTimeline ? 0 : undefined}
         style={
-          isTimeline ? ({ '--task-progress-steps': totalSteps } as React.CSSProperties) : undefined
+          isTimeline
+            ? ({ '--task-progress-steps': timelineColumns } as React.CSSProperties)
+            : undefined
         }
       >
-        {phasesWithSteps.length === 0 ? (
+        {visiblePhases.length === 0 ? (
           <p className="text-sm text-ink-secondary">No steps recorded</p>
         ) : null}
-        {phasesWithSteps.map((phase) => {
+        {visiblePhases.map((phase) => {
           const currentPhase =
             showCurrentPhase && phase.steps.some((step) => step.id === currentStepId)
+          const phaseColumns = Math.max(1, phase.steps.length)
+          const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
           return (
             <div
-              key={phase.steps[0].id}
+              key={phaseKey}
               className={isTimeline ? 'task-progress-timeline-phase' : undefined}
-              style={isTimeline ? { gridColumn: `span ${phase.steps.length}` } : undefined}
+              style={isTimeline ? { gridColumn: `span ${phaseColumns}` } : undefined}
             >
-              <PhaseHeading className="mb-1 text-xs font-semibold text-ink-secondary [overflow-wrap:anywhere]">
+              <PhaseHeading
+                className={cn(
+                  'mb-1 text-xs font-semibold text-ink-secondary [overflow-wrap:anywhere]',
+                  isTimeline && 'task-progress-timeline-phase-heading',
+                )}
+              >
                 {phase.name}
                 {currentPhase ? (
                   <>
@@ -242,78 +268,108 @@ export function TaskProgressDetails({
                   </>
                 ) : null}
               </PhaseHeading>
-              <ol
-                className={isTimeline ? 'task-progress-timeline-steps' : 'space-y-0.5'}
-                aria-label={isTimeline ? phase.name : undefined}
-              >
-                {phase.steps.map((step) => {
-                  const isCurrent = currentStepId === step.id
-                  const checkpointAt = checkpointByStep.get(step.id)
-                  const gradientSegment =
-                    gradientStartId === step.id
-                      ? 'start'
-                      : gradientStartId && isCurrent
-                        ? 'end'
-                        : undefined
-                  return (
-                    <li
-                      key={step.id}
-                      aria-current={isCurrent ? 'step' : undefined}
-                      data-done={isTimeline ? step.done : undefined}
-                      data-current-connection={gradientSegment}
-                      className={
-                        isTimeline
-                          ? 'task-progress-timeline-step'
-                          : cn(
-                              'flex items-start justify-between gap-3 rounded-sm px-2 py-1',
-                              isCurrent && 'bg-highlight',
-                            )
-                      }
+              {phase.steps.length === 0 ? (
+                isTimeline ? (
+                  <div className="task-progress-timeline-steps">
+                    <div
+                      className="task-progress-timeline-step task-progress-timeline-placeholder"
+                      data-placeholder="true"
                     >
-                      {isTimeline ? (
-                        <span className="task-progress-timeline-track" aria-hidden="true">
-                          <span className="task-progress-timeline-point">
-                            {step.done ? (
-                              <Icon.checkSmall size={14} />
-                            ) : isCurrent ? (
-                              <span className="task-progress-timeline-current" />
-                            ) : (
-                              <span className="task-progress-timeline-number" />
-                            )}
-                          </span>
+                      <span className="task-progress-timeline-track" aria-hidden="true">
+                        <span className="task-progress-timeline-point task-progress-timeline-point-placeholder">
+                          …
                         </span>
-                      ) : null}
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{step.label}</span>
-                      <span
-                        className={cn(
-                          'flex shrink-0 flex-col gap-0.5 text-xs',
-                          isTimeline ? 'items-center' : 'items-end',
-                        )}
-                      >
-                        <span className="flex items-baseline gap-2">
-                          {isCurrent ? (
-                            <span className="font-medium text-info">Current</span>
-                          ) : null}
-                          <span className={step.done ? 'text-success' : 'text-ink-secondary'}>
-                            {step.done ? 'Done' : 'Pending'}
-                          </span>
-                        </span>
-                        {checkpointAt !== undefined ? (
-                          <time
-                            dateTime={checkpointAt}
-                            title={checkpointAt}
-                            className="font-mono text-[11px] text-ink-secondary"
-                          >
-                            {formatUtcTimestamp(checkpointAt)}
-                          </time>
-                        ) : step.done && showMissingCheckpoint ? (
-                          <span className="text-[11px] text-ink-secondary">No checkpoint</span>
-                        ) : null}
                       </span>
-                    </li>
-                  )
-                })}
-              </ol>
+                      <span className="task-progress-timeline-label text-ink-secondary">
+                        No steps yet
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="px-2 py-1 text-xs text-ink-secondary">No steps yet</p>
+                )
+              ) : (
+                <ol
+                  className={isTimeline ? 'task-progress-timeline-steps' : 'space-y-0.5'}
+                  aria-label={isTimeline ? phase.name : undefined}
+                >
+                  {phase.steps.map((step) => {
+                    const isCurrent = currentStepId === step.id
+                    const checkpointAt = checkpointByStep.get(step.id)
+                    const gradientSegment =
+                      gradientStartId === step.id
+                        ? 'start'
+                        : gradientStartId && isCurrent
+                          ? 'end'
+                          : undefined
+                    return (
+                      <li
+                        key={step.id}
+                        aria-current={isCurrent ? 'step' : undefined}
+                        data-done={isTimeline ? step.done : undefined}
+                        data-current-connection={gradientSegment}
+                        className={
+                          isTimeline
+                            ? 'task-progress-timeline-step'
+                            : cn(
+                                'flex items-start justify-between gap-3 rounded-sm px-2 py-1',
+                                isCurrent && 'bg-highlight',
+                              )
+                        }
+                      >
+                        {isTimeline ? (
+                          <span className="task-progress-timeline-track" aria-hidden="true">
+                            <span className="task-progress-timeline-point">
+                              {step.done ? (
+                                <Icon.checkSmall size={14} />
+                              ) : isCurrent ? (
+                                <span className="task-progress-timeline-current" />
+                              ) : (
+                                <span className="task-progress-timeline-number" />
+                              )}
+                            </span>
+                          </span>
+                        ) : null}
+                        <span
+                          className={cn(
+                            'min-w-0 [overflow-wrap:anywhere]',
+                            isTimeline && 'task-progress-timeline-label',
+                          )}
+                          title={isTimeline ? step.label : undefined}
+                        >
+                          {step.label}
+                        </span>
+                        <span
+                          className={cn(
+                            'flex shrink-0 flex-col gap-0.5 text-xs',
+                            isTimeline ? 'items-center' : 'items-end',
+                          )}
+                        >
+                          <span className="flex items-baseline gap-2">
+                            {isCurrent ? (
+                              <span className="font-medium text-info">Current</span>
+                            ) : null}
+                            <span className={step.done ? 'text-success' : 'text-ink-secondary'}>
+                              {step.done ? 'Done' : 'Pending'}
+                            </span>
+                          </span>
+                          {checkpointAt !== undefined ? (
+                            <time
+                              dateTime={checkpointAt}
+                              title={checkpointAt}
+                              className="font-mono text-[11px] text-ink-secondary"
+                            >
+                              {formatUtcTimestamp(checkpointAt)}
+                            </time>
+                          ) : step.done && showMissingCheckpoint ? (
+                            <span className="text-[11px] text-ink-secondary">No checkpoint</span>
+                          ) : null}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
             </div>
           )
         })}

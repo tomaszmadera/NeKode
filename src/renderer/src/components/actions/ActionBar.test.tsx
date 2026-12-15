@@ -322,7 +322,8 @@ describe('ActionBar', () => {
       within(panel)
         .getAllByRole('heading', { level: 3 })
         .map((node) => node.textContent),
-    ).toEqual(['Intake', 'Delivery'])
+    ).toEqual(['Intake', 'Empty phase', 'Delivery'])
+    expect(within(timeline).getByText('No steps yet')).toBeTruthy()
 
     const steps = within(timeline).getAllByRole('listitem')
     expect(steps).toHaveLength(3)
