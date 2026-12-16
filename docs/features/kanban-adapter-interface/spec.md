@@ -108,7 +108,7 @@ Let NeKode read and change work items from an external Kanban backend (Plane tod
 - Plugin signing, marketplace, or sandboxing beyond directory discovery and manifest validation.
 - Bundling adapters with the app; adapters are always user-installed files.
 - More than one bound adapter per project.
-- Reading or writing the harness `.agents/.env` or project profile: NeKode stores its own per-project config (entering the API token twice is accepted for v1).
+- Reading or writing the harness `.agents/.env` or project profile in NeKode core: NeKode stores per-project config for sources that declare fields. The Agent Harness Kanban amendment below is the explicit exception at the plugin boundary: that external plugin, not NeKode core, reads those project files.
 
 ## Behaviour
 
@@ -1227,3 +1227,37 @@ This section replaces the Back button placement in the Kanban row and review ame
 ### Acceptance criteria
 
 1. While the Kanban task preview is open, the Back button is the first control in the toolbar row.
+
+## Agent Harness Kanban profile and creation amendment (NEKODE-245)
+
+### Goal and scope
+
+A NeKode project can use the optional `agent-harness-kanban` user plugin delivered in Agent Harness `adapters/kanban` to read and change the same Plane or local-file board as that project's harness `kanban` CLI. The plugin resolves the opened project's configuration; NeKode supplies the project context and the existing generic Kanban UI. The Agent Harness project-configuration and Kanban contracts own backend resolution and board writes.
+
+This section supersedes the earlier exclusion of harness configuration reads only at this external plugin boundary. It adds no bundled plugin, NeKode-owned parser for `.agents/project-profile.yaml` or `.agents/.env`, second backend selection source, IPC channel, stored secret, database field, or change to the built-in `local-file` and bundled Plane sources. Editing Agent Harness or its plugin is outside NeKode's implementation scope.
+
+### Behaviour
+
+1. The plugin has id `agent-harness-kanban`, host API 3, capability `kanban`, an empty `kanban.configSchema`, and `kanban.requiresProjectDirectory: true`. Install and enable it through the existing user-plugin flow, then select `Agent Harness Kanban` in Project Settings > Work items. The empty form has no Plane token or project-directory field. The distinct `agent-harness` id remains reserved for the bundled task-progress plugin.
+2. NeKode invokes the plugin through the existing `kanban/<action>` protocol with the registered project's runtime-native `project.root` and an empty stored config. It does not inspect the harness profile or environment file, inject selection values from its own process, or substitute another source when the plugin reports an error.
+3. With `kanban` in `<projectRoot>/.agents/project-profile.yaml`, that section alone selects the backend and, for Plane, the project. Plane credentials and connection values still come from `<projectRoot>/.agents/.env`. A profile-selected local board uses the repository primary worktree and needs no `.agents/.env`. Without the profile section, the legacy `.agents/.env` selection keeps working. CLI and plugin resolution therefore name the same backend and board before and after a documented legacy-to-profile migration.
+4. A Local project uses its stored local root. A Windows-hosted WSL project uses its stored UNC root unchanged; NeKode neither translates it to a Linux path nor starts the plugin inside WSL. An SSH project keeps the existing `unsupported` result for `requiresProjectDirectory` and sends no plugin request.
+5. The New task form preserves NEKODE-205 and its later amendments: the first state named `Todo`, ignoring case, is selected by default; an explicit `Backlog` selection is sent unchanged; Title is required; an empty Description is omitted; Priority defaults to Medium and None omits it; Create keeps the draft on failure. The source declares no subtask capability, so no Parent or Subtasks controls appear.
+6. NeKode also forwards a plugin `createItem` call without `stateRef` unchanged. The harness plugin resolves that omission to the exact column named `Todo`, and resolves an explicit `Backlog` to the exact column named `Backlog`, case-insensitively. A missing or ambiguous required column fails before mutation; another column in the same group is never substituted.
+7. After creation through NeKode, the CLI reads the same native id, ref and state. After creation through the CLI, NeKode reads that same card and state. This identity check applies to Plane and local-file. No `task.md` is created by filing a card.
+8. A project already bound to `agent-harness-kanban` keeps that binding and board when selection moves from legacy `.agents/.env` keys to the profile. The binding needs no NeKode data migration. A project still bound to the retired legacy adapter id `agent-harness` instead installs and enables this plugin and is rebound explicitly; NeKode does not execute the retired adapter or copy its stored secrets.
+
+### Failure and edge behavior
+
+- Missing or invalid profile data, missing required legacy values or Plane secrets, an invalid local root, and an inaccessible or missing board produce a readable typed error in the existing Work items or board surface. The message identifies the configuration or selected resource without exposing a secret.
+- An invalid profile never falls back to legacy selection. An invalid or unavailable selected backend never falls back to the other backend, the built-in local board, a bundled Plane project, or another worktree. A failed create performs no NeKode retry and keeps the entered draft.
+- Configuration and write failures cross the existing plugin error mapping. NeKode does not convert them into an empty board or a successful write. Local-file lock, revision and readback guarantees remain those of the harness plugin; this amendment adds no mutual-exclusion claim for direct built-in `local-file` writes.
+
+### Acceptance criteria and verification sources
+
+1. In a real Electron build with isolated `NEKODE_USER_DATA`, install and enable the actual Agent Harness plugin, bind a Local fixture project, and verify Test connection, board reads, default Todo, explicit Backlog and the NEKODE-205 form behavior on both backends. Read each created card through the CLI and create through the CLI for the reverse NeKode read. Expected states and identity come from the Agent Harness Kanban contract, not from the implementation under test.
+2. Exercise a direct plugin create without `stateRef` as well as the form default. On the Plane fixture, assert the outgoing create selects the exact Todo id rather than relying on a provider-side default. Cover missing and ambiguous Todo and Backlog columns without a write.
+3. Start each backend with legacy `.agents/.env` selection, verify the working project, then move selection to the profile while retaining the binding and secret channel. Verify the same board identity before and after migration, profile precedence over conflicting legacy selection, and no NeKode storage migration.
+4. Repeat the supported Local and WSL scenarios. WSL verification uses a real Windows-hosted distribution and its UNC project root; it does not claim SSH support. A harness-owned defect is reported to Agent Harness and leaves the affected acceptance unverified rather than being hidden by a NeKode fallback.
+5. Cover missing configuration, invalid profile selection, a missing local board and a Plane secret failure with readable errors, no fallback and no mutation. Assert that secrets never appear in the NeKode form, logs, responses, argv or verification evidence.
+6. Existing generic plugin-host, Kanban service and renderer tests remain the permanent regression suite for unchanged NeKode code. Add a focused permanent NeKode test only for an application-owned behavior changed by this task. External-plugin compatibility evidence records the harness and NeKode revisions, exact commands and exit results in the task record; tests never use the real application `userData` or a production board.
