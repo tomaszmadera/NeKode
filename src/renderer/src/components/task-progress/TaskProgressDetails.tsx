@@ -204,51 +204,68 @@ export function TaskProgressDetails({
     : 0
   const currentDisplay = currentStep ? stepDisplayLabel(currentStep) : null
   const showCounters = reviews > 0 || corrections > 0
+  const timelineColumns = visiblePhases.reduce(
+    (sum, phase) => sum + Math.max(1, phase.steps.length),
+    0,
+  )
+  const previousStep = allSteps[currentPosition - 2]
+  const gradientStartId = previousStep?.done ? previousStep.id : undefined
 
   return (
     <>
-      {currentStep ? (
-        <div className="space-y-2 border-b border-divider px-4 py-3 text-xs">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-secondary">
-              Current step
-            </p>
-            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      {currentStep || blockers ? (
+        <div className="space-y-1.5 border-b border-divider px-4 py-2 text-xs">
+          {currentStep ? (
+            <p className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-mono font-medium text-info">
                 Step {currentPosition}/{totalSteps}
               </span>
-              <span className="text-base font-semibold text-ink [overflow-wrap:anywhere]">
+              <span aria-hidden="true" className="text-ink-secondary">
+                ·
+              </span>
+              <span className="font-semibold text-ink [overflow-wrap:anywhere]">
                 {currentDisplay}
               </span>
+              {currentStep.label !== currentDisplay ? (
+                <>
+                  <span aria-hidden="true" className="text-ink-secondary">
+                    ·
+                  </span>
+                  <span className="min-w-0 text-ink-secondary [overflow-wrap:anywhere]">
+                    {currentStep.label}
+                  </span>
+                </>
+              ) : null}
             </p>
-            {currentStep.label !== currentDisplay ? (
-              <p className="mt-1 text-xs text-ink-secondary [overflow-wrap:anywhere]">
-                {currentStep.label}
-              </p>
-            ) : null}
-          </div>
-          <NextActionList nextAction={nextAction} blockers={blockers} />
-        </div>
-      ) : nextAction || blockers ? (
-        <div className="border-b border-divider px-4 py-2.5">
-          <NextActionList nextAction={nextAction} blockers={blockers} />
+          ) : null}
+          {blockers ? <NextActionList nextAction={null} blockers={blockers} /> : null}
         </div>
       ) : null}
-      <section className="task-progress-phases" aria-label="Task steps">
+      <section
+        className={timelineColumns > 0 ? 'task-progress-timeline' : 'px-4 py-3'}
+        aria-label="Task steps"
+        tabIndex={timelineColumns > 0 ? 0 : undefined}
+        style={
+          timelineColumns > 0
+            ? ({ '--task-progress-steps': timelineColumns } as React.CSSProperties)
+            : undefined
+        }
+      >
         {visiblePhases.length === 0 ? (
           <p className="text-sm text-ink-secondary">No steps recorded</p>
         ) : null}
         {visiblePhases.map((phase) => {
           const currentPhase =
             showCurrentPhase && phase.steps.some((step) => step.id === currentStepId)
+          const phaseColumns = Math.max(1, phase.steps.length)
           const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
           return (
             <div
               key={phaseKey}
-              className="task-progress-phase-row"
-              data-current-phase={currentPhase ? 'true' : undefined}
+              className="task-progress-timeline-phase"
+              style={{ gridColumn: `span ${phaseColumns}` }}
             >
-              <PhaseHeading className="task-progress-phase-name">
+              <PhaseHeading className="task-progress-timeline-phase-heading">
                 {phase.name}
                 {currentPhase ? (
                   <>
@@ -258,11 +275,23 @@ export function TaskProgressDetails({
                 ) : null}
               </PhaseHeading>
               {phase.steps.length === 0 ? (
-                <span className="task-progress-phase-empty text-xs text-ink-secondary">
-                  No steps yet
-                </span>
+                <div className="task-progress-timeline-steps">
+                  <div
+                    className="task-progress-timeline-step task-progress-timeline-placeholder"
+                    data-placeholder="true"
+                  >
+                    <span className="task-progress-timeline-track" aria-hidden="true">
+                      <span className="task-progress-timeline-point task-progress-timeline-point-placeholder">
+                        …
+                      </span>
+                    </span>
+                    <span className="task-progress-timeline-label text-ink-secondary">
+                      No steps yet
+                    </span>
+                  </div>
+                </div>
               ) : (
-                <ol className="flex flex-wrap gap-1.5" aria-label={phase.name}>
+                <ol className="task-progress-timeline-steps" aria-label={phase.name}>
                   {phase.steps.map((step) => {
                     const isCurrent = currentStepId === step.id
                     const state = step.done ? 'done' : isCurrent ? 'current' : 'pending'
@@ -274,26 +303,35 @@ export function TaskProgressDetails({
                         ? 'Done'
                         : 'Pending'
                     const displayName = stepDisplayLabel(step)
+                    const gradientSegment =
+                      gradientStartId === step.id
+                        ? 'start'
+                        : gradientStartId && isCurrent
+                          ? 'end'
+                          : undefined
                     return (
                       <li
                         key={step.id}
-                        className="task-progress-chip"
+                        className="task-progress-timeline-step"
                         data-state={state}
                         data-done={step.done ? 'true' : 'false'}
+                        data-current-connection={gradientSegment}
                         aria-current={isCurrent ? 'step' : undefined}
                         aria-label={`${step.label} (${stateLabel})`}
                         title={`${step.label} (${stateLabel})`}
                       >
-                        <span className="task-progress-chip-icon" aria-hidden="true">
-                          {state === 'done' ? (
-                            <Icon.checkSmall size={13} />
-                          ) : state === 'current' ? (
-                            <span className="task-progress-chip-current" />
-                          ) : (
-                            <span className="task-progress-chip-pending" />
-                          )}
+                        <span className="task-progress-timeline-track" aria-hidden="true">
+                          <span className="task-progress-timeline-point">
+                            {state === 'done' ? (
+                              <Icon.checkSmall size={14} />
+                            ) : state === 'current' ? (
+                              <span className="task-progress-timeline-current" />
+                            ) : (
+                              <span className="task-progress-timeline-number" />
+                            )}
+                          </span>
                         </span>
-                        <span className="task-progress-chip-label">{displayName}</span>
+                        <span className="task-progress-timeline-label">{displayName}</span>
                       </li>
                     )
                   })}
@@ -320,226 +358,230 @@ export function TaskProgressDetails({
         </button>
       </div>
       {detailsOpen ? (
-        <section
-          id={detailsId}
-          aria-label="Task details"
-          className="space-y-3 border-t border-divider px-4 py-3 text-xs"
-        >
-          {totalSteps > 0 ? (
-            <p className="font-medium text-ink-secondary">
-              Checklist progress: {completedSteps}/{totalSteps}
-            </p>
-          ) : null}
-          {showCounters ? (
-            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              {reviews > 0 ? <span>Code review #{reviews}</span> : null}
-              {corrections > 0 ? <span>Fix #{corrections}</span> : null}
-            </p>
-          ) : null}
-          {hasMetadata ? (
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-              {activity !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Record activity</dt>
-                  <dd className="min-w-0 [overflow-wrap:anywhere]">
-                    {recordActivityLabels[activity]}
-                  </dd>
-                </>
+        <section id={detailsId} aria-label="Task details" className="task-progress-details">
+          {totalSteps > 0 || showCounters || hasMetadata ? (
+            <div className="task-progress-details-facts">
+              {totalSteps > 0 ? (
+                <p className="font-medium text-ink-secondary">
+                  Checklist progress: {completedSteps}/{totalSteps}
+                </p>
               ) : null}
-              {createdAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Created</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={createdAt} title={createdAt}>
-                      {formatUtcTimestamp(createdAt)}
-                    </time>
-                  </dd>
-                </>
+              {showCounters ? (
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  {reviews > 0 ? <span>Code review #{reviews}</span> : null}
+                  {corrections > 0 ? <span>Fix #{corrections}</span> : null}
+                </p>
               ) : null}
-              {updatedAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Updated</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={updatedAt} title={updatedAt}>
-                      {formatUtcTimestamp(updatedAt)}
-                    </time>
-                  </dd>
-                </>
-              ) : null}
-              {completedAt !== null ? (
-                <>
-                  <dt className="font-semibold text-ink-secondary">Completed</dt>
-                  <dd className="min-w-0 font-mono text-ink-secondary">
-                    <time dateTime={completedAt} title={completedAt}>
-                      {formatUtcTimestamp(completedAt)}
-                    </time>
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-          ) : null}
-          {visiblePhases.length > 0 ? (
-            <div className="space-y-2">
-              <p className="font-semibold text-ink-secondary">Steps</p>
-              {visiblePhases.map((phase) => {
-                const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
-                return (
-                  <div key={phaseKey} className="space-y-1">
-                    <p className="font-medium text-ink-secondary [overflow-wrap:anywhere]">
-                      {phase.name}
-                    </p>
-                    {phase.steps.length === 0 ? (
-                      <p className="text-ink-secondary">No steps yet</p>
-                    ) : (
-                      <ol className="space-y-1">
-                        {phase.steps.map((step) => {
-                          const isCurrent = currentStepId === step.id
-                          const checkpointAt = checkpointByStep.get(step.id)
-                          return (
-                            <li
-                              key={step.id}
-                              className={cn(
-                                'flex items-start justify-between gap-3 rounded-sm px-2 py-1',
-                                isCurrent && 'bg-highlight',
-                              )}
-                            >
-                              <span className="min-w-0 [overflow-wrap:anywhere]">{step.label}</span>
-                              <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs">
-                                <span className="flex items-baseline gap-2">
-                                  {isCurrent ? (
-                                    <span className="font-medium text-info">Current</span>
-                                  ) : null}
-                                  <span
-                                    className={step.done ? 'text-success' : 'text-ink-secondary'}
-                                  >
-                                    {step.done ? 'Done' : 'Pending'}
-                                  </span>
-                                </span>
-                                {checkpointAt !== undefined ? (
-                                  <time
-                                    dateTime={checkpointAt}
-                                    title={checkpointAt}
-                                    className="font-mono text-[11px] text-ink-secondary"
-                                  >
-                                    {formatUtcTimestamp(checkpointAt)}
-                                  </time>
-                                ) : step.done && showMissingCheckpoint ? (
-                                  <span className="text-[11px] text-ink-secondary">
-                                    No checkpoint
-                                  </span>
-                                ) : null}
-                              </span>
-                            </li>
-                          )
-                        })}
-                      </ol>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          ) : null}
-          <div className="space-y-2">
-            <p className="font-semibold text-ink-secondary">Measurements</p>
-            {unmappedCheckpoints.length > 0 ? (
-              <div className="space-y-1">
-                <p className="font-medium text-ink-secondary">Additional checkpoints</p>
-                <dl className="space-y-1">
-                  {unmappedCheckpoints.map((checkpoint) => (
-                    <div key={checkpoint.key} className="flex justify-between gap-3">
-                      <dt className="min-w-0 font-mono [overflow-wrap:anywhere]">
-                        {checkpoint.stepId}
-                      </dt>
-                      <dd className="shrink-0 font-mono text-ink-secondary">
-                        <time dateTime={checkpoint.completedAt} title={checkpoint.completedAt}>
-                          {formatUtcTimestamp(checkpoint.completedAt)}
+              {hasMetadata ? (
+                <dl className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  {activity !== null ? (
+                    <div className="flex items-baseline gap-1.5">
+                      <dt className="font-semibold text-ink-secondary">Record activity</dt>
+                      <dd className="[overflow-wrap:anywhere]">{recordActivityLabels[activity]}</dd>
+                    </div>
+                  ) : null}
+                  {createdAt !== null ? (
+                    <div className="flex items-baseline gap-1.5">
+                      <dt className="font-semibold text-ink-secondary">Created</dt>
+                      <dd className="font-mono text-ink-secondary">
+                        <time dateTime={createdAt} title={createdAt}>
+                          {formatUtcTimestamp(createdAt)}
                         </time>
                       </dd>
                     </div>
-                  ))}
+                  ) : null}
+                  {updatedAt !== null ? (
+                    <div className="flex items-baseline gap-1.5">
+                      <dt className="font-semibold text-ink-secondary">Updated</dt>
+                      <dd className="font-mono text-ink-secondary">
+                        <time dateTime={updatedAt} title={updatedAt}>
+                          {formatUtcTimestamp(updatedAt)}
+                        </time>
+                      </dd>
+                    </div>
+                  ) : null}
+                  {completedAt !== null ? (
+                    <div className="flex items-baseline gap-1.5">
+                      <dt className="font-semibold text-ink-secondary">Completed</dt>
+                      <dd className="font-mono text-ink-secondary">
+                        <time dateTime={completedAt} title={completedAt}>
+                          {formatUtcTimestamp(completedAt)}
+                        </time>
+                      </dd>
+                    </div>
+                  ) : null}
                 </dl>
-              </div>
-            ) : null}
-            {!hasTimingData || normalizedTiming === null ? (
-              <p className="text-ink-secondary">No timing measurements recorded</p>
-            ) : (
-              <div className="space-y-2">
-                <dl className="flex flex-wrap gap-x-4 gap-y-1">
-                  <div className="flex gap-1.5">
-                    <dt className="font-medium text-ink-secondary">Work</dt>
-                    <dd className="font-mono">
-                      {normalizedTiming.workSeconds !== null
-                        ? formatDuration(normalizedTiming.workSeconds)
-                        : 'Not measured'}
-                    </dd>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <dt className="font-medium text-ink-secondary">Wait</dt>
-                    <dd className="font-mono">
-                      {normalizedTiming.waitSeconds !== null
-                        ? formatDuration(normalizedTiming.waitSeconds)
-                        : 'Not measured'}
-                    </dd>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <dt className="font-medium text-ink-secondary">Elapsed</dt>
-                    <dd className="font-mono">
-                      {normalizedTiming.elapsedSeconds !== null
-                        ? formatDuration(normalizedTiming.elapsedSeconds)
-                        : 'Not measured'}
-                    </dd>
-                  </div>
-                </dl>
-                {timingEntries.length === 0 ? (
-                  <p className="text-ink-secondary">No timing measurements recorded</p>
-                ) : (
-                  <div className="space-y-1">
-                    {timingEntries.map(({ key, entry }) => {
-                      const kindLabel = entry.kind === 'work' ? 'Work' : 'Wait'
-                      const isCompleted =
-                        entry.startedAt !== null &&
-                        entry.endedAt !== null &&
-                        entry.durationSeconds !== null
-                      const isOngoing = entry.startedAt !== null && entry.endedAt === null
-                      return (
-                        <div
-                          key={key}
-                          className="flex items-start justify-between gap-3 rounded-sm bg-highlight px-2 py-1"
-                        >
-                          <span className="flex min-w-0 items-baseline gap-1.5 [overflow-wrap:anywhere]">
-                            <span className="font-mono font-medium">{entry.element}</span>
-                            <span className="text-ink-secondary">{kindLabel}</span>
-                          </span>
-                          <span className="shrink-0 text-right">
-                            {isCompleted ? (
-                              <span
-                                className="font-mono"
-                                title={`${entry.startedAt} - ${entry.endedAt}`}
-                              >
-                                {formatDuration(entry.durationSeconds as number)}
-                              </span>
-                            ) : isOngoing ? (
-                              <span className="flex flex-col items-end gap-0.5">
-                                <span className="font-medium text-info">Ongoing</span>
-                                <time
-                                  dateTime={entry.startedAt as string}
-                                  title={entry.startedAt as string}
-                                  className="font-mono text-[11px] text-ink-secondary"
+              ) : null}
+            </div>
+          ) : null}
+          {nextAction || visiblePhases.length > 0 ? (
+            <div className="task-progress-details-column">
+              <NextActionList nextAction={nextAction} blockers={null} />
+              {visiblePhases.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="font-semibold text-ink-secondary">Steps</p>
+                  {visiblePhases.map((phase) => {
+                    const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
+                    return (
+                      <div key={phaseKey} className="space-y-1">
+                        <p className="font-medium text-ink-secondary [overflow-wrap:anywhere]">
+                          {phase.name}
+                        </p>
+                        {phase.steps.length === 0 ? (
+                          <p className="text-ink-secondary">No steps yet</p>
+                        ) : (
+                          <ol className="space-y-1">
+                            {phase.steps.map((step) => {
+                              const isCurrent = currentStepId === step.id
+                              const checkpointAt = checkpointByStep.get(step.id)
+                              return (
+                                <li
+                                  key={step.id}
+                                  className="task-progress-detail-row"
+                                  data-current={isCurrent ? 'true' : undefined}
                                 >
-                                  {formatUtcTimestamp(entry.startedAt as string)}
-                                </time>
-                              </span>
-                            ) : (
-                              <span className="text-ink-secondary">Not measured</span>
-                            )}
-                          </span>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
+                                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                                    {step.label}
+                                  </span>
+                                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                    <span className="flex items-baseline gap-2">
+                                      {isCurrent ? (
+                                        <span className="font-medium text-info">Current</span>
+                                      ) : null}
+                                      <span
+                                        className={
+                                          step.done ? 'text-success' : 'text-ink-secondary'
+                                        }
+                                      >
+                                        {step.done ? 'Done' : 'Pending'}
+                                      </span>
+                                    </span>
+                                    {checkpointAt !== undefined ? (
+                                      <time
+                                        dateTime={checkpointAt}
+                                        title={checkpointAt}
+                                        className="font-mono text-[11px] text-ink-secondary"
+                                      >
+                                        {formatUtcTimestamp(checkpointAt)}
+                                      </time>
+                                    ) : step.done && showMissingCheckpoint ? (
+                                      <span className="text-[11px] text-ink-secondary">
+                                        No checkpoint
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </li>
+                              )
+                            })}
+                          </ol>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="task-progress-details-column">
+            <div className="space-y-2">
+              <p className="font-semibold text-ink-secondary">Measurements</p>
+              {unmappedCheckpoints.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="font-medium text-ink-secondary">Additional checkpoints</p>
+                  <dl className="space-y-1">
+                    {unmappedCheckpoints.map((checkpoint) => (
+                      <div key={checkpoint.key} className="task-progress-detail-row">
+                        <dt className="min-w-0 font-mono [overflow-wrap:anywhere]">
+                          {checkpoint.stepId}
+                        </dt>
+                        <dd className="shrink-0 font-mono text-ink-secondary">
+                          <time dateTime={checkpoint.completedAt} title={checkpoint.completedAt}>
+                            {formatUtcTimestamp(checkpoint.completedAt)}
+                          </time>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ) : null}
+              {!hasTimingData || normalizedTiming === null ? (
+                <p className="text-ink-secondary">No timing measurements recorded</p>
+              ) : (
+                <div className="space-y-2">
+                  <dl className="flex flex-wrap gap-x-4 gap-y-1">
+                    <div className="flex gap-1.5">
+                      <dt className="font-medium text-ink-secondary">Work</dt>
+                      <dd className="font-mono">
+                        {normalizedTiming.workSeconds !== null
+                          ? formatDuration(normalizedTiming.workSeconds)
+                          : 'Not measured'}
+                      </dd>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <dt className="font-medium text-ink-secondary">Wait</dt>
+                      <dd className="font-mono">
+                        {normalizedTiming.waitSeconds !== null
+                          ? formatDuration(normalizedTiming.waitSeconds)
+                          : 'Not measured'}
+                      </dd>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <dt className="font-medium text-ink-secondary">Elapsed</dt>
+                      <dd className="font-mono">
+                        {normalizedTiming.elapsedSeconds !== null
+                          ? formatDuration(normalizedTiming.elapsedSeconds)
+                          : 'Not measured'}
+                      </dd>
+                    </div>
+                  </dl>
+                  {timingEntries.length === 0 ? (
+                    <p className="text-ink-secondary">No timing measurements recorded</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {timingEntries.map(({ key, entry }) => {
+                        const kindLabel = entry.kind === 'work' ? 'Work' : 'Wait'
+                        const isCompleted =
+                          entry.startedAt !== null &&
+                          entry.endedAt !== null &&
+                          entry.durationSeconds !== null
+                        const isOngoing = entry.startedAt !== null && entry.endedAt === null
+                        return (
+                          <div key={key} className="task-progress-detail-row">
+                            <span className="flex min-w-0 items-baseline gap-1.5 [overflow-wrap:anywhere]">
+                              <span className="font-mono font-medium">{entry.element}</span>
+                              <span className="text-ink-secondary">{kindLabel}</span>
+                            </span>
+                            <span className="shrink-0 text-right">
+                              {isCompleted ? (
+                                <span
+                                  className="font-mono"
+                                  title={`${entry.startedAt} - ${entry.endedAt}`}
+                                >
+                                  {formatDuration(entry.durationSeconds as number)}
+                                </span>
+                              ) : isOngoing ? (
+                                <span className="flex flex-col items-end gap-0.5">
+                                  <span className="font-medium text-info">Ongoing</span>
+                                  <time
+                                    dateTime={entry.startedAt as string}
+                                    title={entry.startedAt as string}
+                                    className="font-mono text-[11px] text-ink-secondary"
+                                  >
+                                    {formatUtcTimestamp(entry.startedAt as string)}
+                                  </time>
+                                </span>
+                              ) : (
+                                <span className="text-ink-secondary">Not measured</span>
+                              )}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       ) : null}

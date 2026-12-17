@@ -327,8 +327,8 @@ describe('ActionBar', () => {
     expect(within(panel).queryByText('Done')).toBeNull()
     expect(within(panel).queryByText('Pending')).toBeNull()
     expect(panel.querySelector('time')).toBeNull()
-    expect(within(panel).getByText('Next action')).toBeTruthy()
-    expect(within(panel).getByText('Run the local smoke test.')).toBeTruthy()
+    expect(within(panel).queryByText('Next action')).toBeNull()
+    expect(within(panel).queryByText('Run the local smoke test.')).toBeNull()
     expect(within(panel).getByText('Blockers')).toBeTruthy()
     expect(within(panel).getByText('<b>Terminal fixture missing.</b>')).toBeTruthy()
     expect(
@@ -356,6 +356,8 @@ describe('ActionBar', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     const details = within(panel).getByRole('region', { name: 'Task details' })
+    expect(within(details).getByText('Next action')).toBeTruthy()
+    expect(within(details).getByText('Run the local smoke test.')).toBeTruthy()
     expect(within(details).getByText('Fix #3')).toBeTruthy()
     expect(within(details).getByText('Checklist progress: 1/3')).toBeTruthy()
     expect(within(details).getByText('No timing measurements recorded')).toBeTruthy()
@@ -408,7 +410,8 @@ describe('ActionBar', () => {
     const stale = screen.getByRole('region', { name: /NEKODE-82/ })
     expect(within(stale).getByText('Out of date')).toBeTruthy()
     expect(within(stale).getByText('Source unavailable')).toBeTruthy()
-    expect(within(stale).getByText('Run the local smoke test.')).toBeTruthy()
+    expect(within(stale).queryByText('Run the local smoke test.')).toBeNull()
+    expect(within(stale).getByText('<b>Terminal fixture missing.</b>')).toBeTruthy()
 
     const completedSnapshot: TaskProgressSnapshot = {
       ...progressSnapshot,

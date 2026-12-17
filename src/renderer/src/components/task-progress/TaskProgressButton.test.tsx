@@ -100,7 +100,7 @@ describe('TaskProgressButton', () => {
 })
 
 describe('SessionTaskProgressPanel', () => {
-  it('shows the current step, compact phase rows with short labels, and details only on demand', () => {
+  it('shows the current step, the connected timeline, and details only on demand', () => {
     const task: SessionTaskProgressWithDetails = {
       taskId: 'designs-25',
       taskTitle: 'Obsługa Grok Build w UI strony studia',
@@ -179,13 +179,16 @@ describe('SessionTaskProgressPanel', () => {
     const titleSpan = within(heading).getByText('Obsługa Grok Build w UI strony studia')
     expect(titleSpan.className).not.toContain('block')
 
-    expect(within(panel).getByText('Current step')).toBeTruthy()
+    expect(within(panel).queryByText('Current step')).toBeNull()
     expect(within(panel).getByText('Step 1/5')).toBeTruthy()
     expect(
       within(panel).getByText('Inspect the repository and refine the provisional classification'),
     ).toBeTruthy()
 
     const steps = within(panel).getByRole('region', { name: 'Task steps' })
+    expect(steps.classList.contains('task-progress-timeline')).toBe(true)
+    expect(steps.querySelector('.task-progress-chip')).toBeNull()
+    expect(steps.querySelectorAll('.task-progress-timeline-track')).toHaveLength(6)
     expect(
       within(steps)
         .getAllByRole('heading', { level: 3 })

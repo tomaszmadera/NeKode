@@ -7,7 +7,7 @@ import type {
 } from '@shared/ipc-contract'
 
 /**
- * Display name for a compact step chip: an adapter-provided shortLabel wins;
+ * Display name for a timeline node: an adapter-provided shortLabel wins;
  * otherwise derive a bounded phrase from label while keeping the full label
  * available to tooltips, accessibility names, and the current-step block.
  */

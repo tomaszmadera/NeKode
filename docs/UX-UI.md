@@ -2490,20 +2490,18 @@ Step progress appears in the left-navigation counter and the action-bar segment 
 
 ## Compact session step panel
 
-The panel opens with the current step block: position, short step name, full label when different, and any next action or blockers. Steps are grouped into phase rows: the muted phase name sits on the left and compact step chips wrap on the right. Chips show a status icon and a short name; visible `Done`/`Pending` text and checkpoint timestamps stay in the details revealed by `Show details`. Completed phases show check icons, the current step is highlighted in its row, and pending steps show a hollow circle. An expanded details section shows checklist progress, textual states, checkpoint timestamps, measurements, record activity, task timestamps, and review/fix counters.
+The panel opens with one current-step line: `Step X/Y · short name · full label` when the full label differs. Blockers stay under that line. Next action stays behind `Show details`. Under that line, steps sit on one connected timeline. Each phase name is centered over its columns. Each step is a node on the shared line: a check, a spinning ring, or a number, with the short name under the node. An empty phase keeps a dashed node labeled `No steps yet` so the line continues. Visible `Done`/`Pending` text and checkpoint timestamps stay in the details revealed by `Show details`. The line between the last completed node and the current node uses a gradient. When the columns do not fit, the timeline scrolls sideways. An expanded details section stays within a reading measure. Step state sits beside the step name. On a wide panel, steps and measurements sit in two columns. The section shows checklist progress, textual states, checkpoint timestamps, measurements, record activity, task timestamps, and review/fix counters.
 
 Conceptual example:
 
 ```text
 NEKODE-247 · Fix quick-notes list return            [Active]
 ────────────────────────────────────────────────────────────
-● Step 5/7 · Stage 1 (Local)
-  Implement the local note restore flow
-  Next: run the notes-list regression test
+Step 5/7 · Stage 1 (Local) · Implement the local note restore flow
 
-Specification & plan   ✓ Specification   ✓ Plan   ✓ Approval
-Implementation         ● Stage 1 (Local)   ○ Stage 2 (Migration)
-Verification & closure ○ Closure
+Specification & plan          Implementation              Verification
+✓────────✓────────✓────────●────────○────────○────────○
+Spec     Plan    Approval  Stage 1  Stage 2  Stage 3  Closure
 
 [ Show details ▾ ]
 ```
