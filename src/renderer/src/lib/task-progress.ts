@@ -3,7 +3,26 @@ import type {
   SessionTaskProgress,
   TaskProgressItem,
   TaskProgressSnapshot,
+  TaskProgressStep,
 } from '@shared/ipc-contract'
+
+/**
+ * Display name for a compact step chip: an adapter-provided shortLabel wins;
+ * otherwise derive a bounded phrase from label while keeping the full label
+ * available to tooltips, accessibility names, and the current-step block.
+ */
+export function stepDisplayLabel(step: Pick<TaskProgressStep, 'label' | 'shortLabel'>): string {
+  const explicit = step.shortLabel?.trim()
+  if (explicit) return explicit
+  const text = step.label.trim()
+  if (text.length === 0) return step.label
+  const withoutVerbArticle = /^[A-Za-z]+\s+(?:the|a|an)\s+(.+)$/.exec(text)
+  const base = withoutVerbArticle ? withoutVerbArticle[1] : text
+  const clause = base.split(/[,;:]/)[0].trim().replace(/\.+$/, '')
+  const short = clause.split(/\s+/).slice(0, 3).join(' ')
+  const bounded = short.length > 24 ? `${short.slice(0, 23).trimEnd()}…` : short
+  return bounded.charAt(0).toUpperCase() + bounded.slice(1)
+}
 
 export interface SessionTaskProgressWithDetails extends SessionTaskProgress {
   details: Pick<

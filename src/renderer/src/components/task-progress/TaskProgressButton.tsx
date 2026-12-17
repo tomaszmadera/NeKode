@@ -92,7 +92,7 @@ export function SessionTaskProgressPanel({
   task,
   panel: { panelRef, panelId, headingId },
 }: SessionProgressProps): React.JSX.Element {
-  const { state, location, currentStepId, reviews, corrections } = task.details
+  const { state, location, reviews, corrections } = task.details
   return (
     <section
       ref={panelRef}
@@ -119,22 +119,11 @@ export function SessionTaskProgressPanel({
         </div>
       ) : null}
       <TaskProgressDetails
+        key={task.details.id}
         {...task.details}
         phaseHeading="h3"
-        stepLayout="timeline"
-        stepSummary={
-          currentStepId !== null || reviews > 0 || corrections > 0 ? (
-            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              {currentStepId !== null ? (
-                <span className="font-mono font-medium text-info">
-                  Step {task.step}/{task.totalSteps}
-                </span>
-              ) : null}
-              {reviews > 0 ? <span>Code review #{reviews}</span> : null}
-              {corrections > 0 ? <span>Fix #{corrections}</span> : null}
-            </p>
-          ) : null
-        }
+        reviews={reviews}
+        corrections={corrections}
       />
     </section>
   )

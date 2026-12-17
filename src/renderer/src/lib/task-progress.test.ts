@@ -1,6 +1,6 @@
 import type { ChatInfo, TaskProgressItem, TaskProgressSnapshot } from '@shared/ipc-contract'
 import { describe, expect, it } from 'vitest'
-import { sessionTaskProgress } from './task-progress'
+import { sessionTaskProgress, stepDisplayLabel } from './task-progress'
 
 function task(overrides: Partial<TaskProgressItem> = {}): TaskProgressItem {
   return {
@@ -176,5 +176,24 @@ describe('normalized session task progress', () => {
       staleReason: 'Source unavailable',
       ariaLabel: 'Out of date: Source unavailable. Step progress: step 2 of 3, Implement',
     })
+  })
+})
+
+describe('stepDisplayLabel', () => {
+  it('prefers an adapter shortLabel and falls back to a compact phrase from label', () => {
+    expect(
+      stepDisplayLabel({
+        label: 'Inspect the repository and refine the provisional classification',
+        shortLabel: 'Intake',
+      }),
+    ).toBe('Intake')
+    expect(stepDisplayLabel({ label: 'Inspect the record' })).toBe('Record')
+    expect(stepDisplayLabel({ label: 'Ship measurement UI' })).toBe('Ship measurement UI')
+    expect(
+      stepDisplayLabel({
+        label: 'Prepare closure, run final verification, and close the recorded task',
+      }),
+    ).toBe('Prepare closure')
+    expect(stepDisplayLabel({ label: '   ' })).toBe('   ')
   })
 })

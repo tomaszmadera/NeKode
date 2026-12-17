@@ -215,7 +215,16 @@ function parsePhases(value: unknown, field: string, fail: Fail): TaskProgressPha
       }
       if (typeof s.label !== 'string') fail(`${stepField}.label must be a string`)
       if (typeof s.done !== 'boolean') fail(`${stepField}.done must be a boolean`)
-      return { id: s.id as string, label: s.label as string, done: s.done as boolean }
+      let shortLabel: string | undefined
+      if (s.shortLabel !== undefined && s.shortLabel !== null) {
+        if (typeof s.shortLabel !== 'string' || s.shortLabel.trim().length === 0) {
+          fail(`${stepField}.shortLabel must be a non-empty string or null`)
+        }
+        shortLabel = s.shortLabel as string
+      }
+      return shortLabel === undefined
+        ? { id: s.id as string, label: s.label as string, done: s.done as boolean }
+        : { id: s.id as string, label: s.label as string, shortLabel, done: s.done as boolean }
     })
     return { name: record.name as string, steps }
   })

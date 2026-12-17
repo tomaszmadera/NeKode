@@ -21,6 +21,32 @@ class AdapterFailure extends Error {
 }
 const object = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 const nonblank = (value) => typeof value === 'string' && value.trim().length > 0
+function shortClause(value) {
+  const withoutArticle = value.trim().replace(/^(?:the|a|an)\s+/i, '')
+  const clause = withoutArticle.split(/[,;:]/)[0].trim().replace(/\.+$/, '')
+  if (!clause) return null
+  const short = clause.split(/\s+/).slice(0, 3).join(' ')
+  return short.charAt(0).toUpperCase() + short.slice(1)
+}
+function shortStepLabel(label, phaseName) {
+  if (!nonblank(label)) return null
+  const text = label.trim()
+  const stage = /^Stage\s+(\d+)\b/i.exec(text)
+  if (stage) {
+    const parenthetical = /\(([^)]+)\)/.exec(text.slice(stage[0].length))
+    if (!parenthetical) return `Stage ${stage[1]}`
+    const label = parenthetical[1].trim()
+    return `Stage ${stage[1]} (${label.charAt(0).toUpperCase()}${label.slice(1)})`
+  }
+  if (/^Inspect\s+the\s+repository\b/i.test(text)) {
+    return nonblank(phaseName) ? phaseName.trim() : 'Intake'
+  }
+  const writeThe = /^Write\s+the\s+(.+)$/i.exec(text)
+  if (writeThe) return shortClause(writeThe[1])
+  if (/^(?:Obtain|Get)\s+.+?\s+approval\b/i.test(text)) return 'Approval'
+  if (/^Prepare\s+closure\b/i.test(text) || /^Close\b/i.test(text)) return 'Closure'
+  return null
+}
 function malformed(detail) {
   throw new AdapterFailure('protocol', `Invalid task-status output: ${detail}`)
 }
@@ -306,7 +332,10 @@ function mapSnapshot(source, root) {
           }
           if (steps.has(step.id)) malformed(`${task.id} repeats step id ${step.id}`)
           steps.set(step.id, step.label)
-          return { id: step.id, label: step.label, done: step.checked }
+          const shortLabel = shortStepLabel(step.label, phase.name)
+          return shortLabel === null
+            ? { id: step.id, label: step.label, done: step.checked }
+            : { id: step.id, label: step.label, shortLabel, done: step.checked }
         }),
       }
     })

@@ -280,6 +280,65 @@ describe('Agent Harness schema 2 mapping', () => {
       phases: [{ steps: [{ label }] }],
     })
   })
+  it('maps compact shortLabel for standard workflow labels and omits it for unknown labels', () => {
+    write(task().path)
+    const phases = [
+      {
+        number: 0,
+        name: 'Intake',
+        steps: [
+          {
+            id: 'Phase 0.1',
+            label: 'Inspect the repository and refine the provisional classification',
+            checked: true,
+          },
+        ],
+      },
+      {
+        number: 1,
+        name: 'Specification and plan',
+        steps: [
+          { id: 'Phase 1.1', label: 'Write the specification', checked: true },
+          { id: 'Phase 1.2', label: 'Write the plan', checked: true },
+          { id: 'Phase 1.3', label: 'Obtain plan approval', checked: true },
+        ],
+      },
+      {
+        number: 2,
+        name: 'Implementation',
+        steps: [
+          { id: 'Phase 2.1', label: 'Stage 1: Move local state (Local)', checked: false },
+          { id: 'Phase 2.2', label: 'Stage 2: Migrate data (migration)', checked: false },
+          { id: 'Phase 2.3', label: 'Custom unlisted step', checked: false },
+        ],
+      },
+      {
+        number: 3,
+        name: 'Verification and closure',
+        steps: [
+          {
+            id: 'Phase 3.1',
+            label: 'Prepare closure, run final verification, and close the recorded task',
+            checked: false,
+          },
+        ],
+      },
+    ]
+    const mapped = harness.mapSnapshot(source([task({ phases, current_step: 'Phase 2.1' })]), root)
+    const validated = validateTaskProgressSnapshot(mapped, 'fixture', root)
+    const steps = validated.tasks[0].phases.flatMap((phase) => phase.steps)
+    expect(steps.map((step) => step.shortLabel)).toEqual([
+      'Intake',
+      'Specification',
+      'Plan',
+      'Approval',
+      'Stage 1 (Local)',
+      'Stage 2 (Migration)',
+      undefined,
+      'Closure',
+    ])
+    expect(steps[5].shortLabel).toBe('Stage 2 (Migration)')
+  })
   it.each([
     ['non-object source', null, 'protocol'],
     ['unsupported schema', { schema_version: 3, tasks: [] }, 'unsupported_source'],

@@ -2486,26 +2486,26 @@ The current Step progress surface follows [Step progress adapters](features/task
 
 One work record supplies both continuation context and optional step data. For a local record the agent maintains prose and one `nekode-state` block in `work/<ref>/progress.md`; after confirmed completion it archives the record in `work-completed/<ref>/progress.md`. The core application never parses the block or writes the record. Invalid or unsupported records have no indicator and a visible error in settings. Missing blocks still permit Resume. A valid completed record keeps its last step; a stale snapshot is dimmed with `Out of date:`.
 
-Step progress appears in the left-navigation counter and the action-bar segment strip. The segment strip opens a horizontal step timeline below the action row. Sections 82-98 explore future workflow and checkpoint features.
+Step progress appears in the left-navigation counter and the action-bar segment strip. The strip opens a compact step panel below the action row. Sections 82-98 explore future workflow and checkpoint features.
 
-## Session step timeline
+## Compact session step panel
 
-The timeline shows a connected point for each step supplied by the adapter. The points are grouped by phase, with the current step highlighted and recorded checkpoint timestamps shown with their steps. Long timelines scroll horizontally.
+The panel opens with the current step block: position, short step name, full label when different, and any next action or blockers. Steps are grouped into phase rows: the muted phase name sits on the left and compact step chips wrap on the right. Chips show a status icon and a short name; visible `Done`/`Pending` text and checkpoint timestamps stay in the details revealed by `Show details`. Completed phases show check icons, the current step is highlighted in its row, and pending steps show a hollow circle. An expanded details section shows checklist progress, textual states, checkpoint timestamps, measurements, record activity, task timestamps, and review/fix counters.
 
 Conceptual example:
 
 ```text
-●────────●────────●────────○────────○
-Plan     Inspect  Implement Test     Review
-                  ↑
-               current
-```
+NEKODE-247 · Fix quick-notes list return            [Active]
+────────────────────────────────────────────────────────────
+● Step 5/7 · Stage 1 (Local)
+  Implement the local note restore flow
+  Next: run the notes-list regression test
 
-Alternative compact form:
+Specification & plan   ✓ Specification   ✓ Plan   ✓ Approval
+Implementation         ● Stage 1 (Local)   ○ Stage 2 (Migration)
+Verification & closure ○ Closure
 
-```text
-Plan        Inspect        Implement        Test        Review
- ●────────────●──────────────●──────────────○────────────○
+[ Show details ▾ ]
 ```
 
 # 82. Checkpoint Semantics

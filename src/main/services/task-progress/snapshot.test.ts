@@ -111,6 +111,46 @@ describe('validateTaskProgressSnapshot', () => {
     })
   })
 
+  it('keeps optional step shortLabel and rejects blank or non-string values', () => {
+    const withShortLabel = task({
+      phases: [
+        {
+          name: 'Build',
+          steps: [{ id: 'Phase 0.1', label: 'Inspect', shortLabel: 'Intake', done: false }],
+        },
+      ],
+    })
+    expect(
+      validateTaskProgressSnapshot(snapshot({ tasks: [withShortLabel] }), LABEL).tasks[0].phases[0]
+        .steps[0],
+    ).toEqual({ id: 'Phase 0.1', label: 'Inspect', shortLabel: 'Intake', done: false })
+    const withNull = task({
+      phases: [
+        {
+          name: 'Build',
+          steps: [{ id: 'Phase 0.1', label: 'Inspect', shortLabel: null, done: false }],
+        },
+      ],
+    })
+    expect(
+      validateTaskProgressSnapshot(snapshot({ tasks: [withNull] }), LABEL).tasks[0].phases[0]
+        .steps[0],
+    ).toEqual({ id: 'Phase 0.1', label: 'Inspect', done: false })
+    for (const shortLabel of ['', '   ', 1, {}, []]) {
+      const invalid = task({
+        phases: [
+          {
+            name: 'Build',
+            steps: [{ id: 'Phase 0.1', label: 'Inspect', shortLabel, done: false }],
+          },
+        ],
+      })
+      expect(() => validateTaskProgressSnapshot(snapshot({ tasks: [invalid] }), LABEL)).toThrow(
+        /shortLabel/,
+      )
+    }
+  })
+
   it('keeps every optional field of the spec example and ignores unknown fields', () => {
     const full = task({
       ref: 'NEKODE-101',

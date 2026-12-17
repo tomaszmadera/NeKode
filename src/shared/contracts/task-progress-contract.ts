@@ -84,6 +84,8 @@ export type TaskProgressActivity = 'working' | 'waiting' | 'idle'
 export interface TaskProgressStep {
   id: string
   label: string
+  /** Optional compact name supplied by an adapter; the renderer falls back to `label`. */
+  shortLabel?: string
   done: boolean
 }
 

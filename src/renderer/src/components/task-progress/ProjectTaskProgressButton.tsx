@@ -82,6 +82,7 @@ function RecordDetails({ task }: { task: TaskProgressItem }): React.JSX.Element 
         </div>
       ) : (
         <TaskProgressDetails
+          key={task.id}
           phases={task.phases}
           currentStepId={currentStep(task)}
           blockers={task.blockers}
@@ -94,6 +95,8 @@ function RecordDetails({ task }: { task: TaskProgressItem }): React.JSX.Element 
           timing={task.timing}
           phaseHeading="h4"
           showCurrentPhase
+          reviews={task.reviews}
+          corrections={task.corrections}
         />
       )}
     </article>

@@ -1,5 +1,5 @@
 import type { SessionTaskProgress } from '@shared/ipc-contract'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
@@ -100,7 +100,7 @@ describe('TaskProgressButton', () => {
 })
 
 describe('SessionTaskProgressPanel', () => {
-  it('renders empty phases as timeline placeholders, keeps step counts accurate, exposes full step titles, and keeps slug and title inline', () => {
+  it('shows the current step, compact phase rows with short labels, and details only on demand', () => {
     const task: SessionTaskProgressWithDetails = {
       taskId: 'designs-25',
       taskTitle: 'Obsługa Grok Build w UI strony studia',
@@ -110,7 +110,7 @@ describe('SessionTaskProgressPanel', () => {
         id: 'designs-25',
         state: 'active',
         location: 'live',
-        activity: 'idle',
+        activity: 'working',
         phases: [
           {
             name: 'Intake',
@@ -118,6 +118,7 @@ describe('SessionTaskProgressPanel', () => {
               {
                 id: '0.1',
                 label: 'Inspect the repository and refine the provisional classification',
+                shortLabel: 'Intake',
                 done: false,
               },
             ],
@@ -125,9 +126,14 @@ describe('SessionTaskProgressPanel', () => {
           {
             name: 'Specification and plan',
             steps: [
-              { id: '1.1', label: 'Write the specification', done: false },
-              { id: '1.2', label: 'Write the plan', done: false },
-              { id: '1.3', label: 'Obtain plan approval', done: false },
+              {
+                id: '1.1',
+                label: 'Write the specification',
+                shortLabel: 'Specification',
+                done: true,
+              },
+              { id: '1.2', label: 'Write the plan', shortLabel: 'Plan', done: true },
+              { id: '1.3', label: 'Obtain plan approval', shortLabel: 'Approval', done: true },
             ],
           },
           {
@@ -140,6 +146,7 @@ describe('SessionTaskProgressPanel', () => {
               {
                 id: '3.1',
                 label: 'Prepare closure, run final verification, and close the recorded task',
+                shortLabel: 'Closure',
                 done: false,
               },
             ],
@@ -148,10 +155,10 @@ describe('SessionTaskProgressPanel', () => {
         currentStepId: '0.1',
         nextAction: null,
         blockers: null,
-        createdAt: null,
-        updatedAt: null,
+        createdAt: '2026-10-23T09:00:00Z',
+        updatedAt: '2026-10-23T09:25:00Z',
         completedAt: null,
-        checkpoints: [],
+        checkpoints: [{ stepId: '1.1', completedAt: '2026-10-23T09:14:57Z' }],
         timing: null,
         reviews: 0,
         corrections: 0,
@@ -172,20 +179,112 @@ describe('SessionTaskProgressPanel', () => {
     const titleSpan = within(heading).getByText('Obsługa Grok Build w UI strony studia')
     expect(titleSpan.className).not.toContain('block')
 
-    const timeline = within(panel).getByRole('region', { name: 'Step timeline' })
-    expect(timeline.style.getPropertyValue('--task-progress-steps')).toBe('6')
+    expect(within(panel).getByText('Current step')).toBeTruthy()
+    expect(within(panel).getByText('Step 1/5')).toBeTruthy()
     expect(
-      within(timeline)
+      within(panel).getByText('Inspect the repository and refine the provisional classification'),
+    ).toBeTruthy()
+
+    const steps = within(panel).getByRole('region', { name: 'Task steps' })
+    expect(
+      within(steps)
         .getAllByRole('heading', { level: 3 })
         .map((node) => node.textContent),
     ).toEqual(['Intake', 'Specification and plan', 'Implementation', 'Verification and closure'])
-    expect(within(timeline).getByText('No steps yet')).toBeTruthy()
-    expect(within(timeline).getAllByRole('listitem')).toHaveLength(5)
-    expect(within(panel).getByText('Checklist progress: 0/5')).toBeTruthy()
-
-    const longStep = within(timeline).getByTitle(
-      'Inspect the repository and refine the provisional classification',
+    expect(within(steps).getByText('No steps yet')).toBeTruthy()
+    const chips = within(steps).getAllByRole('listitem')
+    expect(chips).toHaveLength(5)
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      'Intake',
+      'Specification',
+      'Plan',
+      'Approval',
+      'Closure',
+    ])
+    expect(chips[0].getAttribute('aria-current')).toBe('step')
+    expect(chips[0].getAttribute('title')).toBe(
+      'Inspect the repository and refine the provisional classification (Current)',
     )
-    expect(longStep.className).toContain('task-progress-timeline-label')
+    expect(chips[4].getAttribute('title')).toBe(
+      'Prepare closure, run final verification, and close the recorded task (Pending)',
+    )
+    expect(panel.querySelector('time')).toBeNull()
+    expect(panel.textContent).not.toContain('Done')
+    expect(panel.textContent).not.toContain('Pending')
+    expect(panel.textContent).not.toContain('Checklist progress')
+    expect(panel.textContent).not.toContain('Record activity')
+    expect(panel.textContent).not.toContain('09:14:57')
+
+    const toggle = within(panel).getByRole('button', { name: 'Show details' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(within(panel).queryByRole('region', { name: 'Task details' })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.textContent).toBe('Hide details')
+    const details = within(panel).getByRole('region', { name: 'Task details' })
+    expect(within(details).getByText('Checklist progress: 3/5')).toBeTruthy()
+    expect(within(details).getByText('Record activity')).toBeTruthy()
+    expect(within(details).getAllByText('Done')).toHaveLength(3)
+    expect(within(details).getAllByText('Pending')).toHaveLength(2)
+    expect(details.querySelector('time[datetime="2026-10-23T09:14:57Z"]')).toBeTruthy()
+    expect(within(details).getByText('No timing measurements recorded')).toBeTruthy()
+    expect(within(details).getByText('Created')).toBeTruthy()
+    expect(within(details).getByText('Updated')).toBeTruthy()
+    expect(within(details).getByText('Steps')).toBeTruthy()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(within(panel).queryByRole('region', { name: 'Task details' })).toBeNull()
+  })
+
+  it('labels a done current step with both states consistently', () => {
+    const task: SessionTaskProgressWithDetails = {
+      taskId: 'designs-26',
+      step: 1,
+      totalSteps: 1,
+      details: {
+        id: 'designs-26',
+        state: 'active',
+        location: 'live',
+        activity: null,
+        phases: [
+          {
+            name: 'Intake',
+            steps: [
+              {
+                id: '0.1',
+                label: 'Inspect the repository and refine the provisional classification',
+                shortLabel: 'Intake',
+                done: true,
+              },
+            ],
+          },
+        ],
+        currentStepId: '0.1',
+        nextAction: null,
+        blockers: null,
+        createdAt: null,
+        updatedAt: null,
+        completedAt: null,
+        checkpoints: [],
+        timing: null,
+        reviews: 0,
+        corrections: 0,
+      },
+    }
+    function OpenPanel(): React.JSX.Element {
+      const panel = useTaskProgressDisclosure()
+      return <SessionTaskProgressPanel task={task} panel={panel} />
+    }
+
+    render(<OpenPanel />)
+    const steps = within(screen.getByTestId(TEST_ID.taskProgressPanel)).getByRole('region', {
+      name: 'Task steps',
+    })
+    const [chip] = within(steps).getAllByRole('listitem')
+    expect(chip.getAttribute('data-state')).toBe('done')
+    expect(chip.getAttribute('aria-current')).toBe('step')
+    expect(chip.getAttribute('title')).toBe(
+      'Inspect the repository and refine the provisional classification (Current, Done)',
+    )
   })
 })

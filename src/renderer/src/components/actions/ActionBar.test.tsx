@@ -68,13 +68,23 @@ const progressSnapshot: TaskProgressSnapshot = {
       errors: [],
       activity: null,
       phases: [
-        { name: 'Intake', steps: [{ id: 'inspect', label: 'Inspect the record', done: false }] },
+        {
+          name: 'Intake',
+          steps: [
+            { id: 'inspect', label: 'Inspect the record', shortLabel: 'Intake', done: false },
+          ],
+        },
         { name: 'Empty phase', steps: [] },
         {
           name: 'Delivery',
           steps: [
-            { id: 'verify', label: 'Verify in Electron', done: false },
-            { id: 'document', label: 'Document the panel', done: true },
+            { id: 'verify', label: 'Verify in Electron', shortLabel: 'Verify', done: false },
+            {
+              id: 'document',
+              label: 'Document the panel',
+              shortLabel: 'Docs',
+              done: true,
+            },
           ],
         },
       ],
@@ -292,7 +302,7 @@ describe('ActionBar', () => {
     expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('disabled', true)
   })
 
-  it('opens the timeline below the toolbar with the matched task steps and their snapshot states', () => {
+  it('opens the compact panel below the toolbar with grouped short names and details on demand', () => {
     render(progressActionBar())
 
     const button = screen.getByRole('button', {
@@ -303,41 +313,57 @@ describe('ActionBar', () => {
 
     const panel = screen.getByRole('region', { name: /NEKODE-82.*Active session panel/ })
     expect(screen.getByRole('toolbar').nextElementSibling).toBe(panel)
-    const timeline = within(panel).getByRole('region', { name: 'Step timeline' })
+    const steps = within(panel).getByRole('region', { name: 'Task steps' })
     expect(button.getAttribute('aria-expanded')).toBe('true')
     expect(button.getAttribute('aria-controls')).toBe(panel.id)
     expect(within(panel).getByText('Step 2/3')).toBeTruthy()
-    expect(within(panel).getByText('Fix #3')).toBeTruthy()
     expect(within(panel).getByText('Blocked')).toBeTruthy()
     expect(within(panel).getByText('Archived')).toBeTruthy()
-    expect(within(panel).getByText('Checklist progress: 1/3')).toBeTruthy()
-    expect(within(panel).getByText('No timing measurements recorded')).toBeTruthy()
+    expect(within(panel).queryByText('Fix #3')).toBeNull()
+    expect(within(panel).queryByText('Checklist progress: 1/3')).toBeNull()
+    expect(within(panel).queryByText('No timing measurements recorded')).toBeNull()
     expect(within(panel).queryByText(/Record activity/i)).toBeNull()
     expect(within(panel).queryByText('No checkpoint')).toBeNull()
+    expect(within(panel).queryByText('Done')).toBeNull()
+    expect(within(panel).queryByText('Pending')).toBeNull()
+    expect(panel.querySelector('time')).toBeNull()
     expect(within(panel).getByText('Next action')).toBeTruthy()
     expect(within(panel).getByText('Run the local smoke test.')).toBeTruthy()
     expect(within(panel).getByText('Blockers')).toBeTruthy()
     expect(within(panel).getByText('<b>Terminal fixture missing.</b>')).toBeTruthy()
     expect(
-      within(panel)
+      within(steps)
         .getAllByRole('heading', { level: 3 })
         .map((node) => node.textContent),
     ).toEqual(['Intake', 'Empty phase', 'Delivery'])
-    expect(within(timeline).getByText('No steps yet')).toBeTruthy()
+    expect(within(steps).getByText('No steps yet')).toBeTruthy()
 
-    const steps = within(timeline).getAllByRole('listitem')
-    expect(steps).toHaveLength(3)
-    const [intake, current, documented] = steps
-    expect(within(intake).getByText('Inspect the record')).toBeTruthy()
-    expect(within(intake).getByText('Pending')).toBeTruthy()
+    const chips = within(steps).getAllByRole('listitem')
+    expect(chips).toHaveLength(3)
+    const [intake, current, documented] = chips
+    expect(intake.textContent).toBe('Intake')
+    expect(intake.getAttribute('title')).toBe('Inspect the record (Pending)')
     expect(intake.getAttribute('data-done')).toBe('false')
-    expect(within(current).getByText('Verify in Electron')).toBeTruthy()
-    expect(within(current).getByText('Pending')).toBeTruthy()
-    expect(within(current).getByText('Current')).toBeTruthy()
+    expect(current.textContent).toBe('Verify')
+    expect(current.getAttribute('title')).toBe('Verify in Electron (Current)')
     expect(current.getAttribute('aria-current')).toBe('step')
-    expect(within(documented).getByText('Document the panel')).toBeTruthy()
-    expect(within(documented).getByText('Done')).toBeTruthy()
+    expect(documented.textContent).toBe('Docs')
+    expect(documented.getAttribute('title')).toBe('Document the panel (Done)')
     expect(documented.getAttribute('data-done')).toBe('true')
+
+    const toggle = within(panel).getByRole('button', { name: 'Show details' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const details = within(panel).getByRole('region', { name: 'Task details' })
+    expect(within(details).getByText('Fix #3')).toBeTruthy()
+    expect(within(details).getByText('Checklist progress: 1/3')).toBeTruthy()
+    expect(within(details).getByText('No timing measurements recorded')).toBeTruthy()
+    expect(within(details).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(details).getByText('Inspect the record')).toBeTruthy()
+    expect(within(details).getAllByText('Pending')).toHaveLength(2)
+    expect(within(details).getByText('Done')).toBeTruthy()
+    expect(within(details).getByText('Current')).toBeTruthy()
 
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('false')
@@ -405,9 +431,14 @@ describe('ActionBar', () => {
     rerender(progressActionBar(progressChat, completedSnapshot))
     const completed = screen.getByRole('region', { name: /NEKODE-82/ })
     expect(within(completed).getByText('Completed')).toBeTruthy()
-    const [intake] = within(completed).getAllByRole('listitem')
-    expect(within(intake).getByText('Inspect the record')).toBeTruthy()
-    expect(within(intake).getByText('Done')).toBeTruthy()
+    expect(within(completed).queryByText('Current step')).toBeNull()
+    const intakeChip = within(completed).getAllByRole('listitem')[0]
+    expect(intakeChip.textContent).toBe('Record')
+    expect(intakeChip.getAttribute('title')).toBe('Inspect the record (Done)')
+    fireEvent.click(within(completed).getByRole('button', { name: 'Show details' }))
+    const completedDetails = within(completed).getByRole('region', { name: 'Task details' })
+    expect(within(completedDetails).getByText('Inspect the record')).toBeTruthy()
+    expect(within(completedDetails).getAllByText('Done')).toHaveLength(2)
     expect(within(completed).queryByText('Current')).toBeNull()
     expect(within(completed).queryByText('Out of date')).toBeNull()
     expect(within(completed).queryByText('Next action')).toBeNull()
@@ -506,17 +537,24 @@ describe('ActionBar', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
 
     const panel = screen.getByRole('region', { name: /NEKODE-82/ })
-    expect(within(panel).getByText('Checklist progress: 2/3')).toBeTruthy()
+    expect(within(panel).getByText('Step 3/3')).toBeTruthy()
+    expect(within(panel).queryByText('Checklist progress: 2/3')).toBeNull()
     expect(panel.textContent).not.toContain('%')
     expect(panel.textContent).not.toMatch(/\bETA\b/i)
     expect(within(panel).queryByText('Archived')).toBeNull()
-    expect(within(panel).getByText('Record activity')).toBeTruthy()
-    expect(within(panel).getByText('Working (from record)')).toBeTruthy()
-    expect(within(panel).getByText('Created')).toBeTruthy()
-    expect(within(panel).getByText('Updated')).toBeTruthy()
-    expect(within(panel).queryByText('Completed')).toBeNull()
+    expect(within(panel).queryByText('Record activity')).toBeNull()
+    expect(panel.querySelector('time')).toBeNull()
 
-    const [step1, step2, step3] = within(panel).getAllByRole('listitem')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
+    const details = within(panel).getByRole('region', { name: 'Task details' })
+    expect(within(details).getByText('Checklist progress: 2/3')).toBeTruthy()
+    expect(within(details).getByText('Record activity')).toBeTruthy()
+    expect(within(details).getByText('Working (from record)')).toBeTruthy()
+    expect(within(details).getByText('Created')).toBeTruthy()
+    expect(within(details).getByText('Updated')).toBeTruthy()
+    expect(within(details).queryByText('Completed')).toBeNull()
+
+    const [step1, step2, step3] = within(details).getAllByRole('listitem')
     expect(within(step1).getByText('Done')).toBeTruthy()
     const cpTime = step1.querySelector('time[datetime="2026-10-23T09:10:05Z"]')
     expect(cpTime).toBeTruthy()
@@ -529,17 +567,17 @@ describe('ActionBar', () => {
     expect(within(step3).getByText('Current')).toBeTruthy()
     expect(within(step3).queryByText('No checkpoint')).toBeNull()
 
-    expect(within(panel).getByText('Phase 9.9')).toBeTruthy()
-    expect(panel.querySelector('time[datetime="2026-10-23T09:12:00Z"]')).toBeTruthy()
+    expect(within(details).getByText('Phase 9.9')).toBeTruthy()
+    expect(details.querySelector('time[datetime="2026-10-23T09:12:00Z"]')).toBeTruthy()
 
-    expect(within(panel).getByText('implement:1')).toBeTruthy()
-    expect(within(panel).getAllByText('7m 50s').length).toBeGreaterThanOrEqual(1)
-    expect(within(panel).getByText('blocked')).toBeTruthy()
-    expect(within(panel).getByText('Ongoing')).toBeTruthy()
-    expect(panel.querySelector('time[datetime="2026-10-23T09:18:00Z"]')).toBeTruthy()
-    expect(within(panel).getByText('approval')).toBeTruthy()
-    expect(within(panel).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2)
-    expect(within(panel).queryByText('0s')).toBeNull()
+    expect(within(details).getByText('implement:1')).toBeTruthy()
+    expect(within(details).getAllByText('7m 50s').length).toBeGreaterThanOrEqual(1)
+    expect(within(details).getByText('blocked')).toBeTruthy()
+    expect(within(details).getByText('Ongoing')).toBeTruthy()
+    expect(details.querySelector('time[datetime="2026-10-23T09:18:00Z"]')).toBeTruthy()
+    expect(within(details).getByText('approval')).toBeTruthy()
+    expect(within(details).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2)
+    expect(within(details).queryByText('0s')).toBeNull()
   })
 
   it('does not render TaskProgressButton when task is undefined', async () => {
