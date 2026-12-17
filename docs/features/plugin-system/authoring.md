@@ -26,6 +26,7 @@ The example runs with `node` from `PATH`. Only bundled plugins run on the NeKode
 - After you add, delete or rename a folder in `<userData>/plugins` by hand, or edit `plugin.json`, choose `Reload plugins`. It rescans the bundled and user plugin folders, stops plugins that disappeared or changed, and starts newly found enabled ones.
 - `Install plugin…` again with the same id asks to replace the installed copy. The replaced plugin is stopped first, and the new copy starts disabled. Its global settings (`Display in` and configuration) are kept; its project overrides are deleted in every project.
 - Everything the plugin writes to stderr appears under `Plugin output` in the plugin's settings panel (last 8 KiB). Errors appear under `Last error`.
+- NeKode records the source folder chosen with `Install plugin…`. The Plugins page compares only the installed `plugin.json` `version` with the version in that folder; `Check for updates` refreshes the result, and `Update` replaces the code after a trust confirmation while keeping the plugin's settings, project overrides and enabled state. Bump `version` on every code change: a changed file with the same version stays `Up to date`.
 - `Remove` (user plugins only) stops the plugin and deletes its folder, its settings and its project overrides.
 
 ## Manifest

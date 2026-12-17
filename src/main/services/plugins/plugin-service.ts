@@ -1,7 +1,17 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { isNewerRelease } from '@shared/app-version'
 import {
   isPluginEditorRevision,
   isPluginEditorText,
@@ -21,6 +31,8 @@ import {
   type PluginSlot,
   type PluginStatus,
   type PluginsChangedEvent,
+  type PluginUpdateInfo,
+  type PluginUpdatePreview,
   type PluginView,
   QUICK_NOTES_DIRECTORY_ENV,
   QUICK_NOTES_PLUGIN_ID,
@@ -207,6 +219,14 @@ export class PluginService {
   private activeProjectId: string | null
   /** The folder `install` validated, waiting for the trust confirmation (rule 25). */
   private pendingInstall: { token: string; source: string; id: string } | null = null
+  /** The local source validated for `prepareUpdate`, waiting for trust confirmation (rules 26a-26d). */
+  private pendingUpdate: {
+    token: string
+    pluginId: string
+    source: string
+    version: string
+    installedVersion: string
+  } | null = null
   /** Parsed `project.plugins:*` rows for list(); cleared on every write to them. */
   private projectEnablementCache: Array<{
     projectId: string
@@ -668,6 +688,7 @@ export class PluginService {
           channel,
         )
       this.pendingInstall = null
+      this.pendingUpdate = null
       // The folder may have changed since the preview; validate it again.
       const plugin = this.readInstallable(pending.source, channel)
       if (plugin.id !== pending.id || canonicalFolder(pending.source, channel) !== pending.source)
@@ -681,70 +702,154 @@ export class PluginService {
       // Validate stored settings before the first file change.
       this.readState()
       this.readProjectEntries(channel)
-      const userDir = resolve(this.deps.userPluginsDir)
-      const target = join(userDir, plugin.id)
-      // Dot folders are never discovered (rule 2).
-      const staging = join(userDir, `.install-${token}`)
-      const backup = join(userDir, `.backup-${token}`)
       const key = settingsKey({ id: plugin.id, source: 'user' })
-      const replaced = this.runtimes.get(plugin.id)
-      // checkInstallTarget left the target free or the replaced plugin's folder.
-      const replacedDir =
-        replaced && replaced.plugin.source !== 'bundled' ? resolve(replaced.plugin.directory) : null
-      mkdirSync(userDir, { recursive: true })
-      try {
-        let backedUp = false
-        let installed = false
-        // The step a failure names in its message.
-        let step = 'copy the plugin'
-        try {
-          // verbatimSymlinks: relative links inside the plugin stay relative.
-          cpSync(pending.source, staging, { recursive: true, verbatimSymlinks: true })
-          if (replaced && replacedDir !== null) {
-            await this.queueStop(replaced)
-            step = 'move the old version aside'
-            renameSync(replacedDir, backup)
-            backedUp = true
-          }
-          step = 'move the new version into place'
-          renameSync(staging, target)
-          installed = true
-          step = 'save the plugin settings'
-          // New code never runs until the user enables it (rule 25).
-          this.updateInstallationSettings(key, channel, (state) => {
-            state[key] = { ...state[key], enabled: false }
-          })
-        } catch (error) {
-          // A failed install leaves the replaced plugin as it was.
-          try {
-            if (installed) renameSync(target, staging)
-            if (backedUp && replacedDir !== null) renameSync(backup, replacedDir)
-          } catch (restoreError) {
-            this.log(
-              `${plugin.id}: cannot restore the replaced plugin from ${backup}: ${(restoreError as Error).message}`,
-            )
-          }
-          if (error instanceof AppError) throw error
-          throw new AppError(
-            'io',
-            `Cannot ${step}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
-            channel,
-          )
-        } finally {
-          rmSync(staging, { recursive: true, force: true })
-        }
-        if (backedUp) {
-          try {
-            rmSync(backup, { recursive: true, force: true })
-          } catch (error) {
-            // The plugin is installed; the dot folder is never discovered.
-            this.log(`${plugin.id}: cannot delete ${backup}: ${(error as Error).message}`)
-          }
-        }
-      } finally {
-        // A stopped runtime never stays `Starting` after a failed file change.
-        await this.rescan()
+      await this.replacePluginFromSource({
+        source: pending.source,
+        plugin,
+        token,
+        channel,
+        key,
+        clearProjectOverrides: true,
+        // New code never runs until the user enables it (rule 25).
+        updateState: (state, settingsKey) => {
+          state[settingsKey] = { ...state[settingsKey], enabled: false, sourceDir: pending.source }
+        },
+      })
+    })
+  }
+
+  /** Re-evaluates local update sources and pushes the refreshed plugin list (rules 26a-26b). */
+  checkUpdates(): Promise<void> {
+    return this.serial(async () => {
+      this.readState()
+      this.emit()
+    })
+  }
+
+  /**
+   * `Update` step 1 (rules 26a-26d): validate the recorded source folder and
+   * return a trust-confirmation preview. Nothing is copied until `confirmUpdate`.
+   */
+  prepareUpdate(pluginId: string): Promise<PluginUpdatePreview> {
+    return this.serial(async () => {
+      const channel = IPC_CHANNEL.pluginsPrepareUpdate
+      const runtime = this.runnable(pluginId, channel)
+      if (runtime.plugin.source === 'bundled')
+        throw new AppError(
+          'validation',
+          'Bundled plugins cannot be updated from a local source.',
+          channel,
+        )
+      const sourceDir = this.readState()[settingsKey(runtime.plugin)]?.sourceDir
+      if (!sourceDir)
+        throw new AppError(
+          'validation',
+          'This plugin has no recorded source folder. Install it again with Install plugin… to enable updates.',
+          channel,
+        )
+      const source = this.readUpdateSource(sourceDir, channel)
+      const plugin = this.readInstallable(source, channel)
+      if (plugin.id !== runtime.plugin.id)
+        throw new AppError(
+          'validation',
+          `The update source contains plugin "${plugin.id}", not "${runtime.plugin.id}".`,
+          channel,
+        )
+      if (!isNewerRelease(plugin.version, runtime.plugin.version))
+        throw new AppError(
+          'validation',
+          `No newer version is available in ${source} (installed ${runtime.plugin.version}, source ${plugin.version}).`,
+          channel,
+        )
+      const token = randomUUID()
+      this.pendingUpdate = {
+        token,
+        pluginId: runtime.plugin.id,
+        source,
+        version: plugin.version,
+        installedVersion: runtime.plugin.version,
       }
+      return {
+        token,
+        id: plugin.id,
+        name: plugin.name,
+        version: plugin.version,
+        installedVersion: runtime.plugin.version,
+        sourceDir: source,
+      }
+    })
+  }
+
+  /**
+   * `Update` step 2 after the trust confirmation: replace the installed copy
+   * from the previewed local source, preserving stored settings, project
+   * overrides and enablement (rules 26a-26d).
+   */
+  confirmUpdate(token: string): Promise<void> {
+    return this.serial(async () => {
+      const channel = IPC_CHANNEL.pluginsConfirmUpdate
+      const pending = this.pendingUpdate
+      if (pending?.token !== token)
+        throw new AppError(
+          'conflict',
+          'This update is no longer pending. Check for updates again.',
+          channel,
+        )
+      this.pendingUpdate = null
+      this.pendingInstall = null
+      const runtime = this.runtimes.get(pending.pluginId)
+      if (!runtime || runtime.plugin.source === 'bundled')
+        throw new AppError('conflict', 'The plugin is no longer installed.', channel)
+      if (runtime.plugin.status !== 'ok' || !runtime.plugin.manifest)
+        throw new AppError('validation', 'This plugin cannot run. Fix its manifest first.', channel)
+      if (runtime.plugin.version !== pending.installedVersion)
+        throw new AppError(
+          'conflict',
+          'The installed plugin changed after the update preview. Check for updates again.',
+          channel,
+        )
+      const staleSource = (): AppError =>
+        new AppError(
+          'conflict',
+          'The update source changed after the preview. Check for updates again.',
+          channel,
+        )
+      let source: string
+      try {
+        source = canonicalFolder(pending.source, channel)
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error
+        throw staleSource()
+      }
+      if (source !== pending.source) throw staleSource()
+      let plugin: DiscoveredPlugin
+      try {
+        plugin = this.readInstallable(source, channel)
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error
+        throw staleSource()
+      }
+      if (plugin.id !== pending.pluginId || plugin.version !== pending.version)
+        throw new AppError(
+          'conflict',
+          'The plugin source changed after the update preview. Check for updates again.',
+          channel,
+        )
+      this.checkInstallTarget(plugin.id, channel)
+      this.readState()
+      this.readProjectEntries(channel)
+      const key = settingsKey({ id: plugin.id, source: 'user' })
+      await this.replacePluginFromSource({
+        source,
+        plugin,
+        token,
+        channel,
+        key,
+        clearProjectOverrides: false,
+        updateState: (state, settingsKey) => {
+          state[settingsKey] = { ...state[settingsKey], sourceDir: source }
+        },
+      })
     })
   }
 
@@ -943,6 +1048,138 @@ export class PluginService {
     return result
   }
 
+  /** Validates that a recorded local update folder still exists and resolves it. */
+  private readUpdateSource(sourceDir: string, channel: string): string {
+    let isDirectory = false
+    try {
+      isDirectory = statSync(sourceDir).isDirectory()
+    } catch {
+      isDirectory = false
+    }
+    if (!isDirectory)
+      throw new AppError(
+        'validation',
+        `The update source folder is not available: ${sourceDir}`,
+        channel,
+      )
+    return canonicalFolder(sourceDir, channel)
+  }
+
+  /**
+   * Copies a validated plugin folder into `<userData>/plugins/<id>` through
+   * staging and backup, replacing the old copy after stopping it. Shared by
+   * `Install plugin…` and trust-confirmed local updates.
+   */
+  private async replacePluginFromSource(options: {
+    source: string
+    plugin: DiscoveredPlugin
+    token: string
+    channel: string
+    key: string
+    clearProjectOverrides: boolean
+    updateState: (state: StoredPluginsState, key: string) => void
+  }): Promise<void> {
+    const { source, plugin, token, channel, key, clearProjectOverrides, updateState } = options
+    const userDir = resolve(this.deps.userPluginsDir)
+    const target = join(userDir, plugin.id)
+    // Dot folders are never discovered (rule 2).
+    const staging = join(userDir, `.install-${token}`)
+    const backup = join(userDir, `.backup-${token}`)
+    const replaced = this.runtimes.get(plugin.id)
+    // checkInstallTarget left the target free or the replaced plugin's folder.
+    const replacedDir =
+      replaced && replaced.plugin.source !== 'bundled' ? resolve(replaced.plugin.directory) : null
+    mkdirSync(userDir, { recursive: true })
+    try {
+      let backedUp = false
+      let installed = false
+      // The step a failure names in its message.
+      let step = 'copy the plugin'
+      try {
+        // verbatimSymlinks: relative links inside the plugin stay relative.
+        cpSync(source, staging, { recursive: true, verbatimSymlinks: true })
+        if (replaced && replacedDir !== null) {
+          await this.queueStop(replaced)
+          step = 'move the old version aside'
+          renameSync(replacedDir, backup)
+          backedUp = true
+        }
+        step = 'move the new version into place'
+        renameSync(staging, target)
+        installed = true
+        step = 'save the plugin settings'
+        this.updateInstallationSettings(
+          key,
+          channel,
+          (state) => updateState(state, key),
+          clearProjectOverrides,
+        )
+      } catch (error) {
+        // A failed install or update leaves the replaced plugin as it was.
+        try {
+          if (installed) renameSync(target, staging)
+          if (backedUp && replacedDir !== null) renameSync(backup, replacedDir)
+        } catch (restoreError) {
+          this.log(
+            `${plugin.id}: cannot restore the replaced plugin from ${backup}: ${(restoreError as Error).message}`,
+          )
+        }
+        if (error instanceof AppError) throw error
+        throw new AppError(
+          'io',
+          `Cannot ${step}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}`,
+          channel,
+        )
+      } finally {
+        rmSync(staging, { recursive: true, force: true })
+      }
+      if (backedUp) {
+        try {
+          rmSync(backup, { recursive: true, force: true })
+        } catch (error) {
+          // The plugin is installed; the dot folder is never discovered.
+          this.log(`${plugin.id}: cannot delete ${backup}: ${(error as Error).message}`)
+        }
+      }
+    } finally {
+      // A stopped runtime never stays `Starting` after a failed file change.
+      await this.rescan()
+    }
+  }
+
+  /** Local version-only update state of a runnable non-bundled plugin (rules 26a-26b). */
+  private updateInfo(plugin: DiscoveredPlugin, state: StoredPluginsState): PluginUpdateInfo | null {
+    if (plugin.source === 'bundled' || plugin.status !== 'ok' || !plugin.manifest) return null
+    const sourceDir = state[settingsKey(plugin)]?.sourceDir
+    if (!sourceDir) return { status: 'not-recorded' }
+    try {
+      if (!statSync(sourceDir).isDirectory()) return { status: 'source-missing', sourceDir }
+    } catch {
+      return { status: 'source-missing', sourceDir }
+    }
+    const source = readPluginDirectory(sourceDir, 'user', false)
+    const invalidSourceVersion = source.version || undefined
+    if (source.status !== 'ok' || !source.manifest)
+      return {
+        status: 'source-invalid',
+        sourceDir,
+        ...(invalidSourceVersion ? { sourceVersion: invalidSourceVersion } : {}),
+        error: source.error ?? 'Invalid plugin.json.',
+      }
+    if (source.id !== plugin.id)
+      return {
+        status: 'source-invalid',
+        sourceDir,
+        ...(invalidSourceVersion ? { sourceVersion: invalidSourceVersion } : {}),
+        error: `Source plugin id is "${source.id}", expected "${plugin.id}".`,
+      }
+    const sourceVersion = source.version
+    if (sourceVersion === plugin.version) return { status: 'up-to-date', sourceDir, sourceVersion }
+    if (isNewerRelease(sourceVersion, plugin.version))
+      return { status: 'available', sourceDir, sourceVersion }
+    return { status: 'source-older', sourceDir, sourceVersion }
+  }
+
   /**
    * `<userData>/plugins/<id>` must be free or hold the user plugin the
    * install replaces (spec rule 25): the trust dialog names only that plugin,
@@ -1044,16 +1281,17 @@ export class PluginService {
     }))
   }
 
-  /** Commits the global settings and project override removal as one change. */
+  /** Commits the global settings and, when requested, project override removal as one change. */
   private updateInstallationSettings(
     key: string,
     channel: string,
     update: (state: StoredPluginsState) => void,
+    clearProjectOverrides = true,
   ): void {
     this.deps.state.transaction(() => {
       // Include settings saved while the plugin process was stopping.
       const state = this.readState()
-      const projects = this.readProjectEntries(channel)
+      const projects = clearProjectOverrides ? this.readProjectEntries(channel) : []
       update(state)
       this.deps.state.set(PLUGINS_STATE_KEY, JSON.stringify(state))
       for (const project of projects) {
@@ -1236,6 +1474,7 @@ export class PluginService {
       shown,
       projectEnablement: projectEnablements,
       view: shown && runtime.phase === 'running' ? runtime.view : null,
+      update: this.updateInfo(plugin, state),
       ...(shown && runtime.phase === 'running' && runtime.view?.editor
         ? { editorInstanceId: runtime.instanceId }
         : {}),

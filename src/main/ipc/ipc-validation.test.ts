@@ -1203,7 +1203,7 @@ describe('ipc payload validation', () => {
     })
   })
 
-  it('validates plugin install, remove and project override payloads (stage 3)', () => {
+  it('validates plugin install, remove and project override payloads (stage 3)', async () => {
     const services = fakeServices()
     const channels = new Map(buildValidatedChannels(services).map((c) => [c.channel, c]))
     const cases: Array<[string, unknown[], string]> = [
@@ -1214,6 +1214,14 @@ describe('ipc payload validation', () => {
         ['../x'],
         'plugins:confirmInstall arg[0] must be an install token',
       ],
+      ['plugins:checkUpdates', ['x'], 'plugins:checkUpdates: expected 0 argument(s), got 1'],
+      ['plugins:prepareUpdate', ['Bad Id'], 'plugins:prepareUpdate arg[0] must be a plugin id'],
+      [
+        'plugins:prepareUpdate',
+        ['example', 'extra'],
+        'plugins:prepareUpdate: expected 1 argument(s), got 2',
+      ],
+      ['plugins:confirmUpdate', ['../x'], 'plugins:confirmUpdate arg[0] must be an update token'],
       ['plugins:remove', [''], 'plugins:remove arg[0] must be a listed plugin id'],
       ['plugins:setActiveProject', [42], 'plugins:setActiveProject arg[0] must be a project id'],
       ['plugins:projectOverrides', [''], 'plugins:projectOverrides arg[0] must be a project id'],
@@ -1237,6 +1245,16 @@ describe('ipc payload validation', () => {
       expect(() => channels.get(channel)?.parse(payload), channel).toThrow(
         new ValidationError(message),
       )
+    const checkUpdates = channels.get('plugins:checkUpdates')
+    await checkUpdates?.invoke(checkUpdates.parse([]))
+    expect(services.plugins.checkUpdates).toHaveBeenCalled()
+    const prepareUpdate = channels.get('plugins:prepareUpdate')
+    await prepareUpdate?.invoke(prepareUpdate.parse(['example']))
+    expect(services.plugins.prepareUpdate).toHaveBeenCalledWith('example')
+    const confirmUpdate = channels.get('plugins:confirmUpdate')
+    const token = '00000000-0000-4000-8000-000000000000'
+    await confirmUpdate?.invoke(confirmUpdate.parse([token]))
+    expect(services.plugins.confirmUpdate).toHaveBeenCalledWith(token)
     const remove = channels.get('plugins:remove')
     remove?.invoke(remove.parse(['user:broken dir']))
     expect(services.plugins.remove).toHaveBeenCalledWith('user:broken dir')

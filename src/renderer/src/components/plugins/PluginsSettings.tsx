@@ -13,6 +13,8 @@ import {
   type PluginSlot,
   type PluginStatus,
   type PluginsApi,
+  type PluginUpdateInfo,
+  type PluginUpdatePreview,
 } from '@shared/contracts/plugins-contract'
 import { formatErrorMessage, parseAppErrorPayload } from '@shared/ipc-error'
 import { useEffect, useRef, useState } from 'react'
@@ -43,6 +45,23 @@ function statusClass(status: PluginStatus): string {
   return 'text-error'
 }
 
+function updateStatusText(plugin: PluginInfo, update: PluginUpdateInfo): string {
+  switch (update.status) {
+    case 'not-recorded':
+      return 'Source folder not recorded. Install the plugin again with Install plugin… to enable update checks.'
+    case 'up-to-date':
+      return `Up to date (${update.sourceVersion}).`
+    case 'available':
+      return `Update available: installed ${plugin.version}, source ${update.sourceVersion}.`
+    case 'source-older':
+      return `Source version ${update.sourceVersion} is older than installed ${plugin.version}.`
+    case 'source-missing':
+      return 'Source folder is not available.'
+    case 'source-invalid':
+      return `Cannot read source plugin: ${update.error}`
+  }
+}
+
 /** App settings `Plugins` page (spec rule 22). */
 export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element {
   const { plugins, error } = usePlugins(api)
@@ -54,6 +73,7 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
     PluginInstallPreview,
     { status: 'confirm' }
   > | null>(null)
+  const [updating, setUpdating] = useState<PluginUpdatePreview | null>(null)
   const [removing, setRemoving] = useState<PluginInfo | null>(null)
   const [legacyAdapters, setLegacyAdapters] = useState<LegacyUserAdapterNotice[]>([])
 
@@ -101,6 +121,22 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
     }, 'Cannot install the plugin.')
   }
 
+  function startUpdate(pluginId: string): void {
+    void manage(async () => {
+      const preview = await api.prepareUpdate(pluginId)
+      setUpdating(preview)
+      return null
+    }, 'Cannot prepare the update.')
+  }
+
+  function confirmUpdate(preview: PluginUpdatePreview): void {
+    setUpdating(null)
+    void manage(async () => {
+      await api.confirmUpdate(preview.token)
+      return `Updated ${preview.name} to ${preview.version}.`
+    }, 'Cannot update the plugin.')
+  }
+
   function confirmRemove(plugin: PluginInfo): void {
     setRemoving(null)
     void manage(async () => {
@@ -138,6 +174,19 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
           title="Installed plugins"
           action={
             <div className="flex gap-2">
+              <button
+                type="button"
+                className={secondaryClass}
+                disabled={busy}
+                onClick={() =>
+                  void manage(async () => {
+                    await api.checkUpdates()
+                    return 'Checked for updates.'
+                  }, 'Cannot check for updates.')
+                }
+              >
+                Check for updates
+              </button>
               <button
                 type="button"
                 className={secondaryClass}
@@ -209,6 +258,11 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                       <span className={cn('text-xs', statusClass(plugin.status))}>
                         {PLUGIN_STATUS_LABEL[plugin.status]}
                       </span>
+                      {plugin.update?.status === 'available' ? (
+                        <span className="text-xs text-warning">
+                          Update available: {plugin.update.sourceVersion}
+                        </span>
+                      ) : null}
                     </div>
                     <button
                       type="button"
@@ -267,6 +321,42 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                           <span className="text-xs text-ink-muted">None</span>
                         )}
                       </div>
+                      {plugin.source !== 'bundled' && plugin.update ? (
+                        <div className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-ink">Updates</span>
+                          <span
+                            className={cn(
+                              'text-xs',
+                              plugin.update.status === 'available'
+                                ? 'text-warning'
+                                : plugin.update.status === 'source-invalid' ||
+                                    plugin.update.status === 'source-missing'
+                                  ? 'text-error'
+                                  : 'text-ink-secondary',
+                            )}
+                          >
+                            {updateStatusText(plugin, plugin.update)}
+                          </span>
+                          {'sourceDir' in plugin.update ? (
+                            <span className={cn(monoClass, 'break-all text-xs text-ink-muted')}>
+                              Source folder: {plugin.update.sourceDir}
+                            </span>
+                          ) : null}
+                          {plugin.update.status === 'available' ? (
+                            <div>
+                              <button
+                                type="button"
+                                className={secondaryClass}
+                                aria-label={`Update ${plugin.name}`}
+                                disabled={busy}
+                                onClick={() => startUpdate(plugin.id)}
+                              >
+                                Update
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
                       {plugin.source === 'bundled' ? null : (
                         <div>
                           <button
@@ -329,6 +419,25 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
             </p>
           ) : null}
           <p className="mt-2 text-sm text-ink-secondary">The plugin starts disabled.</p>
+        </ConfirmDialog>
+      ) : null}
+      {updating ? (
+        <ConfirmDialog
+          title={`Update ${updating.name} ${updating.version}?`}
+          body={`${updating.name} runs as its own process with your user permissions and can read and change your files. Update only plugins you trust.`}
+          confirmLabel="Update"
+          onConfirm={() => confirmUpdate(updating)}
+          onCancel={() => setUpdating(null)}
+        >
+          <p className="mt-2 text-sm text-ink-secondary">
+            It replaces the installed version {updating.installedVersion} with {updating.version}.
+          </p>
+          <p className="mt-2 break-all text-sm text-ink-secondary">
+            Source folder: {updating.sourceDir}
+          </p>
+          <p className="mt-2 text-sm text-ink-secondary">
+            Its settings, project overrides and enabled state stay unchanged.
+          </p>
         </ConfirmDialog>
       ) : null}
       {removing ? (

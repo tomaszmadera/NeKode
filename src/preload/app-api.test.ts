@@ -323,6 +323,9 @@ describe('preload app api', () => {
     ipc.invocations.length = 0
     await api.plugins.install()
     await api.plugins.confirmInstall('token')
+    await api.plugins.checkUpdates()
+    await api.plugins.prepareUpdate('example')
+    await api.plugins.confirmUpdate('00000000-0000-0000-0000-000000000000')
     await api.plugins.remove('example')
     await api.plugins.reload()
     await api.plugins.setActiveProject('p1')
@@ -330,6 +333,12 @@ describe('preload app api', () => {
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.pluginsInstall, args: [] },
       { channel: IPC_CHANNEL.pluginsConfirmInstall, args: ['token'] },
+      { channel: IPC_CHANNEL.pluginsCheckUpdates, args: [] },
+      { channel: IPC_CHANNEL.pluginsPrepareUpdate, args: ['example'] },
+      {
+        channel: IPC_CHANNEL.pluginsConfirmUpdate,
+        args: ['00000000-0000-0000-0000-000000000000'],
+      },
       { channel: IPC_CHANNEL.pluginsRemove, args: ['example'] },
       { channel: IPC_CHANNEL.pluginsReload, args: [] },
       { channel: IPC_CHANNEL.pluginsSetActiveProject, args: ['p1'] },

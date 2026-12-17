@@ -188,6 +188,109 @@ describe('PluginsSettings', () => {
     await act(async () => resolvers[1]())
   })
 
+  it('shows local update availability, source folder and checks for updates', async () => {
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          id: 'example',
+          name: 'Example',
+          source: 'user',
+          update: {
+            status: 'available',
+            sourceDir: '/source/example',
+            sourceVersion: '1.1.0',
+          },
+        }),
+      ]),
+    })
+    render(<PluginsSettings api={api} />)
+    expect(await screen.findByText('Update available: 1.1.0')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+    expect(api.checkUpdates).toHaveBeenCalled()
+    expect(await screen.findByText('Checked for updates.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Example' }))
+    expect(screen.getByText('Update available: installed 1.0.0, source 1.1.0.')).toBeTruthy()
+    expect(screen.getByText('Source folder: /source/example')).toBeTruthy()
+    expect(
+      (screen.getByRole('button', { name: 'Update Example' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+  })
+
+  it('updates a plugin only after the trust confirmation', async () => {
+    const prepareUpdate = vi.fn().mockResolvedValue({
+      token: 'update-token',
+      id: 'example',
+      name: 'Example',
+      version: '1.1.0',
+      installedVersion: '1.0.0',
+      sourceDir: '/source/example',
+    })
+    const confirmUpdate = vi.fn().mockResolvedValue(undefined)
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          id: 'example',
+          name: 'Example',
+          source: 'user',
+          enabled: true,
+          update: {
+            status: 'available',
+            sourceDir: '/source/example',
+            sourceVersion: '1.1.0',
+          },
+        }),
+      ]),
+      prepareUpdate,
+      confirmUpdate,
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Example' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update Example' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Update Example 1.1.0?' })
+    expect(prepareUpdate).toHaveBeenCalledWith('example')
+    expect(
+      within(dialog).getByText(/runs as its own process with your user permissions/),
+    ).toBeTruthy()
+    expect(within(dialog).getByText(/replaces the installed version 1.0.0 with 1.1.0/)).toBeTruthy()
+    expect(within(dialog).getByText(/Source folder: \/source\/example/)).toBeTruthy()
+    expect(
+      within(dialog).getByText(/settings, project overrides and enabled state stay unchanged/),
+    ).toBeTruthy()
+    expect(confirmUpdate).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }))
+    expect(confirmUpdate).toHaveBeenCalledWith('update-token')
+    expect(await screen.findByText('Updated Example to 1.1.0.')).toBeTruthy()
+  })
+
+  it('shows an update preparation error and copies nothing', async () => {
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          id: 'example',
+          name: 'Example',
+          source: 'user',
+          update: {
+            status: 'available',
+            sourceDir: '/source/example',
+            sourceVersion: '1.1.0',
+          },
+        }),
+      ]),
+      prepareUpdate: vi.fn().mockRejectedValue({
+        nekodeAppError: true,
+        code: 'validation',
+        message: 'The update source folder is not available: /source/example',
+      }),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Example' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update Example' }))
+    expect(
+      await screen.findByText('The update source folder is not available: /source/example'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('installs from a folder after the trust confirmation', async () => {
     const api = pluginsApi({
       list: vi.fn().mockResolvedValue([pluginInfo()]),

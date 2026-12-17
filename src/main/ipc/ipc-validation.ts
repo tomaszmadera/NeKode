@@ -1424,6 +1424,28 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       },
       invoke: (args) => services.plugins.confirmInstall(args[0] as string),
     },
+    serviceChannel(IPC_CHANNEL.pluginsCheckUpdates, [], () => services.plugins.checkUpdates()),
+    {
+      channel: IPC_CHANNEL.pluginsPrepareUpdate,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsPrepareUpdate
+        requireArgs(payload, 1, channel)
+        assertPluginId(payload[0], `${channel} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.plugins.prepareUpdate(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.pluginsConfirmUpdate,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.pluginsConfirmUpdate
+        requireArgs(payload, 1, channel)
+        if (typeof payload[0] !== 'string' || !/^[0-9a-f-]{36}$/.test(payload[0]))
+          fail(`${channel} arg[0]`, 'must be an update token')
+        return payload
+      },
+      invoke: (args) => services.plugins.confirmUpdate(args[0] as string),
+    },
     {
       channel: IPC_CHANNEL.pluginsRemove,
       parse: (payload) => {

@@ -219,6 +219,15 @@ export const PLUGIN_SOURCE_LABEL: Record<PluginSource, string> = {
   overridesBundled: 'Overrides bundled',
 }
 
+/** Local source update state of one non-bundled plugin (spec rules 26a-26b). */
+export type PluginUpdateInfo =
+  | { status: 'not-recorded' }
+  | { status: 'up-to-date'; sourceDir: string; sourceVersion: string }
+  | { status: 'available'; sourceDir: string; sourceVersion: string }
+  | { status: 'source-older'; sourceDir: string; sourceVersion: string }
+  | { status: 'source-missing'; sourceDir: string }
+  | { status: 'source-invalid'; sourceDir: string; sourceVersion?: string; error: string }
+
 /** One discovered plugin as the renderer sees it. */
 export interface PluginInfo {
   id: string
@@ -263,6 +272,8 @@ export interface PluginInfo {
   projectEnablement: Record<string, 'on' | 'off'>
   /** Last valid view; null before the first valid `view/update`, when stopped or hidden. */
   view: PluginView | null
+  /** Local source update state for a runnable non-bundled plugin; null for bundled or invalid plugins. */
+  update: PluginUpdateInfo | null
 }
 
 /** Per-project enablement (spec rule 23). */
@@ -305,6 +316,16 @@ export type PluginInstallPreview =
       /** A bundled plugin has this id; the user plugin will override it. */
       overridesBundled: boolean
     }
+
+/** `plugins:prepareUpdate` answer: a valid newer local source waiting for trust confirmation. */
+export interface PluginUpdatePreview {
+  token: string
+  id: string
+  name: string
+  version: string
+  installedVersion: string
+  sourceDir: string
+}
 
 /**
  * `plugins:saveConfig` input. Secret fields: omitted keeps the stored value,
@@ -360,6 +381,12 @@ export interface PluginsApi {
   install(): Promise<PluginInstallPreview>
   /** Copies the previewed plugin after the trust confirmation; it appears disabled. */
   confirmInstall(token: string): Promise<void>
+  /** Re-reads recorded local update sources and pushes the refreshed plugin list (rules 26a-26d). */
+  checkUpdates(): Promise<void>
+  /** Validates the recorded source folder and returns a trust-confirmation preview for an update. */
+  prepareUpdate(pluginId: string): Promise<PluginUpdatePreview>
+  /** Replaces a user plugin from the previewed source, preserving settings, overrides and enablement. */
+  confirmUpdate(token: string): Promise<void>
   /** Removes a user plugin: stops it, deletes its directory and settings (spec rule 26). */
   remove(pluginId: string): Promise<void>
   /** `Reload plugins`: rescans bundled and user plugin directories (spec rule 26). */

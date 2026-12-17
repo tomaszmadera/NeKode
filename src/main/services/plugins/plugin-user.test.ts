@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -196,7 +197,10 @@ describe('install', () => {
     await service.confirmInstall(preview.token)
     expect(readFileSync(join(userDir, 'example', 'index.cjs'), 'utf8')).toBe('// plugin')
     expect(info('example')).toMatchObject({ source: 'user', status: 'disabled', enabled: false })
-    expect(storedState()['user:example']).toEqual({ enabled: false })
+    expect(storedState()['user:example']).toEqual({
+      enabled: false,
+      sourceDir: realpathSync(join(root, 'source', 'example')),
+    })
     expect(processesIn(join(userDir, 'example'))).toHaveLength(0)
     // The token is single use.
     await expect(service.confirmInstall(preview.token)).rejects.toThrow(/no longer pending/)
@@ -289,7 +293,10 @@ describe('install', () => {
     service.saveSlots('sample', ['tab'])
     await withStops(installing)
     expect(storedState().sample).toEqual({ slots: ['tab'] })
-    expect(storedState()['user:example']).toEqual({ enabled: false })
+    expect(storedState()['user:example']).toEqual({
+      enabled: false,
+      sourceDir: realpathSync(join(root, 'source', 'example')),
+    })
   })
 
   it('resets the project overrides of a replaced plugin so the new code stays stopped', async () => {
@@ -420,6 +427,237 @@ describe('install', () => {
     await initializeAll()
     expect(info('sample')?.status).toBe('running')
     expect(processesIn(join(root, 'bundled', 'sample'))).toHaveLength(2)
+  })
+})
+
+describe('local updates', () => {
+  it('records the source folder and checks only plugin.json version', async () => {
+    create().startAll()
+    picked = source('example')
+    const preview = await service.install()
+    if (preview.status !== 'confirm') throw new Error('no preview')
+    await service.confirmInstall(preview.token)
+    const sourceDir = realpathSync(picked)
+    expect(info('example')?.update).toEqual({
+      status: 'up-to-date',
+      sourceDir,
+      sourceVersion: '1.0.0',
+    })
+
+    // File content changes without a version bump must not look like an update.
+    writeFileSync(join(picked, 'index.cjs'), '// changed content')
+    expect(info('example')?.update).toEqual({
+      status: 'up-to-date',
+      sourceDir,
+      sourceVersion: '1.0.0',
+    })
+
+    writeManifest(picked, manifest({ id: 'example', name: 'Plugin example', version: '1.1.0' }))
+    const changed = vi.fn()
+    service.onChanged(changed)
+    await service.checkUpdates()
+    expect(info('example')?.update).toEqual({
+      status: 'available',
+      sourceDir,
+      sourceVersion: '1.1.0',
+    })
+    expect(changed).toHaveBeenCalled()
+  })
+
+  it('reports unrecorded, missing, invalid, wrong-id and older sources without changing the plugin', async () => {
+    writeManifest(join(userDir, 'legacy'), manifest({ id: 'legacy' }))
+    create().startAll()
+    expect(info('legacy')?.update).toEqual({ status: 'not-recorded' })
+
+    const installed = manifest({ id: 'example', version: '2.0.0' })
+    writeManifest(join(userDir, 'example'), installed)
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({
+        'user:legacy': { enabled: false },
+        'user:example': { enabled: false, sourceDir: join(root, 'missing') },
+      }),
+    )
+    await service.reload()
+    expect(info('example')?.update).toEqual({
+      status: 'source-missing',
+      sourceDir: join(root, 'missing'),
+    })
+
+    const sourceDir = join(root, 'source', 'example')
+    mkdirSync(sourceDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'plugin.json'), '{')
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'user:example': { enabled: false, sourceDir } }))
+    await service.checkUpdates()
+    expect(info('example')?.update).toMatchObject({
+      status: 'source-invalid',
+      sourceDir,
+      error: expect.stringContaining('Invalid plugin.json'),
+    })
+
+    source('example', { id: 'other', version: '3.0.0' })
+    await service.checkUpdates()
+    expect(info('example')?.update).toEqual({
+      status: 'source-invalid',
+      sourceDir,
+      sourceVersion: '3.0.0',
+      error: 'Source plugin id is "other", expected "example".',
+    })
+
+    source('example', { version: '1.9.0' })
+    await service.checkUpdates()
+    expect(info('example')?.update).toEqual({
+      status: 'source-older',
+      sourceDir,
+      sourceVersion: '1.9.0',
+    })
+    expect(info('example')?.version).toBe('2.0.0')
+  })
+
+  it('previews and confirms an update, preserving settings, overrides and enablement', async () => {
+    const scoped = { projectScoped: true, configSchema: SCOPED_SCHEMA }
+    const sourceDir = realpathSync(source('example', { version: '1.1.0', ...scoped }))
+    writeFileSync(join(sourceDir, 'index.cjs'), '// updated plugin')
+    const installedDir = join(userDir, 'example')
+    writeManifest(installedDir, manifest({ id: 'example', version: '1.0.0', ...scoped }))
+    writeFileSync(join(installedDir, 'index.cjs'), '// old plugin')
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({
+        'user:example': {
+          enabled: true,
+          slots: ['tab'],
+          config: { greeting: 'Old', token: 'encrypted:secret' },
+          sourceDir,
+        },
+      }),
+    )
+    state.set(projectPluginsKey('p1'), JSON.stringify({ 'user:example': { enabled: 'off' } }))
+    create().startAll()
+    await initializeAll()
+    const old = processesIn(installedDir)[0]
+    expect(info('example')).toMatchObject({ version: '1.0.0', status: 'running' })
+
+    const preview = await service.prepareUpdate('example')
+    expect(preview).toMatchObject({
+      id: 'example',
+      name: 'Plugin example',
+      version: '1.1.0',
+      installedVersion: '1.0.0',
+      sourceDir,
+    })
+    expect(readFileSync(join(userDir, 'example', 'index.cjs'), 'utf8')).toBe('// old plugin')
+
+    await withStops(service.confirmUpdate(preview.token))
+    expect(old.methods()).toContain('shutdown')
+    expect(old.exitCode).not.toBeNull()
+    expect(readFileSync(join(userDir, 'example', 'index.cjs'), 'utf8')).toBe('// updated plugin')
+    expect(storedState()['user:example']).toEqual({
+      enabled: true,
+      slots: ['tab'],
+      config: { greeting: 'Old', token: 'encrypted:secret' },
+      sourceDir,
+    })
+    expect(JSON.parse(state.get(projectPluginsKey('p1')) ?? '')).toEqual({
+      'user:example': { enabled: 'off' },
+    })
+    expect(info('example')).toMatchObject({
+      version: '1.1.0',
+      enabled: true,
+      update: { status: 'up-to-date', sourceDir, sourceVersion: '1.1.0' },
+    })
+    await initializeAll()
+    expect(info('example')?.status).toBe('running')
+    expect(processesIn(installedDir)).toHaveLength(2)
+    await expect(service.confirmUpdate(preview.token)).rejects.toThrow(/no longer pending/)
+  })
+
+  it('rejects a source changed after the update preview without touching the installed plugin', async () => {
+    const sourceDir = source('example', { version: '1.1.0' })
+    writeManifest(join(userDir, 'example'), manifest({ id: 'example', version: '1.0.0' }))
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ 'user:example': { enabled: false, sourceDir: realpathSync(sourceDir) } }),
+    )
+    create().startAll()
+    const preview = await service.prepareUpdate('example')
+    writeManifest(sourceDir, manifest({ id: 'example', version: '1.2.0' }))
+    await expect(service.confirmUpdate(preview.token)).rejects.toThrow(
+      'The plugin source changed after the update preview. Check for updates again.',
+    )
+    expect(info('example')?.version).toBe('1.0.0')
+    expect(storedState()['user:example']).toEqual({
+      enabled: false,
+      sourceDir: realpathSync(sourceDir),
+    })
+  })
+
+  it('reports a source removed or invalidated after the preview as a conflict', async () => {
+    const sourceDir = realpathSync(source('example', { version: '1.1.0' }))
+    writeManifest(join(userDir, 'example'), manifest({ id: 'example', version: '1.0.0' }))
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'user:example': { enabled: false, sourceDir } }))
+    create().startAll()
+
+    const missing = await service.prepareUpdate('example')
+    rmSync(join(sourceDir, 'plugin.json'))
+    await expect(service.confirmUpdate(missing.token)).rejects.toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('Check for updates again'),
+    })
+    expect(info('example')?.version).toBe('1.0.0')
+
+    writeManifest(sourceDir, manifest({ id: 'example', version: '1.1.0' }))
+    const invalid = await service.prepareUpdate('example')
+    writeFileSync(join(sourceDir, 'plugin.json'), '{')
+    await expect(service.confirmUpdate(invalid.token)).rejects.toMatchObject({
+      code: 'conflict',
+      message: expect.stringContaining('Check for updates again'),
+    })
+    expect(info('example')?.version).toBe('1.0.0')
+    expect(storedState()['user:example']).toEqual({ enabled: false, sourceDir })
+  })
+
+  it('restores the previous plugin, settings and project override after a failed update copy', async () => {
+    const sourceDir = realpathSync(source('example', { version: '1.1.0' }))
+    const installedDir = join(userDir, 'example')
+    writeManifest(installedDir, manifest({ id: 'example', version: '1.0.0' }))
+    writeFileSync(join(installedDir, 'index.cjs'), '// old plugin')
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'user:example': { enabled: true, sourceDir } }))
+    state.set(projectPluginsKey('p1'), JSON.stringify({ 'user:example': { enabled: 'on' } }))
+    create().startAll()
+    await initializeAll()
+    const preview = await service.prepareUpdate('example')
+    fsHooks.renameSync = (from) => {
+      if (from.includes('.install-')) failWith('EPERM')
+    }
+    const failed = expect(service.confirmUpdate(preview.token)).rejects.toThrow(
+      'Cannot move the new version into place: EPERM',
+    )
+    await vi.advanceTimersByTimeAsync(5000)
+    await failed
+    fsHooks.renameSync = null
+    expect(readdirSync(userDir)).toEqual(['example'])
+    expect(readFileSync(join(installedDir, 'index.cjs'), 'utf8')).toBe('// old plugin')
+    expect(storedState()['user:example']).toEqual({ enabled: true, sourceDir })
+    expect(JSON.parse(state.get(projectPluginsKey('p1')) ?? '')).toEqual({
+      'user:example': { enabled: 'on' },
+    })
+    await initializeAll()
+    expect(info('example')).toMatchObject({ version: '1.0.0', status: 'running' })
+  })
+
+  it('rejects updates without a recorded source, for bundled plugins and when no newer version exists', async () => {
+    create().startAll()
+    await expect(service.prepareUpdate('sample')).rejects.toThrow(
+      'Bundled plugins cannot be updated from a local source.',
+    )
+    writeManifest(join(userDir, 'example'), manifest({ id: 'example', version: '1.0.0' }))
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'user:example': { enabled: false } }))
+    await service.reload()
+    await expect(service.prepareUpdate('example')).rejects.toThrow(/no recorded source folder/)
+    const sourceDir = realpathSync(source('example', { version: '1.0.0' }))
+    state.set(PLUGINS_STATE_KEY, JSON.stringify({ 'user:example': { enabled: false, sourceDir } }))
+    await expect(service.prepareUpdate('example')).rejects.toThrow(/No newer version is available/)
   })
 })
 

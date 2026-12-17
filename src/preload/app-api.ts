@@ -15,6 +15,7 @@ import {
   type PluginInfo,
   type PluginInstallPreview,
   type PluginProjectOverride,
+  type PluginUpdatePreview,
 } from '@shared/contracts/plugins-contract'
 import { isResumeSourcesChanged } from '@shared/contracts/resume-sources-contract'
 import type {
@@ -134,6 +135,10 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<PluginEnvironmentOption[]>(IPC_CHANNEL.pluginsEnvironmentOptions),
       install: () => invoke<PluginInstallPreview>(IPC_CHANNEL.pluginsInstall),
       confirmInstall: (token) => invoke<void>(IPC_CHANNEL.pluginsConfirmInstall, token),
+      checkUpdates: () => invoke<void>(IPC_CHANNEL.pluginsCheckUpdates),
+      prepareUpdate: (pluginId) =>
+        invoke<PluginUpdatePreview>(IPC_CHANNEL.pluginsPrepareUpdate, pluginId),
+      confirmUpdate: (token) => invoke<void>(IPC_CHANNEL.pluginsConfirmUpdate, token),
       remove: (pluginId) => invoke<void>(IPC_CHANNEL.pluginsRemove, pluginId),
       reload: () => invoke<void>(IPC_CHANNEL.pluginsReload),
       setActiveProject: (projectId) => invoke<void>(IPC_CHANNEL.pluginsSetActiveProject, projectId),

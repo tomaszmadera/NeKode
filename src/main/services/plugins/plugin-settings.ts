@@ -19,6 +19,8 @@ export interface StoredPluginSettings {
   slots?: PluginSlot[]
   /** Saved values; secrets as `encrypted:<base64>`. */
   config?: Record<string, PluginConfigValue>
+  /** Canonical local folder recorded by install or update for the version check (rules 26a-26d). */
+  sourceDir?: string
 }
 
 export type StoredPluginsState = Record<string, StoredPluginSettings>

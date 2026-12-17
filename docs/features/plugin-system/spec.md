@@ -44,7 +44,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
 - Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
 - Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
-- User plugins from `<userData>/plugins`: install from a folder, remove, reload.
+- User plugins from `<userData>/plugins`: install from a folder, remove, reload, and local version checking plus trust-confirmed update from the recorded source folder.
 - Bundled Docker plugin.
 - Plugin author guide and an example plugin that is not shipped.
 
@@ -53,7 +53,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - None of the legacy adapter domains remain: task-progress is migrated by NEKODE-209 (host API 3, rule 7 below), kanban by NEKODE-210 (rule 8 below) and usage by NEKODE-211 (rule 9 below).
 - Plugin-provided React components, HTML, CSS or scripts in the renderer.
 - Sandboxing or permission prompts. User plugins are trusted and run with the user's permissions.
-- Marketplace, download, update or signing of plugins.
+- Marketplace, automatic download, remote or Git-based update checks, or plugin signing. Local version checking and update from the recorded install folder are in scope (rules 26a-26d).
 - SSH environments in host API version 1.
 - Docker container logs, `docker exec`, image, volume or network management, and `docker compose` file operations.
 - macOS support beyond what NeKode already has.
@@ -236,7 +236,20 @@ The host provides the [Quick notes collection](../quick-notes/spec.md) popover a
     - After confirmation, main validates the folder again and copies it to `<userData>/plugins/<id>` through a staging directory, so a failed copy leaves no partial plugin. Symlinks inside the folder are copied as they are, so relative links stay relative. Replacing stops the old process first, moves the old folder aside and deletes it only after the new folder is in place; a failure restores the old folder. Replacing keeps the stored global settings (`Display in` and configuration).
     - The new plugin appears disabled: install and replace set its global enablement off and delete its project overrides in every project, so no project `On` starts the new code before the user enables it.
     - Install and replace save the global settings and clear the project overrides in one transaction. If the save fails, NeKode rolls back the transaction and the folder change, and shows the error. A restored plugin starts again when enabled.
+    - Install and replace record the selected canonical source folder in the plugin's stored settings as its local update source.
 26. `Remove` exists only for user plugins. After confirmation, NeKode stops the process, moves the plugin directory aside to a dot folder in `<userData>/plugins` (never discovered), deletes its stored settings and project overrides in one transaction, then deletes the moved folder; a failure to delete the moved folder is only logged. If the directory cannot be moved aside or the settings transaction fails, NeKode keeps the settings, restores the directory if moved, shows the error, and starts the plugin again when enabled. A removed user plugin that was overriding a bundled one makes the bundled plugin visible again with its own stored settings. `Reload plugins` rescans both directories, stops plugins that disappeared, and starts newly found enabled ones.
+26a. Local update check applies to every valid non-bundled plugin with a recorded source folder. NeKode compares only the installed manifest `version` with the `version` in `<sourceDir>/plugin.json`; file contents are never compared. Higher numeric major.minor.patch means the source version is newer; a suffix does not make a version newer (the same ordering as the application updater). The local check reads only the recorded local folder: it makes no network request and never runs code from the source folder.
+26b. The check reports one status per non-bundled plugin:
+    - `not-recorded`: the plugin has no recorded source folder (for example a plugin installed before this field existed, or a hand-added folder).
+    - `up-to-date`: the source manifest is valid, has the same plugin id, and its version equals the installed version.
+    - `available`: the source manifest is valid, has the same plugin id, and its version is newer than the installed version.
+    - `source-older`: the source manifest is valid, has the same plugin id, and its version is lower than the installed version.
+    - `source-missing`: the recorded folder is absent or is not a directory.
+    - `source-invalid`: `plugin.json` is missing or invalid in the recorded folder, or declares a different plugin id.
+
+    The reported source fields are the recorded folder path, the source version when readable, and a readable error for `source-invalid`. A check failure never changes the installed plugin or its running process.
+26c. The Plugins page shows `Update available` with the source version for an `available` plugin, and the expanded panel shows the update status, source folder and, for `available`, an `Update` action. `Check for updates` re-evaluates the recorded source folders and pushes the refreshed plugin list. Selecting `Update` opens a trust confirmation naming the installed version, source version, source folder and the fact that the new code runs with the user's permissions. On confirmation, main validates the source again (folder, plugin id and previewed version) and replaces the installed folder atomically using the same staging and backup path as `Install plugin…`. A source change after the preview rejects with a conflict and changes nothing. A confirmed update preserves the plugin's stored global settings, project overrides and enablement, including `Display in` and configuration secrets; a plugin that was enabled restarts with the new code. A failed copy or settings save restores the previous folder and settings and starts the previous plugin again when enabled. Manual `Install plugin…` replacement keeps rule 25 behavior (disabled, project overrides cleared).
+26d. The renderer never supplies or edits a source folder path. Installation records the folder chosen through the native picker; updates use only that stored path. The local source folder is read-only provenance and is never executed in place.
 27. `environment` field options:
     - On Linux: only `local` (label `This computer`).
     - On Windows: `local` (label `Windows`) plus `wsl:<distribution>` for each installed distribution (label `WSL: <distribution>`), listed asynchronously with a deadline.
@@ -293,7 +306,7 @@ The renderer reaches plugin features only through typed IPC with the existing tr
 ## Data / API
 
 - Persistence in `app_state`:
-  - `plugins.state`: JSON `{[key]: {enabled, slots, config}}` with encrypted secret values. The key is the plugin id for a bundled plugin and `user:<pluginId>` for a user plugin, so a user plugin that overrides a bundled one keeps its settings apart (rule 26).
+  - `plugins.state`: JSON `{[key]: {enabled, slots, config, sourceDir?}}` with encrypted secret values. The key is the plugin id for a bundled plugin and `user:<pluginId>` for a user plugin, so a user plugin that overrides a bundled one keeps its settings apart (rule 26). `sourceDir` is the canonical local folder recorded by install or update for rules 26a-26d.
   - `project.plugins:<projectId>`: JSON `{[key]: {enabled: "inherit"|"on"|"off", config}}` with encrypted secret values, keyed like `plugins.state` (plugin id for a bundled plugin, `user:<pluginId>` for a user plugin). An entry that inherits enablement and has no overrides is deleted, and so is an empty project key.
   - Both keys are blocked from the generic state IPC, like the existing secret keys.
 - IPC domain `plugins`:
@@ -302,6 +315,7 @@ The renderer reaches plugin features only through typed IPC with the existing tr
   - `setActiveProject` (the selected project id or null), `projectOverrides` (read one project's overrides), `saveProjectOverrides`.
   - `invokeAction`, `openLink`, `pickFile`, `legacyAdapters`.
   - `install` (folder picker and validation in main; returns a preview with a one-time token, never takes a path from the renderer), `confirmInstall` (token), `remove`, `reload`.
+  - `checkUpdates`, `prepareUpdate` (plugin id; validates the recorded source and returns a one-time update token preview) and `confirmUpdate` (token). `PluginInfo.update` carries the local update status of rules 26a-26d.
   - `environmentOptions`.
   - Push event `plugins:changed` with plugin status, views and each `projectScoped` plugin's per-project `On` and `Off` overrides (for rule 21 tab closing), broadcast to trusted windows like `taskProgressChanged`.
 - Packaging: `electron-builder.yml` copies each bundled plugin directory (only its manifest and built file) to `plugins/<name>`, kept in sync with the bundled list in code. The RunAsNode fuse stays enabled.
@@ -337,6 +351,7 @@ Every failure appears in plugin status or next to the affected control, with a r
 12. An API 3 headless domain plugin (`capabilities: ["task-progress"]`, `slots: []`) is discovered, starts, answers domain JSON-RPC requests up to 10 MiB, honors `AbortSignal` cancellation via `$/cancelRequest`, hides `Display in` in settings, and rejects `view/update` as a protocol error, without regressing API 1 (`docker`) or API 2 (`quick-notes`) plugins.
 13. An API 3 `file` config field validates paths, saves and restores values, and renders a path input with `Browse…` in App and Project settings.
 14. A legacy user adapter (`usage-adapter.json` or `adapter.json`) placed in `<userData>/plugins/<dir>`, selected in `Install plugin…`, or present in `<userData>/{usage,kanban,task-progress}-adapters` surfaces an explicit migration notice naming the legacy manifest and pointing to the plugin migration path.
+15. Installing a user plugin records its source folder; bumping only the source `plugin.json` `version` makes `Check for updates` and the next Plugins list show `Update available` with the source version. A changed source file without a version bump stays `Up to date`. Confirming `Update` replaces the code while keeping stored settings, project overrides and enabled state, and a stale preview or failed copy leaves the previous plugin intact.
 
 ## Required tests
 
@@ -348,7 +363,8 @@ Every failure appears in plugin status or next to the affected control, with a r
 - Action routing: unknown action or target rejected in main, busy state cleared on success, error, timeout and exit.
 - Settings: validation, secret encryption and masking, dropped fields, project override merge, `config/changed` on project switch.
 - Install, remove and reload with temporary directories, including replacement and override of a bundled plugin.
-- Renderer: each slot renders a view and invokes actions; the Plugins settings page shows statuses, the generated form and its validation errors.
+- Local update checks and update flow with temporary source folders: recorded `sourceDir`, version-only comparison (changed files without a version bump remain up to date), all update statuses, `checkUpdates`, preview/confirm update preserving settings/overrides/enablement, stale preview conflict, source id mismatch and failure rollback.
+- Renderer: each slot renders a view and invokes actions; the Plugins settings page shows statuses, update status/source path, the Check for updates action and the trust-confirmed update flow, the generated form and its validation errors.
 - Docker plugin: `docker ps` JSON parsing, grouping, port parsing and deduplication, filter, summary, unavailable reasons, actions, pause while hidden, configuration error for `context` with `host`.
 - One real smoke run of NeKode with the bundled Docker plugin against a real Docker daemon on Linux, with evidence recorded in the task record.
 
