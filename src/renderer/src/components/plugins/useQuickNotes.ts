@@ -18,6 +18,14 @@ export type QuickNotesDictationState =
   | 'transcribing'
   | 'saving'
 
+export interface QuickNotesCopyNotice {
+  text: string
+  error?: boolean
+}
+
+/** How long the copied feedback stays visible in the popover. */
+const COPY_NOTICE_MS = 2000
+
 const DICTATION_ERROR_MESSAGES: Partial<Record<DictationError, string>> = {
   disabled: 'Enable in-app dictation in Settings before dictating a note.',
   'no-model': 'Select a speech-to-text model in Settings before dictating a note.',
@@ -116,6 +124,8 @@ export function useQuickNotes(
   const [dictationFeedback, setDictationFeedback] = useState<{ status?: string; error?: string }>(
     {},
   )
+  const [copyNotice, setCopyNotice] = useState<QuickNotesCopyNotice | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const listRequest = useRef<object | null>(null)
   const inFlight = useRef(new Map<string, Request>())
   const currentInstance = useRef(instanceId)
@@ -247,12 +257,87 @@ export function useQuickNotes(
     [api, loadList, updateDraft],
   )
 
+  const copyNote = useCallback(
+    async (id: string): Promise<void> => {
+      const instance = currentInstance.current
+      if (!instance) return
+      setCopyNotice(null)
+      const local = draftsRef.current.get(id)
+      let text: string
+      if (local && (local.isNew || isDirty(local))) {
+        text = local.text
+      } else {
+        try {
+          const result = await api.quickNotes(instance, { kind: 'read', id })
+          if (result.kind !== 'read') throw new Error('Quick notes did not return the note.')
+          if (currentInstance.current !== instance) return
+          if (result.note === null) {
+            setCopyNotice({ text: 'This note was deleted.', error: true })
+            void loadList(instance)
+            return
+          }
+          text = result.note.text
+        } catch (error) {
+          if (currentInstance.current !== instance) return
+          setCopyNotice({ text: formatErrorMessage(error, 'Copy failed'), error: true })
+          return
+        }
+      }
+      const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null
+      if (!clipboard) {
+        setCopyNotice({ text: 'Copy failed', error: true })
+        return
+      }
+      try {
+        await clipboard.writeText(text)
+      } catch {
+        if (currentInstance.current === instance) {
+          setCopyNotice({ text: 'Copy failed', error: true })
+        }
+        return
+      }
+      if (currentInstance.current === instance) setCopyNotice({ text: 'Copied' })
+    },
+    [api, loadList],
+  )
+
+  const deleteFromList = useCallback(
+    async (id: string, revision: number): Promise<boolean> => {
+      const instance = currentInstance.current
+      if (!instance) return false
+      const existing = draftsRef.current.get(id)
+      if (existing?.request || existing?.pending) return false
+      setDeleteError(null)
+      const outcome = await run(instance, {
+        kind: 'delete',
+        id,
+        revision: existing?.latest?.revision ?? revision,
+      })
+      if (outcome === 'ok') return true
+      if (outcome === 'error') {
+        setDeleteError(draftsRef.current.get(id)?.feedback ?? 'Cannot delete this note.')
+      }
+      return false
+    },
+    [run],
+  )
+
   const selected = open ? selectedId : null
   const draft = selected ? drafts.get(selected) : undefined
   const needsLoad = !draft || ((!draft.isNew || draft.pending) && draft.instanceId !== instanceId)
 
   useEffect(() => {
-    if (!open) setSelectedId(null)
+    if (copyNotice === null) return
+    const timer = window.setTimeout(() => setCopyNotice(null), COPY_NOTICE_MS)
+    return () => window.clearTimeout(timer)
+  }, [copyNotice])
+
+  useEffect(() => {
+    if (!open) {
+      setSelectedId(null)
+      setCopyNotice(null)
+      setDeleteError(null)
+    }
     if (open && instanceId) void loadList(instanceId)
   }, [open, instanceId, loadList])
 
@@ -404,6 +489,8 @@ export function useQuickNotes(
     otherDrafts,
     loading: Boolean(instanceId && (!currentList || currentList.loading)),
     listError: currentList?.error,
+    deleteError,
+    copyNotice,
     hasMore: currentList?.hasMore ?? false,
     atRisk: [...drafts.values()].some(isAtRisk) || isOwnDictationBusy || savingDictationId !== null,
     dictation: {
@@ -440,6 +527,12 @@ export function useQuickNotes(
     editorReady: available && !missing,
     newNote: () => startDraft(),
     back: () => setSelectedId(null),
+    copyNote,
+    deleteFromList,
+    isBusy: (id: string) => {
+      const entry = drafts.get(id)
+      return Boolean(entry?.request || entry?.pending)
+    },
     select(id: string) {
       setSelectedId(id)
       const entry = drafts.get(id)
@@ -453,6 +546,7 @@ export function useQuickNotes(
       }
     },
     refresh() {
+      setDeleteError(null)
       if (instanceId) void loadList(instanceId)
     },
     loadMore() {

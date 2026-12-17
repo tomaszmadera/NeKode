@@ -403,8 +403,16 @@
 .quick-notes-confirm {
   margin: 10px 14px 12px;
 }
-.quick-notes > .quick-notes-message {
+.quick-notes > .quick-notes-message,
+.quick-notes > .quick-notes-confirm {
   margin-inline: 0;
+}
+.quick-notes-confirm-preview {
+  margin: -4px 0 8px;
+  color: var(--color-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .quick-notes-message [role="alert"] {
   color: var(--color-error);

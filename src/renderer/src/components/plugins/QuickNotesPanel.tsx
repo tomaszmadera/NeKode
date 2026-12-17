@@ -1,12 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import type React from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
 import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
 import { Icon } from '../../lib/icons'
+import { clampMenuPosition } from '../../lib/menu-position'
 import { PluginEditorField } from './PluginEditorField'
 import type { useQuickNotes } from './useQuickNotes'
 
 type Notes = ReturnType<typeof useQuickNotes>
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+
+interface NoteMenuState {
+  id: string
+  preview: string
+  revision: number
+  x: number
+  y: number
+}
 
 export function QuickNotesPanel({
   notes,
@@ -18,11 +30,41 @@ export function QuickNotesPanel({
   error: string | null
 }) {
   const newNote = useRef<HTMLButtonElement>(null)
+  const cancelDelete = useRef<HTMLButtonElement>(null)
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>())
   const showingList = notes.selected === null
+  const [menu, setMenu] = useState<NoteMenuState | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<Omit<NoteMenuState, 'x' | 'y'> | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     if (showingList && ready) newNote.current?.focus()
   }, [ready, showingList])
+
+  useEffect(() => {
+    if (confirmDelete) cancelDelete.current?.focus()
+  }, [confirmDelete])
+
+  useEffect(() => {
+    if (showingList) return
+    setMenu(null)
+    setConfirmDelete(null)
+    setDeleting(false)
+  }, [showingList])
+
+  async function confirmListDelete(): Promise<void> {
+    if (!confirmDelete) return
+    const { id } = confirmDelete
+    setDeleting(true)
+    const deleted = await notes.deleteFromList(id, confirmDelete.revision)
+    setDeleting(false)
+    setConfirmDelete(null)
+    requestAnimationFrame(() => {
+      const row = rowButtons.current.get(id)
+      if (!deleted && row?.isConnected) row.focus()
+      else newNote.current?.focus()
+    })
+  }
 
   // F8 does what the visible dictation control does (spec dictation-hotkey
   // Behaviour 10): Dictate note in the list, Stop dictation while recording.
@@ -138,13 +180,76 @@ export function QuickNotesPanel({
       ) : notes.notes.length === 0 && notes.otherDrafts.length === 0 ? (
         <p className="quick-notes-message">No notes yet.</p>
       ) : null}
+      {notes.deleteError && (
+        <p className="quick-notes-message quick-notes-error" role="alert">
+          {notes.deleteError}
+        </p>
+      )}
+      {notes.copyNotice && (
+        <p
+          className={`quick-notes-message${notes.copyNotice.error ? ' quick-notes-error' : ''}`}
+          role={notes.copyNotice.error ? 'alert' : 'status'}
+        >
+          {notes.copyNotice.text}
+        </p>
+      )}
+      {confirmDelete && (
+        <div className="quick-notes-confirm">
+          <p>Delete this note and its draft?</p>
+          <p className="quick-notes-confirm-preview">{confirmDelete.preview || 'Untitled note'}</p>
+          <div className="plugin-editor-actions">
+            <button
+              ref={cancelDelete}
+              type="button"
+              className="plugin-action"
+              disabled={deleting}
+              onClick={() => {
+                const { id } = confirmDelete
+                setConfirmDelete(null)
+                requestAnimationFrame(() => rowButtons.current.get(id)?.focus())
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="plugin-action"
+              disabled={deleting}
+              onClick={() => void confirmListDelete()}
+            >
+              {deleting ? 'Deleting…' : 'Delete note'}
+            </button>
+          </div>
+        </div>
+      )}
       {notes.notes.length > 0 && (
         <ul className="quick-notes-list" aria-label="Saved notes">
-          {notes.notes.map(({ id, preview, createdAt }) => {
+          {notes.notes.map(({ id, preview, revision, createdAt }) => {
             const date = new Date(createdAt)
             return (
               <li key={id}>
-                <button type="button" className="quick-notes-row" onClick={() => notes.select(id)}>
+                <button
+                  ref={(element) => {
+                    if (element) rowButtons.current.set(id, element)
+                    else rowButtons.current.delete(id)
+                  }}
+                  type="button"
+                  className="quick-notes-row"
+                  onClick={() => notes.select(id)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    setMenu({ id, preview, revision, x: event.clientX, y: event.clientY })
+                  }}
+                  onMouseDown={(event) => {
+                    if (event.button === 1) event.preventDefault()
+                  }}
+                  onAuxClick={(event) => {
+                    if (event.button !== 1) return
+                    event.preventDefault()
+                    void notes.copyNote(id)
+                  }}
+                >
                   <span className="quick-notes-preview">{preview || 'Untitled note'}</span>
                   {notes.hasDraft(id) && <span className="quick-notes-badge">Draft</span>}
                   <time className="quick-notes-date" dateTime={date.toISOString()}>
@@ -178,7 +283,128 @@ export function QuickNotesPanel({
           ))}
         </ul>
       )}
+      {menu && (
+        <NoteContextMenu
+          x={menu.x}
+          y={menu.y}
+          canDelete={!notes.isBusy(menu.id)}
+          onCopy={() => void notes.copyNote(menu.id)}
+          onDelete={() =>
+            setConfirmDelete({
+              id: menu.id,
+              preview: menu.preview,
+              revision: menu.revision,
+            })
+          }
+          onClose={() => setMenu(null)}
+        />
+      )}
     </div>
+  )
+}
+
+function NoteContextMenu({
+  x,
+  y,
+  canDelete,
+  onCopy,
+  onDelete,
+  onClose,
+}: {
+  x: number
+  y: number
+  canDelete: boolean
+  onCopy: () => void
+  onDelete: () => void
+  onClose: () => void
+}): React.JSX.Element {
+  const menuRef = useRef<HTMLDivElement>(null)
+  const position = clampMenuPosition(x, y, { menuWidth: 180, menuHeight: 84 })
+
+  useDialogFocusTrap({ containerRef: menuRef, onEscape: onClose, autoFocus: true })
+
+  // Escape closes the menu and keys typed outside it do not reach the popover.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+        return
+      }
+      const isInsideMenu =
+        event.target instanceof Node && (menuRef.current?.contains(event.target) ?? false)
+      if (!isInsideMenu) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [onClose])
+
+  useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) {
+      const refined = clampMenuPosition(x, y, { menuWidth: rect.width, menuHeight: rect.height })
+      el.style.left = `${refined.left}px`
+      el.style.top = `${refined.top}px`
+    }
+  }, [x, y])
+
+  const itemClass =
+    'block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap disabled:cursor-not-allowed disabled:text-ink-disabled disabled:hover:bg-transparent'
+
+  return createPortal(
+    <div
+      role="menu"
+      aria-label="Note"
+      className="no-drag fixed inset-0"
+      style={{ zIndex: 100 }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose()
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
+    >
+      <div
+        ref={menuRef}
+        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        style={position}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          className={itemClass}
+          onClick={() => {
+            onClose()
+            onCopy()
+          }}
+        >
+          Copy content
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          disabled={!canDelete}
+          className={itemClass}
+          onClick={() => {
+            onClose()
+            onDelete()
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </div>,
+    document.body,
   )
 }
 
