@@ -258,11 +258,10 @@ describe('Quick notes', () => {
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true, isComposing: true })
     expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(0)
     fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
-    expect(await screen.findByText('Saved')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull())
     expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toEqual([
       ['replacement-instance', { kind: 'create', id: expect.any(String), text }],
     ])
-    clickNoteButton('Back to notes')
     clickNoteButton(/^saved/)
     await waitFor(() => expect(field().value).toBe('Existing draft'))
     clickNoteButton('Back to notes')
@@ -307,7 +306,8 @@ describe('Quick notes', () => {
       text: 'draft',
       revision: 2,
     })
-    expect(await screen.findByText('Saved')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull())
+    expect(await screen.findByRole('button', { name: /^draft/ })).toBeTruthy()
   })
 
   it.each([false, true])(

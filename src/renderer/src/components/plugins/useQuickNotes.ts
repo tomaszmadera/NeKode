@@ -109,6 +109,7 @@ export function useQuickNotes(
   desktopDictation?: DesktopDictationControl,
 ) {
   const [drafts, setDrafts] = useState(() => new Map<string, Draft>())
+  const draftsRef = useRef(drafts)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [list, setList] = useState<NoteList | null>(null)
   const [savingDictationId, setSavingDictationId] = useState<string | null>(null)
@@ -137,13 +138,12 @@ export function useQuickNotes(
   }, [open, selectedId])
 
   const updateDraft = useCallback((id: string, update: (draft: Draft) => Draft | null) => {
-    setDrafts((current) => {
-      const next = new Map(current)
-      const draft = update(current.get(id) ?? newDraft(false))
-      if (draft) next.set(id, draft)
-      else next.delete(id)
-      return next
-    })
+    const next = new Map(draftsRef.current)
+    const draft = update(draftsRef.current.get(id) ?? newDraft(false))
+    if (draft) next.set(id, draft)
+    else next.delete(id)
+    draftsRef.current = next
+    setDrafts(next)
   }, [])
 
   const loadList = useCallback(
@@ -187,6 +187,7 @@ export function useQuickNotes(
       instance: string,
       action: NoteAction,
       refreshAfterRead = false,
+      returnToList = false,
     ): Promise<'ok' | 'error' | 'stale'> => {
       const { id } = action
       if (inFlight.current.get(id)?.instanceId === instance) return 'stale'
@@ -207,9 +208,17 @@ export function useQuickNotes(
           updateDraft(id, () => null)
           setSelectedId((selected) => (selected === id ? null : selected))
         } else if (result.kind === 'read') {
-          updateDraft(id, (draft) => reconcile(draft, result.note, instance))
+          let saved = false
+          updateDraft(id, (draft) => {
+            const next = reconcile(draft, result.note, instance)
+            saved = next.saved === true
+            return next
+          })
+          if (returnToList && saved)
+            setSelectedId((selected) => (selected === id ? null : selected))
         } else if (result.kind === 'create' || result.kind === 'update') {
           updateDraft(id, () => fromNote(result.note, instance, true))
+          if (returnToList) setSelectedId((selected) => (selected === id ? null : selected))
         }
         if (result.kind !== 'read' || result.note === null || refreshAfterRead)
           void loadList(instance)
@@ -469,12 +478,18 @@ export function useQuickNotes(
       save(againstLatest = false) {
         if (!canSave || !instanceId || !selected || !draft || (conflict && !againstLatest)) return
         const revision = (againstLatest ? draft.latest : draft.base)?.revision
-        if (draft.isNew) void run(instanceId, { kind: 'create', id: selected, text: draft.text })
+        if (draft.isNew)
+          void run(instanceId, { kind: 'create', id: selected, text: draft.text }, false, true)
         else if (revision !== undefined)
-          void run(instanceId, { kind: 'update', id: selected, text: draft.text, revision })
+          void run(
+            instanceId,
+            { kind: 'update', id: selected, text: draft.text, revision },
+            false,
+            true,
+          )
       },
       read() {
-        if (instanceId && selected) void run(instanceId, { kind: 'read', id: selected }, true)
+        if (instanceId && selected) void run(instanceId, { kind: 'read', id: selected }, true, true)
       },
       useSaved() {
         const latest = draft?.latest
