@@ -60,8 +60,11 @@ export class PluginRpcError extends Error {
 }
 
 export interface ConnectionHandlers {
-  /** Plugin request; resolve the result or throw RpcRequestError. */
-  onRequest(method: string, params: unknown): Promise<unknown>
+  /**
+   * Plugin request; resolve the result or throw RpcRequestError. `id` is the
+   * plugin's request id, which its `$/cancelRequest` names (host API 5).
+   */
+  onRequest(method: string, params: unknown, id: string | number): Promise<unknown>
   /** Plugin notification; throw to report a protocol error. */
   onNotification(method: string, params: unknown): void
   /** Invalid line, JSON or JSON-RPC message (spec rule 12). Called once. */
@@ -319,7 +322,7 @@ export class PluginConnection {
       }
       if (!isId(message.id)) return this.protocolError('a request id must be a string or integer')
       const id = message.id
-      this.handlers.onRequest(message.method, message.params).then(
+      this.handlers.onRequest(message.method, message.params, id).then(
         (result) => this.send({ jsonrpc: JSON_RPC, id, result: result ?? {} }),
         (error: unknown) => {
           const rpc =

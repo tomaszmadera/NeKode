@@ -1,14 +1,17 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AiHeadlessService } from '../agent-profiles/ai-headless-service'
+import { HeadlessRunner } from '../agent-profiles/headless-runner'
 import { NotificationService } from '../notifications/notification-service'
 import { PluginService } from './plugin-service'
 import { fakeSafeStorage, MemoryState } from './plugin-test-support'
 
 // The unshipped example plugin (plugins/example) installed from its folder
 // and run as a real Node process by the real plugin host (spec rule 25,
-// acceptance criterion 9 without the UI).
+// acceptance criterion 9 without the UI). Its `ai/run` goes through the real
+// headless runner to a fixture CLI (ai-profiles spec rule 20).
 const exampleDir = resolve(import.meta.dirname, '../../../../plugins/example')
 
 let root: string
@@ -18,6 +21,27 @@ let notifications: NotificationService
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'nekode-example-plugin-'))
   notifications = new NotificationService()
+  const cli = join(root, 'fixture-cli.cjs')
+  writeFileSync(cli, "process.stdout.write('Fixture answer to: ' + process.argv[2] + '\\n')")
+  const headless = new AiHeadlessService({
+    profiles: {
+      libraryGet: () => ({
+        version: 1,
+        profiles: [
+          {
+            id: 'fixture',
+            name: 'Fixture',
+            executable: process.execPath,
+            args: ['{prompt}'],
+            headlessArgs: [cli, '{prompt}'],
+          },
+        ],
+      }),
+    },
+    projects: { get: (projectId) => (projectId === 'p1' ? { path: root } : null) },
+    runner: new HeadlessRunner({ localCwd: root }),
+    homeDir: root,
+  })
   service = new PluginService({
     state: new MemoryState(),
     userPluginsDir: join(root, 'plugins'),
@@ -29,6 +53,12 @@ beforeEach(() => {
     listWslDistributions: async () => [],
     pickFolder: async () => exampleDir,
     activeProjectId: 'p1',
+    ai: {
+      profileProblem: (profileId) => (profileId === 'fixture' ? null : 'must be an AI profile'),
+      defaultProfileId: () => 'fixture',
+      run: (profileId, projectId, prompt, signal) =>
+        headless.runProfile(profileId, projectId, prompt, 'plugins:aiRun', signal),
+    },
     log: () => undefined,
   })
   service.startAll()
@@ -59,7 +89,16 @@ describe('example plugin', () => {
       listed()
         ?.configSchema.map((field) => field.type)
         .sort(),
-    ).toEqual(['boolean', 'boolean', 'choice', 'environment', 'number', 'secret', 'text'])
+    ).toEqual([
+      'aiProfile',
+      'boolean',
+      'boolean',
+      'choice',
+      'environment',
+      'number',
+      'secret',
+      'text',
+    ])
 
     await service.setEnabled('example', true)
     // host/exec ran the plugin's own Node with --version.
@@ -81,6 +120,15 @@ describe('example plugin', () => {
     )
     await expect(service.invokeAction('example', 'fail', 'value')).rejects.toThrow(
       'Example failure: this action always fails.',
+    )
+    // Host API 5: Ask AI sends ai/run; the Default AI profile runs the fixture CLI.
+    await service.invokeAction('example', 'ask', 'answer')
+    await vi.waitFor(
+      () =>
+        expect(listed()?.view?.sections[2].items[0].title).toBe(
+          'Fixture answer to: Reply with one short sentence: what is a NeKode plugin?',
+        ),
+      { timeout: 10_000, interval: 50 },
     )
 
     service.saveProjectOverrides('p1', 'example', {

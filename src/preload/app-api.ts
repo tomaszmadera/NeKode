@@ -27,10 +27,14 @@ import type {
   ActionControl,
   ActionExecution,
   ActionList,
+  AgentHeadlessTestResult,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProfileTemplate,
   AgentProjectSelection,
+  AiConsumerState,
+  AiRunResult,
+  AiSelection,
   AppApi,
   ChatInfo,
   FileEntry,
@@ -465,6 +469,25 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<AgentProjectSelection>(IPC_CHANNEL.agentProfilesSelectionGet, projectId),
       selectionSet: (projectId, input) =>
         invoke<AgentProjectSelection>(IPC_CHANNEL.agentProfilesSelectionSet, projectId, input),
+      testHeadless: (profileId, requestId) =>
+        invoke<AgentHeadlessTestResult>(
+          IPC_CHANNEL.agentProfilesTestHeadless,
+          profileId,
+          requestId,
+        ),
+    },
+    ai: {
+      selectionGet: () => invoke<AiSelection>(IPC_CHANNEL.aiSelectionGet),
+      selectionSet: (input) => invoke<AiSelection>(IPC_CHANNEL.aiSelectionSet, input),
+      projectSelectionGet: (projectId) =>
+        invoke<AiSelection>(IPC_CHANNEL.aiProjectSelectionGet, projectId),
+      projectSelectionSet: (projectId, input) =>
+        invoke<AiSelection>(IPC_CHANNEL.aiProjectSelectionSet, projectId, input),
+      consumersList: (projectId) =>
+        invoke<AiConsumerState[]>(IPC_CHANNEL.aiConsumersList, projectId),
+      run: (consumerId, projectId, prompt, requestId) =>
+        invoke<AiRunResult>(IPC_CHANNEL.aiRun, consumerId, projectId, prompt, requestId),
+      cancel: (requestId) => invoke<void>(IPC_CHANNEL.aiCancel, requestId),
     },
     dialogs: {
       pickDirectory: (defaultPath) =>

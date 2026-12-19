@@ -324,6 +324,7 @@ describe('Kanban tab shell', () => {
       'Work record',
       'Step progress',
       'Agents',
+      'AI',
     ])
     fireEvent.click(screen.getByTestId(TEST_ID.settingsTaskProgressTab))
     expect(await screen.findByTestId(TEST_ID.settingsTaskProgressEmpty)).toBeTruthy()

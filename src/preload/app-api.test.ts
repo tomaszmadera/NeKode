@@ -708,6 +708,7 @@ describe('preload app api', () => {
     await api.agentProfiles.selectionGet('p1')
     const selection = { selectedIds: ['id-1'], defaultId: null }
     await api.agentProfiles.selectionSet('p1', selection)
+    await api.agentProfiles.testHeadless('id-1', 'r1')
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.agentProfilesGet, args: ['p1'] },
       { channel: IPC_CHANNEL.agentProfilesLibraryGet, args: [] },
@@ -716,6 +717,29 @@ describe('preload app api', () => {
       { channel: IPC_CHANNEL.agentProfilesDelete, args: ['id-1'] },
       { channel: IPC_CHANNEL.agentProfilesSelectionGet, args: ['p1'] },
       { channel: IPC_CHANNEL.agentProfilesSelectionSet, args: ['p1', selection] },
+      { channel: IPC_CHANNEL.agentProfilesTestHeadless, args: ['id-1', 'r1'] },
+    ])
+  })
+
+  it('passes AI selection, consumer runs and cancels through to their channels', async () => {
+    const ipc = createIpcMock()
+    const api = createAppApi(ipc)
+    const selection = { defaultProfileId: 'h', consumers: { dictation: 'h' } }
+    await api.ai.selectionGet()
+    await api.ai.selectionSet(selection)
+    await api.ai.projectSelectionGet('p1')
+    await api.ai.projectSelectionSet('p1', selection)
+    await api.ai.consumersList(null)
+    await api.ai.run('dictation', 'p1', 'prompt', 'r1')
+    await api.ai.cancel('r1')
+    expect(ipc.invocations).toEqual([
+      { channel: IPC_CHANNEL.aiSelectionGet, args: [] },
+      { channel: IPC_CHANNEL.aiSelectionSet, args: [selection] },
+      { channel: IPC_CHANNEL.aiProjectSelectionGet, args: ['p1'] },
+      { channel: IPC_CHANNEL.aiProjectSelectionSet, args: ['p1', selection] },
+      { channel: IPC_CHANNEL.aiConsumersList, args: [null] },
+      { channel: IPC_CHANNEL.aiRun, args: ['dictation', 'p1', 'prompt', 'r1'] },
+      { channel: IPC_CHANNEL.aiCancel, args: ['r1'] },
     ])
   })
 

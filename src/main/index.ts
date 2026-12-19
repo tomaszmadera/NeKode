@@ -494,6 +494,7 @@ function startApplication(): void {
               shutdownResumeSources: () => services.resumeSources.shutdown(),
               shutdownPlugins: () => services.plugins.shutdown(),
               stopActions: () => services.actions.stopAll(),
+              stopHeadlessRuns: () => services.agentProfiles.shutdownHeadless(),
               closeDatabase: () => services.closeDatabase?.(),
               allowQuit: () => quitGate?.allowTeardown() ?? true,
             },

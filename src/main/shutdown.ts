@@ -11,6 +11,8 @@ export interface ShutdownHooks {
   /** Stops every plugin in parallel within its bounded stop sequence; never rejects. */
   shutdownPlugins?: () => Promise<void>
   stopActions?: () => void
+  /** Cancels headless AI runs, which kills their process trees. */
+  stopHeadlessRuns?: () => void
   closeDatabase?: () => void
   /**
    * When this returns false, teardown does not start. The quit confirmation
@@ -103,6 +105,7 @@ export function registerShutdown(
       })
     runCleanup(shutdownDictation)
     runCleanup(hooks?.stopActions)
+    runCleanup(hooks?.stopHeadlessRuns)
 
     try {
       const terminalShutdown = shutdownTerminals(reportFailure).then(() => {

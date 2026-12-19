@@ -53,6 +53,21 @@ describe('agent CLI command templates', () => {
     ])
   })
 
+  // Spec ai-profiles rule 5: only CLIs verified against the real binary propose headless argv.
+  it('proposes verified no-tools or read-only headless argv for Claude Code and OpenCode only', () => {
+    const templates = agentProfileTemplates()
+    expect(Object.fromEntries(templates.map((p) => [p.id, p.headlessArgs ?? null]))).toEqual({
+      codex: null,
+      claude: ['-p', '--tools', '', '--', '{prompt}'],
+      opencode: ['run', '--agent', 'plan', '--', '{prompt}'],
+      gemini: null,
+    })
+    const flags = templates.flatMap((p) => p.headlessArgs ?? [])
+    expect(
+      flags.some((flag) => /dangerous|bypass|skip-permissions|--auto|--yolo/i.test(flag)),
+    ).toBe(false)
+  })
+
   it('proposes bare names on Windows even with native executables and shell shims on PATH', () => {
     const first = scratch()
     const second = scratch()

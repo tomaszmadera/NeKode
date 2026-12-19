@@ -1,6 +1,10 @@
 import { z } from 'zod'
 import { parseAgentCommand } from '../agent-command'
-import { agentInteractiveArgsError, agentProfileFieldError } from './agent-profiles-contract'
+import {
+  agentHeadlessArgsError,
+  agentInteractiveArgsError,
+  agentProfileFieldError,
+} from './agent-profiles-contract'
 import { BARE_MESSAGE, exactObject } from './schema-rules'
 
 /** Agent and project ids: a non-empty string without NUL characters. */
@@ -26,6 +30,12 @@ export const agentProfilePutSchema = exactObject({
       params: BARE_MESSAGE,
     })
     .optional(),
+  headlessArgs: z
+    .custom<string[]>((value) => agentHeadlessArgsError(value) === null, {
+      error: (issue) => agentHeadlessArgsError(issue.input) ?? undefined,
+      params: BARE_MESSAGE,
+    })
+    .optional(),
 }).superRefine((input, ctx) => {
   let parsed: ReturnType<typeof parseAgentCommand>
   try {
@@ -38,6 +48,7 @@ export const agentProfilePutSchema = exactObject({
     name: input.name,
     ...parsed,
     interactiveArgs: input.interactiveArgs,
+    headlessArgs: input.headlessArgs,
   })
   if (message !== null) ctx.addIssue({ code: 'custom', message, params: BARE_MESSAGE })
 })

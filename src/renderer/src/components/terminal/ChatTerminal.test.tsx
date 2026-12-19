@@ -47,6 +47,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
     notifications: createAppApiStub().notifications,
     window: createAppApiStub().window,
     appUpdate: createAppApiStub().appUpdate,
+    ai: createAppApiStub().ai,
     dictation: createDictationApiStub(),
     actions: {
       list: vi.fn().mockResolvedValue({ actions: [], files: [] }),

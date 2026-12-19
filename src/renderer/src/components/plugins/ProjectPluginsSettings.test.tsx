@@ -167,4 +167,57 @@ describe('ProjectPluginsSettings file field', () => {
       }),
     )
   })
+
+  it('overrides an aiProfile field with Use default naming the inherited profile', async () => {
+    const saveProjectOverrides = vi.fn().mockResolvedValue(undefined)
+    const api = pluginsApi({
+      projectOverrides: vi.fn().mockResolvedValue({}),
+      saveProjectOverrides,
+    })
+    const ai = createAppApiStub()
+    vi.mocked(ai.agentProfiles.libraryGet).mockResolvedValue({
+      version: 1,
+      profiles: [
+        { id: 'f', name: 'Fast', executable: 'x', args: ['{prompt}'], headlessArgs: ['{prompt}'] },
+        { id: 's', name: 'Smart', executable: 'x', args: ['{prompt}'], headlessArgs: ['{prompt}'] },
+      ],
+    })
+    vi.mocked(ai.ai.selectionGet).mockResolvedValue({
+      version: 1,
+      defaultProfileId: 'f',
+      consumers: {},
+    })
+    vi.mocked(ai.ai.projectSelectionGet).mockResolvedValue({
+      version: 1,
+      defaultProfileId: 's',
+      consumers: {},
+    })
+    const plugin = pluginInfo({
+      id: 'asker',
+      name: 'Asker',
+      projectScoped: true,
+      configSchema: [
+        { key: 'ai', label: 'AI profile', type: 'aiProfile', projectOverridable: true },
+      ],
+    })
+    render(<ProjectPluginsSettings api={api} ai={ai} projectId="p1" plugins={[plugin]} />)
+    const form = await screen.findByRole('form', { name: 'Asker project settings' })
+    const select = within(form).getByLabelText('AI profile') as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    expect(ai.ai.projectSelectionGet).toHaveBeenCalledWith('p1')
+    // No global value: the project default AI profile applies (rule 15 step 3).
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'Use default (Smart)',
+      'Fast',
+      'Smart',
+    ])
+    fireEvent.change(select, { target: { value: 'f' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save project settings' }))
+    await waitFor(() =>
+      expect(saveProjectOverrides).toHaveBeenCalledWith('p1', 'asker', {
+        enabled: 'inherit',
+        config: { ai: 'f' },
+      }),
+    )
+  })
 })

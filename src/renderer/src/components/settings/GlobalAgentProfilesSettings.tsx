@@ -10,17 +10,19 @@ import type {
   AgentProfilePut,
   AgentProfilesLibrary,
   AgentProfileTemplate,
+  AiSelection,
   AppApi,
 } from '@shared/ipc-contract'
-import { agentProfileFieldError } from '@shared/ipc-contract'
+import { agentProfileFieldError, applyAiSelectionChange } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
+import { AiProfileSelect } from './AiProfileSelect'
 import {
   FieldRow,
   GroupBox,
@@ -38,7 +40,31 @@ import {
   textClass,
 } from './settings-ui'
 
-type ProfileForm = Omit<AgentProfilePut, 'interactiveArgs'> & { interactiveArguments?: string }
+type ProfileForm = Omit<AgentProfilePut, 'interactiveArgs' | 'headlessArgs'> & {
+  interactiveArguments?: string
+  headlessArguments?: string
+}
+
+/** Outcome of one `Test headless` run, shown below the headless field. */
+type HeadlessTest =
+  | { state: 'running' }
+  | { state: 'passed'; text: string }
+  | { state: 'failed'; message: string; stderrTail: string | null }
+
+/** Form text of a template; headless argv only when NeKode verified it. */
+function templateForm(preset: AgentProfileTemplate): ProfileForm {
+  return {
+    id: null,
+    name: preset.name,
+    command: preset.command,
+    ...(preset.interactiveArgs === undefined
+      ? {}
+      : { interactiveArguments: serializeAgentArguments(preset.interactiveArgs) }),
+    ...(preset.headlessArgs === undefined
+      ? {}
+      : { headlessArguments: serializeAgentArguments(preset.headlessArgs) }),
+  }
+}
 
 /**
  * Non-blocking advice for a command that starts `ssh` or `wsl` as a host
@@ -74,7 +100,40 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   const [templateId, setTemplateId] = useState('custom')
   const [error, setError] = useState<string | null>(null)
   const [profileToDelete, setProfileToDelete] = useState<AgentProfile | null>(null)
+  const [headlessTest, setHeadlessTest] = useState<HeadlessTest | null>(null)
+  const [aiSelection, setAiSelection] = useState<AiSelection | null>(null)
+  const [selectionError, setSelectionError] = useState<string | null>(null)
+  // The running `Test headless` request; a result of any other request is dropped.
+  const testRequest = useRef<string | null>(null)
   const guard = useMutationGuard()
+
+  useEffect(() => {
+    let alive = true
+    app.ai
+      .selectionGet()
+      .then((next) => {
+        if (alive) setAiSelection(next)
+      })
+      .catch((cause: unknown) => {
+        if (alive)
+          setSelectionError(
+            parseAppErrorPayload(cause)?.message ?? 'Failed to load the Default AI profile.',
+          )
+      })
+    return () => {
+      alive = false
+    }
+  }, [app])
+
+  // Leaving the page stops a test still running; its process tree is killed in main.
+  useEffect(
+    () => () => {
+      const running = testRequest.current
+      testRequest.current = null
+      if (running !== null) void app.ai.cancel(running).catch(() => undefined)
+    },
+    [app],
+  )
 
   useEffect(() => {
     let alive = true
@@ -86,7 +145,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
       })
       .catch((cause: unknown) => {
         if (alive)
-          setError(parseAppErrorPayload(cause)?.message ?? 'Failed to load the agent library.')
+          setError(parseAppErrorPayload(cause)?.message ?? 'Failed to load the AI profiles.')
       })
     return () => {
       alive = false
@@ -102,8 +161,74 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
       ...(profile.interactiveArgs === undefined
         ? {}
         : { interactiveArguments: serializeAgentArguments(profile.interactiveArgs) }),
+      ...(profile.headlessArgs === undefined
+        ? {}
+        : { headlessArguments: serializeAgentArguments(profile.headlessArgs) }),
     })
+    setHeadlessTest(null)
     setError(null)
+  }
+
+  function closeForm(): void {
+    cancelTest()
+    setForm(null)
+    setHeadlessTest(null)
+    setError(null)
+  }
+
+  /** Runs the saved definition, never the unsaved form text (spec ai-profiles rule 4). */
+  async function testHeadless(profileId: string): Promise<void> {
+    if (testRequest.current !== null) return
+    const requestId = crypto.randomUUID()
+    testRequest.current = requestId
+    setHeadlessTest({ state: 'running' })
+    try {
+      const result = await app.agentProfiles.testHeadless(profileId, requestId)
+      if (testRequest.current !== requestId) return
+      setHeadlessTest({ state: 'passed', text: result.text })
+    } catch (cause) {
+      if (testRequest.current !== requestId) return
+      const payload = parseAppErrorPayload(cause)
+      setHeadlessTest({
+        state: 'failed',
+        message: payload?.message ?? 'The headless test failed.',
+        stderrTail: payload?.data?.stderrTail ?? null,
+      })
+    } finally {
+      if (testRequest.current === requestId) testRequest.current = null
+    }
+  }
+
+  /** Stops the running test in main (which kills its process tree) and drops its result. */
+  function cancelTest(): void {
+    const running = testRequest.current
+    if (running === null) return
+    testRequest.current = null
+    setHeadlessTest(null)
+    app.ai.cancel(running).catch((cause: unknown) => {
+      setError(parseAppErrorPayload(cause)?.message ?? 'Failed to cancel the headless test.')
+    })
+  }
+
+  async function saveDefault(profileId: string | null): Promise<void> {
+    if (aiSelection === null) return
+    await guard.run(async () => {
+      setSelectionError(null)
+      try {
+        // Read the stored document now: a copy from page load would overwrite
+        // a consumer selection saved elsewhere in the meantime.
+        const current = await app.ai.selectionGet()
+        setAiSelection(
+          await app.ai.selectionSet(
+            applyAiSelectionChange(current, { kind: 'default', profileId }),
+          ),
+        )
+      } catch (cause) {
+        setSelectionError(
+          parseAppErrorPayload(cause)?.message ?? 'Failed to save the Default AI profile.',
+        )
+      }
+    })
   }
 
   async function save(): Promise<void> {
@@ -117,12 +242,16 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
         ...(form.interactiveArguments === undefined
           ? {}
           : { interactiveArgs: parseAgentArguments(form.interactiveArguments) }),
+        ...(form.headlessArguments === undefined
+          ? {}
+          : { headlessArgs: parseAgentArguments(form.headlessArguments) }),
       }
       const fields = parseAgentCommand(form.command)
       const message = agentProfileFieldError({
         ...fields,
         name: form.name,
         interactiveArgs: input.interactiveArgs,
+        headlessArgs: input.headlessArgs,
       })
       if (message !== null) throw new Error(message)
     } catch (cause) {
@@ -135,8 +264,9 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
         const next = await app.agentProfiles.put(input)
         setLibrary(next)
         setForm(null)
+        setHeadlessTest(null)
       } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to save the agent profile.')
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to save the AI profile.')
       }
     })
   }
@@ -147,18 +277,25 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
       try {
         setLibrary(await app.agentProfiles.delete(id))
       } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to delete the agent profile.')
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to delete the AI profile.')
       }
     })
   }
 
   const overrideOn = form?.interactiveArguments !== undefined
+  const headlessOn = form?.headlessArguments !== undefined
   const commandWarning = form === null ? null : hostProgramWarning(form.command)
+  const savedProfile =
+    form?.id == null ? undefined : library?.profiles.find((entry) => entry.id === form.id)
+  const chosenTemplate =
+    form?.id === null ? templates.find((entry) => entry.id === templateId) : undefined
+  const testing = headlessTest?.state === 'running'
+  const busy = guard.busy || testing
   return (
     <div className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
-        title="Agents"
-        description="Configure agents once, then pick them in each project's Agents settings. Editing an agent affects future launches in every project that uses it."
+        title="AI profiles"
+        description="Configure each AI application once: its command and how NeKode uses it in a chat, a Kanban task and a headless run. Pick profiles for chats and tasks in each project's Agents settings. Editing a profile affects future runs everywhere it is used."
       />
       {error !== null ? (
         <p role="alert" className="text-xs text-error">
@@ -167,23 +304,20 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
       ) : null}
       {library === null ? (
         error === null ? (
-          <p className="text-xs text-ink-muted">Loading agent library...</p>
+          <p className="text-xs text-ink-muted">Loading AI profiles...</p>
         ) : null
       ) : form !== null ? (
-        <SettingsGroup label={form.id === null ? 'New agent' : `Edit ${form.name}`}>
+        <SettingsGroup label={form.id === null ? 'New AI profile' : `Edit ${form.name}`}>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              aria-label="Back to agents"
+              aria-label="Back to AI profiles"
               className={quietClass}
               disabled={guard.busy}
-              onClick={() => {
-                setForm(null)
-                setError(null)
-              }}
+              onClick={closeForm}
             >
               <Icon.back size={14} aria-hidden />
-              {form.id === null ? 'New agent' : `Edit ${form.name}`}
+              {form.id === null ? 'New AI profile' : `Edit ${form.name}`}
             </button>
           </div>
           <GroupBox>
@@ -196,22 +330,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                   onChange={(value) => {
                     setTemplateId(value)
                     const preset = templates.find((entry) => entry.id === value)
-                    setForm(
-                      preset
-                        ? {
-                            id: null,
-                            name: preset.name,
-                            command: preset.command,
-                            ...(preset.interactiveArgs === undefined
-                              ? {}
-                              : {
-                                  interactiveArguments: serializeAgentArguments(
-                                    preset.interactiveArgs,
-                                  ),
-                                }),
-                          }
-                        : { id: null, name: '', command: '' },
-                    )
+                    setForm(preset ? templateForm(preset) : { id: null, name: '', command: '' })
                     setError(null)
                   }}
                 >
@@ -249,6 +368,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                 }}
               />
               <ul className="list-disc pl-4 text-xs text-ink-muted">
+                <li>Task mode: Kanban Start and Resume run this command.</li>
                 <li>Use single or double quotes to group arguments.</li>
                 <li>Include {'{prompt}'} as one whole argument exactly once.</li>
                 <li>Shell operators and multiple lines are not supported.</li>
@@ -300,6 +420,93 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                 </p>
               </StackedRow>
             ) : null}
+            <SettingsSwitch
+              id="agent-headless"
+              label="Headless mode"
+              description="One prompt in, plain text out, without a terminal. For app features, projects and plugins that select this profile."
+              checked={headlessOn}
+              disabled={busy}
+              divided
+              onChange={(next) => {
+                setForm({ ...form, headlessArguments: next ? '' : undefined })
+                setError(null)
+              }}
+            />
+            {chosenTemplate !== undefined && chosenTemplate.headlessArgs === undefined ? (
+              <p
+                className="px-4 pb-3 text-xs text-ink-muted"
+                data-testid={TEST_ID.settingsAgentHeadlessManual}
+              >
+                NeKode has no verified headless arguments for {chosenTemplate.name}. Enter them
+                manually from the CLI's documentation.
+              </p>
+            ) : null}
+            {form.headlessArguments !== undefined ? (
+              <StackedRow label="Headless arguments" htmlFor="agent-headless-args" divided>
+                <input
+                  id="agent-headless-args"
+                  aria-describedby="agent-headless-help"
+                  className={monoClass}
+                  value={form.headlessArguments}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setForm({ ...form, headlessArguments: event.target.value })
+                    setError(null)
+                  }}
+                />
+                <p id="agent-headless-help" className="text-xs text-ink-muted">
+                  All arguments of a headless run, using the same quoting rules as Command. Include{' '}
+                  {'{prompt}'} as one whole argument exactly once. Uses the executable from Command.
+                  The run receives no input and must print only the answer on standard output.
+                  Prefer the CLI's read-only or no-tools flags.
+                </p>
+              </StackedRow>
+            ) : null}
+            {savedProfile?.headlessArgs !== undefined ? (
+              <div className="flex flex-col gap-2 border-t border-edge px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    className={secondaryClass}
+                    disabled={busy}
+                    onClick={() => void testHeadless(savedProfile.id)}
+                  >
+                    {testing ? 'Testing...' : 'Test headless'}
+                  </button>
+                  {testing ? (
+                    <button
+                      type="button"
+                      className={quietClass}
+                      data-testid={TEST_ID.settingsAgentHeadlessCancel}
+                      onClick={cancelTest}
+                    >
+                      Cancel test
+                    </button>
+                  ) : null}
+                  <span className="text-xs text-ink-muted">
+                    Runs the saved headless arguments once on this computer with a short fixed
+                    prompt.
+                  </span>
+                </div>
+                {headlessTest?.state === 'passed' ? (
+                  <div data-testid={TEST_ID.settingsAgentHeadlessResult}>
+                    <p className="text-xs text-ink-secondary">Output:</p>
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface p-2 font-mono text-xs text-ink">
+                      {headlessTest.text === '' ? '(empty output)' : headlessTest.text}
+                    </pre>
+                  </div>
+                ) : headlessTest?.state === 'failed' ? (
+                  <div role="alert" data-testid={TEST_ID.settingsAgentHeadlessResult}>
+                    <p className="text-xs text-error">{headlessTest.message}</p>
+                    {headlessTest.stderrTail !== null ? (
+                      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-surface p-2 font-mono text-xs text-ink-secondary">
+                        {headlessTest.stderrTail}
+                      </pre>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <p className="border-t border-edge px-4 py-3 text-xs text-ink-muted">
               Use your CLI's parameters or configuration for a provider or model. Keep API keys in
               your CLI's login or configuration. On Windows, use a native executable or node.exe
@@ -310,113 +517,146 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                 type="button"
                 disabled={guard.busy}
                 className={secondaryClass}
-                onClick={() => {
-                  setForm(null)
-                  setError(null)
-                }}
+                onClick={closeForm}
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={guard.busy}
+                disabled={busy}
                 className={primaryClass}
                 onClick={() => void save()}
               >
-                Save agent
+                Save AI profile
               </button>
             </GroupFooter>
           </GroupBox>
         </SettingsGroup>
       ) : (
-        <SettingsGroup label="Agents">
-          <SectionLabel
-            title={library.profiles.length === 1 ? '1 agent' : `${library.profiles.length} agents`}
-            action={
-              <button
-                type="button"
-                className={secondaryClass}
-                onClick={() => {
-                  setTemplateId('custom')
-                  setForm({ id: null, name: '', command: '' })
-                  setError(null)
-                }}
+        <>
+          <SettingsGroup label="Default AI profile">
+            <GroupBox>
+              <FieldRow
+                label="Default AI profile"
+                htmlFor="ai-default-profile"
+                description="Used by app features and plugins that have no AI profile of their own. Only profiles with headless mode can be selected."
               >
-                <Icon.plus size={14} aria-hidden />
-                Add agent
-              </button>
-            }
-          />
-          {library.profiles.length === 0 ? (
-            <p className="text-xs text-ink-secondary">
-              No global agents. Add an agent from a template or a custom command.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2.5">
-              {library.profiles.map((profile) => (
-                <li
-                  key={profile.id}
-                  className="overflow-hidden rounded-[10px] border border-edge bg-group text-xs"
+                <AiProfileSelect
+                  id="ai-default-profile"
+                  value={aiSelection?.defaultProfileId ?? null}
+                  profiles={library.profiles}
+                  emptyLabel="None"
+                  disabled={aiSelection === null || guard.busy}
+                  testId={TEST_ID.settingsAiAppDefault}
+                  onChange={(next) => void saveDefault(next)}
+                />
+              </FieldRow>
+            </GroupBox>
+            {selectionError !== null ? (
+              <p role="alert" className="text-xs text-error">
+                {selectionError}
+              </p>
+            ) : null}
+          </SettingsGroup>
+          <SettingsGroup label="AI profiles">
+            <SectionLabel
+              title={
+                library.profiles.length === 1
+                  ? '1 AI profile'
+                  : `${library.profiles.length} AI profiles`
+              }
+              action={
+                <button
+                  type="button"
+                  className={secondaryClass}
+                  onClick={() => {
+                    setTemplateId('custom')
+                    setForm({ id: null, name: '', command: '' })
+                    setHeadlessTest(null)
+                    setError(null)
+                  }}
                 >
-                  <div className="flex items-center gap-2 px-4 py-2">
-                    <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-                      {profile.name}
-                    </p>
-                    <button
-                      type="button"
-                      aria-label={`Edit ${profile.name}`}
-                      disabled={guard.busy}
-                      className={quietClass}
-                      onClick={() => edit(profile, false)}
-                    >
-                      <Icon.edit size={13} aria-hidden />
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Clone ${profile.name}`}
-                      disabled={guard.busy}
-                      className={quietClass}
-                      onClick={() => edit(profile, true)}
-                    >
-                      <Icon.copy size={13} aria-hidden />
-                      Clone
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${profile.name}`}
-                      disabled={guard.busy}
-                      className={cn(quietClass, 'text-error')}
-                      onClick={() => setProfileToDelete(profile)}
-                    >
-                      <Icon.trash size={13} aria-hidden />
-                      Delete
-                    </button>
-                  </div>
-                  <div className="border-t border-edge px-4 py-3">
-                    <code className="block break-all font-mono text-ink-secondary">
-                      {serializeAgentCommand(profile)}
-                    </code>
-                    {profile.interactiveArgs !== undefined ? (
-                      <p className="mt-1 break-all text-ink-secondary">
-                        New Chat arguments:{' '}
-                        {serializeAgentArguments(profile.interactiveArgs) || '(none)'}
+                  <Icon.plus size={14} aria-hidden />
+                  Add AI profile
+                </button>
+              }
+            />
+            {library.profiles.length === 0 ? (
+              <p className="text-xs text-ink-secondary">
+                No AI profiles. Add one from a template or a custom command.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2.5">
+                {library.profiles.map((profile) => (
+                  <li
+                    key={profile.id}
+                    className="overflow-hidden rounded-[10px] border border-edge bg-group text-xs"
+                  >
+                    <div className="flex items-center gap-2 px-4 py-2">
+                      <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                        {profile.name}
                       </p>
-                    ) : null}
-                    {profile.originProjectName ? (
-                      <p className="mt-1 text-ink-muted">From {profile.originProjectName}</p>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SettingsGroup>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${profile.name}`}
+                        disabled={guard.busy}
+                        className={quietClass}
+                        onClick={() => edit(profile, false)}
+                      >
+                        <Icon.edit size={13} aria-hidden />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Clone ${profile.name}`}
+                        disabled={guard.busy}
+                        className={quietClass}
+                        onClick={() => edit(profile, true)}
+                      >
+                        <Icon.copy size={13} aria-hidden />
+                        Clone
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${profile.name}`}
+                        disabled={guard.busy}
+                        className={cn(quietClass, 'text-error')}
+                        onClick={() => setProfileToDelete(profile)}
+                      >
+                        <Icon.trash size={13} aria-hidden />
+                        Delete
+                      </button>
+                    </div>
+                    <div className="border-t border-edge px-4 py-3">
+                      <code className="block break-all font-mono text-ink-secondary">
+                        {serializeAgentCommand(profile)}
+                      </code>
+                      {profile.interactiveArgs !== undefined ? (
+                        <p className="mt-1 break-all text-ink-secondary">
+                          New Chat arguments:{' '}
+                          {serializeAgentArguments(profile.interactiveArgs) || '(none)'}
+                        </p>
+                      ) : null}
+                      {profile.headlessArgs !== undefined ? (
+                        <p className="mt-1 break-all text-ink-secondary">
+                          Headless arguments: {serializeAgentArguments(profile.headlessArgs)}
+                        </p>
+                      ) : null}
+                      {profile.originProjectName ? (
+                        <p className="mt-1 text-ink-muted">From {profile.originProjectName}</p>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SettingsGroup>
+        </>
       )}
       {profileToDelete ? (
         <ConfirmDialog
-          title="Delete agent profile"
-          body={`Delete agent profile "${profileToDelete.name}"? This affects future launches in projects that use it.`}
+          title="Delete AI profile"
+          body={`Delete AI profile "${profileToDelete.name}"? This affects future launches in projects that use it.`}
           confirmLabel="Delete"
           destructive
           confirmDisabled={guard.busy}

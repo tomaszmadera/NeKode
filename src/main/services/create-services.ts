@@ -35,6 +35,9 @@ import { ActionFileWatcher } from './action-file-watcher'
 import { ActionService } from './action-service'
 import { AgentChatLaunchService } from './agent-chat-launch-service'
 import { AgentProfilesService } from './agent-profiles/agent-profiles-service'
+import { AiHeadlessService } from './agent-profiles/ai-headless-service'
+import { AiSelectionService } from './agent-profiles/ai-selection-service'
+import { HeadlessRunner } from './agent-profiles/headless-runner'
 import { AgentSessionRegistry } from './agent-session-registry'
 import { AppStateService } from './app-state-service'
 import { AppUpdateService, createAppUpdateIo } from './app-update/app-update-service'
@@ -193,6 +196,22 @@ export function createServices(
     pickFolder: () => options.pickDirectory(null),
     pickFile: options.pickPluginFile,
     projectExists: (projectId) => projects.get(projectId) !== null,
+    projectName: (projectId) => projects.get(projectId)?.name ?? null,
+    // Host API 5 (ai-profiles spec rules 19-21). The AI services are created
+    // below; these run only after the plugins start.
+    ai: {
+      profileProblem: (profileId) => {
+        const profile = agentProfiles.libraryGet().profiles.find((entry) => entry.id === profileId)
+        if (profile === undefined) return 'must be an existing AI profile'
+        return profile.headlessArgs === undefined
+          ? `must be an AI profile with headless mode ("${profile.name}" has none)`
+          : null
+      },
+      defaultProfileId: (projectId) =>
+        aiSelection.defaultProfile(projectId, 'plugins:aiRun').profileId,
+      run: (profileId, projectId, prompt, signal) =>
+        aiHeadless.runProfile(profileId, projectId, prompt, 'plugins:aiRun', signal),
+    },
     activeProjectId: state.get(APP_STATE_KEY.selectedProjectId),
     packaged: options.packaged,
   })
@@ -398,7 +417,34 @@ export function createServices(
     plugins,
     userDataPath: options.userDataPath,
   })
-  const agentProfiles = new AgentProfilesService({ projects, state })
+  // The library refuses deleting a profile or removing its headless mode
+  // while an AI selection references it (spec ai-profiles rule 18).
+  const agentProfiles = new AgentProfilesService({
+    projects,
+    state,
+    aiReferences: (): AiSelectionService => aiSelection,
+  })
+  const aiSelection: AiSelectionService = new AiSelectionService({
+    profiles: agentProfiles,
+    projects,
+    state,
+  })
+  // Plugin `aiProfile` values also block deleting a profile (rule 18).
+  aiSelection.addReferenceSource((profileId, channel) =>
+    plugins.aiProfileReferences(profileId, channel),
+  )
+  // Headless runs (spec ai-profiles rules 6-11) start without a terminal.
+  const aiHeadless = new AiHeadlessService({
+    profiles: agentProfiles,
+    projects,
+    runner: new HeadlessRunner({ localCwd: options.homeDir ?? homedir(), ssh: sshClient }),
+    homeDir: options.homeDir ?? homedir(),
+    selection: aiSelection,
+    // The effective choice, as for agent launches: a Local project with a
+    // WSL shell runs headless inside that distribution (rule 8).
+    shellChoice: (projectId) =>
+      shells.effectiveChoice(state.get(projectShellKey(projectId)), projects.get(projectId)?.path),
+  })
   // Both profile launch flows resolve the current execution environment only for a new PTY.
   const agentTerminals = {
     create: (chatId: string, cwd: string, command?: ShellSpec) => {
@@ -878,7 +924,20 @@ export function createServices(
       delete: (profileId) => agentProfiles.delete(profileId),
       selectionGet: (projectId) => agentProfiles.selectionGet(projectId),
       selectionSet: (projectId, input) => agentProfiles.selectionSet(projectId, input),
+      testHeadless: (profileId, owner) => aiHeadless.test(profileId, owner),
+      shutdownHeadless: () => aiHeadless.shutdown(),
       cleanupProject: (projectId) => agentProfiles.cleanupProject(projectId),
+    },
+    ai: {
+      selectionGet: () => aiSelection.appGet(),
+      selectionSet: (input) => aiSelection.appSet(input),
+      projectSelectionGet: (projectId) => aiSelection.projectGet(projectId),
+      projectSelectionSet: (projectId, input) => aiSelection.projectSet(projectId, input),
+      consumersList: (projectId) => aiSelection.list(projectId),
+      run: (consumerId, projectId, prompt, owner) =>
+        aiHeadless.runForConsumer(consumerId, projectId, prompt, owner),
+      cancel: (owner) => aiHeadless.cancel(owner),
+      cleanupProject: (projectId) => aiSelection.cleanupProject(projectId),
     },
     dialogs: {
       pickDirectory: (defaultPath) => options.pickDirectory(defaultPath),

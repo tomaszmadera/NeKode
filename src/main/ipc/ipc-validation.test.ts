@@ -153,6 +153,26 @@ function fakeServices(): AppServices {
       delete: vi.fn(() => ({ version: 1 as const, profiles: [] })),
       selectionGet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
       selectionSet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
+      testHeadless: vi.fn(async () => ({ text: 'OK' })),
+      shutdownHeadless: vi.fn(),
+      cleanupProject: vi.fn(),
+    },
+    ai: {
+      selectionGet: vi.fn(() => ({ version: 1 as const, defaultProfileId: null, consumers: {} })),
+      selectionSet: vi.fn(() => ({ version: 1 as const, defaultProfileId: null, consumers: {} })),
+      projectSelectionGet: vi.fn(() => ({
+        version: 1 as const,
+        defaultProfileId: null,
+        consumers: {},
+      })),
+      projectSelectionSet: vi.fn(() => ({
+        version: 1 as const,
+        defaultProfileId: null,
+        consumers: {},
+      })),
+      consumersList: vi.fn(() => []),
+      run: vi.fn(async () => ({ text: 'answer' })),
+      cancel: vi.fn(),
       cleanupProject: vi.fn(),
     },
     dialogs: {
@@ -1404,6 +1424,8 @@ describe('ipc payload validation', () => {
       const interactive = { ...input, interactiveArgs }
       expect(put?.parse([interactive])).toEqual([interactive])
     }
+    const headless = { ...input, headlessArgs: ['-p', '', '{prompt}'] }
+    expect(put?.parse([headless])).toEqual([headless])
 
     const remove = channels.get('agentProfiles:delete')
     remove?.invoke(remove.parse(['id-1']))
@@ -1440,6 +1462,18 @@ describe('ipc payload validation', () => {
         ['{prompt}'],
         ['pre{prompt}'],
       ].map((interactiveArgs) => [{ ...input, interactiveArgs }]),
+      ...[
+        null,
+        'args',
+        {},
+        [42],
+        new Array<string>(1),
+        ['\u0000', '{prompt}'],
+        [],
+        ['--flag'],
+        ['{prompt}', '{prompt}'],
+        ['pre{prompt}'],
+      ].map((headlessArgs) => [{ ...input, headlessArgs }]),
       [{ name: 'Claude' }],
     ]
     for (const payload of invalid) {
@@ -1457,6 +1491,90 @@ describe('ipc payload validation', () => {
     expect(services.agentProfiles.get).toHaveBeenCalledTimes(1)
     expect(services.agentProfiles.put).toHaveBeenCalledTimes(1)
     expect(services.agentProfiles.delete).toHaveBeenCalledTimes(1)
+
+    const test = channels.get('agentProfiles:testHeadless')
+    void test?.invoke(test.parse(['id-1', 'r1']), { senderId: 3 })
+    expect(services.agentProfiles.testHeadless).toHaveBeenCalledWith('id-1', {
+      senderId: 3,
+      requestId: 'r1',
+    })
+    for (const args of [
+      [],
+      ['id-1'],
+      ['', 'r1'],
+      [1, 'r1'],
+      ['a\u0000', 'r1'],
+      ['id-1', ''],
+      ['id-1', 'r'.repeat(129)],
+      ['id-1', 'r1', 'extra'],
+      [{ executable: 'x' }, 'r1'],
+    ])
+      expect(() => test?.parse(args)).toThrow(ValidationError)
+    expect(() => test?.invoke(['id-1', 'r1'])).toThrow(/without a sender/)
+    expect(services.agentProfiles.testHeadless).toHaveBeenCalledTimes(1)
+  })
+
+  it('validates AI selection documents, consumer runs and cancels before service calls', () => {
+    const services = fakeServices()
+    const channels = new Map(
+      buildValidatedChannels(services).map((entry) => [entry.channel, entry]),
+    )
+    const set = channels.get('ai:selectionSet')
+    const valid = { defaultProfileId: 'h', consumers: { dictation: 'h' } }
+    set?.invoke(set.parse([valid]))
+    expect(services.ai.selectionSet).toHaveBeenCalledWith(valid)
+    for (const payload of [
+      [],
+      [null],
+      [{ defaultProfileId: 'h' }],
+      [{ defaultProfileId: '', consumers: {} }],
+      [{ defaultProfileId: null, consumers: [] }],
+      [{ defaultProfileId: null, consumers: { c: '' } }],
+      [{ defaultProfileId: null, consumers: { c: 1 } }],
+      [{ defaultProfileId: null, consumers: { '': 'h' } }],
+      [{ defaultProfileId: null, consumers: {}, version: 1 }],
+      [valid, 'extra'],
+    ])
+      expect(() => set?.parse(payload)).toThrow(ValidationError)
+    expect(services.ai.selectionSet).toHaveBeenCalledTimes(1)
+
+    const projectSet = channels.get('ai:projectSelectionSet')
+    projectSet?.invoke(projectSet.parse(['p1', valid]))
+    expect(services.ai.projectSelectionSet).toHaveBeenCalledWith('p1', valid)
+    expect(() => projectSet?.parse(['', valid])).toThrow(ValidationError)
+    expect(() => projectSet?.parse(['p1'])).toThrow(ValidationError)
+
+    const list = channels.get('ai:consumersList')
+    list?.invoke(list.parse([null]))
+    list?.invoke(list.parse(['p1']))
+    expect(() => list?.parse([])).toThrow(ValidationError)
+    expect(() => list?.parse([''])).toThrow(ValidationError)
+
+    const run = channels.get('ai:run')
+    void run?.invoke(run.parse(['dictation', null, 'say "hi"\n', 'r1']), { senderId: 2 })
+    expect(services.ai.run).toHaveBeenCalledWith('dictation', null, 'say "hi"\n', {
+      senderId: 2,
+      requestId: 'r1',
+    })
+    // A renderer-supplied profile definition or argv is never accepted.
+    const definition = { id: 'h', name: 'X', executable: 'sh', args: ['{prompt}'] }
+    for (const payload of [
+      [definition, null, 'p', 'r1'],
+      ['dictation', null, 'p', 'r1', definition],
+      ['dictation', null, { executable: 'sh' }, 'r1'],
+      ['dictation', null, '', 'r1'],
+      ['dictation', null, 'a\u0000b', 'r1'],
+      ['dictation', '', 'p', 'r1'],
+      ['dictation', null, 'p'],
+    ])
+      expect(() => run?.parse(payload)).toThrow(ValidationError)
+    expect(() => run?.invoke(['dictation', null, 'p', 'r1'])).toThrow(/without a sender/)
+    expect(services.ai.run).toHaveBeenCalledTimes(1)
+
+    const cancel = channels.get('ai:cancel')
+    cancel?.invoke(cancel.parse(['r1']), { senderId: 2 })
+    expect(services.ai.cancel).toHaveBeenCalledWith({ senderId: 2, requestId: 'r1' })
+    expect(() => cancel?.parse([])).toThrow(ValidationError)
   })
 
   it('validates library/template arity and project selection fields before service calls', () => {

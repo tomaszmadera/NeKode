@@ -7,6 +7,13 @@ import {
   agentProfilePutSchema,
   agentProjectSelectionInputSchema,
 } from '@shared/contracts/agent-profiles-schema'
+import type { AiSelectionInput } from '@shared/contracts/ai-selection-contract'
+import {
+  aiConsumerIdSchema,
+  aiPromptSchema,
+  aiRequestIdSchema,
+  aiSelectionInputSchema,
+} from '@shared/contracts/ai-selection-schema'
 import {
   type DesktopDictationSettings,
   isDesktopDictationSettings,
@@ -297,12 +304,33 @@ function actionInputChannel(
   }
 }
 
+/** Facts the IPC layer knows about an invoke; never taken from the renderer payload. */
+export interface InvokeContext {
+  /** The sending webContents id; it scopes cancellable requests to their window. */
+  senderId: number
+}
+
 export interface ValidatedChannel {
   channel: string
   /** Returns service args extracted from the raw invoke payload. */
   parse: (payload: unknown[]) => unknown[]
-  /** Invokes the service with validated args. */
-  invoke: (args: unknown[]) => unknown
+  /**
+   * Invokes the service with validated args. The IPC layer always passes the
+   * context; a channel that needs it refuses a call without one.
+   */
+  invoke: (args: unknown[], context?: InvokeContext) => unknown
+}
+
+/** The request owner of a cancellable run: the IPC sender plus the renderer's request id. */
+function requestOwner(
+  context: InvokeContext | undefined,
+  requestId: string,
+  channel: string,
+): { senderId: number; requestId: string } {
+  if (context === undefined) {
+    throw new AppError('validation', 'Rejected IPC call without a sender.', channel)
+  }
+  return { senderId: context.senderId, requestId }
 }
 
 /** Type list for each positional argument of a channel payload. */
@@ -1582,6 +1610,100 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
         return payload
       },
       invoke: (args) => services.agentProfiles.put(args[0] as AgentProfilePut),
+    },
+    {
+      channel: IPC_CHANNEL.agentProfilesTestHeadless,
+      parse: (payload) => {
+        requireArgs(payload, 2, IPC_CHANNEL.agentProfilesTestHeadless)
+        parsePayload(agentIdSchema, payload[0], `${IPC_CHANNEL.agentProfilesTestHeadless} arg[0]`)
+        parsePayload(aiRequestIdSchema, payload[1], 'requestId')
+        return payload
+      },
+      invoke: (args, context) =>
+        services.agentProfiles.testHeadless(
+          args[0] as string,
+          requestOwner(context, args[1] as string, IPC_CHANNEL.agentProfilesTestHeadless),
+        ),
+    },
+    {
+      channel: IPC_CHANNEL.aiSelectionGet,
+      parse: (payload) => {
+        requireArgs(payload, 0, IPC_CHANNEL.aiSelectionGet)
+        return payload
+      },
+      invoke: () => services.ai.selectionGet(),
+    },
+    {
+      channel: IPC_CHANNEL.aiSelectionSet,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.aiSelectionSet)
+        parsePayload(aiSelectionInputSchema, payload[0], `${IPC_CHANNEL.aiSelectionSet} arg[0]`)
+        return payload
+      },
+      invoke: (args) => services.ai.selectionSet(args[0] as AiSelectionInput),
+    },
+    {
+      channel: IPC_CHANNEL.aiProjectSelectionGet,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.aiProjectSelectionGet)
+        parsePayload(agentIdSchema, payload[0], 'projectId')
+        return payload
+      },
+      invoke: (args) => services.ai.projectSelectionGet(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.aiProjectSelectionSet,
+      parse: (payload) => {
+        requireArgs(payload, 2, IPC_CHANNEL.aiProjectSelectionSet)
+        parsePayload(agentIdSchema, payload[0], 'projectId')
+        parsePayload(
+          aiSelectionInputSchema,
+          payload[1],
+          `${IPC_CHANNEL.aiProjectSelectionSet} arg[1]`,
+        )
+        return payload
+      },
+      invoke: (args) =>
+        services.ai.projectSelectionSet(args[0] as string, args[1] as AiSelectionInput),
+    },
+    {
+      channel: IPC_CHANNEL.aiConsumersList,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.aiConsumersList)
+        parsePayload(agentIdSchema.nullable(), payload[0], 'projectId')
+        return payload
+      },
+      invoke: (args) => services.ai.consumersList(args[0] as string | null),
+    },
+    {
+      // The renderer names a consumer and a project only; main resolves and
+      // re-reads the profile (spec ai-profiles rule 17).
+      channel: IPC_CHANNEL.aiRun,
+      parse: (payload) => {
+        requireArgs(payload, 4, IPC_CHANNEL.aiRun)
+        parsePayload(aiConsumerIdSchema, payload[0], 'consumerId')
+        parsePayload(agentIdSchema.nullable(), payload[1], 'projectId')
+        parsePayload(aiPromptSchema, payload[2], 'prompt')
+        parsePayload(aiRequestIdSchema, payload[3], 'requestId')
+        return payload
+      },
+      invoke: (args, context) =>
+        services.ai.run(
+          args[0] as string,
+          args[1] as string | null,
+          args[2] as string,
+          requestOwner(context, args[3] as string, IPC_CHANNEL.aiRun),
+        ),
+    },
+    {
+      channel: IPC_CHANNEL.aiCancel,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.aiCancel)
+        parsePayload(aiRequestIdSchema, payload[0], 'requestId')
+        return payload
+      },
+      invoke: (args, context) =>
+        services.ai.cancel(requestOwner(context, args[0] as string, IPC_CHANNEL.aiCancel)),
     },
     {
       channel: IPC_CHANNEL.agentProfilesDelete,

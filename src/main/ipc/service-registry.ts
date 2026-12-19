@@ -8,12 +8,17 @@ import type {
   ActionInput,
   ActionList,
   ActionsChangedEvent,
+  AgentHeadlessTestResult,
   AgentProfilePut,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProfileTemplate,
   AgentProjectSelection,
   AgentProjectSelectionInput,
+  AiConsumerState,
+  AiRunResult,
+  AiSelection,
+  AiSelectionInput,
   AppUpdateLatest,
   ChatInfo,
   CreateDictionaryEntryInput,
@@ -60,6 +65,16 @@ import type {
   WorkItem,
   WorkRecordSkillPreview,
 } from '@shared/ipc-contract'
+
+/**
+ * The window request that owns a cancellable headless run: the sender's
+ * webContents id (set by the IPC layer, never by the renderer) and the
+ * renderer's request id.
+ */
+export interface AiRequestOwner {
+  senderId: number
+  requestId: string
+}
 
 // Real service registry (Stage 2: persistence; Stage 3: terminals + git;
 // Stage 4: the chat entity). Terminal data/exit events are pushed to the
@@ -415,7 +430,27 @@ export interface AppServices {
     delete(profileId: string): AgentProfilesLibrary
     selectionGet(projectId: string): AgentProjectSelection
     selectionSet(projectId: string, input: AgentProjectSelectionInput): AgentProjectSelection
+    testHeadless(profileId: string, owner: AiRequestOwner): Promise<AgentHeadlessTestResult>
+    /** App quit: cancel every headless run; not on the renderer bridge. */
+    shutdownHeadless(): void
     /** Per-project key cleanup on projects:remove; not on the renderer bridge. */
+    cleanupProject(projectId: string): void
+  }
+  /** AI profile selection by consumers (spec ai-profiles rules 12-18, 23). */
+  ai: {
+    selectionGet(): AiSelection
+    selectionSet(input: AiSelectionInput): AiSelection
+    projectSelectionGet(projectId: string): AiSelection
+    projectSelectionSet(projectId: string, input: AiSelectionInput): AiSelection
+    consumersList(projectId: string | null): AiConsumerState[]
+    run(
+      consumerId: string,
+      projectId: string | null,
+      prompt: string,
+      owner: AiRequestOwner,
+    ): Promise<AiRunResult>
+    cancel(owner: AiRequestOwner): void
+    /** Deletes the project's AI overrides on projects:remove; not on the renderer bridge. */
     cleanupProject(projectId: string): void
   }
   dialogs: {

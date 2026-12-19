@@ -1,6 +1,7 @@
 # Global agent profiles and project opt-in
 
 Status: Delivered (global profile library, project opt-in, one-line command, and the interactive-argument override). Amended by [project environment clarity](../project-environment-clarity/spec.md) on 2026-11-08: the `Command` field warns about starting `ssh` or `wsl` as a host program.
+Extended by [AI profiles](../ai-profiles/spec.md) (NEKODE-241, not delivered): the library is shown as `AI profiles`, profiles gain an optional headless mode, and app features, projects and plugins select a profile for headless AI. That contract owns the default AI profile; the "no global default profile" exclusions below still apply to chat and task launches.
 Path: `docs/features/global-agent-profiles/spec.md`.
 
 This document is the behavioral contract of the feature. It does not describe implementation progress.
@@ -21,7 +22,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 ## Scope
 
-- An `Agents` tab in App Settings: the profile library, adding from a template, adding a custom profile, editing, copying and deleting.
+- An `AI profiles` tab in App Settings (named `Agents` before [AI profiles](../ai-profiles/spec.md)): the profile library, adding from a template, adding a custom profile, editing, copying and deleting.
 - A name and one `Command` field instead of `Executable` and `Argument N` rows, with an optional interactive-argument override for New Chat.
 - An `Agents` tab in Project Settings: selecting the available profiles, choosing the default, and a `Manage agents` link to the library.
 - Limiting the New Chat menu and the agent choice in Kanban Start/Resume to the profiles selected for the given project.
@@ -48,7 +49,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 6. Copying a profile creates an unsaved form with the same settings. Saving creates a new id and does not assign the copy to any project.
 7. Editing a profile keeps its id and applies to the next launches in all assigned projects. The form explains this reach. Running processes keep the parameters they started with.
 8. Names may repeat, and the id defines identity. The list also shows the command; profiles with identical names must be distinguishable without guessing the id. For migrated profiles, the name of the source project can be shown as helper information.
-9. Deleting a profile that a project uses is rejected with information about where it is selected. You first clear it in those projects. Deleting an unused profile removes only the definition. It does not stop existing processes.
+9. Deleting a profile that a project uses is rejected with information about where it is selected. You first clear it in those projects. Deleting a profile, or removing its headless mode, is also rejected while an AI profile selection references it ([AI profiles](../ai-profiles/spec.md) rule 18). Deleting an unused profile removes only the definition. It does not stop existing processes.
 
 ### Project opt-in
 
@@ -58,7 +59,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 4. The default profile is optional, as in the previous contract. Without it, Start/Resume requires an explicit choice. Setting a default profile that is not selected in the project is a validation error.
 5. Clearing the default profile clears the default choice in the same form and save. It does not pick another profile as a replacement.
 6. Adding or copying a global profile never changes the set of any project. The new profile shows as not selected in the configuration.
-7. `Manage agents` opens App Settings on Agents without losing the project context. On return, the list refreshes the definitions. The refresh does not overwrite unsaved choices and does not select new profiles.
+7. `Manage agents` opens App Settings on `AI profiles` without losing the project context. On return, the list refreshes the definitions. The refresh does not overwrite unsaved choices and does not select new profiles.
 8. An empty library points to adding a profile globally. A library with an empty project selection points to selecting profiles for the project. These states are not read errors.
 
 ### Launching
@@ -134,7 +135,7 @@ A local single-user app, with no new roles. The renderer uses only the typed `wi
 
 ## Errors
 
-A typed `AppError` for validation, a missing project/profile, a cleared profile and persistence errors. The UI shows an English message in the existing error surface and keeps the form and the previous save. A refused deletion names the projects where the profile is selected. A migration error is not an empty library. A start error does not replace the agent with another profile or a plain shell.
+A typed `AppError` for validation, a missing project/profile, a cleared profile and persistence errors. The UI shows an English message in the existing error surface and keeps the form and the previous save. A refused deletion names the projects where the profile is selected, or each AI profile selection that references it. A migration error is not an empty library. A start error does not replace the agent with another profile or a plain shell.
 
 ## Acceptance criteria
 

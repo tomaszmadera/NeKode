@@ -5,6 +5,7 @@ import {
   type ActionsChangedEvent,
   APP_STATE_KEY,
   IPC_CHANNEL,
+  PROJECT_PLUGINS_KEY_PREFIX,
   projectColorKey,
   projectHandoffDirKey,
   projectShellKey,
@@ -176,6 +177,12 @@ export function registerAppIpcHandlers(
     const result = services.projects.remove(projectId)
     // An in-flight Start must not spawn into the project that was just removed.
     services.kanban.dropLaunchProject(projectId)
+    // Deleting a project deletes its AI overrides (spec ai-profiles rule 18).
+    // First, so a failing later cleanup cannot leave an override that blocks
+    // a profile change in a project that no longer exists.
+    services.ai.cleanupProject(projectId)
+    // Its plugin overrides (with any `aiProfile` value) go too (rule 18).
+    services.state.delete(`${PROJECT_PLUGINS_KEY_PREFIX}${projectId}`)
     // The removed project's per-project settings have no owner anymore (spec
     // handoff-resume-flow Behaviour 8, project-shell-selection Behaviour 9).
     // The FK cascade cannot reach app_state.
@@ -261,9 +268,9 @@ export function registerAppIpcHandlers(
     ) {
       continue
     }
-    handle(channel, (payload) => {
+    handle(channel, (payload, event) => {
       const args = entry.parse(payload)
-      return entry.invoke(args)
+      return entry.invoke(args, { senderId: senderIdOf(event, channel) })
     })
   }
 
@@ -278,6 +285,15 @@ export function registerAppIpcHandlers(
   services.terminals.onExit((chatId, exitCode) => {
     broadcast(IPC_CHANNEL.terminalsExit, chatId, exitCode)
   })
+}
+
+/** The sending webContents id; a sender without one is refused, never defaulted. */
+function senderIdOf(event: IpcMainInvokeEvent, channel: string): number {
+  const id = (event.sender as unknown as { id?: unknown }).id
+  if (typeof id !== 'number') {
+    throw new AppError('validation', 'Rejected untrusted IPC sender.', channel)
+  }
+  return id
 }
 
 export type { AppErrorPayload }

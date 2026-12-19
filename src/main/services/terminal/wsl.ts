@@ -275,6 +275,22 @@ export async function prepareWslAgentAsync(
   return { file: prepared.file, args: prepared.args }
 }
 
+/**
+ * The distribution and Linux directory of a Local project whose effective
+ * shell is `wsl:<distro>`, or null when agents run on the host. A WSL UNC
+ * project keeps its persisted distribution and also returns null here; its
+ * path names the location (project-environments spec Behaviour 9).
+ */
+export async function selectedWslShellLocation(
+  path: string,
+  shellChoice: string | null,
+): Promise<WslLocation | null> {
+  if (projectWslLocation(path) !== null || !shellChoice?.startsWith('wsl:')) return null
+  const distribution = shellChoice.slice('wsl:'.length)
+  if (!distribution) return null
+  return selectedShellLocationAsync(path, distribution)
+}
+
 async function selectedShellLocationAsync(
   path: string,
   distribution: string,

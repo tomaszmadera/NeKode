@@ -18,11 +18,21 @@ const alpha: AgentProfile = {
   args: ['', 'C:\\path\\', '"q"', '{prompt}'],
 }
 
-function harness(profiles: AgentProfile[] = []) {
+function harness(
+  profiles: AgentProfile[] = [],
+  setup: (app: ReturnType<typeof createAppApiStub>) => void = () => undefined,
+) {
   const app = createAppApiStub()
+  setup(app)
   vi.mocked(app.agentProfiles.libraryGet).mockResolvedValue({ version: 1, profiles })
   vi.mocked(app.agentProfiles.templatesGet).mockResolvedValue([
-    { id: 'claude', name: 'Claude Code', command: 'claude "{prompt}"' },
+    {
+      id: 'claude',
+      name: 'Claude Code',
+      command: 'claude "{prompt}"',
+      headlessArgs: ['-p', '--tools', '', '--', '{prompt}'],
+    },
+    { id: 'codex', name: 'Codex CLI', command: 'codex "{prompt}"' },
     {
       id: 'opencode',
       name: 'OpenCode',
@@ -38,6 +48,7 @@ function harness(profiles: AgentProfile[] = []) {
         name: input.name,
         ...parseAgentCommand(input.command),
         ...(input.interactiveArgs === undefined ? {} : { interactiveArgs: input.interactiveArgs }),
+        ...(input.headlessArgs === undefined ? {} : { headlessArgs: input.headlessArgs }),
       },
     ],
   }))
@@ -52,7 +63,7 @@ describe('global agent library editor', () => {
     expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
     fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
     fireEvent.change(screen.getByLabelText('New Chat arguments'), { target: { value: '  ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: alpha.id,
@@ -67,7 +78,7 @@ describe('global agent library editor', () => {
     ).toBe('true')
     expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe('')
     fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenLastCalledWith({
         id: alpha.id,
@@ -91,7 +102,7 @@ describe('global agent library editor', () => {
       fireEvent.click(await screen.findByRole('button', { name: `${action} Alpha` }))
       const text = (screen.getByLabelText('New Chat arguments') as HTMLInputElement).value
       expect(parseAgentArguments(text)).toEqual(interactiveArgs)
-      fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
       await waitFor(() =>
         expect(app.agentProfiles.put).toHaveBeenCalledWith({
           id: action === 'Clone' ? null : alpha.id,
@@ -110,7 +121,7 @@ describe('global agent library editor', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
       fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
       fireEvent.change(screen.getByLabelText('New Chat arguments'), { target: { value } })
-      fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
       expect(screen.getByRole('alert').textContent).toBeTruthy()
       expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe(value)
       expect(app.agentProfiles.put).not.toHaveBeenCalled()
@@ -119,7 +130,7 @@ describe('global agent library editor', () => {
 
   it('adds a custom command without project context or argument rows', async () => {
     const app = harness()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     expect(screen.getByRole('option', { name: 'Custom' })).toBeTruthy()
     expect(screen.queryByLabelText('Executable')).toBeNull()
     expect(screen.queryByLabelText('Argument 1')).toBeNull()
@@ -127,7 +138,7 @@ describe('global agent library editor', () => {
     fireEvent.change(screen.getByLabelText('Command'), {
       target: { value: 'agent --model "my model" "{prompt}"' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: null,
@@ -140,33 +151,229 @@ describe('global agent library editor', () => {
     expect(app.chats.createWithAgent).not.toHaveBeenCalled()
   })
 
+  it('saves headless arguments reversibly and removes them when the switch is turned off', async () => {
+    const app = harness([alpha])
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    expect(screen.queryByLabelText('Headless arguments')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    const headlessArgs = ['exec', '--model', 'my model', '', 'C:\\path\\', '{prompt}']
+    fireEvent.change(screen.getByLabelText('Headless arguments'), {
+      target: { value: 'exec --model "my model" "" "C:\\path\\" "{prompt}"' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
+    await waitFor(() =>
+      expect(app.agentProfiles.put).toHaveBeenCalledWith({
+        id: alpha.id,
+        name: alpha.name,
+        command: serializeAgentCommand(alpha),
+        headlessArgs,
+      }),
+    )
+    expect(app.agentProfiles.testHeadless).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    expect(
+      parseAgentArguments((screen.getByLabelText('Headless arguments') as HTMLInputElement).value),
+    ).toEqual(headlessArgs)
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
+    await waitFor(() =>
+      expect(app.agentProfiles.put).toHaveBeenLastCalledWith({
+        id: alpha.id,
+        name: alpha.name,
+        command: serializeAgentCommand(alpha),
+      }),
+    )
+  })
+
+  it.each(['', 'run', 'run {prompt} {prompt}', 'run pre{prompt}', '"unclosed'])(
+    'keeps the form and refuses invalid headless text %j',
+    async (value) => {
+      const app = harness([alpha])
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+      fireEvent.click(screen.getByLabelText('Headless mode'))
+      fireEvent.change(screen.getByLabelText('Headless arguments'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
+      expect(screen.getByRole('alert').textContent).toBeTruthy()
+      expect(app.agentProfiles.put).not.toHaveBeenCalled()
+    },
+  )
+
+  it('fills verified headless arguments from a template and marks other templates as manual', async () => {
+    const app = harness()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
+    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'codex' } })
+    expect(screen.getByTestId(TEST_ID.settingsAgentHeadlessManual).textContent).toContain(
+      'Codex CLI',
+    )
+    expect(screen.queryByLabelText('Headless arguments')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'claude' } })
+    expect(screen.queryByTestId(TEST_ID.settingsAgentHeadlessManual)).toBeNull()
+    expect(
+      parseAgentArguments((screen.getByLabelText('Headless arguments') as HTMLInputElement).value),
+    ).toEqual(['-p', '--tools', '', '--', '{prompt}'])
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
+    await waitFor(() =>
+      expect(app.agentProfiles.put).toHaveBeenCalledWith({
+        id: null,
+        name: 'Claude Code',
+        command: 'claude "{prompt}"',
+        headlessArgs: ['-p', '--tools', '', '--', '{prompt}'],
+      }),
+    )
+  })
+
+  it('offers Test headless only for a saved profile with headless mode and shows its text', async () => {
+    const app = harness([
+      alpha,
+      { ...alpha, id: 'h', name: 'Headless', headlessArgs: ['{prompt}'] },
+    ])
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    expect(screen.queryByRole('button', { name: 'Test headless' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clone Headless' }))
+    expect(screen.queryByRole('button', { name: 'Test headless' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Headless' }))
+    expect(app.agentProfiles.testHeadless).not.toHaveBeenCalled()
+    vi.mocked(app.agentProfiles.testHeadless).mockResolvedValue({ text: 'OK from the CLI\n' })
+    fireEvent.click(screen.getByRole('button', { name: 'Test headless' }))
+    expect(app.agentProfiles.testHeadless).toHaveBeenCalledWith('h', expect.any(String))
+    expect((await screen.findByTestId(TEST_ID.settingsAgentHeadlessResult)).textContent).toContain(
+      'OK from the CLI',
+    )
+  })
+
+  it('cancels a running headless test through main and drops its late result', async () => {
+    const app = harness([{ ...alpha, headlessArgs: ['{prompt}'] }])
+    let finish: (value: { text: string }) => void = () => undefined
+    vi.mocked(app.agentProfiles.testHeadless).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Test headless' }))
+    const requestId = vi.mocked(app.agentProfiles.testHeadless).mock.calls[0][1]
+    // Saving waits for the test; leaving the form does not.
+    expect(screen.getByRole('button', { name: 'Save AI profile' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Back to AI profiles' })).toHaveProperty(
+      'disabled',
+      false,
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsAgentHeadlessCancel))
+    expect(app.ai.cancel).toHaveBeenCalledWith(requestId)
+    expect(screen.getByRole('button', { name: 'Test headless' })).toHaveProperty('disabled', false)
+    finish({ text: 'late answer' })
+    await waitFor(() =>
+      expect(screen.queryByTestId(TEST_ID.settingsAgentHeadlessResult)).toBeNull(),
+    )
+    // Back during a second run also cancels it.
+    fireEvent.click(screen.getByRole('button', { name: 'Test headless' }))
+    const second = vi.mocked(app.agentProfiles.testHeadless).mock.calls[1][1]
+    fireEvent.click(screen.getByRole('button', { name: 'Back to AI profiles' }))
+    expect(app.ai.cancel).toHaveBeenCalledWith(second)
+  })
+
+  it('saves the Default AI profile with only headless profiles offered', async () => {
+    const headless = { ...alpha, id: 'h', name: 'Headless', headlessArgs: ['{prompt}'] }
+    const app = harness([alpha, headless], (stub) =>
+      vi.mocked(stub.ai.selectionGet).mockResolvedValue({
+        version: 1,
+        defaultProfileId: null,
+        consumers: { 'some.feature': 'h' },
+      }),
+    )
+    const select = (await screen.findByTestId(TEST_ID.settingsAiAppDefault)) as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    expect([...select.options].map((option) => option.textContent)).toEqual(['None', 'Headless'])
+    fireEvent.change(select, { target: { value: 'h' } })
+    await waitFor(() =>
+      expect(app.ai.selectionSet).toHaveBeenCalledWith({
+        defaultProfileId: 'h',
+        consumers: { 'some.feature': 'h' },
+      }),
+    )
+  })
+
+  it('keeps a consumer selection saved elsewhere when the Default AI profile is saved', async () => {
+    const headless = { ...alpha, id: 'h', name: 'Headless', headlessArgs: ['{prompt}'] }
+    const app = harness([alpha, headless], (stub) =>
+      vi
+        .mocked(stub.ai.selectionGet)
+        .mockResolvedValueOnce({ version: 1, defaultProfileId: null, consumers: {} })
+        .mockResolvedValue({ version: 1, defaultProfileId: null, consumers: { late: 'h' } }),
+    )
+    const select = (await screen.findByTestId(TEST_ID.settingsAiAppDefault)) as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    fireEvent.change(select, { target: { value: 'h' } })
+    await waitFor(() =>
+      expect(app.ai.selectionSet).toHaveBeenCalledWith({
+        defaultProfileId: 'h',
+        consumers: { late: 'h' },
+      }),
+    )
+  })
+
+  it('shows the refusal naming each place when a referenced profile is deleted', async () => {
+    const app = harness([{ ...alpha, headlessArgs: ['{prompt}'] }])
+    vi.mocked(app.agentProfiles.delete).mockRejectedValue({
+      nekodeAppError: true,
+      code: 'conflict',
+      message:
+        'Cannot delete "Alpha" while it is selected in: App Settings: Default AI profile; Project "Web": Default AI profile. Change these selections first.',
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Project "Web"')
+    expect(screen.getByRole('button', { name: 'Edit Alpha' })).toBeTruthy()
+  })
+
+  it('shows the typed error and the stderr tail of a failed headless test', async () => {
+    const app = harness([{ ...alpha, headlessArgs: ['{prompt}'] }])
+    vi.mocked(app.agentProfiles.testHeadless).mockRejectedValue({
+      nekodeAppError: true,
+      code: 'unknown',
+      message: 'The AI profile command exited with code 2.',
+      detail: 'AI_HEADLESS_EXIT',
+      data: { exitCode: '2', stderrTail: 'not logged in' },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Test headless' }))
+    const result = await screen.findByTestId(TEST_ID.settingsAgentHeadlessResult)
+    expect(result.textContent).toContain('exited with code 2')
+    expect(result.textContent).toContain('not logged in')
+  })
+
   it('fills a complete template and leaves it editable before saving', async () => {
     const app = harness()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'claude' } })
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Claude Code')
     expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe('claude "{prompt}"')
     expect(app.agentProfiles.put).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Claude work' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: null,
         name: 'Claude work',
         command: 'claude "{prompt}"',
+        headlessArgs: ['-p', '--tools', '', '--', '{prompt}'],
       }),
     )
   })
 
   it('fills the interactive override a template proposes and saves it', async () => {
     const app = harness()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'opencode' } })
     expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe('')
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'claude' } })
     expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'opencode' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: null,
@@ -184,7 +391,7 @@ describe('global agent library editor', () => {
       serializeAgentCommand(alpha),
     )
     expect(app.agentProfiles.put).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: null,
@@ -196,7 +403,7 @@ describe('global agent library editor', () => {
     cleanup()
     const editApp = harness([alpha])
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(editApp.agentProfiles.put).toHaveBeenCalledWith({
         id: 'a',
@@ -213,7 +420,7 @@ describe('global agent library editor', () => {
     const app = harness([alpha])
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'agent | echo' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     expect(screen.getByRole('alert').textContent).toContain('shell scripts are not supported')
     expect(app.agentProfiles.put).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'agent "{prompt}"' } })
@@ -223,7 +430,7 @@ describe('global agent library editor', () => {
       message: 'Cannot save.',
       channel: 'agentProfiles:put',
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     expect(await screen.findByText('Cannot save.')).toBeTruthy()
     expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe('agent "{prompt}"')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -246,7 +453,7 @@ describe('global agent library editor', () => {
     // Clicking delete opens confirm dialog
     fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha' }))
     const dialog = screen.getByTestId(TEST_ID.confirmDialog)
-    expect(dialog.textContent).toContain('Delete agent profile "Alpha"?')
+    expect(dialog.textContent).toContain('Delete AI profile "Alpha"?')
     expect(app.agentProfiles.delete).not.toHaveBeenCalled()
 
     // Canceling closes dialog without calling delete
@@ -268,7 +475,7 @@ describe('global agent library editor', () => {
     expect(command).not.toMatch(/[\r\n]/)
     expect(parseAgentCommand(command)).toEqual({ executable: legacy.executable, args: legacy.args })
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() => expect(app.agentProfiles.put).toHaveBeenCalled())
     expect(parseAgentCommand(vi.mocked(app.agentProfiles.put).mock.calls[0][0].command)).toEqual({
       executable: legacy.executable,
@@ -281,7 +488,7 @@ describe('global agent library editor', () => {
 // Behaviour 14): advice only, the save path and the stored command never change.
 describe('host program warning', () => {
   async function openNewAgent(): Promise<HTMLInputElement> {
-    fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     return screen.getByLabelText('Command') as HTMLInputElement
   }
 
@@ -335,7 +542,7 @@ describe('host program warning', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Remote' } })
     fireEvent.change(input, { target: { value: 'ssh host "{prompt}"' } })
     expect(screen.getByTestId(TEST_ID.settingsAgentCommandWarning)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
         id: null,
@@ -351,7 +558,7 @@ describe('host program warning', () => {
     const input = await openNewAgent()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Broken' } })
     fireEvent.change(input, { target: { value: '"unclosed {prompt}' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     expect((await screen.findByRole('alert')).textContent).toBeTruthy()
     expect(screen.queryByTestId(TEST_ID.settingsAgentCommandWarning)).toBeNull()
     expect(app.agentProfiles.put).not.toHaveBeenCalled()

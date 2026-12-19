@@ -242,6 +242,20 @@ export function createAppApiStub(): AppApi {
       delete: vi.fn().mockResolvedValue({ version: 1, profiles: [] }),
       selectionGet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
       selectionSet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
+      testHeadless: vi.fn().mockResolvedValue({ text: 'OK' }),
+    },
+    ai: {
+      selectionGet: vi
+        .fn()
+        .mockResolvedValue({ version: 1, defaultProfileId: null, consumers: {} }),
+      selectionSet: vi.fn(async (input) => ({ version: 1, ...input })),
+      projectSelectionGet: vi
+        .fn()
+        .mockResolvedValue({ version: 1, defaultProfileId: null, consumers: {} }),
+      projectSelectionSet: vi.fn(async (_projectId, input) => ({ version: 1, ...input })),
+      consumersList: vi.fn().mockResolvedValue([]),
+      run: vi.fn().mockResolvedValue({ text: '' }),
+      cancel: vi.fn().mockResolvedValue(undefined),
     },
     dialogs: {
       pickDirectory: vi.fn().mockResolvedValue(null),

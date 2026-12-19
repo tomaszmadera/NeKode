@@ -83,6 +83,22 @@ function fakeAgentProfiles(): AppServices['agentProfiles'] {
     delete: vi.fn(() => ({ version: 1 as const, profiles: [] })),
     selectionGet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
     selectionSet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
+    testHeadless: vi.fn(async () => ({ text: 'OK' })),
+    shutdownHeadless: vi.fn(),
+    cleanupProject: vi.fn(),
+  }
+}
+
+function fakeAi(): AppServices['ai'] {
+  const empty = () => ({ version: 1 as const, defaultProfileId: null, consumers: {} })
+  return {
+    selectionGet: vi.fn(empty),
+    selectionSet: vi.fn(empty),
+    projectSelectionGet: vi.fn(empty),
+    projectSelectionSet: vi.fn(empty),
+    consumersList: vi.fn(() => []),
+    run: vi.fn(async () => ({ text: 'answer' })),
+    cancel: vi.fn(),
     cleanupProject: vi.fn(),
   }
 }
@@ -378,6 +394,7 @@ function createHarness(
       cleanupProject: vi.fn(),
     },
     agentProfiles: fakeAgentProfiles(),
+    ai: fakeAi(),
     dialogs: {
       pickDirectory: vi.fn(() => Promise.resolve(null)),
     },
@@ -941,6 +958,16 @@ describe('registered ipc handlers', () => {
     expect(harness.services.state.delete).toHaveBeenCalledWith('project.handoffDir:p1')
   })
 
+  it('projects:remove deletes the AI overrides before a later cleanup can fail', () => {
+    const harness = createHarness()
+    vi.mocked(harness.services.kanban.cleanupProject).mockImplementation(() => {
+      throw new AppError('sqlite', 'boom', 'projects:remove')
+    })
+    expect(() => harness.invoke(IPC_CHANNEL.projectsRemove, ['p1'])).toThrow(/boom/)
+    expect(harness.services.ai.cleanupProject).toHaveBeenCalledWith('p1')
+    expect(harness.services.state.delete).toHaveBeenCalledWith('project.plugins:p1')
+  })
+
   it('projects:remove keeps the setting when the removal fails', () => {
     const harness = createHarness()
     vi.mocked(harness.services.projects.remove).mockImplementation(() => {
@@ -1468,6 +1495,28 @@ describe('taskProgress:* channels (task progress adapters)', () => {
   })
 })
 
+describe('ai:* channels (spec ai-profiles rule 23)', () => {
+  it.each([
+    [IPC_CHANNEL.aiSelectionGet, 'selectionGet', []],
+    [IPC_CHANNEL.aiSelectionSet, 'selectionSet', [{ defaultProfileId: 'h', consumers: {} }]],
+    [IPC_CHANNEL.aiProjectSelectionGet, 'projectSelectionGet', ['p1']],
+    [
+      IPC_CHANNEL.aiProjectSelectionSet,
+      'projectSelectionSet',
+      ['p1', { defaultProfileId: null, consumers: { c: 'h' } }],
+    ],
+    [IPC_CHANNEL.aiConsumersList, 'consumersList', [null]],
+    [IPC_CHANNEL.aiRun, 'run', ['c', null, 'prompt', 'r1']],
+    [IPC_CHANNEL.aiCancel, 'cancel', ['r1']],
+  ] as const)('routes and sender-guards %s', (channel, method, args) => {
+    const { services, invoke } = createHarness()
+    expect(() => invoke(channel, [...args], 'https://untrusted.example')).toThrow(/untrusted/)
+    expect(services.ai[method]).not.toHaveBeenCalled()
+    invoke(channel, [...args])
+    expect(services.ai[method]).toHaveBeenCalled()
+  })
+})
+
 describe('agentProfiles:* channels', () => {
   it.each([
     [IPC_CHANNEL.agentProfilesLibraryGet, 'libraryGet', []],
@@ -1507,14 +1556,31 @@ describe('agentProfiles:* channels', () => {
     expect(services.agentProfiles.delete).toHaveBeenCalledWith('id-1')
   })
 
-  it('projects:remove deletes that project’s agent profiles after the project row is removed', () => {
+  it('projects:remove deletes that project’s agent profiles and AI overrides after the project row is removed', () => {
     const { services, invoke } = createHarness()
     invoke(IPC_CHANNEL.projectsRemove, ['p1'])
     expect(services.projects.remove).toHaveBeenCalledWith('p1')
     expect(services.agentProfiles.cleanupProject).toHaveBeenCalledWith('p1')
+    expect(services.ai.cleanupProject).toHaveBeenCalledWith('p1')
     expect(vi.mocked(services.projects.remove).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(services.agentProfiles.cleanupProject).mock.invocationCallOrder[0],
+      vi.mocked(services.ai.cleanupProject).mock.invocationCallOrder[0],
     )
+  })
+
+  it('scopes headless requests to the sending window: test, run and cancel carry its id', () => {
+    const { services, invoke } = createHarness()
+    invoke(IPC_CHANNEL.agentProfilesTestHeadless, ['a', 'req-1'], undefined, true, 7)
+    expect(services.agentProfiles.testHeadless).toHaveBeenCalledWith('a', {
+      senderId: 7,
+      requestId: 'req-1',
+    })
+    invoke(IPC_CHANNEL.aiRun, ['consumer', 'p1', 'prompt', 'req-2'], undefined, true, 7)
+    expect(services.ai.run).toHaveBeenCalledWith('consumer', 'p1', 'prompt', {
+      senderId: 7,
+      requestId: 'req-2',
+    })
+    invoke(IPC_CHANNEL.aiCancel, ['req-2'], undefined, true, 9)
+    expect(services.ai.cancel).toHaveBeenCalledWith({ senderId: 9, requestId: 'req-2' })
   })
 
   it('projects:remove preserves project rows and running sessions when profile migration fails', () => {

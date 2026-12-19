@@ -302,6 +302,16 @@ export const TEST_ID = {
   settingsAgentsTab: 'settings-agents-tab',
   /** Project Settings `Plugins` tab (plugin-system spec rule 23). */
   settingsPluginsTab: 'settings-plugins-tab',
+  /** Project Settings `AI` tab and its controls (spec ai-profiles rules 14-15). */
+  settingsAiTab: 'settings-ai-tab',
+  settingsAiPanel: 'settings-ai-panel',
+  settingsAiProjectDefault: 'settings-ai-project-default',
+  settingsAiNoConsumers: 'settings-ai-no-consumers',
+  settingsAiEffective: 'settings-ai-effective',
+  /** App Settings > AI profiles: `Default AI profile` (spec ai-profiles rule 13). */
+  settingsAiAppDefault: 'settings-ai-app-default',
+  /** A consumer's `AI profile` select on its feature settings page (rule 13). */
+  settingsAiConsumerSelect: 'settings-ai-consumer-select',
   settingsAgentsPanel: 'settings-agents-panel',
   settingsAgentsEmpty: 'settings-agents-empty',
   settingsAgentsError: 'settings-agents-error',
@@ -450,6 +460,9 @@ export const TEST_ID = {
   settingsShellEnvironment: 'settings-shell-environment',
   /** Global Agents form: host-program warning below Command (spec project-environment-clarity 14). */
   settingsAgentCommandWarning: 'settings-agent-command-warning',
+  settingsAgentHeadlessManual: 'settings-agent-headless-manual',
+  settingsAgentHeadlessResult: 'settings-agent-headless-result',
+  settingsAgentHeadlessCancel: 'settings-agent-headless-cancel',
   terminalContextMenu: 'terminal-context-menu',
   terminalContextCopy: 'terminal-context-copy',
   terminalContextPaste: 'terminal-context-paste',
