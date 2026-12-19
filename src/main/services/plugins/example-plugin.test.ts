@@ -15,13 +15,14 @@ import { fakeSafeStorage, MemoryState } from './plugin-test-support'
 const exampleDir = resolve(import.meta.dirname, '../../../../plugins/example')
 
 let root: string
+let cli: string
 let service: PluginService
 let notifications: NotificationService
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'nekode-example-plugin-'))
   notifications = new NotificationService()
-  const cli = join(root, 'fixture-cli.cjs')
+  cli = join(root, 'fixture-cli.cjs')
   writeFileSync(cli, "process.stdout.write('Fixture answer to: ' + process.argv[2] + '\\n')")
   const headless = new AiHeadlessService({
     profiles: {
@@ -66,10 +67,46 @@ beforeEach(() => {
 
 afterEach(async () => {
   await service.shutdown()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
 })
 
 describe('example plugin', () => {
+  it('offers an actionable Cancel in the AI section while the answer is busy', async () => {
+    writeFileSync(cli, 'setTimeout(() => {}, 60_000)')
+    const preview = await service.install()
+    if (preview.status !== 'confirm') throw new Error('no install preview')
+    await service.confirmInstall(preview.token)
+    await service.setEnabled('example', true)
+    const aiSection = () =>
+      service
+        .list()
+        .find((plugin) => plugin.id === 'example')
+        ?.view?.sections.find((section) => section.id === 'ai')
+    await vi.waitFor(() =>
+      expect(aiSection()?.items[0].actions).toMatchObject([{ id: 'ask', label: 'Ask AI' }]),
+    )
+
+    await service.invokeAction('example', 'ask', 'answer')
+    await vi.waitFor(() =>
+      expect(aiSection()).toMatchObject({
+        actions: [{ id: 'cancelAsk', label: 'Cancel' }],
+        items: [{ id: 'answer', busy: true }],
+      }),
+    )
+    await service.invokeAction('example', 'cancelAsk', 'ai')
+
+    await vi.waitFor(
+      () =>
+        expect(aiSection()?.items[0]).toMatchObject({
+          title: expect.stringContaining('AI_HEADLESS_CANCELLED'),
+          busy: false,
+          actions: [{ id: 'ask', label: 'Ask AI' }],
+        }),
+      { timeout: 10_000 },
+    )
+    expect(aiSection()?.actions ?? []).toHaveLength(0)
+  }, 20_000)
+
   it('installs disabled, runs every slot with host/exec, actions, a notification and project overrides', async () => {
     const preview = await service.install()
     if (preview.status !== 'confirm') throw new Error('no install preview')

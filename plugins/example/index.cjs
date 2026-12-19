@@ -44,6 +44,7 @@ function request(method, params, onId) {
 function view() {
   const compact = config.compact === true
   const subtitle = (text) => (compact ? {} : { subtitle: text })
+  const asking = ai.requestId !== null
   return {
     summary: {
       text: `Example ${count}`,
@@ -94,16 +95,14 @@ function view() {
       {
         id: 'ai',
         title: 'AI',
+        actions: asking ? [{ id: 'cancelAsk', label: 'Cancel', icon: 'stop' }] : [],
         items: [
           {
             id: 'answer',
             title: ai.text.slice(0, 120),
             ...subtitle(AI_QUESTION),
-            busy: ai.requestId !== null,
-            actions:
-              ai.requestId === null
-                ? [{ id: 'ask', label: 'Ask AI', icon: 'play' }]
-                : [{ id: 'cancelAsk', label: 'Cancel', icon: 'stop' }],
+            busy: asking,
+            actions: asking ? [] : [{ id: 'ask', label: 'Ask AI', icon: 'play' }],
           },
         ],
       },
