@@ -40,8 +40,9 @@ export function useProjectLifecycle(
     bottomTabIdsOf,
     dropProjectBottomTabs,
   } = owners
-  const { setProjects, setExpandedProjectIds, setSelectedProjectId } = useProjectStore(
+  const { projects, setProjects, setExpandedProjectIds, setSelectedProjectId } = useProjectStore(
     useShallow((state) => ({
+      projects: state.projects,
       setProjects: state.setProjects,
       setExpandedProjectIds: state.setExpandedProjectIds,
       setSelectedProjectId: state.setSelectedProjectId,
@@ -97,6 +98,23 @@ export function useProjectLifecycle(
       })
     },
     [app, setNotice],
+  )
+
+  // Copy project path (context menu, NEKODE-252): the registered path as
+  // stored, so local, WSL and `ssh://` projects copy the location the app
+  // uses. A clipboard failure surfaces as a notice.
+  const handleCopyProjectPath = useCallback(
+    (projectId: string): void => {
+      const project = projects.find((item) => item.id === projectId)
+      if (project === undefined) {
+        setNotice('Failed to copy the project path.')
+        return
+      }
+      void navigator.clipboard.writeText(project.path).catch(() => {
+        setNotice('Failed to copy the project path.')
+      })
+    },
+    [projects, setNotice],
   )
 
   const handleRemoveProject = useCallback(
@@ -235,6 +253,7 @@ export function useProjectLifecycle(
     handleProjectAdded,
     handleAddProject,
     handleOpenInFileExplorer,
+    handleCopyProjectPath,
     handleRemoveProject,
   }
 }

@@ -3768,6 +3768,7 @@ describe('project and chat data flow', () => {
       .map((el) => el.textContent?.trim())
     expect(items).toEqual([
       'Open in file explorer',
+      'Copy project path',
       'Open project tasks',
       'Project Settings',
       'Add to favorites',
@@ -3779,6 +3780,24 @@ describe('project and chat data flow', () => {
     await waitFor(() => expect(app.files.openRoot).toHaveBeenCalledWith('p1'))
     // The menu closes after the action runs.
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull())
+  })
+
+  it('project context menu copies the project path to the clipboard (NEKODE-252)', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    render(<App app={app} />)
+
+    fireEvent.contextMenu(await screen.findByTestId(testIdFor.projectRow('p1')))
+    await screen.findByTestId(TEST_ID.projectContextMenu)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy project path' }))
+    expect(writeText).toHaveBeenCalledWith(projectA.path)
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull())
+
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow('p1')))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy project path' }))
+    expect(await screen.findByText('Failed to copy the project path.')).toBeTruthy()
   })
 
   // New Chat agent profile menu (spec new-chat-agent-menu). The menu is opened

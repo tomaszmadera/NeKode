@@ -541,6 +541,7 @@ function AppContent({
                 fileTreeEnabled={layout.mode === 'two'}
                 onOpenProjectKanban={selection.handleOpenProjectKanban}
                 onOpenInFileExplorer={lifecycle.handleOpenInFileExplorer}
+                onCopyProjectPath={lifecycle.handleCopyProjectPath}
                 onOpenProjectSettings={(projectId) =>
                   projectSettings.openProjectSettings(projectId, 'shell')
                 }

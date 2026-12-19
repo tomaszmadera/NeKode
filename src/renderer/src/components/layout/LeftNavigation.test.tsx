@@ -144,6 +144,7 @@ function defaultProps() {
     loadAgentProfiles: vi.fn().mockResolvedValue({ version: 1, profiles: [] }),
     onConfigureAgents: vi.fn(),
     onOpenInFileExplorer: vi.fn(),
+    onCopyProjectPath: vi.fn(),
     onRequestCloseChat: vi.fn(),
     notice: null,
   }
@@ -486,6 +487,17 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(within(menu).getAllByRole('separator')).toHaveLength(1)
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open project tasks' }))
     expect(props.onSelectProject).toHaveBeenCalledWith('p2')
+  })
+
+  it('copies the project path from the project context menu', () => {
+    const props = defaultProps()
+    render(navigation({ ...props }))
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectSelect('p2')))
+    const menu = screen.getByTestId(TEST_ID.projectContextMenu)
+    expect(within(menu).getAllByRole('menuitem')[1].textContent).toBe('Copy project path')
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy project path' }))
+    expect(props.onCopyProjectPath).toHaveBeenCalledWith('p2')
+    expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull()
   })
 
   it('applies bold font to expanded or active projects and regular to collapsed projects', () => {

@@ -58,6 +58,8 @@ export interface LeftNavigationProps {
   loadAgentProfiles: (projectId: string) => Promise<AgentProfilesDocument>
   onConfigureAgents: (projectId: string) => void
   onOpenInFileExplorer: (projectId: string) => void
+  /** Copies the registered project path to the clipboard (NEKODE-252). */
+  onCopyProjectPath: (projectId: string) => void
   onRequestCloseChat?: (chatId: string) => void
   /**
    * Stores a manual session name; null clears it (spec session-titles).
@@ -146,6 +148,7 @@ export function LeftNavigation({
   loadAgentProfiles,
   onConfigureAgents,
   onOpenInFileExplorer,
+  onCopyProjectPath,
   onRequestCloseChat,
   onRenameChat,
   onOpenAppSettings,
@@ -1125,6 +1128,10 @@ export function LeftNavigation({
             setContextMenu(null)
             onOpenInFileExplorer(projectId)
           }}
+          onCopyProjectPath={(projectId) => {
+            setContextMenu(null)
+            onCopyProjectPath(projectId)
+          }}
           onOpenProjectSettings={(projectId) => {
             setContextMenu(null)
             onOpenProjectSettings(projectId)
@@ -1240,6 +1247,7 @@ function ContextMenuOverlay({
   onToggleFavorite,
   onRemoveProject,
   onOpenInFileExplorer,
+  onCopyProjectPath,
   onOpenProjectSettings,
   onOpenProject,
 }: {
@@ -1250,11 +1258,12 @@ function ContextMenuOverlay({
   onToggleFavorite?: (projectId: string) => void
   onRemoveProject: (projectId: string) => void
   onOpenInFileExplorer: (projectId: string) => void
+  onCopyProjectPath: (projectId: string) => void
   onOpenProjectSettings: (projectId: string) => void
   onOpenProject: (projectId: string) => void
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null)
-  const position = clampMenuPosition(state.x, state.y, { menuWidth: 180, menuHeight: 160 })
+  const position = clampMenuPosition(state.x, state.y, { menuWidth: 180, menuHeight: 190 })
 
   useLayoutEffect(() => {
     const menu = menuRef.current
@@ -1303,6 +1312,14 @@ function ContextMenuOverlay({
           onClick={() => onOpenInFileExplorer(state.projectId)}
         >
           Open in file explorer
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+          onClick={() => onCopyProjectPath(state.projectId)}
+        >
+          Copy project path
         </button>
         <button
           type="button"
