@@ -76,7 +76,8 @@ export function useNotifications(api: NotificationsApi): UseNotificationsReturn 
         apply(listed)
       },
       (reason: unknown) => {
-        if (!alive) return
+        // A push already applied the full history, so the failed read is stale.
+        if (!alive || pushed) return
         setLoadError(formatErrorMessage(reason, 'Cannot load notifications.'))
       },
     )

@@ -339,6 +339,27 @@ describe('notification center', () => {
     expect(within(dialog).getByText('arrived')).toBeTruthy()
   })
 
+  it('ignores a failed history read that answers after a push replaced the history', async () => {
+    const fake = fakeApi()
+    let fail: (reason: unknown) => void = () => undefined
+    vi.mocked(fake.api.list).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+    )
+    // Opening the center must not push a fresh history that would hide the error.
+    vi.mocked(fake.api.markAllRead).mockResolvedValueOnce(undefined)
+    render(<Harness api={fake.api} />)
+    fake.add(note('info', 'pushed first'))
+    await act(async () =>
+      fail({ nekodeAppError: true, code: 'unknown', message: 'History unavailable.' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Notifications' })
+    expect(within(dialog).queryByText('History unavailable.')).toBeNull()
+    expect(within(dialog).getByText('pushed first')).toBeTruthy()
+  })
+
   it('shows a failed notification call inside the center', async () => {
     const fake = await renderHarness([note('info', 'entry', true)])
     vi.mocked(fake.api.clear).mockRejectedValueOnce({
