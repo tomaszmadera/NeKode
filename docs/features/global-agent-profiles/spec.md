@@ -24,7 +24,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 - An `AI profiles` tab in App Settings (named `Agents` before [AI profiles](../ai-profiles/spec.md)): the profile library, adding from a template, adding a custom profile, editing, copying and deleting.
 - A name and one `Command` field instead of `Executable` and `Argument N` rows, with an optional interactive-argument override for New Chat.
-- An `Agents` tab in Project Settings: selecting the available profiles, choosing the default, and a `Manage agents` link to the library.
+- A `Chat and task profiles` tab in Project Settings for selecting available profiles and choosing the default. `Manage AI profiles` opens the library.
 - Limiting the New Chat menu and the agent choice in Kanban Start/Resume to the profiles selected for the given project.
 - Validation in main, local persistence and migration of existing configurations.
 
@@ -59,14 +59,14 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 4. The default profile is optional, as in the previous contract. Without it, Start/Resume requires an explicit choice. Setting a default profile that is not selected in the project is a validation error.
 5. Clearing the default profile clears the default choice in the same form and save. It does not pick another profile as a replacement.
 6. Adding or copying a global profile never changes the set of any project. The new profile shows as not selected in the configuration.
-7. `Manage agents` opens App Settings on `AI profiles` without losing the project context. On return, the list refreshes the definitions. The refresh does not overwrite unsaved choices and does not select new profiles.
+7. `Manage AI profiles` opens App Settings on `AI profiles` and preserves the project context. On return, the list refreshes the definitions. The refresh does not overwrite unsaved choices and does not select new profiles.
 8. An empty library points to adding a profile globally. A library with an empty project selection points to selecting profiles for the project. These states are not read errors.
 
 ### Launching
 
 1. The New Chat menu and the Kanban modal show only the profiles selected in the given project. The order matches the order of profiles in the global library; the checkbox choice does not change it.
 2. The project's default choice is used only where the previous Start/Resume contract used the default profile. It does not start an agent automatically and does not change the plain New Chat.
-3. With an empty selection, `Configure agents` opens the project Agents tab. It does not create a chat or a process.
+3. With an empty selection, `Configure agents` opens `Chat and task profiles` in Project Settings. It does not create a chat or a process.
 4. Main reads the current definition and the project assignment at every launch. The global existence of a profile alone does not allow launching it in a project through these actions.
 5. The working directory stays the project directory. The new chat name, the spawn error rollback and the error transport stay consistent with the launch contracts.
 

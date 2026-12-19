@@ -59,7 +59,7 @@ Out of scope:
     3. P's default AI profile override.
     4. The app default AI profile.
     5. None: the consumer is disabled and shows why, with a link to the setting that fixes it.
-16. Only profiles with headless mode can be selected or stay selected. The project's default chat/task profile and the project `Agents` opt-in never affect this resolution; selecting a profile for a consumer is the permission to run it in that place.
+16. Only profiles with headless mode can be selected or stay selected. The selections in `Chat and task profiles` are independent of this resolution. Selecting a profile for a consumer gives it permission to run the profile in that place.
 17. Main resolves the profile and re-reads its current definition at run time from the consumer id and project id. The renderer never supplies a profile definition, and a direct IPC request for a consumer whose effective profile is none is refused.
 18. Deleting a profile or removing its headless mode while any selection references it (app default, app consumer, project override, plugin field value) is refused with an explanation naming each place. Deleting a project deletes its AI overrides and its plugin overrides (`project.plugins:<id>`).
 
@@ -93,7 +93,7 @@ Acceptance criteria:
 2. `Test headless` on a fixture CLI returns its stdout; each typed error in the failure list above appears for its cause, with no partial result, and cancellation and timeout kill the process tree.
 3. On Windows an npm `.cmd` shim runs through `node.exe` without a shell, and another `.cmd` or `.bat` is refused.
 4. Local, WSL and SSH projects run through their environment boundary.
-5. The resolution order of rule 15 holds for every step, including none, and does not depend on the project default chat profile or `Agents` opt-in.
+5. The resolution order of rule 15 holds for every step, including none, and does not depend on the selections in `Chat and task profiles`.
 6. Deleting a referenced profile or removing its headless mode is refused and names every referencing place.
 7. An API 5 plugin with an `aiProfile` field gets `{text}` from `ai/run`; API 1-4 plugins and plugins without the field get a JSON-RPC method-not-found error (-32601) and the plugin keeps running; a concurrent second call gets the busy error; cancellation and plugin exit kill the run.
 8. Required tests, lint and typecheck pass, and a Windows smoke in an isolated userData runs a fixture CLI headless through `Test headless` and through the example plugin.

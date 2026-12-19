@@ -67,7 +67,7 @@ export function AgentProfilesSettings({
       })
       .catch((cause: unknown) => {
         if (!alive) return
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to load agent profiles.')
+        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to load the AI profiles.')
         setLoading(false)
       })
     return () => {
@@ -85,7 +85,7 @@ export function AgentProfilesSettings({
       })
       .catch((cause: unknown) => {
         if (alive)
-          setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh the agent library.')
+          setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh the AI profiles.')
       })
     return () => {
       alive = false
@@ -106,7 +106,9 @@ export function AgentProfilesSettings({
           setSaved(draft)
         } catch (cause) {
           if (projectRef.current === savedFor)
-            setError(parseAppErrorPayload(cause)?.message ?? 'Failed to save agent selection.')
+            setError(
+              parseAppErrorPayload(cause)?.message ?? 'Failed to save the profile selection.',
+            )
         }
       },
       () => projectRef.current === savedFor,
@@ -119,8 +121,8 @@ export function AgentProfilesSettings({
   return (
     <div data-testid={TEST_ID.settingsAgentsPanel} className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
-        title="Agents"
-        description="Global agents available in this project. None are selected automatically."
+        title="Chat and task profiles"
+        description="Choose which AI profiles are available in New Chat and Tasks for this project."
       />
       {error !== null ? (
         <p role="alert" data-testid={TEST_ID.settingsAgentsError} className="text-xs text-error">
@@ -128,11 +130,11 @@ export function AgentProfilesSettings({
         </p>
       ) : null}
       {projectId === null ? (
-        <p className="text-[13px] text-ink-secondary">Select a project to choose agents.</p>
+        <p className="text-[13px] text-ink-secondary">Select a project to choose profiles.</p>
       ) : loading ? (
-        <p className="text-[13px] text-ink-secondary">Loading agent profiles...</p>
+        <p className="text-[13px] text-ink-secondary">Loading AI profiles...</p>
       ) : loadedFor === projectId ? (
-        <SettingsGroup label="Available agents">
+        <SettingsGroup label="Available profiles">
           <SectionLabel
             title={`Available · ${selectedCount} of ${totalCount}`}
             action={
@@ -141,7 +143,7 @@ export function AgentProfilesSettings({
                 className={cn(secondaryClass, 'h-8 gap-1.5')}
                 onClick={onManageAgents}
               >
-                Manage agents
+                Manage AI profiles
                 <Icon.external size={13} aria-hidden />
               </button>
             }
@@ -152,7 +154,7 @@ export function AgentProfilesSettings({
                 data-testid={TEST_ID.settingsAgentsEmpty}
                 className="px-4 py-3 text-[13px] text-ink-secondary"
               >
-                No global agents. Use Manage agents to add one.
+                No AI profiles yet. Use Manage AI profiles to add one.
               </p>
             ) : (
               library.profiles.map((profile) => {
@@ -213,11 +215,11 @@ export function AgentProfilesSettings({
                 data-testid={TEST_ID.settingsAgentsEmpty}
                 className="border-t border-edge px-4 py-3 text-[13px] text-ink-secondary"
               >
-                No agents selected for this project. Select an agent to use it in New Chat or Tasks.
+                No profiles selected for this project.
               </p>
             ) : null}
             <FieldRow
-              label="Default agent"
+              label="Default profile"
               htmlFor="settings-agents-default"
               description="Used for New Chat and Tasks."
               divided

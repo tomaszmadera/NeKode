@@ -222,7 +222,7 @@ describe('app settings and themes', () => {
     expect(app.agentProfiles.selectionGet).not.toHaveBeenCalled()
   })
 
-  it('returns from Manage agents with the project draft and refreshed definitions intact', async () => {
+  it('returns from Manage AI profiles with the project draft and refreshed definitions intact', async () => {
     const app = createAppApiStub()
     const profile = { id: 'a', name: 'Alpha', executable: 'alpha', args: ['{prompt}'] }
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
@@ -230,12 +230,12 @@ describe('app settings and themes', () => {
     render(<App app={app} />)
     fireEvent.contextMenu(await screen.findByTestId(testIdFor.projectRow('p1')))
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Project Settings$/ }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat and task profiles' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /Enable Alpha/ }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Default agent' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Default profile' }), {
       target: { value: 'a' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Manage AI profiles' }))
     const global = await screen.findByRole('dialog', { name: 'App Settings' })
     expect(
       within(global).getByRole('tab', { name: 'AI profiles' }).getAttribute('aria-selected'),
@@ -264,7 +264,8 @@ describe('app settings and themes', () => {
       (within(project).getByRole('checkbox', { name: /Enable Copy/ }) as HTMLInputElement).checked,
     ).toBe(false)
     expect(
-      (within(project).getByRole('combobox', { name: 'Default agent' }) as HTMLSelectElement).value,
+      (within(project).getByRole('combobox', { name: 'Default profile' }) as HTMLSelectElement)
+        .value,
     ).toBe('a')
     expect(app.agentProfiles.selectionGet).toHaveBeenCalledOnce()
     expect(app.agentProfiles.selectionSet).not.toHaveBeenCalled()
@@ -3988,7 +3989,7 @@ describe('project and chat data flow', () => {
     expect(row.textContent).not.toContain('Old profile name')
   })
 
-  it('new-chat agent menu: no profiles offers Configure agents and opens the Agents settings', async () => {
+  it('new-chat agent menu: no profiles offers Configure agents and opens Chat and task profiles', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.agentProfiles.get).mockResolvedValue({ defaultId: null, profiles: [] })
@@ -3997,7 +3998,7 @@ describe('project and chat data flow', () => {
     await openAgentMenu()
     fireEvent.click(await screen.findByTestId(TEST_ID.newChatAgentConfigure))
 
-    // Project Settings on the Agents tab, and no chat of any kind.
+    // Project Settings on the profile selection tab, and no chat of any kind.
     const agentsTab = await screen.findByTestId(TEST_ID.settingsAgentsTab)
     expect(agentsTab.getAttribute('aria-selected')).toBe('true')
     expect(await screen.findByRole('dialog', { name: 'Project Settings' })).toBeTruthy()
@@ -4006,7 +4007,7 @@ describe('project and chat data flow', () => {
     expect(app.chats.create).not.toHaveBeenCalled()
   })
 
-  it('new-chat agent menu: with profiles loaded, Add profile at the bottom opens the Agents settings', async () => {
+  it('new-chat agent menu: with profiles loaded, Add profile opens Chat and task profiles', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.agentProfiles.get).mockResolvedValue({

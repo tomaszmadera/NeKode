@@ -337,7 +337,7 @@ a list of all Actions and are not detected from button names.
 - Definitions are managed in App Settings. Project Settings lets you select
   the available profiles and set a default profile among the selected ones. A new
   project has an empty selection (opt-in). Without selected profiles, the modal shows
-  Configure agents and opens the project Agents tab; it does not create a chat.
+  Configure agents and opens `Chat and task profiles` in Project Settings. It creates no chat.
   Command validation and migration are defined by the global-agent-profiles contract.
 - The working directory is the directory of the project the task comes from. Profiles
   do not change the global shell configuration or existing Actions.

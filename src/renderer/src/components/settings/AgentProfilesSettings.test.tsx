@@ -55,7 +55,7 @@ describe('project agent opt-in', () => {
     render(<AgentProfilesSettings app={app} projectId="p1" />)
     const checkbox = await screen.findByRole('checkbox', { name: /Enable Alpha/ })
     expect((checkbox as HTMLInputElement).checked).toBe(false)
-    expect(screen.getByText(/No agents selected for this project/)).toBeTruthy()
+    expect(screen.getByText('No profiles selected for this project.')).toBeTruthy()
     expect(screen.queryByLabelText('Command')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add agent' })).toBeNull()
     fireEvent.click(checkbox)
@@ -96,13 +96,13 @@ describe('project agent opt-in', () => {
     )
   })
 
-  it('refreshes definitions after Manage agents while preserving unsaved opt-in and default choices', async () => {
+  it('refreshes definitions after Manage AI profiles while preserving unsaved opt-in and default choices', async () => {
     const app = appStub()
     const manage = vi.fn()
     const view = render(<AgentProfilesSettings app={app} projectId="p1" onManageAgents={manage} />)
     fireEvent.click(await screen.findByRole('checkbox', { name: /Enable Alpha/ }))
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage agents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Manage AI profiles' }))
     expect(manage).toHaveBeenCalledOnce()
     vi.mocked(app.agentProfiles.libraryGet).mockResolvedValue({
       version: 1,
@@ -148,15 +148,15 @@ describe('project agent opt-in', () => {
     cleanup()
     vi.mocked(app.agentProfiles.libraryGet).mockResolvedValue({ version: 1, profiles: [] })
     render(<AgentProfilesSettings app={app} projectId="p1" />)
-    expect(await screen.findByText(/No global agents/)).toBeTruthy()
+    expect(await screen.findByText(/No AI profiles yet/)).toBeTruthy()
     cleanup()
     vi.mocked(app.agentProfiles.libraryGet).mockRejectedValue(new Error('failed'))
     render(<AgentProfilesSettings app={app} projectId="p1" />)
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'Failed to load agent profiles.',
+      'Failed to load the AI profiles.',
     )
-    expect(screen.queryByText(/No global agents/)).toBeNull()
+    expect(screen.queryByText(/No AI profiles yet/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })
 
@@ -205,7 +205,7 @@ describe('project agent opt-in', () => {
   it('does not read project configuration without a project', () => {
     const app: AppApi = appStub()
     render(<AgentProfilesSettings app={app} projectId={null} />)
-    expect(screen.getByText('Select a project to choose agents.')).toBeTruthy()
+    expect(screen.getByText('Select a project to choose profiles.')).toBeTruthy()
     expect(app.agentProfiles.selectionGet).not.toHaveBeenCalled()
   })
 })

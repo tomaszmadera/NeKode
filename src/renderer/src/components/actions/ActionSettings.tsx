@@ -97,7 +97,7 @@ const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }
   { id: 'kanban', label: 'Work items', icon: Icon.kanban },
   { id: 'workRecord', label: 'Work record', icon: Icon.book },
   { id: 'taskProgress', label: 'Step progress', icon: Icon.activity },
-  { id: 'agents', label: 'Agents', icon: Icon.agent },
+  { id: 'agents', label: 'Chat and task profiles', icon: Icon.agent },
   { id: 'ai', label: 'AI', icon: Icon.sparkles },
   // Shown only when a plugin offers project settings (plugin-system rule 23).
   { id: 'plugins', label: 'Plugins', icon: Icon.plugin },

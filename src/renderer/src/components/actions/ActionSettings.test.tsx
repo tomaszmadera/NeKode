@@ -258,7 +258,7 @@ describe('Kanban tab shell', () => {
     expect(screen.queryByText('Handoff and instructions')).toBeNull()
   })
 
-  it('adds an Agents tab beside Shell, Actions, and Work items', async () => {
+  it('shows Chat and task profiles beside Shell, Actions, and Work items', async () => {
     const selectionGet = vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null })
     const app = {
       ...kanbanAppMock(),
@@ -278,7 +278,7 @@ describe('Kanban tab shell', () => {
     }
     render(<ActionSettings {...props} />)
     const agentsTab = screen.getByTestId(TEST_ID.settingsAgentsTab)
-    expect(agentsTab.textContent).toBe('Agents')
+    expect(agentsTab.textContent).toBe('Chat and task profiles')
     expect(agentsTab.getAttribute('aria-selected')).toBe('false')
     expect(screen.getByRole('tab', { name: 'Shell' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Actions' })).toBeTruthy()
@@ -323,7 +323,7 @@ describe('Kanban tab shell', () => {
       'Work items',
       'Work record',
       'Step progress',
-      'Agents',
+      'Chat and task profiles',
       'AI',
     ])
     fireEvent.click(screen.getByTestId(TEST_ID.settingsTaskProgressTab))
