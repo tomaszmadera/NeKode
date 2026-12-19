@@ -13,6 +13,7 @@ Let NeKode show and act on information from sources outside its core, through pl
 - NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. Split into NEKODE-208 (foundation), NEKODE-209 (task-progress), NEKODE-210 (kanban) and NEKODE-211 (usage).
 - NEKODE-207 adds host API 2 and the bundled [Quick notes](../quick-notes/spec.md) plugin.
 - NEKODE-248 adds host API 4: plugin notifications through the [notifications](../notifications/spec.md) system.
+- NEKODE-241 adds host API 5: the `aiProfile` config field and the `ai/run` request, owned by [AI profiles](../ai-profiles/spec.md) rules 18-21.
 - NEKODE-208 adds host API 3 (domain/headless plugins, `file` config field, 10 MiB line limit for domain plugins, per-request cancellation, main-process domain invocation API), extracts shared process-tree termination (`src/main/services/process-tree.ts`), and adds explicit migration notices for legacy user adapters.
 - [Product requirements](../../product/requirements.md): English UI.
 - [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
@@ -43,6 +44,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - Host API version 2: an optional multiline editor in the title-bar popover.
 - Host API version 3: domain/headless plugins (`capabilities` without mandatory UI `slots`), `file` config field type, 10 MiB JSON-RPC line limit for domain plugins, per-request cancellation (`$/cancelRequest`), main-process domain invocation API, and explicit migration notices for legacy user adapters.
 - Host API version 4: the plugin-to-host notification `notification/show` for in-app notifications.
+- Host API version 5: the `aiProfile` config field type and the plugin-to-host request `ai/run` for headless AI runs.
 - A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
 - Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
 - Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
@@ -85,6 +87,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
    - `number`: `min`, `max`, optional `step`.
    - `choice`: fixed `choices`.
    - `environment`: options supplied by NeKode (rule 27).
+   - `file` (API 3 and later) and `aiProfile` (API 5): see the host API sections below.
 
    Every field has `key` matching `[a-zA-Z][a-zA-Z0-9_]{0,63}`, `label`, optional `description`, optional `default`, optional `required`, and optional `projectOverridable` (only when the manifest is `projectScoped`).
 
@@ -220,6 +223,17 @@ API 4 inherits API 3 unchanged (manifest fields, headless domain plugins, `file`
 - Every exact occurrence of the plugin's decrypted `secret` config values (global and active-project overrides, at least 4 characters) is replaced with `***` before the notification is stored.
 - Notifications stay in the session history after the plugin is disabled, removed or crashes.
 
+### Host API version 5
+
+API 5 inherits API 4 unchanged and adds AI runs (NEKODE-241). Their contract belongs to [AI profiles](../ai-profiles/spec.md), rules 15-21:
+
+- **`aiProfile` config field.** Only in an API 5 manifest; in API 1-4 it is `Invalid` like any unknown type. At most one per manifest. It takes the common properties except `default` and `required` (both `Invalid`) and no type-specific ones; `projectOverridable` follows rule 5. Its value is a profile id (a non-empty string of at most 200 characters without NUL) or absent, which means `Use default`. App settings > `Plugins` and Project settings > `Plugins` render it as a select of the AI profiles with headless mode, with `Use default (<name or none>)` naming the inherited profile: `Use default (project default, else <app Default AI profile>)` in App settings, because the active project's Default AI profile wins at run time; the global field value, then the project's and the app Default AI profile in Project settings. Saving a value that names a missing profile or one without headless mode is a validation error on the field (rule 24). The effective value is sent to the plugin like any field.
+- **References.** Deleting an AI profile or removing its headless mode while a plugin's global value or a project override of an existing project selects it is refused, naming `Plugin "<name>"` and, for an override, the project (AI profiles rule 18). Removing a project deletes its `project.plugins:<id>`; an override still left there for a removed project is ignored without being read. Unreadable global plugin settings or an unreadable override of an existing project fail the check instead of allowing the change.
+- **`ai/run` request** `{prompt}` → `{text}`. `prompt` is non-empty text without NUL; other fields are invalid params (`-32602`). Main resolves the profile when the request arrives: the plugin's effective `aiProfile` value for the active project (rule 23), else the project's Default AI profile, else the app Default AI profile (AI profiles rule 15 from step 3), else the error `AI_NO_EFFECTIVE_PROFILE`. It re-reads the profile and runs the headless runner in the active project's environment, or locally in the home directory without an active project. The project is fixed when the run starts. `text` is the whole stdout unchanged.
+- **Errors.** A failed run answers JSON-RPC error `-32002` with the readable message and `data.code`: the `AI_*` code of the typed headless error, or the NeKode error code of an SSH, WSL or settings failure; `data` holds only these fields: `code` (string, always), `exitCode` (JSON number, only with `AI_HEADLESS_EXIT` when the CLI exited with a non-zero code; absent when a signal stopped it, which `message` names) and `stderrTail` (string, the last at most 2048 bytes of stderr, only with `AI_HEADLESS_EXIT` and only when not blank). From an API 1-4 plugin, or an API 5 plugin without an `aiProfile` field, `ai/run` is answered with a JSON-RPC method-not-found error (`-32601`) like any unknown request; the plugin keeps running.
+- **Concurrency and cancellation.** At most one `ai/run` per plugin; a second one while it runs is answered at once with `AI_PLUGIN_BUSY` and never queued. A cancelled run keeps the plugin's slot until it settles (its CLI is gone), also across a restart of the plugin, so a restarted plugin may get `AI_PLUGIN_BUSY` for up to a few seconds. The plugin cancels its run with notification `$/cancelRequest` `{id}` naming its `ai/run` request id; an unknown or finished id is ignored, and the run answers `AI_HEADLESS_CANCELLED`. In API 1-4, `$/cancelRequest` from a plugin stays an unknown notification (protocol error). Plugin exit, crash, stop, disable, `Restart` and app quit cancel the run; cancelling kills the CLI's process tree. The host's 60 s headless timeout bounds the run; `ai/run` has no separate host request deadline.
+- A plugin turned `Off` for the active project can still call `ai/run`; `Off` only hides views (rule 23).
+
 ### Bundled Quick notes
 
 The host provides the [Quick notes collection](../quick-notes/spec.md) popover and grants collection access only while the bundled plugin is running and enabled for the title bar. Main checks the renderer sender, running instance and action before forwarding it as `quickNotes/invoke`. Main supplies the storage directory only to the bundled process. API 1 and 2 plugins continue to publish declarative views and receive their existing action payloads. A user override of the `quick-notes` id uses that same declarative API.
@@ -319,7 +333,7 @@ The renderer reaches plugin features only through typed IPC with the existing tr
 ## Data / API
 
 - Persistence in `app_state`:
-  - `plugins.state`: JSON `{[key]: {enabled, slots, config, sourceDir?}}` with encrypted secret values. The key is the plugin id for a bundled plugin and `user:<pluginId>` for a user plugin, so a user plugin that overrides a bundled one keeps its settings apart (rule 26). `sourceDir` is the canonical local folder recorded by install or update for rules 26a-26d.
+  - `plugins.state`: JSON `{[key]: {enabled, slots, config, sourceDir?}}` with encrypted secret values. An API 5 `aiProfile` value is stored as the profile id string; `Use default` is the absent key. The key is the plugin id for a bundled plugin and `user:<pluginId>` for a user plugin, so a user plugin that overrides a bundled one keeps its settings apart (rule 26). `sourceDir` is the canonical local folder recorded by install or update for rules 26a-26d.
   - `project.plugins:<projectId>`: JSON `{[key]: {enabled: "inherit"|"on"|"off", config}}` with encrypted secret values, keyed like `plugins.state` (plugin id for a bundled plugin, `user:<pluginId>` for a user plugin). An entry that inherits enablement and has no overrides is deleted, and so is an empty project key.
   - Both keys are blocked from the generic state IPC, like the existing secret keys.
 - IPC domain `plugins`:
@@ -331,8 +345,9 @@ The renderer reaches plugin features only through typed IPC with the existing tr
   - `checkUpdates`, `prepareUpdate` (plugin id; validates the recorded source and returns a one-time update token preview) and `confirmUpdate` (token). `PluginInfo.update` carries the local update status of rules 26a-26d.
   - `environmentOptions`.
   - Push event `plugins:changed` with plugin status, views and each `projectScoped` plugin's per-project `On` and `Off` overrides (for rule 21 tab closing), broadcast to trusted windows like `taskProgressChanged`.
+- Main-process API for host API 5: `PluginService` takes `ai` (`profileProblem`, `defaultProfileId`, `run`) and `projectName`, and exposes `aiProfileReferences(profileId, channel)`, which `AiSelectionService.addReferenceSource` registers for AI profiles rule 18. Constants `PLUGIN_AI_RUN_METHOD` and `PLUGIN_AI_RUN_ERROR_CODE` live in `src/shared/contracts/plugins-contract.ts`; `AI_HEADLESS_ERROR.pluginBusy` names the busy error.
 - Packaging: `electron-builder.yml` copies each bundled plugin directory (only its manifest and built file) to `plugins/<name>`, kept in sync with the bundled list in code. The RunAsNode fuse stays enabled.
-- The protocol and view schema are documented for authors in `docs/features/plugin-system/authoring.md`. An unshipped example plugin under `plugins/example` exercises every field type, every slot, `projectScoped` overrides, actions and `host/exec`.
+- The protocol and view schema are documented for authors in `docs/features/plugin-system/authoring.md`. An unshipped example plugin under `plugins/example` (API 5) exercises every field type, every slot, `projectScoped` overrides, actions, `host/exec`, `notification/show`, and an `ai/run` with cancellation from its `Ask AI` action.
 
 ## Edge cases
 
@@ -357,7 +372,7 @@ Every failure appears in plugin status or next to the affected control, with a r
 5. Disabling Docker in `Plugins` stops its process (verified by process listing) and removes its title-bar item. Enabling it brings it back.
 6. Changing `Display in` moves the Docker plugin between title bar, right panel and left navigation without restart.
 7. A plugin that crashes on start is restarted with backoff. After 5 crashes it shows `Crashed`, and `Restart` starts it again.
-8. A manifest with an unsupported `apiVersion` 5 shows `Incompatible` with the required version and never starts.
+8. A manifest with an unsupported `apiVersion` 6 shows `Incompatible` with the required version and never starts.
 9. Installing the example plugin from a folder copies it to `<userData>/plugins/example`, shows it disabled, and after enabling it shows its views. Removing it deletes the directory and its settings.
 10. Project override `Off` for a `projectScoped` plugin hides its views while that project is active.
 11. App quit stops every plugin process, and no plugin process remains afterwards.
@@ -368,16 +383,16 @@ Every failure appears in plugin status or next to the affected control, with a r
 
 ## Required tests
 
-- Manifest parser: every field and type (including API 3 `capabilities`, headless empty `slots`, and `file` config field; API 1/2 rejection of API 3 fields; API 4 accepted with the API 3 fields), `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement, legacy adapter detection in `<userData>/plugins` and `<userData>/{usage,kanban,task-progress}-adapters`.
+- Manifest parser: every field and type (including API 3 `capabilities`, headless empty `slots`, and `file` config field; API 1/2 rejection of API 3 fields; API 4 accepted with the API 3 fields; API 5 `aiProfile` accepted once, rejected in API 1-4, twice, with `default` or `required`), `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement, legacy adapter detection in `<userData>/plugins` and `<userData>/{usage,kanban,task-progress}-adapters`.
 - Shared process-tree kill (`src/main/services/process-tree.test.ts`): Windows `taskkill` spawn/error/unref and exited-child guard, POSIX post-exit group kill, `ESRCH`, and `EPERM` fallback.
-- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, 1 MiB UI vs 10 MiB domain line limit, per-request `AbortSignal` cancellation and `$/cancelRequest` notification, `invokeDomain` (including awaiting in-flight initialize and preserving `PluginRpcError`), headless `view/update` rejection, API 4 `notification/show` (delivery, protocol errors for API 1-3 and bad payloads, secret redaction, rate limit), crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
+- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, 1 MiB UI vs 10 MiB domain line limit, per-request `AbortSignal` cancellation and `$/cancelRequest` notification, `invokeDomain` (including awaiting in-flight initialize and preserving `PluginRpcError`), headless `view/update` rejection, API 4 `notification/show` (delivery, protocol errors for API 1-3 and bad payloads, secret redaction, rate limit), API 5 `ai/run` (resolution order with project override and defaults, project fixed at start, typed error mapping, `-32601` for API 1-4 and without the field, invalid params, busy, `$/cancelRequest`, cancellation on exit, disable and quit), `aiProfile` save validation and rule 18 references, crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
 - `host/exec`: local and WSL argv construction, caps, timeout kill, concurrency limit, unsupported environment.
 - View validation: limits, ids, tones, href schemes, rejection keeps the last view.
 - Action routing: unknown action or target rejected in main, busy state cleared on success, error, timeout and exit.
 - Settings: validation, secret encryption and masking, dropped fields, project override merge, `config/changed` on project switch.
 - Install, remove and reload with temporary directories, including replacement and override of a bundled plugin.
 - Local update checks and update flow with temporary source folders: recorded `sourceDir`, version-only comparison (changed files without a version bump remain up to date), all update statuses, `checkUpdates`, preview/confirm update preserving settings/overrides/enablement, stale preview conflict, source id mismatch and failure rollback.
-- Renderer: each slot renders a view and invokes actions; the Plugins settings page shows statuses, update status/source path, the Check for updates action and the trust-confirmed update flow, the generated form and its validation errors.
+- Renderer: each slot renders a view and invokes actions; the Plugins settings page shows statuses, update status/source path, the Check for updates action and the trust-confirmed update flow, the generated form and its validation errors, and the API 5 `aiProfile` select with `Use default (...)` in App and Project settings.
 - Docker plugin: `docker ps` JSON parsing, grouping, port parsing and deduplication, filter, summary, unavailable reasons, actions, pause while hidden, configuration error for `context` with `host`.
 - One real smoke run of NeKode with the bundled Docker plugin against a real Docker daemon on Linux, with evidence recorded in the task record.
 

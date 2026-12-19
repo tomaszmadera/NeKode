@@ -143,7 +143,8 @@ function defaultMarker(): string {
   return `nekode-${randomUUID()}`
 }
 
-const MISSING_CLIENT = 'The OpenSSH client is not available on this machine.'
+export const SSH_CLIENT_MISSING_MESSAGE = 'The OpenSSH client is not available on this machine.'
+const MISSING_CLIENT = SSH_CLIENT_MISSING_MESSAGE
 
 /**
  * Maps exit code 255 plus captured stderr to the spec's typed errors. The raw
@@ -337,6 +338,17 @@ export class SshClient {
       file: this.executable(),
       args: [...this.terminalArgs(target), ...remoteWords(script, positional)],
     }
+  }
+
+  /**
+   * ssh words of a non-interactive agent run (spec ai-profiles rule 8): the
+   * script invocation options (BatchMode, ConnectTimeout, no remote TTY) and
+   * the agent launch form, so the command changes into the remote project
+   * directory and its argv stays positional, never script text.
+   */
+  commandArgs(target: SshTarget, command: ShellSpec): string[] {
+    const { script, positional } = terminalRemoteCommand(target, command)
+    return [...this.scriptArgs(target), ...remoteWords(script, positional)]
   }
 
   /** The remote command line of a terminal spawn (diagnostics and tests). */

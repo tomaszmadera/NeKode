@@ -2,8 +2,8 @@
   "id": "example",
   "name": "Example",
   "version": "1.0.0",
-  "apiVersion": 4,
-  "description": "Example plugin for authors: every config field type, every slot, project overrides, actions, host/exec and notifications. Not shipped with NeKode.",
+  "apiVersion": 5,
+  "description": "Example plugin for authors: every config field type, every slot, project overrides, actions, host/exec, notifications and AI runs. Not shipped with NeKode.",
   "invocation": { "command": "node", "args": ["index.cjs"] },
   "slots": ["titleBar", "rightPanel", "leftNavigation", "tab"],
   "defaultSlots": ["titleBar", "tab"],
@@ -62,6 +62,13 @@
       "type": "boolean",
       "description": "Sends status/error so the plugin status shows Error.",
       "default": false
+    },
+    {
+      "key": "aiProfile",
+      "label": "AI profile",
+      "type": "aiProfile",
+      "description": "Answers the Ask AI action. Use default takes the project or app Default AI profile.",
+      "projectOverridable": true
     }
   ]
 }

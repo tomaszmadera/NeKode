@@ -11,7 +11,7 @@ import type { TaskProgressConfigField, TaskProgressEnvironment } from './task-pr
 import type { UsageAdapter } from './usage-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
-export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3, 4]
+export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3, 4, 5]
 
 /** Domain capabilities available in host API 3 (NEKODE-208). */
 export const PLUGIN_CAPABILITIES = ['usage', 'kanban', 'task-progress'] as const
@@ -84,6 +84,16 @@ export type PluginConfigFieldType =
   | 'choice'
   | 'environment'
   | 'file'
+  | 'aiProfile'
+
+/**
+ * Host API 5 plugin-to-host request `ai/run` (ai-profiles spec rules 19-21).
+ * A failed run answers this JSON-RPC error code; `data.code` names the typed
+ * error (an `AI_*` code of `AI_HEADLESS_ERROR`, or the AppError code of an
+ * SSH or WSL failure).
+ */
+export const PLUGIN_AI_RUN_METHOD = 'ai/run'
+export const PLUGIN_AI_RUN_ERROR_CODE = -32002
 
 /**
  * API 3 `taskProgress` manifest section (task-progress-adapters spec Behaviour

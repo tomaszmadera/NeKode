@@ -44,7 +44,7 @@ export function resolveWindowsExecutable(
 }
 
 /** PATH entries from a spawn environment, tolerant of empty and quoted values. */
-function pathDirectories(env: NodeJS.ProcessEnv): string[] {
+export function pathDirectories(env: NodeJS.ProcessEnv): string[] {
   const raw = env.PATH ?? env.Path ?? env.path ?? ''
   return raw
     .split(win32.delimiter)

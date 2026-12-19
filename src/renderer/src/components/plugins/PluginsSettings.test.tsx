@@ -1,6 +1,7 @@
 import type { PluginInfo, PluginsChangedEvent } from '@shared/contracts/plugins-contract'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createAppApiStub } from '../../test/app-api-stub'
 import { PluginsSettings } from './PluginsSettings'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
 
@@ -126,6 +127,45 @@ describe('PluginsSettings', () => {
       filter: 'web',
       token: 'new-secret',
     })
+  })
+
+  it('renders an aiProfile field as a select of headless profiles with Use default', async () => {
+    const saveConfig = vi.fn().mockResolvedValue(undefined)
+    const api = pluginsApi({
+      saveConfig,
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          configSchema: [{ key: 'ai', label: 'AI profile', type: 'aiProfile' }],
+          config: { ai: 'f' },
+        }),
+      ]),
+    })
+    const app = createAppApiStub()
+    vi.mocked(app.agentProfiles.libraryGet).mockResolvedValue({
+      version: 1,
+      profiles: [
+        { id: 'c', name: 'ChatOnly', executable: 'x', args: ['{prompt}'] },
+        { id: 'f', name: 'Fast', executable: 'x', args: ['{prompt}'], headlessArgs: ['{prompt}'] },
+      ],
+    })
+    vi.mocked(app.ai.selectionGet).mockResolvedValue({
+      version: 1,
+      defaultProfileId: 'f',
+      consumers: {},
+    })
+    render(<PluginsSettings api={api} ai={app} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const form = screen.getByRole('form', { name: 'Docker settings' })
+    const select = within(form).getByLabelText('AI profile') as HTMLSelectElement
+    await waitFor(() => expect(select.disabled).toBe(false))
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'Use default (project default, else Fast)',
+      'Fast',
+    ])
+    expect(select.value).toBe('f')
+    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(saveConfig).toHaveBeenLastCalledWith('docker', { ai: null }))
   })
 
   it('saves Display in at once with the chosen slots in slot order', async () => {

@@ -17,6 +17,8 @@ import {
   isPluginEditorRevision,
   isPluginEditorText,
   type LegacyUserAdapterNotice,
+  PLUGIN_AI_RUN_ERROR_CODE,
+  PLUGIN_AI_RUN_METHOD,
   PLUGIN_API_VERSIONS,
   PLUGIN_SLOT_LABEL,
   type PluginCapability,
@@ -46,11 +48,16 @@ import {
   type QuickNotesAction,
   type QuickNotesResult,
 } from '@shared/contracts/quick-notes-contract'
-import { IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
+import { AI_HEADLESS_ERROR, IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import type { SafeStorageLike } from '../kanban/kanban-service'
 import type { NotificationService } from '../notifications/notification-service'
-import { HostExecRunner, parseExecParams, RPC_METHOD_NOT_FOUND } from './host-exec'
+import {
+  HostExecRunner,
+  parseExecParams,
+  RPC_INVALID_PARAMS,
+  RPC_METHOD_NOT_FOUND,
+} from './host-exec'
 import {
   detectLegacyAdapterManifest,
   legacyAdapterMigrationMessage,
@@ -117,6 +124,26 @@ export const PLUGIN_NOTIFICATION_RATE_LIMIT_MESSAGE =
 const PLUGIN_NOTIFICATION_SECRET_MIN = 4
 const ACTION_ERROR_MAX = 200
 const WSL_LIST_CACHE_MS = 30_000
+/** Channel the typed errors of a plugin `ai/run` name (ai-profiles spec rule 20). */
+const AI_RUN_CHANNEL = 'plugins:aiRun'
+
+/**
+ * Host API 5 AI access (ai-profiles spec rules 18-21). Main resolves and
+ * re-reads profiles; a plugin never supplies a profile definition.
+ */
+export interface PluginAiHost {
+  /** Why a profile id cannot be an `aiProfile` value, or null when it exists with headless mode. */
+  profileProblem(profileId: string): string | null
+  /** Rule 15 from step 3: the project's default AI profile, then the app default; null when none. */
+  defaultProfileId(projectId: string | null): string | null
+  /** One headless run in the project's environment, locally when `projectId` is null. */
+  run(
+    profileId: string,
+    projectId: string | null,
+    prompt: string,
+    signal: AbortSignal,
+  ): Promise<string>
+}
 
 export interface PluginStateStore {
   get(key: string): string | null
@@ -147,6 +174,10 @@ export interface PluginServiceDeps {
   packaged?: boolean
   /** Whether a project id names an existing project (project overrides, rule 23). */
   projectExists?: (projectId: string) => boolean
+  /** Name of an existing project, null when it no longer exists (ai-profiles rule 18 messages). */
+  projectName?: (projectId: string) => string | null
+  /** Host API 5 `aiProfile` fields and `ai/run`; without it `ai/run` fails explicitly. */
+  ai?: PluginAiHost
   /** Project selected at app start; the renderer reports later changes. */
   activeProjectId?: string | null
   platform?: NodeJS.Platform
@@ -215,6 +246,8 @@ interface Runtime {
    * `config/changed`); it may still use an old one (notifications rule 20).
    */
   sentSecrets: Set<string>
+  /** The one `ai/run` in flight (ai-profiles rule 21), with the plugin's request id. */
+  aiRun: { requestId: string | number; controller: AbortController } | null
 }
 
 /**
@@ -263,6 +296,12 @@ export class PluginService {
     string,
     { accepted: number[]; noticeAt: number | null; dropped: number }
   >()
+  /**
+   * Plugin ids with an `ai/run` that has not settled yet (ai-profiles rule
+   * 21). A cancelled run keeps its slot until its CLI is gone, across a
+   * restart that replaces the plugin process or its runtime.
+   */
+  private readonly aiRunPlugins = new Set<string>()
 
   constructor(private readonly deps: PluginServiceDeps) {
     this.spawn = deps.spawn ?? nodeSpawn
@@ -345,6 +384,7 @@ export class PluginService {
     const state = this.readState()
     const previous = state[settingsKey(runtime.plugin)]?.config ?? {}
     const config = buildStoredConfig(schema, input, previous, this.deps.safeStorage, channel)
+    this.checkAiProfiles(schema, config, channel)
     this.updateStored(runtime, (stored) => ({ ...stored, config }))
     this.sendConfigIfChanged(runtime)
     this.emit()
@@ -1007,6 +1047,7 @@ export class PluginService {
       this.deps.safeStorage,
       channel,
     )
+    this.checkAiProfiles(manifest.configSchema, config, channel)
     if (input.enabled === 'inherit' && Object.keys(config).length === 0) delete overrides[key]
     else overrides[key] = { enabled: input.enabled, config }
     this.projectEnablementCache = null
@@ -1017,6 +1058,41 @@ export class PluginService {
       this.sendConfigIfChanged(runtime)
     }
     this.emit()
+  }
+
+  /**
+   * Plugin `aiProfile` values that select a profile, global and per existing
+   * project, named for the ai-profiles rule 18 refusal. A corrupt stored
+   * value of the global settings or of an existing project fails, so a
+   * profile is never deleted past an unreadable reference.
+   */
+  aiProfileReferences(profileId: string, channel: string): string[] {
+    const places: string[] = []
+    let state: StoredPluginsState | null = null
+    let projects: Array<{ name: string; overrides: StoredProjectOverrides }> | null = null
+    for (const runtime of this.runtimes.values()) {
+      const manifest = runtime.plugin.manifest
+      const field = manifest?.configSchema.find((entry) => entry.type === 'aiProfile')
+      if (runtime.plugin.status !== 'ok' || !manifest || !field) continue
+      const key = settingsKey(runtime.plugin)
+      state ??= this.readState()
+      if (state[key]?.config?.[field.key] === profileId)
+        places.push(`Plugin "${manifest.name}": ${field.label}`)
+      if (!manifest.projectScoped || !field.projectOverridable) continue
+      projects ??= this.deps.state.listPrefix(PROJECT_PLUGINS_KEY_PREFIX).flatMap((entry) => {
+        const projectId = entry.key.slice(PROJECT_PLUGINS_KEY_PREFIX.length)
+        const name = this.deps.projectName ? this.deps.projectName(projectId) : projectId
+        // An override of a removed project has no settings page and never runs,
+        // so it is skipped before parsing: a corrupt one cannot block deletion.
+        if (name === null) return []
+        return [{ name, overrides: this.parseProjectEntry(entry.value, channel) }]
+      })
+      for (const project of projects) {
+        if (project.overrides[key]?.config?.[field.key] !== profileId) continue
+        places.push(`Plugin "${manifest.name}" in project "${project.name}": ${field.label}`)
+      }
+    }
+    return places
   }
 
   /** Window visibility (spec rule 10). The process keeps running. */
@@ -1061,6 +1137,7 @@ export class PluginService {
       actions: new Map(),
       sentConfig: '',
       sentSecrets: new Set(),
+      aiRun: null,
     }
   }
 
@@ -1562,6 +1639,7 @@ export class PluginService {
     this.clearTimers(runtime)
     this.settleReady(runtime, new AppError('conflict', 'The plugin was stopped.'))
     const { connection, exec, initialized } = runtime
+    this.cancelAiRun(runtime)
     runtime.connection = null
     runtime.exec = null
     runtime.initialized = false
@@ -1629,7 +1707,8 @@ export class PluginService {
         plugin.args,
         { cwd: plugin.directory, env, maxLineBytes },
         {
-          onRequest: (method, params) => this.onRequest(runtime, generation, method, params),
+          onRequest: (method, params, id) =>
+            this.onRequest(runtime, generation, method, params, id),
           onNotification: (method, params) => {
             if (current()) this.onNotification(runtime, method, params)
           },
@@ -1725,6 +1804,7 @@ export class PluginService {
     this.log(`${runtime.plugin.id}: ${message}`)
     this.clearTimers(runtime)
     this.settleReady(runtime, new AppError('protocol', message))
+    this.cancelAiRun(runtime)
     runtime.connection?.kill()
     runtime.exec?.dispose()
     runtime.connection = null
@@ -1824,6 +1904,15 @@ export class PluginService {
     // Notifications spec rules 14-15: API 1-3 keep the unknown notification path.
     if (method === 'notification/show' && (runtime.plugin.manifest?.apiVersion ?? 0) >= 4) {
       this.showNotification(runtime, params)
+      return
+    }
+    // Host API 5: the plugin cancels its own `ai/run` (ai-profiles rule 20).
+    if (method === '$/cancelRequest' && (runtime.plugin.manifest?.apiVersion ?? 0) >= 5) {
+      const id = p.id
+      if (typeof id !== 'string' && !(typeof id === 'number' && Number.isInteger(id)))
+        throw new Error('$/cancelRequest id must be a string or integer')
+      // An unknown or finished request id is ignored, as in JSON-RPC cancellation.
+      if (runtime.aiRun?.requestId === id) runtime.aiRun.controller.abort()
       return
     }
     throw new Error(`unknown notification ${method}`)
@@ -1942,6 +2031,7 @@ export class PluginService {
     generation: number,
     method: string,
     params: unknown,
+    id: string | number,
   ): Promise<unknown> {
     if (runtime.generation !== generation)
       throw new RpcRequestError(-32603, 'The plugin is stopping.')
@@ -1949,11 +2039,125 @@ export class PluginService {
       this.crash(runtime, generation, `Protocol error: ${method} before initialize completed`)
       throw new RpcRequestError(-32600, `${method} before initialize completed`)
     }
+    // API 1-4 keep the unknown method answer for `ai/run`.
+    if (method === PLUGIN_AI_RUN_METHOD && (runtime.plugin.manifest?.apiVersion ?? 0) >= 5)
+      return this.aiRun(runtime, params, id)
     if (method !== 'host/exec')
       throw new RpcRequestError(RPC_METHOD_NOT_FOUND, `Unknown method ${method}`)
     const exec = runtime.exec
     if (!exec) throw new RpcRequestError(-32603, 'The plugin is stopping.')
     return exec.run(parseExecParams(params))
+  }
+
+  /**
+   * Host API 5 `ai/run` (ai-profiles spec rules 20-21): the plugin's effective
+   * `aiProfile` value for the active project, then the project and app
+   * default AI profile. The project is fixed when the run starts. One run per
+   * plugin; a second one is refused as busy, never queued.
+   */
+  private async aiRun(
+    runtime: Runtime,
+    params: unknown,
+    id: string | number,
+  ): Promise<{ text: string }> {
+    const manifest = runtime.plugin.manifest
+    const field = manifest?.configSchema.find((entry) => entry.type === 'aiProfile')
+    if (!manifest || !field)
+      throw new RpcRequestError(
+        RPC_METHOD_NOT_FOUND,
+        'ai/run needs an aiProfile field in the plugin configSchema',
+      )
+    const prompt = parseAiRunParams(params)
+    if (this.aiRunPlugins.has(runtime.plugin.id))
+      throw new RpcRequestError(
+        PLUGIN_AI_RUN_ERROR_CODE,
+        'An AI run of this plugin is already in progress.',
+        { code: AI_HEADLESS_ERROR.pluginBusy },
+      )
+    const ai = this.deps.ai
+    if (!ai) throw new RpcRequestError(-32603, 'AI profiles are unavailable.')
+    const run = { requestId: id, controller: new AbortController() }
+    runtime.aiRun = run
+    this.aiRunPlugins.add(runtime.plugin.id)
+    try {
+      const projectId = this.activeProjectId
+      const profileId =
+        this.aiFieldValue(runtime, field, projectId) ?? ai.defaultProfileId(projectId)
+      if (profileId === null)
+        throw new AppError(
+          'validation',
+          `No AI profile is selected for ${manifest.name}. Choose one in its plugin settings or set a Default AI profile in App Settings > AI profiles.`,
+          AI_RUN_CHANNEL,
+          undefined,
+          AI_HEADLESS_ERROR.noEffectiveProfile,
+        )
+      return { text: await ai.run(profileId, projectId, prompt, run.controller.signal) }
+    } catch (error) {
+      if (error instanceof RpcRequestError) throw error
+      if (error instanceof AppError) {
+        // `data.exitCode` is a JSON number in the API 5 contract (plugin-system spec).
+        const { exitCode, ...data } = error.data ?? {}
+        throw new RpcRequestError(PLUGIN_AI_RUN_ERROR_CODE, error.message, {
+          ...data,
+          ...(exitCode === undefined ? {} : { exitCode: Number(exitCode) }),
+          code: error.detail ?? error.code,
+        })
+      }
+      this.log(`${runtime.plugin.id}: ai/run failed: ${(error as Error).message}`)
+      throw new RpcRequestError(-32603, 'Internal host error')
+    } finally {
+      if (runtime.aiRun === run) runtime.aiRun = null
+      this.aiRunPlugins.delete(runtime.plugin.id)
+    }
+  }
+
+  /** The plugin's `aiProfile` value in a project: its override, else the global value; null is `Use default`. */
+  private aiFieldValue(
+    runtime: Runtime,
+    field: PluginConfigField,
+    projectId: string | null,
+  ): string | null {
+    const global = this.readState()[settingsKey(runtime.plugin)]?.config?.[field.key]
+    let value = global
+    if (runtime.plugin.manifest?.projectScoped && field.projectOverridable && projectId !== null) {
+      const override = this.readProjectOverrides(projectId, AI_RUN_CHANNEL)[
+        settingsKey(runtime.plugin)
+      ]?.config?.[field.key]
+      if (override !== undefined) value = override
+    }
+    return typeof value === 'string' && value !== '' ? value : null
+  }
+
+  /**
+   * Plugin exit, stop and app quit cancel the plugin's run, which kills its
+   * process tree. The plugin's busy slot stays until that run settles.
+   */
+  private cancelAiRun(runtime: Runtime): void {
+    runtime.aiRun?.controller.abort()
+    runtime.aiRun = null
+  }
+
+  /** Saving an `aiProfile` value needs an existing profile with headless mode (rule 16). */
+  private checkAiProfiles(
+    schema: PluginConfigField[],
+    config: Record<string, PluginConfigValue>,
+    channel: string,
+  ): void {
+    for (const field of schema) {
+      const value = config[field.key]
+      if (field.type !== 'aiProfile' || typeof value !== 'string') continue
+      const problem = this.deps.ai
+        ? this.deps.ai.profileProblem(value)
+        : 'cannot be checked because AI profiles are unavailable'
+      if (problem !== null)
+        throw new AppError(
+          'validation',
+          `${field.label} ${problem}.`,
+          channel,
+          undefined,
+          field.key,
+        )
+    }
   }
 
   private wslDistributions(): Promise<string[]> {
@@ -1967,6 +2171,20 @@ export class PluginService {
     }
     return this.wslCache.names
   }
+}
+
+/** Validates `ai/run` params `{prompt}` or throws an invalid-params error. */
+function parseAiRunParams(raw: unknown): string {
+  const invalid = (rule: string) => new RpcRequestError(RPC_INVALID_PARAMS, `ai/run ${rule}`)
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    throw invalid('params must be an object')
+  const params = raw as Record<string, unknown>
+  for (const key of Object.keys(params))
+    if (key !== 'prompt') throw invalid(`has an unknown field "${key}"`)
+  if (typeof params.prompt !== 'string' || params.prompt.trim() === '')
+    throw invalid('prompt must be non-empty text')
+  if (params.prompt.includes('\0')) throw invalid('prompt must not contain NUL')
+  return params.prompt
 }
 
 /**

@@ -50,7 +50,7 @@ Users: anyone who keeps a board, a work record, or both for a project, and any a
 
 ### Settings surfaces
 
-1. Project Settings navigation order is `Shell`, `Actions`, `Work items`, `Work record`, `Step progress`, `Agents`.
+1. Project Settings navigation order is `Shell`, `Actions`, `Work items`, `Work record`, `Step progress`, `Agents`. [AI profiles](../ai-profiles/spec.md) later adds `AI` after `Agents`.
 2. The `Work items` tab contains:
    - `WORK ITEMS`: the source select, the `Task file: .nekode/tasks.json` line for `local-file`, the adapter fields, Test, and Save.
    - `AGENTS`: `Teach agents how to use this work item source` and its `Teach agents` button, shown only while a work item source is bound.

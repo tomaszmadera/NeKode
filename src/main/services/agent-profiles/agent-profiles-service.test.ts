@@ -112,6 +112,57 @@ describe('global agent profiles and project opt-in', () => {
     },
   )
 
+  // Spec ai-profiles rules 2-3: optional headless argv, same rules on save and read.
+  it('saves, edits, copies and removes exact headless arguments; older profiles load unchanged', () => {
+    const { service, state, projects } = harness()
+    const legacy = service.put(valid('Legacy')).profiles[0]
+    const headlessArgs = ['-p', '', 'line\r\nbreak', '{prompt}']
+    const agent = service.put({ ...valid(), headlessArgs }).profiles[1]
+    headlessArgs.push('must not mutate saved arguments')
+    const restarted = new AgentProfilesService({ state, projects })
+    const [reloadedLegacy, reloaded] = restarted.libraryGet().profiles
+    expect(reloadedLegacy).toEqual(legacy)
+    expect(reloadedLegacy).not.toHaveProperty('headlessArgs')
+    expect(reloaded.headlessArgs).toEqual(headlessArgs.slice(0, -1))
+    const copied = restarted.put({ ...valid('Copy'), headlessArgs: reloaded.headlessArgs })
+      .profiles[2]
+    expect(copied.id).not.toBe(agent.id)
+    expect(copied.headlessArgs).toEqual(reloaded.headlessArgs)
+    const edited = restarted.put({ ...valid(), id: agent.id, headlessArgs: ['run', '{prompt}'] })
+    expect(edited.profiles[1].headlessArgs).toEqual(['run', '{prompt}'])
+    restarted.put({ ...valid(), id: agent.id })
+    expect(restarted.libraryGet().profiles[1]).not.toHaveProperty('headlessArgs')
+  })
+
+  it.each(
+    [
+      null,
+      'args',
+      {},
+      [42],
+      new Array<string>(1),
+      ['\u0000', '{prompt}'],
+      [],
+      ['--flag'],
+      ['{prompt}', '{prompt}'],
+      ['prefix{prompt}'],
+      ['{prompt}', 'x{prompt}'],
+    ].map((headlessArgs) => ({ headlessArgs })),
+  )(
+    'rejects invalid headless arguments %j at write and stored-document boundaries',
+    ({ headlessArgs }) => {
+      const { service, state } = harness()
+      const agent = service.put(valid()).profiles[0]
+      const before = state.get(AGENT_PROFILES_LIBRARY_KEY)
+      expect(() => service.put({ ...valid(), headlessArgs } as AgentProfilePut)).toThrow(AppError)
+      expect(state.get(AGENT_PROFILES_LIBRARY_KEY)).toBe(before)
+      const corrupted = JSON.stringify({ version: 1, profiles: [{ ...agent, headlessArgs }] })
+      state.set(AGENT_PROFILES_LIBRARY_KEY, corrupted)
+      expect(() => service.libraryGet()).toThrow(/stored agent library is invalid/)
+      expect(state.get(AGENT_PROFILES_LIBRARY_KEY)).toBe(corrupted)
+    },
+  )
+
   it('starts empty, creates exact argv globally and persists choices across restart', () => {
     const { service, state, projects } = harness()
     expect(service.libraryGet()).toEqual({ version: 1, profiles: [] })

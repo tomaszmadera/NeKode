@@ -4,7 +4,9 @@
 // folder. It speaks JSON-RPC 2.0, one message per line, on stdin and stdout.
 'use strict'
 
-const API_VERSION = 4
+const API_VERSION = 5
+/** The fixed question of the Ask AI action (host API 5 `ai/run`). */
+const AI_QUESTION = 'Reply with one short sentence: what is a NeKode plugin?'
 
 let config = {}
 let visible = false
@@ -12,6 +14,8 @@ let initialized = false
 let platform = process.platform
 let count = 0
 const host = { text: 'Not run yet', at: null, busy: false }
+/** The last AI answer; `requestId` is set while an `ai/run` is in flight. */
+const ai = { text: 'Not asked yet', requestId: null }
 let timer = null
 let nextId = 1
 const pending = new Map()
@@ -25,9 +29,14 @@ function notify(method, params) {
   write({ method, params })
 }
 
-/** A request to NeKode (host/exec); resolves with the result or rejects with the error. */
-function request(method, params) {
+/**
+ * A request to NeKode (host/exec, ai/run); resolves with the result or rejects
+ * with an Error carrying the JSON-RPC `code` and `data`. `onId` receives the
+ * request id, which `$/cancelRequest` names.
+ */
+function request(method, params, onId) {
   const id = nextId++
+  onId?.(id)
   write({ id, method, params })
   return new Promise((resolve, reject) => pending.set(id, { resolve, reject }))
 }
@@ -35,6 +44,7 @@ function request(method, params) {
 function view() {
   const compact = config.compact === true
   const subtitle = (text) => (compact ? {} : { subtitle: text })
+  const asking = ai.requestId !== null
   return {
     summary: {
       text: `Example ${count}`,
@@ -82,6 +92,20 @@ function view() {
           },
         ],
       },
+      {
+        id: 'ai',
+        title: 'AI',
+        actions: asking ? [{ id: 'cancelAsk', label: 'Cancel', icon: 'stop' }] : [],
+        items: [
+          {
+            id: 'answer',
+            title: ai.text.slice(0, 120),
+            ...subtitle(AI_QUESTION),
+            busy: asking,
+            actions: asking ? [] : [{ id: 'ask', label: 'Ask AI', icon: 'play' }],
+          },
+        ],
+      },
     ],
     emptyText: 'Nothing to show.',
   }
@@ -118,6 +142,27 @@ async function refresh() {
   publish()
 }
 
+/**
+ * Host API 5: asks the plugin's AI profile a fixed question with `ai/run`.
+ * NeKode picks the profile (the `aiProfile` field, then the Default AI
+ * profile) and answers `{text}` or an error whose `data.code` names the cause.
+ * The action answers at once; the run may take up to 60 s.
+ */
+async function ask() {
+  if (ai.requestId !== null) return
+  try {
+    const result = await request('ai/run', { prompt: AI_QUESTION }, (id) => {
+      ai.requestId = id
+      publish()
+    })
+    ai.text = result.text.trim() || '(empty answer)'
+  } catch (error) {
+    ai.text = `ai/run failed (${error.data?.code ?? error.code}): ${error.message}`
+  }
+  ai.requestId = null
+  publish()
+}
+
 function schedule() {
   if (timer) clearInterval(timer)
   timer = null
@@ -147,7 +192,11 @@ async function onRequest(method, params) {
         // Host API 4: an in-app toast titled with the plugin name.
         notify('notification/show', { kind: 'success', message: 'Counter reset to 0.' })
       } else if (params.actionId === 'refresh') await refresh()
-      else if (params.actionId === 'fail')
+      else if (params.actionId === 'ask') void ask()
+      else if (params.actionId === 'cancelAsk') {
+        // Cancels the run in NeKode, which kills the AI CLI's process tree.
+        if (ai.requestId !== null) notify('$/cancelRequest', { id: ai.requestId })
+      } else if (params.actionId === 'fail')
         throw Object.assign(new Error('Example failure: this action always fails.'), {
           code: -32000,
         })
@@ -214,7 +263,13 @@ function handle(message) {
   const call = pending.get(message.id)
   if (!call) return
   pending.delete(message.id)
-  if (message.error) call.reject(new Error(message.error.message))
+  if (message.error)
+    call.reject(
+      Object.assign(new Error(message.error.message), {
+        code: message.error.code,
+        data: message.error.data,
+      }),
+    )
   else call.resolve(message.result)
 }
 

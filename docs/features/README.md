@@ -30,6 +30,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | Feature | Title | Status |
 |---|---|---|
 | [action-bar-layout](action-bar-layout/spec.md) | Action bar layout: configurable template for the action row | Specified (NEKODE-239) |
+| [ai-profiles](ai-profiles/spec.md) | AI profiles: usage modes and selection by consumers | Not delivered (NEKODE-241) |
 | [attention-alert-settings](attention-alert-settings/spec.md) | Attention alert settings | Delivered |
 | [bottom-auxiliary-terminal](bottom-auxiliary-terminal/spec.md) | Bottom auxiliary terminal | Delivered |
 | [center-layout-tabs-actions](center-layout-tabs-actions/spec.md) | Center Layout: Tab Strip, Action Row, and Status Bar | Delivered |
@@ -40,7 +41,6 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [file-preview-window](file-preview-window/spec.md) | File preview window | Delivered (NEKODE-149) |
 | [global-agent-profiles](global-agent-profiles/spec.md) | Global agent profiles and project opt-in | Delivered |
 | [handoff-resume-flow](handoff-resume-flow/spec.md) | Handoff/Resume flow | Delivered |
-| [headless-agent-profiles](headless-agent-profiles/spec.md) | Headless agent profiles | Not delivered (NEKODE-241; contract updated 2026-12-13) |
 | [in-app-update](in-app-update/spec.md) | In-app update | Delivered (quiet Windows update from App Settings) |
 | [kanban-adapter-interface](kanban-adapter-interface/spec.md) | Kanban adapter interface | Delivered (adapter-backed board); drag-and-drop and the UX-UI 26-30 visual design remain later work |
 | [local-task-workflow](local-task-workflow/spec.md) | Local work items and work records | Delivered in part (local board and work record workflow; the optional integration's board backend still requires upstream work) |

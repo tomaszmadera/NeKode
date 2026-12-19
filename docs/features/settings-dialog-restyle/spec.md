@@ -8,7 +8,7 @@ Path: `docs/features/settings-dialog-restyle/spec.md`.
 
 Restyle the App Settings dialog and the Project Settings dialog so they share one shell and match the layout in `tmp/Main.dc.html`. People who already use these settings keep every current setting, command, and saved value.
 
-App Settings pages: General, Fonts, Shortcuts, Dictation, Agents, and Usage. Project Settings pages: Shell, Actions, Work items, Work record, Step progress, and Agents.
+App Settings pages: General, Fonts, Shortcuts, Dictation, AI profiles (named Agents before [AI profiles](../ai-profiles/spec.md)), and Usage. Project Settings pages: Shell, Actions, Work items, Work record, Step progress, Agents, and AI (added by [AI profiles](../ai-profiles/spec.md)).
 
 ## Related requirements
 
@@ -25,7 +25,7 @@ The visual reference is `tmp/Main.dc.html` (dialog from the Settings section, st
 ## Non-goals
 
 - New settings, removed settings, or changed defaults.
-- Remembering the last settings page. App Settings opens on General, or on Usage or Agents when those entry points already do that, and those flags clear on close. Project Settings uses the caller's `initialTab` for that mount only (default Shell).
+- Remembering the last settings page. App Settings opens on General, or on Usage or AI profiles when those entry points already do that, and those flags clear on close. Project Settings uses the caller's `initialTab` for that mount only (default Shell).
 - Hard-coded prototype colours, sample agents, sample adapters, sample sources, sample paths, sample counts, or a fake Test connection or Save.
 - A new gear on the tab bar. Project Settings already opens from its existing entry points.
 - Turning these controls into switches: the OpenWhispr desktop confirmation, project Agent enable rows, and boolean fields that come from a tracker or task-progress schema.
@@ -77,7 +77,7 @@ Work items renders the selected adapter's schema. It does not hard-code tracker 
 
 Step progress keeps the adapter select, including None, the copy-from-project list, Test, and Save. Test stays disabled until an adapter is chosen, and also while the adapter is missing or a test is running. The empty-adapter explanation follows [task-progress-adapters](../task-progress-adapters/spec.md) rule 10 (NEKODE-209: plugins installed through App settings > `Plugins`, `plugins/task-progress-example/README.md`). A schema boolean stays a checkbox. A required field ends with muted " · required". Copy from project sits on the left of the footer. Test and Save sit on the right. Last read stays its own section and keeps the current explanation and read-state text.
 
-Project Agents keeps the enable row as a native checkbox that is visually hidden and still focusable. Its accessible name stays `Enable ${name}: ${command}`, and its checked state stays the input's `checked`. The row shows the name, the command on one line, and a Default tag when that agent is the default. The default select lists only selected agents, by name only, plus "None (choose at launch)". The header count reads "Available · N of M". Manage agents opens App Settings on Agents. Empty states stay "No global agents. Use Manage agents to add one." and "No agents selected for this project. Select an agent to use it in New Chat or Tasks." Cancel restores the saved selection. Save writes the same selection payload.
+Project Agents keeps the enable row as a native checkbox that is visually hidden and still focusable. Its accessible name stays `Enable ${name}: ${command}`, and its checked state stays the input's `checked`. The row shows the name, the command on one line, and a Default tag when that agent is the default. The default select lists only selected agents, by name only, plus "None (choose at launch)". The header count reads "Available · N of M". Manage agents opens App Settings on AI profiles. Empty states stay "No global agents. Use Manage agents to add one." and "No agents selected for this project. Select an agent to use it in New Chat or Tasks." Cancel restores the saved selection. Save writes the same selection payload.
 
 ## Business rules
 

@@ -29,9 +29,16 @@ export interface AgentProfilesStateStore {
   transaction<T>(operation: () => T): T
 }
 
+/** Refuses a change while AI profile selections reference the profile (spec ai-profiles rule 18). */
+export interface AiProfileReferenceGuard {
+  assertUnreferenced(profileId: string, action: string, channel: string): void
+}
+
 export interface AgentProfilesServiceDeps {
   projects: AgentProfilesProjectLookup
   state: AgentProfilesStateStore
+  /** AI selections that reference profiles; resolved lazily because they read this library. */
+  aiReferences?: () => AiProfileReferenceGuard
 }
 
 const LEGACY_PREFIX = 'project.agentProfiles:'
@@ -59,6 +66,9 @@ function profile(value: unknown): AgentProfile {
     ...(input.interactiveArgs === undefined
       ? {}
       : { interactiveArgs: [...(input.interactiveArgs as string[])] }),
+    ...(input.headlessArgs === undefined
+      ? {}
+      : { headlessArgs: [...(input.headlessArgs as string[])] }),
   } as unknown as AgentProfile
 }
 
@@ -98,10 +108,12 @@ function selection(
 export class AgentProfilesService {
   readonly #projects: AgentProfilesProjectLookup
   readonly #state: AgentProfilesStateStore
+  readonly #aiReferences: AgentProfilesServiceDeps['aiReferences']
 
   constructor(deps: AgentProfilesServiceDeps) {
     this.#projects = deps.projects
     this.#state = deps.state
+    this.#aiReferences = deps.aiReferences
   }
 
   templatesGet(): ReturnType<typeof agentProfileTemplates> {
@@ -161,6 +173,7 @@ export class AgentProfilesService {
         ...parsed,
         name: fields.name as string,
         interactiveArgs: fields.interactiveArgs as string[] | undefined,
+        headlessArgs: fields.headlessArgs as string[] | undefined,
       })
       if (error !== null) throw new Error(error)
     } catch (error) {
@@ -179,10 +192,28 @@ export class AgentProfilesService {
     }
     if (input.interactiveArgs === undefined) delete nextProfile.interactiveArgs
     else nextProfile.interactiveArgs = [...input.interactiveArgs]
+    // Saving without the headless field removes the headless mode (spec ai-profiles rule 3).
+    if (input.headlessArgs === undefined) delete nextProfile.headlessArgs
+    else nextProfile.headlessArgs = [...input.headlessArgs]
     const next: AgentProfilesLibrary = { version: 1, profiles: [...library.profiles] }
     if (index < 0) next.profiles.push(nextProfile)
     else next.profiles[index] = nextProfile
-    return this.writeLibrary(next, channel)
+    const removesHeadless =
+      index >= 0 &&
+      library.profiles[index].headlessArgs !== undefined &&
+      nextProfile.headlessArgs === undefined
+    return this.persistence(channel, () =>
+      this.#state.transaction(() => {
+        if (removesHeadless)
+          this.#aiReferences?.().assertUnreferenced(
+            nextProfile.id,
+            `remove the headless mode of "${library.profiles[index].name}"`,
+            channel,
+          )
+        this.#state.set(AGENT_PROFILES_LIBRARY_KEY, JSON.stringify(next))
+        return next
+      }),
+    )
   }
 
   delete(profileId: string): AgentProfilesLibrary {
@@ -208,6 +239,8 @@ export class AgentProfilesService {
             `Deselect this agent in these projects before deleting it: ${users.join(', ')}.`,
             channel,
           )
+        const name = library.profiles.find((entry) => entry.id === profileId)?.name ?? profileId
+        this.#aiReferences?.().assertUnreferenced(profileId, `delete "${name}"`, channel)
         const next: AgentProfilesLibrary = {
           version: 1,
           profiles: library.profiles.filter((entry) => entry.id !== profileId),
@@ -314,15 +347,6 @@ export class AgentProfilesService {
         )
       }
     })
-  }
-
-  private writeLibrary(library: AgentProfilesLibrary, channel: string): AgentProfilesLibrary {
-    return this.persistence(channel, () =>
-      this.#state.transaction(() => {
-        this.#state.set(AGENT_PROFILES_LIBRARY_KEY, JSON.stringify(library))
-        return library
-      }),
-    )
   }
 
   private persistence<T>(channel: string, operation: () => T): T {

@@ -185,6 +185,69 @@ describe('parsePluginManifest', () => {
   })
 })
 
+// ai-profiles spec rule 19: host API 5 adds the `aiProfile` config field type.
+describe('aiProfile config field (host API 5)', () => {
+  const field = (extra: Record<string, unknown> = {}) => ({
+    key: 'ai',
+    label: 'AI profile',
+    type: 'aiProfile',
+    ...extra,
+  })
+
+  it('accepts one aiProfile field in API 5, project-overridable in a projectScoped manifest', () => {
+    const parsed = parse({
+      apiVersion: 5,
+      projectScoped: true,
+      capabilities: ['usage'],
+      usage: { sourceKind: 'api', capabilities: ['window'], minimumRefreshSeconds: 60 },
+      configSchema: [field({ projectOverridable: true, description: 'Answers questions.' })],
+    })
+    expect(parsed.configSchema).toEqual([
+      {
+        key: 'ai',
+        label: 'AI profile',
+        type: 'aiProfile',
+        description: 'Answers questions.',
+        projectOverridable: true,
+      },
+    ])
+    expect(
+      parse({ apiVersion: 5, configSchema: [{ key: 'f', label: 'F', type: 'file' }] }),
+    ).toBeTruthy()
+  })
+
+  it.each([1, 2, 3, 4])('is Invalid in an API %i manifest', (apiVersion) => {
+    expect(reason({ apiVersion, configSchema: [field()] })).toContain(
+      'configSchema.ai.type must be one of',
+    )
+  })
+
+  it('allows at most one aiProfile field and no default, required or type options', () => {
+    expect(reason({ apiVersion: 5, configSchema: [field(), field({ key: 'second' })] })).toBe(
+      'configSchema may declare at most one aiProfile field',
+    )
+    expect(reason({ apiVersion: 5, configSchema: [field({ default: 'p1' })] })).toBe(
+      'configSchema.ai.default is not allowed for aiProfile fields',
+    )
+    expect(reason({ apiVersion: 5, configSchema: [field({ required: true })] })).toBe(
+      'configSchema.ai.required is not allowed for aiProfile fields',
+    )
+    expect(reason({ apiVersion: 5, configSchema: [field({ maxLength: 5 })] })).toBe(
+      'configSchema.ai has unknown field "maxLength"',
+    )
+    expect(reason({ apiVersion: 5, configSchema: [field({ projectOverridable: true })] })).toBe(
+      'configSchema.ai.projectOverridable requires a projectScoped manifest',
+    )
+  })
+
+  it('accepts a non-empty profile id as a value', () => {
+    const ai = { key: 'ai', label: 'AI profile', type: 'aiProfile' as const }
+    expect(configValueProblem(ai, 'profile-1')).toBeNull()
+    for (const value of ['', 'a\0b', 'x'.repeat(201), 3, null])
+      expect(configValueProblem(ai, value)).toBe('must be an AI profile')
+  })
+})
+
 // task-progress-adapters spec Behaviour 2, Required tests "Manifest".
 describe('taskProgress manifest section', () => {
   const domain = (taskProgress: unknown, extra: Record<string, unknown> = {}) =>
@@ -691,18 +754,18 @@ describe('discoverPlugins', () => {
 
   it('lists an unsupported apiVersion as Incompatible with the required version', () => {
     const { bundled, user } = setup()
-    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 5 }))
+    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 6 }))
     const [plugin] = discoverPlugins(user, [dir])
     expect(plugin.status).toBe('incompatible')
-    expect(plugin.error).toBe('Requires plugin API 5; NeKode supports 1, 2, 3, 4')
+    expect(plugin.error).toBe('Requires plugin API 6; NeKode supports 1, 2, 3, 4, 5')
     expect(plugin.manifest).toBeNull()
     const current = writeManifest(
       join(bundled, 'current'),
-      manifest({ id: 'current', apiVersion: 4 }),
+      manifest({ id: 'current', apiVersion: 5 }),
     )
     expect(discoverPlugins(user, [current])[0]).toMatchObject({
       status: 'ok',
-      manifest: { apiVersion: 4 },
+      manifest: { apiVersion: 5 },
     })
   })
 

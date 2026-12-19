@@ -24,6 +24,7 @@ import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { ProjectPluginsSettings, projectScopedPlugins } from '../plugins/ProjectPluginsSettings'
 import { AgentProfilesSettings } from '../settings/AgentProfilesSettings'
 import { KanbanSettings } from '../settings/KanbanSettings'
+import { ProjectAiSettings } from '../settings/ProjectAiSettings'
 import { ProjectResumeSettings } from '../settings/ProjectResumeSettings'
 import { type SettingsNavItem, SettingsShell } from '../settings/SettingsShell'
 import { ShellTab } from '../settings/ShellTab'
@@ -87,6 +88,7 @@ export type SettingsTabId =
   | 'workRecord'
   | 'taskProgress'
   | 'agents'
+  | 'ai'
   | 'plugins'
 
 const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
@@ -96,6 +98,7 @@ const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }
   { id: 'workRecord', label: 'Work record', icon: Icon.book },
   { id: 'taskProgress', label: 'Step progress', icon: Icon.activity },
   { id: 'agents', label: 'Agents', icon: Icon.agent },
+  { id: 'ai', label: 'AI', icon: Icon.sparkles },
   // Shown only when a plugin offers project settings (plugin-system rule 23).
   { id: 'plugins', label: 'Plugins', icon: Icon.plugin },
 ]
@@ -107,6 +110,7 @@ const TAB_TEST_ID: Record<SettingsTabId, string> = {
   workRecord: TEST_ID.settingsWorkRecordTab,
   taskProgress: TEST_ID.settingsTaskProgressTab,
   agents: TEST_ID.settingsAgentsTab,
+  ai: TEST_ID.settingsAiTab,
   plugins: TEST_ID.settingsPluginsTab,
 }
 
@@ -449,7 +453,14 @@ export function ActionSettings({
       ) : activeTab === 'taskProgress' ? (
         <TaskProgressSettings app={app} projectId={projectId} onSaved={onTaskProgressSaved} />
       ) : activeTab === 'plugins' && projectId !== null ? (
-        <ProjectPluginsSettings api={app.plugins} projectId={projectId} plugins={plugins} />
+        <ProjectPluginsSettings
+          api={app.plugins}
+          ai={app}
+          projectId={projectId}
+          plugins={plugins}
+        />
+      ) : activeTab === 'ai' ? (
+        <ProjectAiSettings app={app} projectId={projectId} />
       ) : activeTab === 'agents' ? (
         <AgentProfilesSettings
           app={app}

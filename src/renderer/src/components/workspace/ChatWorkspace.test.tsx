@@ -65,6 +65,7 @@ function createAppMock(): AppMockBundle {
     notifications: createAppApiStub().notifications,
     window: createAppApiStub().window,
     appUpdate: createAppApiStub().appUpdate,
+    ai: createAppApiStub().ai,
     dictation: createDictationApiStub(),
     actions: {
       list: vi.fn().mockResolvedValue({ actions: [], files: [] }),
@@ -174,6 +175,7 @@ function createAppMock(): AppMockBundle {
       delete: vi.fn().mockResolvedValue({ version: 1, profiles: [] }),
       selectionGet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
       selectionSet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
+      testHeadless: vi.fn().mockResolvedValue({ text: 'OK' }),
     },
     dialogs: {
       pickDirectory: vi.fn().mockResolvedValue(null),

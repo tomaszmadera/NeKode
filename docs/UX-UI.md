@@ -1041,7 +1041,7 @@ Clone Repository
 
 The current settings vocabulary is owned by [work record progress](features/work-record-progress/spec.md). Use `Work item source` for the adapter that reads and writes board items; `Work item` for a card; `Ref` for its stable identifier; and `Board` for a source's board view. A `Work record` holds state, decisions, checks, blockers, and the next action. An `Archived work record` is withdrawn after completion. Handoff is an action. `Teach agents` writes that surface's agent skill file; work items and work records have separate files.
 
-Project Settings navigation order is `Shell`, `Actions`, `Work items`, `Work record`, `Step progress`, and `Agents`. The tabs use these exact labels:
+Project Settings navigation order is `Shell`, `Actions`, `Work items`, `Work record`, `Step progress`, `Agents`, and `AI` (the project's AI profile overrides, owned by [AI profiles](features/ai-profiles/spec.md)); `Plugins` follows when a plugin offers project settings. The tabs use these exact labels:
 
 | Surface | Label and purpose |
 |---|---|

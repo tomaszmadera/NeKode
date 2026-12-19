@@ -6,6 +6,7 @@ import type {
   ActionsChangedEvent,
 } from './contracts/actions-contract'
 import type {
+  AgentHeadlessTestResult,
   AgentProfilePut,
   AgentProfilesDocument,
   AgentProfilesLibrary,
@@ -13,6 +14,12 @@ import type {
   AgentProjectSelection,
   AgentProjectSelectionInput,
 } from './contracts/agent-profiles-contract'
+import type {
+  AiConsumerState,
+  AiRunResult,
+  AiSelection,
+  AiSelectionInput,
+} from './contracts/ai-selection-contract'
 import type { AppUpdateLatest } from './contracts/app-update-contract'
 import type { ChatInfo } from './contracts/chats-contract'
 import type {
@@ -70,6 +77,7 @@ import type {
 
 export * from './contracts/actions-contract'
 export * from './contracts/agent-profiles-contract'
+export * from './contracts/ai-selection-contract'
 export * from './contracts/app-state-contract'
 export * from './contracts/app-update-contract'
 export * from './contracts/chats-contract'
@@ -283,6 +291,16 @@ export const IPC_CHANNEL = {
   agentProfilesSelectionGet: 'agentProfiles:selectionGet',
   agentProfilesSelectionSet: 'agentProfiles:selectionSet',
   agentProfilesTemplatesGet: 'agentProfiles:templatesGet',
+  agentProfilesTestHeadless: 'agentProfiles:testHeadless',
+  /** AI profile selection by consumers (spec ai-profiles rules 12-18, 23). */
+  aiSelectionGet: 'ai:selectionGet',
+  aiSelectionSet: 'ai:selectionSet',
+  aiProjectSelectionGet: 'ai:projectSelectionGet',
+  aiProjectSelectionSet: 'ai:projectSelectionSet',
+  aiConsumersList: 'ai:consumersList',
+  aiRun: 'ai:run',
+  /** Cancels a headless request (`ai:run` or `agentProfiles:testHeadless`) of the same window. */
+  aiCancel: 'ai:cancel',
 } as const
 
 export interface AppApi {
@@ -688,6 +706,36 @@ export interface AppApi {
       projectId: string,
       input: AgentProjectSelectionInput,
     ): Promise<AgentProjectSelection>
+    /**
+     * Runs the saved profile's headless mode once with a fixed short prompt,
+     * locally in the user's home directory. Resolves its stdout or rejects
+     * with a typed error (spec ai-profiles rule 4). `requestId` lets
+     * `ai.cancel` stop it.
+     */
+    testHeadless(profileId: string, requestId: string): Promise<AgentHeadlessTestResult>
+  }
+  /** Selection of AI profiles by app features and projects (spec ai-profiles rules 12-18). */
+  ai: {
+    /** App `Default AI profile` and per-consumer app selections. */
+    selectionGet(): Promise<AiSelection>
+    selectionSet(input: AiSelectionInput): Promise<AiSelection>
+    /** A project's overrides; empty values inherit the app selection. */
+    projectSelectionGet(projectId: string): Promise<AiSelection>
+    projectSelectionSet(projectId: string, input: AiSelectionInput): Promise<AiSelection>
+    /** Registered consumers with their effective profiles, in a project or app-wide (null). */
+    consumersList(projectId: string | null): Promise<AiConsumerState[]>
+    /**
+     * Runs the consumer's effective profile headless (rule 17). Main resolves
+     * the profile; a consumer without one is refused.
+     */
+    run(
+      consumerId: string,
+      projectId: string | null,
+      prompt: string,
+      requestId: string,
+    ): Promise<AiRunResult>
+    /** Cancels a running request of this window; a finished or unknown id is ignored. */
+    cancel(requestId: string): Promise<void>
   }
   dialogs: {
     /**

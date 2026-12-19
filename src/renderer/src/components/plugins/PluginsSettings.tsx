@@ -22,6 +22,12 @@ import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import {
+  AiProfileSelect,
+  type AiProfilesApi,
+  aiProfileName,
+  useAiProfileChoices,
+} from '../settings/AiProfileSelect'
+import {
   FieldRow,
   GroupBox,
   MaskedKeyControl,
@@ -62,8 +68,17 @@ function updateStatusText(plugin: PluginInfo, update: PluginUpdateInfo): string 
   }
 }
 
-/** App settings `Plugins` page (spec rule 22). */
-export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element {
+/**
+ * App settings `Plugins` page (spec rule 22). `ai` lists AI profiles for host
+ * API 5 `aiProfile` fields.
+ */
+export function PluginsSettings({
+  api,
+  ai,
+}: {
+  api: PluginsApi
+  ai?: AiProfilesApi
+}): React.JSX.Element {
   const { plugins, error } = usePlugins(api)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null)
@@ -296,7 +311,7 @@ export function PluginsSettings({ api }: { api: PluginsApi }): React.JSX.Element
                         <p className="text-xs text-ink-secondary">{plugin.description}</p>
                       ) : null}
                       {runnable && plugin.configSchema.length > 0 ? (
-                        <PluginConfigForm plugin={plugin} api={api} />
+                        <PluginConfigForm plugin={plugin} api={api} ai={ai} />
                       ) : null}
                       {runnable && plugin.slots.length > 0 ? (
                         <PluginDisplayIn plugin={plugin} api={api} />
@@ -557,9 +572,11 @@ function environmentLabel(value: string, options: PluginEnvironmentOption[]): st
 export function PluginConfigForm({
   plugin,
   api,
+  ai,
 }: {
   plugin: PluginInfo
   api: PluginsApi
+  ai?: AiProfilesApi
 }): React.JSX.Element {
   const [draft, setDraft] = useState<Draft>(() => initialDraft(plugin))
   const [secrets, setSecrets] = useState<Record<string, string | null>>({})
@@ -569,6 +586,12 @@ export function PluginConfigForm({
   const [environments, setEnvironments] = useState<PluginEnvironmentOption[] | null>(null)
   const [environmentError, setEnvironmentError] = useState<string | null>(null)
   const needsEnvironments = plugin.configSchema.some((field) => field.type === 'environment')
+  // Host API 5: an empty `aiProfile` uses the app Default AI profile (ai-profiles rule 20).
+  const aiChoices = useAiProfileChoices(
+    ai,
+    plugin.configSchema.some((field) => field.type === 'aiProfile'),
+    null,
+  )
 
   useEffect(() => {
     if (!needsEnvironments) return
@@ -702,6 +725,20 @@ export function PluginConfigForm({
           </SettingsSelect>
         )
       }
+      case 'aiProfile': {
+        const profiles = aiChoices.choices?.profiles ?? []
+        return (
+          <AiProfileSelect
+            id={id}
+            value={value === '' || value === undefined ? null : String(value)}
+            profiles={profiles}
+            emptyLabel={`Use default (project default, else ${aiProfileName(profiles, aiChoices.choices?.app.defaultProfileId ?? null)})`}
+            disabled={aiChoices.choices === null}
+            invalid={invalid}
+            onChange={(next) => set(field.key, next ?? '')}
+          />
+        )
+      }
       case 'file':
         return (
           <div className="flex w-full items-center gap-2">
@@ -806,6 +843,11 @@ export function PluginConfigForm({
               {field.type === 'environment' && environmentError ? (
                 <p role="alert" className="px-4 pb-2 text-xs text-error">
                   {environmentError}
+                </p>
+              ) : null}
+              {field.type === 'aiProfile' && aiChoices.error ? (
+                <p role="alert" className="px-4 pb-2 text-xs text-error">
+                  {aiChoices.error}
                 </p>
               ) : null}
             </div>

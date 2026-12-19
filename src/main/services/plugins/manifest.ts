@@ -184,6 +184,9 @@ const FIELD_TYPES: PluginConfigFieldType[] = [
   'environment',
 ]
 const FIELD_TYPES_V3: PluginConfigFieldType[] = [...FIELD_TYPES, 'file']
+const FIELD_TYPES_V5: PluginConfigFieldType[] = [...FIELD_TYPES_V3, 'aiProfile']
+/** Longest stored AI profile id an `aiProfile` field accepts. */
+const AI_PROFILE_ID_MAX = 200
 /** Type-specific field properties; any other one is an unknown field for that type. */
 const TYPE_KEYS: Record<PluginConfigFieldType, string[]> = {
   text: ['maxLength'],
@@ -193,6 +196,7 @@ const TYPE_KEYS: Record<PluginConfigFieldType, string[]> = {
   choice: ['choices'],
   environment: [],
   file: [],
+  aiProfile: [],
 }
 
 function fail(message: string): never {
@@ -508,7 +512,7 @@ function parseField(
   raw: unknown,
   index: number,
   projectScoped: boolean,
-  allowFileField: boolean,
+  apiVersion: number,
 ): PluginConfigField {
   const label = `configSchema[${index}]`
   const f = object(raw, label)
@@ -516,7 +520,8 @@ function parseField(
   if (typeof f.key !== 'string' || !PLUGIN_CONFIG_KEY_PATTERN.test(f.key))
     fail(`${label}.key must match [a-zA-Z][a-zA-Z0-9_]{0,63}`)
   const at = `configSchema.${f.key}`
-  const allowedTypes = allowFileField ? FIELD_TYPES_V3 : FIELD_TYPES
+  const allowedTypes =
+    apiVersion >= 5 ? FIELD_TYPES_V5 : apiVersion >= 3 ? FIELD_TYPES_V3 : FIELD_TYPES
   if (!allowedTypes.includes(f.type as PluginConfigFieldType))
     fail(`${at}.type must be one of ${allowedTypes.join(', ')}`)
   const type = f.type as PluginConfigFieldType
@@ -557,6 +562,11 @@ function parseField(
       fail(`${at}.choices must be 1-100 unique non-empty strings`)
     field.choices = f.choices as string[]
   }
+  // An empty `aiProfile` value means `Use default`; profile ids are the user's own.
+  if (type === 'aiProfile' && f.default !== undefined)
+    fail(`${at}.default is not allowed for aiProfile fields`)
+  if (type === 'aiProfile' && f.required !== undefined)
+    fail(`${at}.required is not allowed for aiProfile fields`)
   if (f.default !== undefined) {
     if (type === 'secret') fail(`${at}.default is not allowed for secret fields`)
     const problem = configValueProblem(field, f.default)
@@ -595,6 +605,14 @@ export function configValueProblem(field: PluginConfigField, value: unknown): st
     case 'file':
       if (typeof value !== 'string' || value.includes('\0')) return 'must be a file path'
       return value.length > 4096 ? 'must be at most 4096 characters' : null
+    case 'aiProfile':
+      // Existence and headless mode are checked against the library on save.
+      return typeof value === 'string' &&
+        value.length > 0 &&
+        value.length <= AI_PROFILE_ID_MAX &&
+        !value.includes('\0')
+        ? null
+        : 'must be an AI profile'
     default: {
       if (typeof value !== 'string' || value.includes('\0')) return 'must be text'
       const max = field.type === 'text' ? (field.maxLength ?? 10_000) : 10_000
@@ -654,13 +672,16 @@ export function parsePluginManifest(source: string): PluginManifest {
   if (!Array.isArray(m.configSchema) || m.configSchema.length > 50)
     fail('configSchema must be an array of at most 50 fields')
   const configSchema = m.configSchema.map((raw, index) =>
-    parseField(raw, index, projectScoped, isApi3),
+    parseField(raw, index, projectScoped, m.apiVersion as number),
   )
   const keys = new Set<string>()
   for (const field of configSchema) {
     if (keys.has(field.key)) fail(`configSchema has a duplicate key "${field.key}"`)
     keys.add(field.key)
   }
+  // ai-profiles spec rule 19: `ai/run` resolves through the one field.
+  if (configSchema.filter((field) => field.type === 'aiProfile').length > 1)
+    fail('configSchema may declare at most one aiProfile field')
   let taskProgress: PluginTaskProgressSection | undefined
   if (m.taskProgress !== undefined) {
     if (!capabilities.includes('task-progress'))

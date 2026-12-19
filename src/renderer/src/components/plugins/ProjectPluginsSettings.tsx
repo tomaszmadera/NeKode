@@ -11,6 +11,12 @@ import { formatErrorMessage, parseAppErrorPayload } from '@shared/ipc-error'
 import { useCallback, useEffect, useState } from 'react'
 import { cn } from '../../lib/cn'
 import {
+  AiProfileSelect,
+  type AiProfilesApi,
+  aiProfileName,
+  useAiProfileChoices,
+} from '../settings/AiProfileSelect'
+import {
   FieldRow,
   GroupBox,
   MaskedKeyControl,
@@ -40,10 +46,13 @@ const INHERIT: PluginProjectOverride = { enabled: 'inherit', config: {}, secrets
  */
 export function ProjectPluginsSettings({
   api,
+  ai,
   projectId,
   plugins,
 }: {
   api: PluginsApi
+  /** Lists AI profiles for host API 5 `aiProfile` fields. */
+  ai?: AiProfilesApi
   projectId: string
   /** Live plugin list from App (`usePlugins`). */
   plugins: PluginInfo[]
@@ -84,6 +93,7 @@ export function ProjectPluginsSettings({
           <ProjectPluginForm
             key={`${plugin.id}:${JSON.stringify(overrides[plugin.id] ?? INHERIT)}`}
             api={api}
+            ai={ai}
             projectId={projectId}
             plugin={plugin}
             override={overrides[plugin.id] ?? INHERIT}
@@ -111,6 +121,7 @@ function globalValue(plugin: PluginInfo, field: PluginConfigField): string {
 
 function ProjectPluginForm({
   api,
+  ai,
   projectId,
   plugin,
   override,
@@ -118,6 +129,7 @@ function ProjectPluginForm({
   onSaved,
 }: {
   api: PluginsApi
+  ai?: AiProfilesApi
   projectId: string
   plugin: PluginInfo
   override: PluginProjectOverride
@@ -142,6 +154,11 @@ function ProjectPluginForm({
   const [saving, setSaving] = useState(false)
   const [environments, setEnvironments] = useState<PluginEnvironmentOption[]>([])
   const needsEnvironments = fields.some((field) => field.type === 'environment')
+  const aiChoices = useAiProfileChoices(
+    ai,
+    fields.some((field) => field.type === 'aiProfile'),
+    projectId,
+  )
 
   useEffect(() => {
     if (!needsEnvironments) return
@@ -224,6 +241,28 @@ function ProjectPluginForm({
                 return next
               })
             }
+          />
+        )
+      }
+      case 'aiProfile': {
+        // An empty override uses the global value, then rule 15 from step 3
+        // (ai-profiles rule 20): the project default, then the app default.
+        const choices = aiChoices.choices
+        const profiles = choices?.profiles ?? []
+        const global = plugin.config[field.key]
+        const inherited =
+          typeof global === 'string' && global !== ''
+            ? global
+            : (choices?.project?.defaultProfileId ?? choices?.app.defaultProfileId ?? null)
+        return (
+          <AiProfileSelect
+            id={id}
+            value={value === '' ? null : value}
+            profiles={profiles}
+            emptyLabel={`Use default (${aiProfileName(profiles, inherited)})`}
+            disabled={choices === null}
+            invalid={invalid}
+            onChange={(next) => set(field.key, next ?? '')}
           />
         )
       }
@@ -360,6 +399,11 @@ function ProjectPluginForm({
                 {fieldError ? (
                   <p role="alert" className="px-4 pb-2 text-xs text-error">
                     {fieldError}
+                  </p>
+                ) : null}
+                {field.type === 'aiProfile' && aiChoices.error ? (
+                  <p role="alert" className="px-4 pb-2 text-xs text-error">
+                    {aiChoices.error}
                   </p>
                 ) : null}
               </div>

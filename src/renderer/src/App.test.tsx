@@ -211,12 +211,12 @@ describe('app settings and themes', () => {
     expect(await screen.findByRole('button', { name: /^Usage quota/ })).toBeTruthy()
   })
 
-  it('opens the global Agents library without a project', async () => {
+  it('opens the global AI profiles library without a project', async () => {
     const app = createAppApiStub()
     render(<App app={app} />)
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Agents' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'AI profiles' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     expect(screen.getByLabelText('Command')).toBeTruthy()
     expect(app.agentProfiles.libraryGet).toHaveBeenCalledOnce()
     expect(app.agentProfiles.selectionGet).not.toHaveBeenCalled()
@@ -237,9 +237,9 @@ describe('app settings and themes', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Manage agents' }))
     const global = await screen.findByRole('dialog', { name: 'App Settings' })
-    expect(within(global).getByRole('tab', { name: 'Agents' }).getAttribute('aria-selected')).toBe(
-      'true',
-    )
+    expect(
+      within(global).getByRole('tab', { name: 'AI profiles' }).getAttribute('aria-selected'),
+    ).toBe('true')
     expect(screen.queryByRole('dialog', { name: 'Project Settings' })).toBeNull()
     await within(global).findByRole('button', { name: 'Edit Alpha' })
     vi.mocked(app.agentProfiles.libraryGet).mockResolvedValue({

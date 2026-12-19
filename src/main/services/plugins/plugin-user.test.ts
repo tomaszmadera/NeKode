@@ -166,9 +166,9 @@ describe('install', () => {
     picked = join(root, 'empty')
     mkdirSync(picked)
     await expect(service.install()).rejects.toThrow('The chosen folder has no plugin.json.')
-    picked = source('future', { apiVersion: 5 })
+    picked = source('future', { apiVersion: 6 })
     await expect(service.install()).rejects.toThrow(
-      'Requires plugin API 5; NeKode supports 1, 2, 3, 4',
+      'Requires plugin API 6; NeKode supports 1, 2, 3, 4, 5',
     )
     expect(existsSync(userDir)).toBe(false)
   })

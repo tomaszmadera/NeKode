@@ -56,7 +56,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }>
   { id: 'fonts', label: 'Fonts', icon: Icon.type },
   { id: 'shortcuts', label: 'Shortcuts', icon: Icon.keyboard },
   { id: 'dictation', label: 'Dictation', icon: Icon.dictation },
-  { id: 'agents', label: 'Agents', icon: Icon.agent },
+  { id: 'agents', label: 'AI profiles', icon: Icon.agent },
   { id: 'instructions', label: 'Instructions', icon: Icon.book },
   { id: 'resume', label: 'Work record sources', icon: Icon.sliders },
   { id: 'usage', label: 'Usage', icon: Icon.gauge },
@@ -448,7 +448,7 @@ export function AppSettings({
       ) : activeTab === 'usage' ? (
         <UsageSettings app={app} onSaved={onUsageSaved} />
       ) : activeTab === 'plugins' ? (
-        <PluginsSettings api={app.plugins} />
+        <PluginsSettings api={app.plugins} ai={app} />
       ) : activeTab === 'agents' ? (
         <GlobalAgentProfilesSettings app={app} />
       ) : activeTab === 'fonts' ? (
