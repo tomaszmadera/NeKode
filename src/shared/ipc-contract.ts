@@ -100,6 +100,7 @@ export * from './contracts/files-contract'
 export * from './contracts/git-contract'
 export * from './contracts/handoffs-contract'
 export * from './contracts/kanban-contract'
+export * from './contracts/notifications-contract'
 export * from './contracts/preview-contract'
 export * from './contracts/projects-contract'
 export * from './contracts/resume-sources-contract'
@@ -267,6 +268,13 @@ export const IPC_CHANNEL = {
   pluginsSaveProjectOverrides: 'plugins:saveProjectOverrides',
   /** Push event: plugin statuses and views (plugin-system Data/API). */
   pluginsChanged: 'plugins:changed',
+  notificationsShow: 'notifications:show',
+  notificationsList: 'notifications:list',
+  notificationsDismiss: 'notifications:dismiss',
+  notificationsClear: 'notifications:clear',
+  notificationsMarkAllRead: 'notifications:markAllRead',
+  /** Push event: notification history and unread count (notifications spec rule 5). */
+  notificationsChanged: 'notifications:changed',
   agentProfilesGet: 'agentProfiles:get',
   agentProfilesPut: 'agentProfiles:put',
   agentProfilesDelete: 'agentProfiles:delete',
@@ -306,6 +314,8 @@ export interface AppApi {
   usage: import('./contracts/usage-contract').UsageApi
   /** Plugin system (docs/features/plugin-system/spec.md). */
   plugins: import('./contracts/plugins-contract').PluginsApi
+  /** In-app notifications (docs/features/notifications/spec.md). */
+  notifications: import('./contracts/notifications-contract').NotificationsApi
   dictation: {
     desktopSetup(): Promise<DesktopDictationSetup>
     desktopConfigure(settings: DesktopDictationSettings): Promise<DesktopDictationSetup>

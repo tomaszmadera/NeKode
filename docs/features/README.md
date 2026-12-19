@@ -47,6 +47,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [markdown-mermaid-diagrams](markdown-mermaid-diagrams/spec.md) | Markdown preview: Mermaid diagrams | Delivered |
 | [mvp-core-shell](mvp-core-shell/spec.md) | NeKode MVP Core Shell - first vertical slice | Delivered |
 | [new-chat-agent-menu](new-chat-agent-menu/spec.md) | New chat agent profile menu | Delivered |
+| [notifications](notifications/spec.md) | Notifications: toasts, session notification center and plugin API 4 | Delivered (NEKODE-248) |
 | [openwhispr-dictation](openwhispr-dictation/spec.md) | OpenWhispr dictation integration | Delivered for desktop V1; the public Cloud API stays deferred (backlog item NEKODE-37) |
 | [plugin-system](plugin-system/spec.md) | Plugin system with a bundled Docker plugin | Delivered (NEKODE-195; Windows/WSL behavior covered by unit tests only) |
 | [project-actions-file](project-actions-file/spec.md) | Project actions file | Delivered (NEKODE-227) |

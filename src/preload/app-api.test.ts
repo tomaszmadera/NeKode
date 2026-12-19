@@ -359,6 +359,47 @@ describe('preload app api', () => {
     expect(ipc.listeners.get(IPC_CHANNEL.pluginsChanged)?.size).toBe(0)
   })
 
+  it('routes notification calls and filters malformed notifications:changed payloads', async () => {
+    const ipc = createIpcMock()
+    const api = createAppApi(ipc)
+    const input = { kind: 'success', title: 'Quick notes', message: 'Note copied' } as const
+    await api.notifications.show(input)
+    await api.notifications.list()
+    await api.notifications.dismiss('n1')
+    await api.notifications.clear()
+    await api.notifications.markAllRead()
+    expect(ipc.invocations).toEqual([
+      { channel: IPC_CHANNEL.notificationsShow, args: [input] },
+      { channel: IPC_CHANNEL.notificationsList, args: [] },
+      { channel: IPC_CHANNEL.notificationsDismiss, args: ['n1'] },
+      { channel: IPC_CHANNEL.notificationsClear, args: [] },
+      { channel: IPC_CHANNEL.notificationsMarkAllRead, args: [] },
+    ])
+    const callback = vi.fn()
+    const unsubscribe = api.notifications.onChanged(callback)
+    const listener = [...(ipc.listeners.get(IPC_CHANNEL.notificationsChanged) ?? [])][0]
+    const valid = {
+      id: 'n1',
+      kind: 'success',
+      title: 'Quick notes',
+      message: 'Note copied',
+      createdAt: '2026-12-19T10:00:00.000Z',
+      source: { type: 'app' },
+      read: false,
+    }
+    listener({}, null)
+    listener({}, { notifications: 'x', unreadCount: 0 })
+    listener({}, { notifications: [valid], unreadCount: -1 })
+    listener({}, { notifications: [{ ...valid, kind: 'warning' }], unreadCount: 1 })
+    listener({}, { notifications: [{ ...valid, source: { type: 'plugin' } }], unreadCount: 1 })
+    listener({}, { notifications: [{ ...valid, message: 5 }], unreadCount: 1 })
+    expect(callback).not.toHaveBeenCalled()
+    listener({}, { notifications: [valid], unreadCount: 1 })
+    expect(callback).toHaveBeenCalledExactlyOnceWith({ notifications: [valid], unreadCount: 1 })
+    unsubscribe()
+    expect(ipc.listeners.get(IPC_CHANNEL.notificationsChanged)?.size).toBe(0)
+  })
+
   it('passes the editor payload and quit warning through the typed plugin bridge', async () => {
     const ipc = createIpcMock()
     const api = createAppApi(ipc)

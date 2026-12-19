@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { isNewerRelease } from '@shared/app-version'
+import { isNotificationKind, type NotificationKind } from '@shared/contracts/notifications-contract'
 import {
   isPluginEditorRevision,
   isPluginEditorText,
@@ -19,6 +20,7 @@ import {
   PLUGIN_API_VERSIONS,
   PLUGIN_SLOT_LABEL,
   type PluginCapability,
+  type PluginConfigField,
   type PluginConfigInput,
   type PluginConfigValue,
   type PluginEditorAction,
@@ -47,6 +49,7 @@ import {
 import { IPC_CHANNEL, type Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import type { SafeStorageLike } from '../kanban/kanban-service'
+import type { NotificationService } from '../notifications/notification-service'
 import { HostExecRunner, parseExecParams, RPC_METHOD_NOT_FOUND } from './host-exec'
 import {
   detectLegacyAdapterManifest,
@@ -105,6 +108,13 @@ export const PLUGIN_CRASH_WINDOW_MS = 5 * 60_000
  * unpackaged (development or smoke) app passes it to plugin processes.
  */
 export const USAGE_TEST_BASE_URL_ENV = 'NEKODE_USAGE_TEST_BASE_URL'
+/** Notifications spec rule 17: at most 5 plugin notifications in any 10 s window. */
+export const PLUGIN_NOTIFICATION_LIMIT = 5
+export const PLUGIN_NOTIFICATION_WINDOW_MS = 10_000
+export const PLUGIN_NOTIFICATION_RATE_LIMIT_MESSAGE =
+  'Some notifications from this plugin were hidden because it sent too many.'
+/** Notifications spec rule 20: shorter secret values are not redacted. */
+const PLUGIN_NOTIFICATION_SECRET_MIN = 4
 const ACTION_ERROR_MAX = 200
 const WSL_LIST_CACHE_MS = 30_000
 
@@ -123,6 +133,8 @@ export interface PluginServiceDeps {
   bundledDirectories: readonly string[]
   safeStorage?: SafeStorageLike
   host: { name: string; version: string }
+  /** Session notification history for API 4 `notification/show` (notifications spec rule 14). */
+  notifications: Pick<NotificationService, 'showFromPlugin'>
   openExternal(url: string): Promise<void>
   listWslDistributions(): Promise<string[]>
   /** Native folder picker for `Install plugin…` (spec rule 25); null on cancel. */
@@ -198,6 +210,11 @@ interface Runtime {
   actions: Map<string, Promise<PluginEditorValue | undefined>>
   /** Effective config last sent to the process. */
   sentConfig: string
+  /**
+   * Secret values sent to the current process (initialize and every
+   * `config/changed`); it may still use an old one (notifications rule 20).
+   */
+  sentSecrets: Set<string>
 }
 
 /**
@@ -238,6 +255,14 @@ export class PluginService {
   private readonly killTree: KillTreeFn
   private readonly platform: NodeJS.Platform
   private readonly now: () => number
+  /**
+   * Per plugin id rate-limit state (notifications spec rule 17); kept across
+   * restarts so a crash loop cannot reset it.
+   */
+  private readonly notificationRates = new Map<
+    string,
+    { accepted: number[]; noticeAt: number | null; dropped: number }
+  >()
 
   constructor(private readonly deps: PluginServiceDeps) {
     this.spawn = deps.spawn ?? nodeSpawn
@@ -1035,6 +1060,7 @@ export class PluginService {
       lifecycle: Promise.resolve(),
       actions: new Map(),
       sentConfig: '',
+      sentSecrets: new Set(),
     }
   }
 
@@ -1631,6 +1657,8 @@ export class PluginService {
       listDistributions: () => this.wslDistributions(),
     })
     runtime.sentConfig = JSON.stringify(config)
+    runtime.sentSecrets = new Set()
+    this.recordSentSecrets(runtime, config)
     this.emit()
     const sentVisible = this.visible
     connection
@@ -1752,7 +1780,15 @@ export class PluginService {
     const serialized = JSON.stringify(config)
     if (serialized === runtime.sentConfig) return
     runtime.sentConfig = serialized
+    this.recordSentSecrets(runtime, config)
     runtime.connection.notify('config/changed', { config })
+  }
+
+  private recordSentSecrets(runtime: Runtime, config: Record<string, PluginConfigValue>): void {
+    for (const field of runtime.plugin.manifest?.configSchema ?? []) {
+      const value = config[field.key]
+      if (field.type === 'secret' && typeof value === 'string') runtime.sentSecrets.add(value)
+    }
   }
 
   private onNotification(runtime: Runtime, method: string, params: unknown): void {
@@ -1785,7 +1821,120 @@ export class PluginService {
       this.emit()
       return
     }
+    // Notifications spec rules 14-15: API 1-3 keep the unknown notification path.
+    if (method === 'notification/show' && (runtime.plugin.manifest?.apiVersion ?? 0) >= 4) {
+      this.showNotification(runtime, params)
+      return
+    }
     throw new Error(`unknown notification ${method}`)
+  }
+
+  /**
+   * API 4 `notification/show` (notifications spec rules 14-17, 20-21). A bad
+   * payload throws, which the connection turns into a protocol error; the
+   * rate limit only drops.
+   */
+  private showNotification(runtime: Runtime, params: unknown): void {
+    if (typeof params !== 'object' || params === null || Array.isArray(params))
+      throw new Error('notification/show params must be an object')
+    const p = params as Record<string, unknown>
+    for (const key of Object.keys(p))
+      if (key !== 'kind' && key !== 'message')
+        throw new Error(`notification/show has an unknown field "${key}"`)
+    if (!isNotificationKind(p.kind))
+      throw new Error('notification/show kind must be info, success or error')
+    if (typeof p.message !== 'string') throw new Error('notification/show message must be a string')
+    if (p.message.trim().length === 0)
+      throw new Error('notification/show message must not be empty')
+    const { plugin } = runtime
+    const title = plugin.manifest?.name ?? plugin.id
+    const kind: NotificationKind = p.kind
+    const admission = this.admitNotification(plugin.id, kind)
+    if (admission !== 'show') {
+      if (admission === 'notice')
+        this.deps.notifications.showFromPlugin({
+          pluginId: plugin.id,
+          title,
+          kind: 'info',
+          message: PLUGIN_NOTIFICATION_RATE_LIMIT_MESSAGE,
+        })
+      return
+    }
+    let secrets: string[]
+    try {
+      secrets = this.notificationSecrets(runtime)
+    } catch (error) {
+      // Without the secret values the text cannot be redacted, so it is not stored.
+      this.log(
+        `${plugin.id}: ${kind} notification dropped: cannot read its secret settings: ${(error as Error).message}`,
+      )
+      return
+    }
+    const message = redactSecrets(p.message, secrets)
+    this.deps.notifications.showFromPlugin({ pluginId: plugin.id, title, kind, message })
+  }
+
+  /**
+   * Sliding-window rate limit (rule 17): `show`, `drop`, or `notice` for the
+   * first drop in a window. A drop logs the plugin id, kind and dropped count,
+   * never text.
+   */
+  private admitNotification(pluginId: string, kind: NotificationKind): 'show' | 'drop' | 'notice' {
+    const now = this.now()
+    let rate = this.notificationRates.get(pluginId)
+    if (!rate) {
+      rate = { accepted: [], noticeAt: null, dropped: 0 }
+      this.notificationRates.set(pluginId, rate)
+    }
+    rate.accepted = rate.accepted.filter((at) => now - at < PLUGIN_NOTIFICATION_WINDOW_MS)
+    if (rate.accepted.length < PLUGIN_NOTIFICATION_LIMIT) {
+      rate.accepted.push(now)
+      return 'show'
+    }
+    // The first drop in a window starts a new notice window (one notice per window).
+    const first = rate.noticeAt === null || now - rate.noticeAt >= PLUGIN_NOTIFICATION_WINDOW_MS
+    if (first) {
+      rate.noticeAt = now
+      rate.dropped = 0
+    }
+    rate.dropped++
+    this.log(
+      `${pluginId}: ${kind} notification dropped by the rate limit; ${rate.dropped} dropped in this window`,
+    )
+    return first ? 'notice' : 'drop'
+  }
+
+  /**
+   * Decrypted `secret` config values of the plugin (global and active-project
+   * overrides) plus every secret value sent to the current process, of at
+   * least 4 characters (rule 20).
+   */
+  private notificationSecrets(runtime: Runtime): string[] {
+    const schema = runtime.plugin.manifest?.configSchema ?? []
+    const secretFields = schema.filter((field) => field.type === 'secret')
+    const values: PluginConfigValue[] = [...runtime.sentSecrets]
+    if (secretFields.length > 0) values.push(...this.storedSecrets(runtime, secretFields))
+    return [
+      ...new Set(
+        values.filter(
+          (value): value is string =>
+            typeof value === 'string' && value.length >= PLUGIN_NOTIFICATION_SECRET_MIN,
+        ),
+      ),
+    ]
+  }
+
+  private storedSecrets(runtime: Runtime, secretFields: PluginConfigField[]): PluginConfigValue[] {
+    const stored = this.readState()[settingsKey(runtime.plugin)]?.config ?? {}
+    const values = Object.values(effectiveConfig(secretFields, stored, this.deps.safeStorage))
+    const override = this.activeOverride(runtime)?.config
+    if (override)
+      values.push(
+        ...Object.values(
+          effectiveConfig(overridableSchema(secretFields), override, this.deps.safeStorage),
+        ),
+      )
+    return values
   }
 
   private async onRequest(
@@ -1818,6 +1967,35 @@ export class PluginService {
     }
     return this.wslCache.names
   }
+}
+
+/**
+ * Replaces every occurrence of any secret with `***` (notifications rule 20).
+ * Ranges are found on the original text and overlapping or adjacent ones are
+ * merged, so no part of an overlapping secret stays visible.
+ */
+function redactSecrets(message: string, secrets: string[]): string {
+  const ranges: Array<[number, number]> = []
+  for (const secret of secrets) {
+    if (secret.length === 0) continue
+    for (let at = message.indexOf(secret); at !== -1; at = message.indexOf(secret, at + 1))
+      ranges.push([at, at + secret.length])
+  }
+  if (ranges.length === 0) return message
+  ranges.sort((a, b) => a[0] - b[0])
+  let result = ''
+  let cursor = 0
+  let [start, end] = ranges[0]
+  for (const [nextStart, nextEnd] of ranges.slice(1)) {
+    if (nextStart <= end) {
+      end = Math.max(end, nextEnd)
+      continue
+    }
+    result += `${message.slice(cursor, start)}***`
+    cursor = end
+    ;[start, end] = [nextStart, nextEnd]
+  }
+  return `${result}${message.slice(cursor, start)}***${message.slice(end)}`
 }
 
 /** The real path of a folder chosen for install; symlinks resolved. */

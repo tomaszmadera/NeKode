@@ -12,6 +12,7 @@ Let NeKode show and act on information from sources outside its core, through pl
 - NEKODE-195 (Plane): plugin system with a configurable Docker plugin. Maintainer decisions from 2026-12-01 are recorded in the task record `.agents/tasks/nekode-195/task.md`, section `Decisions`, and summarized in this contract.
 - NEKODE-201 (Plane): migration of the usage, kanban and task-progress adapters to this plugin system. Split into NEKODE-208 (foundation), NEKODE-209 (task-progress), NEKODE-210 (kanban) and NEKODE-211 (usage).
 - NEKODE-207 adds host API 2 and the bundled [Quick notes](../quick-notes/spec.md) plugin.
+- NEKODE-248 adds host API 4: plugin notifications through the [notifications](../notifications/spec.md) system.
 - NEKODE-208 adds host API 3 (domain/headless plugins, `file` config field, 10 MiB line limit for domain plugins, per-request cancellation, main-process domain invocation API), extracts shared process-tree termination (`src/main/services/process-tree.ts`), and adds explicit migration notices for legacy user adapters.
 - [Product requirements](../../product/requirements.md): English UI.
 - [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
@@ -41,6 +42,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 - Host API version 1: initialize, configuration, visibility, view publication, actions, command execution in an environment, error reporting.
 - Host API version 2: an optional multiline editor in the title-bar popover.
 - Host API version 3: domain/headless plugins (`capabilities` without mandatory UI `slots`), `file` config field type, 10 MiB JSON-RPC line limit for domain plugins, per-request cancellation (`$/cancelRequest`), main-process domain invocation API, and explicit migration notices for legacy user adapters.
+- Host API version 4: the plugin-to-host notification `notification/show` for in-app notifications.
 - A view model that NeKode renders in four slots: title bar, right panel, left navigation bottom section, and center tab.
 - Plugin management in App settings: list, status, enable/disable, restart, generated settings form, display places.
 - Per-project override of enablement and of fields that a plugin declares as project-overridable, in Project settings.
@@ -207,6 +209,17 @@ API 3 inherits API 2 and adds support for headless and hybrid domain plugins (NE
    - Packaged builds remove `NEKODE_USAGE_TEST_BASE_URL` from every plugin process environment; unpackaged builds pass it unchanged.
    - Legacy usage adapters in `<userData>/usage-adapters` no longer run; the migration notice of rule 6 stays.
 
+### Host API version 4
+
+API 4 inherits API 3 unchanged (manifest fields, headless domain plugins, `file` fields, line limits and cancellation) and adds the plugin-to-host notification `notification/show` with `{kind, message}` (NEKODE-248). Its contract belongs to [notifications](../notifications/spec.md), rules 14-18 and 20:
+
+- `kind` is `info`, `success` or `error`. The host titles the notification with the manifest `name`, trims `message`, and cuts a message over 300 characters to 299 characters plus `…`.
+- From an API 1, 2 or 3 plugin, or before `initialize` completes, it is a protocol error like any unknown plugin message. Missing or wrongly typed fields, an unknown `kind`, unknown fields and a message that is empty after trimming are protocol errors.
+- UI and headless plugins can send it, and a plugin turned `Off` for the active project still delivers notifications.
+- At most 5 notifications per plugin in any 10 s window; the excess is dropped without a protocol error, and the first drop in a window adds one `info` notice.
+- Every exact occurrence of the plugin's decrypted `secret` config values (global and active-project overrides, at least 4 characters) is replaced with `***` before the notification is stored.
+- Notifications stay in the session history after the plugin is disabled, removed or crashes.
+
 ### Bundled Quick notes
 
 The host provides the [Quick notes collection](../quick-notes/spec.md) popover and grants collection access only while the bundled plugin is running and enabled for the title bar. Main checks the renderer sender, running instance and action before forwarding it as `quickNotes/invoke`. Main supplies the storage directory only to the bundled process. API 1 and 2 plugins continue to publish declarative views and receive their existing action payloads. A user override of the `quick-notes` id uses that same declarative API.
@@ -344,7 +357,7 @@ Every failure appears in plugin status or next to the affected control, with a r
 5. Disabling Docker in `Plugins` stops its process (verified by process listing) and removes its title-bar item. Enabling it brings it back.
 6. Changing `Display in` moves the Docker plugin between title bar, right panel and left navigation without restart.
 7. A plugin that crashes on start is restarted with backoff. After 5 crashes it shows `Crashed`, and `Restart` starts it again.
-8. A manifest with `apiVersion` 4 shows `Incompatible` with the required version and never starts.
+8. A manifest with an unsupported `apiVersion` 5 shows `Incompatible` with the required version and never starts.
 9. Installing the example plugin from a folder copies it to `<userData>/plugins/example`, shows it disabled, and after enabling it shows its views. Removing it deletes the directory and its settings.
 10. Project override `Off` for a `projectScoped` plugin hides its views while that project is active.
 11. App quit stops every plugin process, and no plugin process remains afterwards.
@@ -355,9 +368,9 @@ Every failure appears in plugin status or next to the affected control, with a r
 
 ## Required tests
 
-- Manifest parser: every field and type (including API 3 `capabilities`, headless empty `slots`, and `file` config field; API 1/2 rejection of API 3 fields), `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement, legacy adapter detection in `<userData>/plugins` and `<userData>/{usage,kanban,task-progress}-adapters`.
+- Manifest parser: every field and type (including API 3 `capabilities`, headless empty `slots`, and `file` config field; API 1/2 rejection of API 3 fields; API 4 accepted with the API 3 fields), `apiVersion` handling, unknown fields, duplicates, user-over-bundled replacement, legacy adapter detection in `<userData>/plugins` and `<userData>/{usage,kanban,task-progress}-adapters`.
 - Shared process-tree kill (`src/main/services/process-tree.test.ts`): Windows `taskkill` spawn/error/unref and exited-child guard, POSIX post-exit group kill, `ESRCH`, and `EPERM` fallback.
-- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, 1 MiB UI vs 10 MiB domain line limit, per-request `AbortSignal` cancellation and `$/cancelRequest` notification, `invokeDomain` (including awaiting in-flight initialize and preserving `PluginRpcError`), headless `view/update` rejection, crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
+- Plugin host with fake child processes and virtual timers: initialize deadline, request deadlines, protocol errors, 1 MiB UI vs 10 MiB domain line limit, per-request `AbortSignal` cancellation and `$/cancelRequest` notification, `invokeDomain` (including awaiting in-flight initialize and preserving `PluginRpcError`), headless `view/update` rejection, API 4 `notification/show` (delivery, protocol errors for API 1-3 and bad payloads, secret redaction, rate limit), crash backoff and `Crashed` threshold, counter reset, shutdown grace and kill, pending-request failure on exit.
 - `host/exec`: local and WSL argv construction, caps, timeout kill, concurrency limit, unsupported environment.
 - View validation: limits, ids, tones, href schemes, rejection keeps the last view.
 - Action routing: unknown action or target rejected in main, busy state cleared on success, error, timeout and exit.

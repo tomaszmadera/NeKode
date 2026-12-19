@@ -60,6 +60,7 @@ import { ResumeTemplateService } from './handoffs/resume-template-service'
 import { KanbanService, type SafeStorageLike } from './kanban/kanban-service'
 import { KanbanPluginClient } from './kanban/plugin-client'
 import { TaskLaunchService } from './kanban/task-launch-service'
+import { NotificationService } from './notifications/notification-service'
 import { PluginService } from './plugins/plugin-service'
 import { ProjectService } from './project-service'
 import { SshClient } from './ssh/ssh-client'
@@ -167,6 +168,8 @@ export function createServices(
   const projects = new ProjectService({ db, fs: { stat: (path) => safeStat(path) } })
   const sshClient = options.ssh ?? new SshClient()
   const state = new AppStateService({ db })
+  // Session notification history (docs/features/notifications/spec.md rule 4).
+  const notifications = new NotificationService()
   // Plugin host (docs/features/plugin-system/spec.md); index.ts starts it
   // after the IPC handlers subscribe to plugins:changed.
   const plugins = new PluginService({
@@ -177,6 +180,8 @@ export function createServices(
     bundledDirectories: options.bundledPluginDirectories ?? [],
     safeStorage: options.safeStorage,
     host: { name: 'NeKode', version: options.appVersion ?? '0.0.0' },
+    // API 4 `notification/show` (docs/features/notifications/spec.md rules 14-18).
+    notifications,
     openExternal: async (url) => {
       if (!options.openUrl)
         throw new AppError('unsupported', 'Opening links is not available.', 'plugins:openLink')
@@ -500,6 +505,7 @@ export function createServices(
   }
   return {
     plugins,
+    notifications,
     usage: {
       listAdapters: () => usage.listAdapters(),
       getSettings: () => usage.getSettings(),

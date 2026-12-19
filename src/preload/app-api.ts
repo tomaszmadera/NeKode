@@ -9,6 +9,11 @@ import {
   type SttProviderSummary,
 } from '@shared/contracts/dictation-contract'
 import {
+  type AppNotification,
+  isNotificationsSnapshot,
+  type NotificationsSnapshot,
+} from '@shared/contracts/notifications-contract'
+import {
   isPluginsChangedEvent,
   type LegacyUserAdapterNotice,
   type PluginEnvironmentOption,
@@ -155,6 +160,20 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         }
         ipc.on(IPC_CHANNEL.pluginsChanged, listener)
         return () => ipc.off(IPC_CHANNEL.pluginsChanged, listener)
+      },
+    },
+    notifications: {
+      show: (input) => invoke<AppNotification>(IPC_CHANNEL.notificationsShow, input),
+      list: () => invoke<NotificationsSnapshot>(IPC_CHANNEL.notificationsList),
+      dismiss: (id) => invoke<void>(IPC_CHANNEL.notificationsDismiss, id),
+      clear: () => invoke<void>(IPC_CHANNEL.notificationsClear),
+      markAllRead: () => invoke<void>(IPC_CHANNEL.notificationsMarkAllRead),
+      onChanged: (callback) => {
+        const listener = (...args: unknown[]) => {
+          if (isNotificationsSnapshot(args[1])) callback(args[1])
+        }
+        ipc.on(IPC_CHANNEL.notificationsChanged, listener)
+        return () => ipc.off(IPC_CHANNEL.notificationsChanged, listener)
       },
     },
     usage: {

@@ -3,6 +3,7 @@ import { AppError } from '@shared/ipc-error'
 import { describe, expect, it, vi } from 'vitest'
 import { hostPath } from '../test-support/host-path'
 import { buildValidatedChannels, ValidationError } from './ipc-validation'
+import { notificationsTestStub } from './notifications-test-stub'
 import { pluginsTestStub } from './plugins-test-stub'
 import { resumeSourcesTestStub } from './resume-sources-test-stub'
 import type { AppServices } from './service-registry'
@@ -11,6 +12,7 @@ import { usageTestStub } from './usage-test-stub'
 function fakeServices(): AppServices {
   return {
     plugins: pluginsTestStub(),
+    notifications: notificationsTestStub(),
     usage: usageTestStub(),
     resumeSources: resumeSourcesTestStub(),
     appUpdate: {
@@ -986,6 +988,7 @@ describe('ipc payload validation', () => {
       IPC_CHANNEL.taskProgressChanged,
       IPC_CHANNEL.resumeSourcesChanged,
       IPC_CHANNEL.pluginsChanged,
+      IPC_CHANNEL.notificationsChanged,
       IPC_CHANNEL.actionsChanged,
     ])
     const expectedInvokeChannels = new Set(

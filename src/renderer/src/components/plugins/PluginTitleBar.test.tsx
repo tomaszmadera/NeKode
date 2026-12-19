@@ -1,4 +1,5 @@
 import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { NotificationsApi } from '@shared/contracts/notifications-contract'
 import type { PluginsApi } from '@shared/contracts/plugins-contract'
 import { QUICK_NOTES_PAGE_SIZE, type QuickNote } from '@shared/contracts/quick-notes-contract'
 import type { AppApi } from '@shared/ipc-contract'
@@ -13,8 +14,17 @@ import { PluginTitleBar } from './PluginTitleBar'
 import { ACTION_ERROR_MS } from './PluginView'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
 
+const notify = vi.fn<NotificationsApi['show']>(async (input) => ({
+  ...input,
+  id: 'n1',
+  createdAt: '2026-12-19T10:00:00.000Z',
+  source: { type: 'app' },
+  read: false,
+}))
+
 afterEach(() => {
   cleanup()
+  notify.mockClear()
   restoreClipboard()
   vi.useRealTimers()
 })
@@ -23,6 +33,7 @@ describe('PluginTitleBar', () => {
   it('shows only enabled plugins displayed in the title bar', () => {
     const { container } = render(
       <PluginTitleBar
+        notify={notify}
         api={pluginsApi()}
         plugins={[
           pluginInfo(),
@@ -38,6 +49,7 @@ describe('PluginTitleBar', () => {
   it('follows shown, not global enablement, for project overrides (rule 23)', () => {
     const { container } = render(
       <PluginTitleBar
+        notify={notify}
         api={pluginsApi()}
         plugins={[
           pluginInfo({ id: 'hidden', name: 'Hidden', enabled: true, shown: false }),
@@ -53,6 +65,7 @@ describe('PluginTitleBar', () => {
   it('shows the plugin name without a summary', () => {
     render(
       <PluginTitleBar
+        notify={notify}
         api={pluginsApi()}
         plugins={[pluginInfo({ status: 'starting', view: null })]}
       />,
@@ -61,7 +74,7 @@ describe('PluginTitleBar', () => {
   })
 
   it('opens a popover with notice and sections as plain text; Escape closes it', () => {
-    render(<PluginTitleBar api={pluginsApi()} plugins={[pluginInfo()]} />)
+    render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[pluginInfo()]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
     const dialog = screen.getByRole('dialog', { name: 'Docker' })
     expect(dialog.textContent).toContain('<b>not html</b>')
@@ -72,7 +85,7 @@ describe('PluginTitleBar', () => {
   })
 
   it('closes on an outside click', () => {
-    render(<PluginTitleBar api={pluginsApi()} plugins={[pluginInfo()]} />)
+    render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[pluginInfo()]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
     fireEvent.mouseDown(document.querySelector('.plugin-backdrop') as Element)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -86,7 +99,13 @@ describe('PluginTitleBar', () => {
           finish = () => resolve(undefined)
         }),
     )
-    render(<PluginTitleBar api={pluginsApi({ invokeAction })} plugins={[pluginInfo()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ invokeAction })}
+        plugins={[pluginInfo()]}
+      />,
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
     const stop = screen.getByRole('button', { name: 'Stop web' })
     fireEvent.click(stop)
@@ -105,7 +124,13 @@ describe('PluginTitleBar', () => {
     const invokeAction = vi
       .fn()
       .mockRejectedValue({ nekodeAppError: true, code: 'adapter', message: 'No such container' })
-    render(<PluginTitleBar api={pluginsApi({ invokeAction })} plugins={[pluginInfo()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ invokeAction })}
+        plugins={[pluginInfo()]}
+      />,
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Stop web' }))
     expect((await screen.findByRole('alert')).textContent).toBe('No such container')
@@ -117,7 +142,9 @@ describe('PluginTitleBar', () => {
 
   it('opens badge links through main', () => {
     const openLink = vi.fn().mockResolvedValue(undefined)
-    render(<PluginTitleBar api={pluginsApi({ openLink })} plugins={[pluginInfo()]} />)
+    render(
+      <PluginTitleBar notify={notify} api={pluginsApi({ openLink })} plugins={[pluginInfo()]} />,
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open http://localhost:8080' }))
     expect(openLink).toHaveBeenCalledWith('docker', 'http://localhost:8080')
@@ -173,7 +200,7 @@ describe('Plugin API 2 editor', () => {
         editor: { id: 'note', label: 'Note', saveActionId: 'save', text: '', revision: 0 },
       },
     })
-    render(<PluginTitleBar api={pluginsApi({ invokeAction })} plugins={[plugin]} />)
+    render(<PluginTitleBar notify={notify} api={pluginsApi({ invokeAction })} plugins={[plugin]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Editor plugin: Running' }))
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Note' }))
     expect(screen.getByText('Editor notice')).toBeTruthy()
@@ -213,11 +240,11 @@ describe('Plugin API 2 editor', () => {
         },
       },
     }
-    const { rerender } = render(<PluginTitleBar api={api} plugins={[first]} />)
+    const { rerender } = render(<PluginTitleBar notify={notify} api={api} plugins={[first]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Docker: Running' }))
     fireEvent.change(field(), { target: { value: 'first draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    rerender(<PluginTitleBar api={api} plugins={[second]} />)
+    rerender(<PluginTitleBar notify={notify} api={api} plugins={[second]} />)
     const replacement = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Other note' })
     expect(replacement.value).toBe('second')
     await act(async () => finish({ text: 'first draft', revision: 11 }))
@@ -237,7 +264,9 @@ describe('Quick notes', () => {
       throw new Error('Unexpected request')
     })
     const api = pluginsApi({ quickNotes: action })
-    const { rerender } = render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    const { rerender } = render(
+      <PluginTitleBar notify={notify} api={api} plugins={[quickNotes()]} />,
+    )
     openNotes()
     fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
     const editing = await screen.findByRole('textbox', { name: 'Note' })
@@ -251,9 +280,13 @@ describe('Quick notes', () => {
     openNotes()
     clickNoteButton(/Śnieg/)
     expect(field().value).toBe(text)
-    rerender(<PluginTitleBar api={api} plugins={[{ ...quickNotes(), shown: false }]} />)
+    rerender(
+      <PluginTitleBar notify={notify} api={api} plugins={[{ ...quickNotes(), shown: false }]} />,
+    )
     expect(screen.queryByRole('textbox')).toBeNull()
-    rerender(<PluginTitleBar api={api} plugins={[quickNotes('replacement-instance')]} />)
+    rerender(
+      <PluginTitleBar notify={notify} api={api} plugins={[quickNotes('replacement-instance')]} />,
+    )
     openNotes()
     clickNoteButton(/Śnieg/)
     expect(field().value).toBe(text)
@@ -289,7 +322,13 @@ describe('Quick notes', () => {
       }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
     const editing = await screen.findByRole('textbox', { name: 'Note' })
@@ -328,7 +367,13 @@ describe('Quick notes', () => {
         }
         throw new Error('Unexpected request')
       })
-      render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+      render(
+        <PluginTitleBar
+          notify={notify}
+          api={pluginsApi({ quickNotes: action })}
+          plugins={[quickNotes()]}
+        />,
+      )
       openNotes()
       fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
       const editing = await screen.findByRole('textbox', { name: 'Note' })
@@ -361,7 +406,7 @@ describe('Quick notes', () => {
       throw new Error('Unexpected request')
     })
     const api = pluginsApi({ quickNotes: action })
-    render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    render(<PluginTitleBar notify={notify} api={api} plugins={[quickNotes()]} />)
     openNotes()
     clickNoteButton('New note')
     clickNoteButton('Save')
@@ -414,7 +459,13 @@ describe('Quick notes', () => {
       }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     fireEvent.click(await screen.findByText('Note 1'))
     await screen.findByRole('textbox', { name: 'Note' })
@@ -445,7 +496,9 @@ describe('Quick notes', () => {
       throw new Error('Unexpected request')
     })
     const api = pluginsApi({ quickNotes: action })
-    const { rerender } = render(<PluginTitleBar api={api} plugins={[quickNotes()]} />)
+    const { rerender } = render(
+      <PluginTitleBar notify={notify} api={api} plugins={[quickNotes()]} />,
+    )
     openNotes()
     clickNoteButton('New note')
     fireEvent.change(field(), { target: { value: 'New independent note' } })
@@ -454,7 +507,9 @@ describe('Quick notes', () => {
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
     expect(screen.queryByText('Saved')).toBeNull()
 
-    rerender(<PluginTitleBar api={api} plugins={[quickNotes('replacement-instance')]} />)
+    rerender(
+      <PluginTitleBar notify={notify} api={api} plugins={[quickNotes('replacement-instance')]} />,
+    )
     await screen.findByText('Saved')
     expect(field().value).toBe('New independent note')
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
@@ -463,14 +518,20 @@ describe('Quick notes', () => {
     expect(await screen.findByRole('button', { name: /^New independent note/ })).toBeTruthy()
   })
 
-  it('copies note content from the context menu and shows Copied', async () => {
+  it('copies note content from the context menu and reports it as a global notification', async () => {
     const clipboard = stubClipboard()
     const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
       if (request.kind === 'list') return noteList(existingNote)
       if (request.kind === 'read') return { kind: 'read', note: existingNote }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent.contextMenu(row, { clientX: 40, clientY: 60 })
@@ -479,29 +540,41 @@ describe('Quick notes', () => {
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy content' }))
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('saved'))
     expect(screen.queryByRole('menu', { name: 'Note' })).toBeNull()
-    expect(screen.getByText('Copied').getAttribute('role')).toBe('status')
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith({
+        kind: 'success',
+        title: 'Quick notes',
+        message: 'Note copied',
+      }),
+    )
+    expect(screen.queryByText('Copied')).toBeNull()
+    expect(screen.queryByText('Note copied')).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull()
   })
 
-  it('copies a note on middle click and clears the Copied notice', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+  it('copies a note on middle click without a local copy message', async () => {
     const clipboard = stubClipboard()
     const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
       if (request.kind === 'list') return noteList(existingNote)
       if (request.kind === 'read') return { kind: 'read', note: existingNote }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('saved'))
-    expect(screen.getByText('Copied')).toBeTruthy()
-    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull()
-    await act(async () => {
-      vi.advanceTimersByTime(2000)
-    })
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ message: 'Note copied' })),
+    )
     expect(screen.queryByText('Copied')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull()
   })
 
   it('copies the local draft text of a saved note', async () => {
@@ -511,7 +584,13 @@ describe('Quick notes', () => {
       if (request.kind === 'read') return { kind: 'read', note: existingNote }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     fireEvent.click(await screen.findByRole('button', { name: /^saved/ }))
     fireEvent.change(await screen.findByRole('textbox', { name: 'Note' }), {
@@ -527,7 +606,9 @@ describe('Quick notes', () => {
     expect(action.mock.calls.filter(([, request]) => request.kind === 'read')).toHaveLength(
       readsBeforeCopy,
     )
-    expect(screen.getByText('Copied')).toBeTruthy()
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'success' })),
+    )
   })
 
   it('reports a clipboard failure when copying a note', async () => {
@@ -539,12 +620,133 @@ describe('Quick notes', () => {
       if (request.kind === 'read') return { kind: 'read', note: existingNote }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     await waitFor(() => expect(clipboard.writeText).toHaveBeenCalledWith('saved'))
-    expect((await screen.findByText('Copy failed')).getAttribute('role')).toBe('alert')
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith({
+        kind: 'error',
+        title: 'Quick notes',
+        message: 'Copy failed',
+      }),
+    )
+    expect(screen.queryByText('Copy failed')).toBeNull()
+  })
+
+  it('reports a failed note read as Copy failed with the reason', async () => {
+    const clipboard = stubClipboard()
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read')
+        throw { nekodeAppError: true, code: 'timeout', message: 'Quick notes timed out' }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    const row = await screen.findByRole('button', { name: /^saved/ })
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith({
+        kind: 'error',
+        title: 'Quick notes',
+        message: 'Copy failed: Quick notes timed out',
+      }),
+    )
+    expect(clipboard.writeText).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Copy failed/)).toBeNull()
+  })
+
+  it('reports a note deleted before the read as Copy failed with the reason', async () => {
+    const clipboard = stubClipboard()
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read') return { kind: 'read', note: null }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    const row = await screen.findByRole('button', { name: /^saved/ })
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith({
+        kind: 'error',
+        title: 'Quick notes',
+        message: 'Copy failed: This note was deleted.',
+      }),
+    )
+    expect(clipboard.writeText).not.toHaveBeenCalled()
+  })
+
+  it('cuts a long copy failure reason to a 300-character message ending in an ellipsis', async () => {
+    stubClipboard()
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read')
+        throw { nekodeAppError: true, code: 'timeout', message: 'x'.repeat(400) }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    const row = await screen.findByRole('button', { name: /^saved/ })
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1))
+    const { message } = notify.mock.calls[0][0]
+    expect(message).toHaveLength(300)
+    expect(message.startsWith('Copy failed: xxx')).toBe(true)
+    expect(message.endsWith('x…')).toBe(true)
+  })
+
+  it('logs a rejected copy notification instead of retrying it', async () => {
+    stubClipboard()
+    const failure = { nekodeAppError: true, code: 'validation', message: 'Rejected' }
+    notify.mockRejectedValueOnce(failure)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read') return { kind: 'read', note: existingNote }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    const row = await screen.findByRole('button', { name: /^saved/ })
+    fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    await waitFor(() =>
+      expect(log).toHaveBeenCalledWith('[quick-notes] Cannot show the copy notification:', failure),
+    )
+    expect(notify).toHaveBeenCalledTimes(1)
+    log.mockRestore()
   })
 
   it('deletes a saved note from the context menu after confirmation', async () => {
@@ -566,7 +768,13 @@ describe('Quick notes', () => {
       }
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent.contextMenu(row)
@@ -592,7 +800,13 @@ describe('Quick notes', () => {
       if (request.kind === 'delete') throw new Error('The saved note changed.')
       throw new Error('Unexpected request')
     })
-    render(<PluginTitleBar api={pluginsApi({ quickNotes: action })} plugins={[quickNotes()]} />)
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
     openNotes()
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent.contextMenu(row)
@@ -666,6 +880,7 @@ function QuickNotesWithDictation({
   const dictation = useDictation({ api: dictationApi, recorder })
   return (
     <PluginTitleBar
+      notify={notify}
       api={api}
       plugins={[plugin]}
       dictation={dictation}
@@ -1024,6 +1239,7 @@ describe('Quick notes dictation', () => {
     // When a chat dictation is busy, Quick notes disables Dictate note with a reason
     rerender(
       <PluginTitleBar
+        notify={notify}
         api={api}
         plugins={[quickNotes()]}
         desktopDictation={{

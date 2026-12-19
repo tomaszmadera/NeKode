@@ -5,9 +5,10 @@ import { QUICK_NOTES_DIRECTORY_ENV } from '@shared/contracts/plugins-contract'
 import { QUICK_NOTES_RPC_METHOD } from '@shared/contracts/quick-notes-contract'
 import { AppError } from '@shared/ipc-error'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotificationService } from '../notifications/notification-service'
 import { PLUGIN_MAX_LINE_BYTES } from './plugin-connection'
 import { PluginService, USAGE_TEST_BASE_URL_ENV } from './plugin-service'
-import { PLUGINS_STATE_KEY } from './plugin-settings'
+import { PLUGINS_STATE_KEY, projectPluginsKey } from './plugin-settings'
 import {
   type FakeChild,
   type FakeSpawner,
@@ -52,6 +53,7 @@ let root: string
 let spawner: FakeSpawner
 let state: MemoryState
 let service: PluginService
+let notifications: NotificationService
 let openExternal: ReturnType<typeof vi.fn<(url: string) => Promise<void>>>
 
 function create(
@@ -60,6 +62,8 @@ function create(
     distributions?: string[]
     quickNotes?: boolean
     packaged?: boolean
+    activeProjectId?: string
+    log?: (message: string) => void
   } = {},
 ): PluginService {
   service = new PluginService({
@@ -69,13 +73,15 @@ function create(
     quickNotesDirectory: options.quickNotes ? join(root, 'notes-profile') : undefined,
     safeStorage: fakeSafeStorage,
     host: { name: 'NeKode', version: '9.9.9' },
+    notifications,
     openExternal,
     listWslDistributions: async () => options.distributions ?? [],
     platform: options.platform ?? 'linux',
     packaged: options.packaged,
     spawn: spawner.spawn,
     killTree: spawner.killTree,
-    log: () => undefined,
+    activeProjectId: options.activeProjectId,
+    log: options.log ?? (() => undefined),
   })
   return service
 }
@@ -107,6 +113,7 @@ beforeEach(() => {
   writeManifest(join(root, 'bundled', 'sample'), manifest({ configSchema: SCHEMA }))
   spawner = fakeSpawner()
   state = new MemoryState()
+  notifications = new NotificationService()
   state.set(PLUGINS_STATE_KEY, JSON.stringify({ sample: { enabled: true } }))
   openExternal = vi.fn(async (_url: string) => undefined)
 })
@@ -744,5 +751,320 @@ describe('host/exec', () => {
       id: 8,
       result: { exitCode: 3, stdout: 'out', stderr: 'err' },
     })
+  })
+})
+
+// docs/features/notifications/spec.md rules 14-18 and 20-21.
+describe('notification/show (host API 4)', () => {
+  function writeSample(overrides: Record<string, unknown> = {}): void {
+    writeManifest(
+      join(root, 'bundled', 'sample'),
+      manifest({ apiVersion: 4, configSchema: SCHEMA, ...overrides }),
+    )
+  }
+
+  async function startApi(
+    apiVersion: number,
+    options: Parameters<typeof create>[0] = {},
+  ): Promise<FakeChild> {
+    create(options).startAll()
+    await settle()
+    const child = plugin()
+    child.answer('initialize', { apiVersion })
+    await settle()
+    return child
+  }
+
+  async function show(child: FakeChild, params: unknown): Promise<void> {
+    child.send({ method: 'notification/show', params })
+    await settle()
+  }
+
+  function shown() {
+    return notifications.list().notifications.map(({ kind, title, message, source }) => ({
+      kind,
+      title,
+      message,
+      source,
+    }))
+  }
+
+  function encrypted(value: string): string {
+    return `encrypted:${fakeSafeStorage.encryptString(value).toString('base64')}`
+  }
+
+  it('stores a trimmed, truncated notification titled with the plugin name', async () => {
+    writeSample()
+    const child = await startApi(4)
+    await show(child, { kind: 'success', message: '  Build finished  ' })
+    await show(child, { kind: 'error', message: 'x'.repeat(301) })
+    expect(shown()).toEqual([
+      {
+        kind: 'success',
+        title: 'Sample',
+        message: 'Build finished',
+        source: { type: 'plugin', pluginId: 'sample' },
+      },
+      {
+        kind: 'error',
+        title: 'Sample',
+        message: `${'x'.repeat(299)}…`,
+        source: { type: 'plugin', pluginId: 'sample' },
+      },
+    ])
+    expect(info().status).toBe('running')
+    expect(child.killed).toBe(false)
+
+    // Rule 18: a disabled plugin's notifications stay with their title.
+    const stopped = service.setEnabled('sample', false)
+    await vi.advanceTimersByTimeAsync(5000)
+    await stopped
+    expect(info().status).toBe('disabled')
+    expect(shown().map((n) => n.title)).toEqual(['Sample', 'Sample'])
+  })
+
+  it.each([1, 2, 3])('is an unknown notification protocol error for API %i', async (api) => {
+    writeSample({ apiVersion: api })
+    const child = await startApi(api)
+    await show(child, { kind: 'info', message: 'Hello' })
+    expect(info().status).toBe('error')
+    expect(info().error).toContain('unknown notification notification/show')
+    expect(child.killed).toBe(true)
+    expect(shown()).toEqual([])
+  })
+
+  it('is a protocol error before initialize completes', async () => {
+    writeSample()
+    create().startAll()
+    await settle()
+    await show(plugin(), { kind: 'info', message: 'Hello' })
+    expect(info().error).toContain('notification/show before initialize completed')
+    expect(plugin().killed).toBe(true)
+    expect(shown()).toEqual([])
+  })
+
+  it.each([
+    ['missing params', undefined, 'params must be an object'],
+    ['array params', [], 'params must be an object'],
+    ['an unknown field', { kind: 'info', message: 'Hi', title: 'Spoof' }, 'unknown field "title"'],
+    ['a missing kind', { message: 'Hi' }, 'kind must be info, success or error'],
+    ['an unknown kind', { kind: 'warning', message: 'Hi' }, 'kind must be info, success or error'],
+    ['a non-string message', { kind: 'info', message: 42 }, 'message must be a string'],
+    ['a missing message', { kind: 'info' }, 'message must be a string'],
+    ['an empty message after trimming', { kind: 'info', message: ' \n\t ' }, 'must not be empty'],
+  ])('is a protocol error with %s', async (_name, params, message) => {
+    writeSample()
+    const child = await startApi(4)
+    await show(child, params)
+    expect(info().status).toBe('error')
+    expect(info().error).toContain(message)
+    expect(child.killed).toBe(true)
+    expect(shown()).toEqual([])
+  })
+
+  it('redacts global and active-project secret values of at least 4 characters', async () => {
+    writeSample({
+      projectScoped: true,
+      configSchema: [
+        { key: 'token', label: 'Token', type: 'secret', projectOverridable: true },
+        { key: 'pin', label: 'PIN', type: 'secret' },
+        { key: 'name', label: 'Name', type: 'text', default: 'visible-name' },
+      ],
+    })
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({
+        sample: {
+          enabled: true,
+          config: { token: encrypted('global-secret'), pin: encrypted('123') },
+        },
+      }),
+    )
+    state.set(
+      projectPluginsKey('p1'),
+      JSON.stringify({ sample: { config: { token: encrypted('project-secret-long') } } }),
+    )
+    const child = await startApi(4, { activeProjectId: 'p1' })
+    await show(child, {
+      kind: 'error',
+      message: 'g=global-secret p=project-secret-long again=global-secret pin=123 visible-name',
+    })
+    expect(shown()[0].message).toBe('g=*** p=*** again=*** pin=123 visible-name')
+  })
+
+  it('still redacts a secret sent to the plugin after the user saves a new one', async () => {
+    writeSample()
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, config: { token: encrypted('old-token-1') } } }),
+    )
+    const child = await startApi(4)
+    service.saveConfig('sample', { token: 'new-token-2' })
+    await settle()
+    expect(child.received.at(-1)).toMatchObject({
+      method: 'config/changed',
+      params: { config: { token: 'new-token-2' } },
+    })
+    await show(child, { kind: 'error', message: 'old=old-token-1 new=new-token-2' })
+    expect(shown()[0].message).toBe('old=*** new=***')
+  })
+
+  it('still redacts the previous project override secret after a project switch', async () => {
+    writeSample({
+      projectScoped: true,
+      configSchema: [{ key: 'token', label: 'Token', type: 'secret', projectOverridable: true }],
+    })
+    state.set(
+      projectPluginsKey('p1'),
+      JSON.stringify({ sample: { config: { token: encrypted('p1-override') } } }),
+    )
+    state.set(
+      projectPluginsKey('p2'),
+      JSON.stringify({ sample: { config: { token: encrypted('p2-override') } } }),
+    )
+    const child = await startApi(4, { activeProjectId: 'p1' })
+    service.setActiveProject('p2')
+    await settle()
+    expect(child.received.at(-1)).toMatchObject({
+      method: 'config/changed',
+      params: { config: { token: 'p2-override' } },
+    })
+    await show(child, { kind: 'error', message: 'a=p1-override b=p2-override' })
+    expect(shown()[0].message).toBe('a=*** b=***')
+  })
+
+  it.each([
+    ['overlapping', 'abcdef', 'cdefgh', 'x abcdefgh y', 'x *** y'],
+    ['nested', 'abcd', 'abcdef', 'x abcdef y abcd', 'x *** y ***'],
+    ['adjacent', 'abcd', 'efgh', 'abcdefgh!', '***!'],
+  ])('replaces %s secrets with one mask', async (_name, first, second, message, expected) => {
+    writeSample({
+      configSchema: [
+        { key: 'a', label: 'A', type: 'secret' },
+        { key: 'b', label: 'B', type: 'secret' },
+      ],
+    })
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({
+        sample: { enabled: true, config: { a: encrypted(first), b: encrypted(second) } },
+      }),
+    )
+    const child = await startApi(4)
+    await show(child, { kind: 'error', message })
+    expect(shown()[0].message).toBe(expected)
+  })
+
+  it('ignores a project override of a secret field that is not projectOverridable', async () => {
+    writeSample({
+      projectScoped: true,
+      configSchema: [{ key: 'pin', label: 'PIN', type: 'secret' }],
+    })
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, config: { pin: encrypted('global-pin') } } }),
+    )
+    state.set(
+      projectPluginsKey('p1'),
+      JSON.stringify({ sample: { config: { pin: encrypted('override-pin') } } }),
+    )
+    const child = await startApi(4, { activeProjectId: 'p1' })
+    await show(child, { kind: 'error', message: 'g=global-pin o=override-pin' })
+    expect(shown()[0].message).toBe('g=*** o=override-pin')
+  })
+
+  it('drops and logs a notification whose secrets cannot be read, without a protocol error', async () => {
+    writeSample()
+    const log = vi.fn<(message: string) => void>()
+    const child = await startApi(4, { log })
+    state.set(PLUGINS_STATE_KEY, 'not json')
+    await show(child, { kind: 'error', message: 'maybe a secret' })
+    expect(shown()).toEqual([])
+    expect(child.killed).toBe(false)
+    const line = log.mock.calls.map(([text]) => text).find((text) => text.includes('dropped'))
+    expect(line).toContain('sample: error notification dropped: cannot read its secret settings')
+    expect(line).not.toContain('maybe a secret')
+  })
+
+  it('delivers from a plugin turned Off for the active project', async () => {
+    writeSample({ projectScoped: true })
+    state.set(projectPluginsKey('p1'), JSON.stringify({ sample: { enabled: 'off' } }))
+    const child = await startApi(4, { activeProjectId: 'p1' })
+    expect(info()).toMatchObject({ status: 'running', shown: false })
+    await show(child, { kind: 'info', message: 'Still here' })
+    expect(shown()).toMatchObject([{ title: 'Sample', message: 'Still here' }])
+  })
+
+  it('delivers from a headless domain plugin', async () => {
+    writeSample({ capabilities: ['task-progress'], slots: [], defaultSlots: [] })
+    const child = await startApi(4)
+    await show(child, { kind: 'info', message: 'Synced' })
+    expect(shown()).toMatchObject([{ kind: 'info', title: 'Sample', message: 'Synced' }])
+  })
+
+  it('keeps 5 notifications per 10 s, adds one notice per window and logs no text', async () => {
+    writeSample()
+    const log = vi.fn<(message: string) => void>()
+    const child = await startApi(4, { log })
+    for (let i = 1; i <= 8; i++) await show(child, { kind: 'info', message: `secret text ${i}` })
+    const notice = {
+      kind: 'info',
+      title: 'Sample',
+      message: 'Some notifications from this plugin were hidden because it sent too many.',
+      source: { type: 'plugin', pluginId: 'sample' },
+    }
+    expect(shown().map((n) => n.message)).toEqual([
+      'secret text 1',
+      'secret text 2',
+      'secret text 3',
+      'secret text 4',
+      'secret text 5',
+      notice.message,
+    ])
+    expect(shown()[5]).toEqual(notice)
+    expect(info().status).toBe('running')
+    const drops = log.mock.calls.map(([line]) => line).filter((line) => line.includes('rate limit'))
+    expect(drops).toHaveLength(3)
+    expect(drops.at(-1)).toContain('sample')
+    expect(drops.at(-1)).toContain('3 dropped')
+    expect(log.mock.calls.some(([line]) => line.includes('secret text'))).toBe(false)
+
+    // Still inside the window: dropped without a second notice.
+    await vi.advanceTimersByTimeAsync(9999)
+    await show(child, { kind: 'info', message: 'late' })
+    expect(shown()).toHaveLength(6)
+
+    // The window slid past the first 5: 5 more pass, the 6th starts a new notice window.
+    await vi.advanceTimersByTimeAsync(1)
+    for (let i = 1; i <= 6; i++) await show(child, { kind: 'success', message: `again ${i}` })
+    expect(
+      shown()
+        .slice(6)
+        .map((n) => n.message),
+    ).toEqual(['again 1', 'again 2', 'again 3', 'again 4', 'again 5', notice.message])
+  })
+
+  it('keeps the rate limit window across a crash restart', async () => {
+    writeSample()
+    const first = await startApi(4)
+    for (let i = 1; i <= 5; i++) await show(first, { kind: 'info', message: `before ${i}` })
+    first.exit(1)
+    await settle()
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    const second = plugin()
+    expect(second).not.toBe(first)
+    second.answer('initialize', { apiVersion: 4 })
+    await settle()
+    expect(info().status).toBe('running')
+    await show(second, { kind: 'info', message: 'after restart' })
+    expect(shown().map((n) => n.message)).toEqual([
+      'before 1',
+      'before 2',
+      'before 3',
+      'before 4',
+      'before 5',
+      'Some notifications from this plugin were hidden because it sent too many.',
+    ])
   })
 })

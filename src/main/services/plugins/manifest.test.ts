@@ -169,6 +169,20 @@ describe('parsePluginManifest', () => {
       }),
     ).toContain('type must be one of')
   })
+
+  it('accepts API 4 with every API 3 addition (notifications spec rule 14)', () => {
+    const headless = parse({
+      apiVersion: 4,
+      capabilities: ['usage'],
+      slots: [],
+      defaultSlots: [],
+      usage: { sourceKind: 'api', capabilities: ['window'], minimumRefreshSeconds: 60 },
+      configSchema: [{ key: 'sourceFile', label: 'Source file', type: 'file' }],
+    })
+    expect(headless).toMatchObject({ apiVersion: 4, capabilities: ['usage'], slots: [] })
+    expect(headless.configSchema[0].type).toBe('file')
+    expect(reason({ apiVersion: 4, slots: [] })).toContain('slots must be a non-empty')
+  })
 })
 
 // task-progress-adapters spec Behaviour 2, Required tests "Manifest".
@@ -677,11 +691,19 @@ describe('discoverPlugins', () => {
 
   it('lists an unsupported apiVersion as Incompatible with the required version', () => {
     const { bundled, user } = setup()
-    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 4 }))
+    const dir = writeManifest(join(bundled, 'future'), manifest({ id: 'future', apiVersion: 5 }))
     const [plugin] = discoverPlugins(user, [dir])
     expect(plugin.status).toBe('incompatible')
-    expect(plugin.error).toBe('Requires plugin API 4; NeKode supports 1, 2, 3')
+    expect(plugin.error).toBe('Requires plugin API 5; NeKode supports 1, 2, 3, 4')
     expect(plugin.manifest).toBeNull()
+    const current = writeManifest(
+      join(bundled, 'current'),
+      manifest({ id: 'current', apiVersion: 4 }),
+    )
+    expect(discoverPlugins(user, [current])[0]).toMatchObject({
+      status: 'ok',
+      manifest: { apiVersion: 4 },
+    })
   })
 
   it('flags legacy user adapters inside the plugins directory with an explicit migration message', () => {

@@ -11,7 +11,7 @@ import type { TaskProgressConfigField, TaskProgressEnvironment } from './task-pr
 import type { UsageAdapter } from './usage-contract'
 
 /** Host API versions this NeKode supports (spec rule 4). */
-export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3]
+export const PLUGIN_API_VERSIONS: readonly number[] = [1, 2, 3, 4]
 
 /** Domain capabilities available in host API 3 (NEKODE-208). */
 export const PLUGIN_CAPABILITIES = ['usage', 'kanban', 'task-progress'] as const

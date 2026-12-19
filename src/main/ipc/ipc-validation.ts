@@ -38,6 +38,10 @@ import {
   kanbanUpdatePatchSchema,
 } from '@shared/contracts/kanban-schema'
 import {
+  type AppNotificationInput,
+  parseAppNotificationInput,
+} from '@shared/contracts/notifications-contract'
+import {
   isPluginEditorRevision,
   isPluginEditorText,
   PLUGIN_ID_PATTERN,
@@ -1293,6 +1297,23 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     // Plugin channels (plugin-system Data/API). The renderer names a plugin,
     // action and target only; main checks them against the current view.
     serviceChannel(IPC_CHANNEL.pluginsList, [], () => services.plugins.list()),
+    // Notification channels (notifications spec rule 5).
+    {
+      channel: IPC_CHANNEL.notificationsShow,
+      parse: (payload) => {
+        requireArgs(payload, 1, IPC_CHANNEL.notificationsShow)
+        return [parseAppNotificationInput(payload[0])]
+      },
+      invoke: (args) => services.notifications.show(args[0] as AppNotificationInput),
+    },
+    serviceChannel(IPC_CHANNEL.notificationsList, [], () => services.notifications.list()),
+    serviceChannel(IPC_CHANNEL.notificationsDismiss, ['string'], (args) =>
+      services.notifications.dismiss(args[0]),
+    ),
+    serviceChannel(IPC_CHANNEL.notificationsClear, [], () => services.notifications.clear()),
+    serviceChannel(IPC_CHANNEL.notificationsMarkAllRead, [], () =>
+      services.notifications.markAllRead(),
+    ),
     {
       channel: IPC_CHANNEL.pluginsSetEnabled,
       parse: (payload) => {

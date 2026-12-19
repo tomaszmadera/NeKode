@@ -4,7 +4,7 @@
 // folder. It speaks JSON-RPC 2.0, one message per line, on stdin and stdout.
 'use strict'
 
-const API_VERSION = 1
+const API_VERSION = 4
 
 let config = {}
 let visible = false
@@ -142,8 +142,11 @@ async function onRequest(method, params) {
       return { apiVersion: API_VERSION }
     case 'action/invoke':
       if (params.actionId === 'increment') count++
-      else if (params.actionId === 'reset') count = 0
-      else if (params.actionId === 'refresh') await refresh()
+      else if (params.actionId === 'reset') {
+        count = 0
+        // Host API 4: an in-app toast titled with the plugin name.
+        notify('notification/show', { kind: 'success', message: 'Counter reset to 0.' })
+      } else if (params.actionId === 'refresh') await refresh()
       else if (params.actionId === 'fail')
         throw Object.assign(new Error('Example failure: this action always fails.'), {
           code: -32000,

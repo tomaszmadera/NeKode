@@ -1,4 +1,8 @@
 import type { DictationError } from '@shared/contracts/dictation-contract'
+import {
+  NOTIFICATION_MESSAGE_MAX,
+  type NotificationsApi,
+} from '@shared/contracts/notifications-contract'
 import { isPluginEditorText, type PluginsApi } from '@shared/contracts/plugins-contract'
 import type {
   QuickNote,
@@ -18,13 +22,16 @@ export type QuickNotesDictationState =
   | 'transcribing'
   | 'saving'
 
-export interface QuickNotesCopyNotice {
-  text: string
-  error?: boolean
-}
+/** Title of the Quick notes copy notifications (notifications spec rule 22). */
+const COPY_NOTIFICATION_TITLE = 'Quick notes'
 
-/** How long the copied feedback stays visible in the popover. */
-const COPY_NOTICE_MS = 2000
+/** `Copy failed: <reason>` bounded to the 300-character notification message (rule 3). */
+function copyFailedMessage(reason: string): string {
+  const message = `Copy failed: ${reason}`
+  return message.length > NOTIFICATION_MESSAGE_MAX
+    ? `${message.slice(0, NOTIFICATION_MESSAGE_MAX - 1)}…`
+    : message
+}
 
 const DICTATION_ERROR_MESSAGES: Partial<Record<DictationError, string>> = {
   disabled: 'Enable in-app dictation in Settings before dictating a note.',
@@ -113,6 +120,7 @@ export function useQuickNotes(
   instanceId: string | undefined,
   open: boolean,
   api: PluginsApi,
+  notify: NotificationsApi['show'],
   dictation?: UseDictationReturn,
   desktopDictation?: DesktopDictationControl,
 ) {
@@ -124,7 +132,6 @@ export function useQuickNotes(
   const [dictationFeedback, setDictationFeedback] = useState<{ status?: string; error?: string }>(
     {},
   )
-  const [copyNotice, setCopyNotice] = useState<QuickNotesCopyNotice | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const listRequest = useRef<object | null>(null)
   const inFlight = useRef(new Map<string, Request>())
@@ -257,11 +264,21 @@ export function useQuickNotes(
     [api, loadList, updateDraft],
   )
 
+  // The copy result goes to the global notification system (rule 22). A
+  // failed notification call is logged; the copy itself already happened.
+  const reportCopy = useCallback(
+    (kind: 'success' | 'error', message: string): void => {
+      notify({ kind, title: COPY_NOTIFICATION_TITLE, message }).catch((error: unknown) => {
+        console.error('[quick-notes] Cannot show the copy notification:', error)
+      })
+    },
+    [notify],
+  )
+
   const copyNote = useCallback(
     async (id: string): Promise<void> => {
       const instance = currentInstance.current
       if (!instance) return
-      setCopyNotice(null)
       const local = draftsRef.current.get(id)
       let text: string
       if (local && (local.isNew || isDirty(local))) {
@@ -272,33 +289,32 @@ export function useQuickNotes(
           if (result.kind !== 'read') throw new Error('Quick notes did not return the note.')
           if (currentInstance.current !== instance) return
           if (result.note === null) {
-            setCopyNotice({ text: 'This note was deleted.', error: true })
+            reportCopy('error', copyFailedMessage('This note was deleted.'))
             void loadList(instance)
             return
           }
           text = result.note.text
         } catch (error) {
           if (currentInstance.current !== instance) return
-          setCopyNotice({ text: formatErrorMessage(error, 'Copy failed'), error: true })
+          const reason = formatErrorMessage(error, '')
+          reportCopy('error', reason ? copyFailedMessage(reason) : 'Copy failed')
           return
         }
       }
       const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null
       if (!clipboard) {
-        setCopyNotice({ text: 'Copy failed', error: true })
+        reportCopy('error', 'Copy failed')
         return
       }
       try {
         await clipboard.writeText(text)
       } catch {
-        if (currentInstance.current === instance) {
-          setCopyNotice({ text: 'Copy failed', error: true })
-        }
+        if (currentInstance.current === instance) reportCopy('error', 'Copy failed')
         return
       }
-      if (currentInstance.current === instance) setCopyNotice({ text: 'Copied' })
+      if (currentInstance.current === instance) reportCopy('success', 'Note copied')
     },
-    [api, loadList],
+    [api, loadList, reportCopy],
   )
 
   const deleteFromList = useCallback(
@@ -327,15 +343,8 @@ export function useQuickNotes(
   const needsLoad = !draft || ((!draft.isNew || draft.pending) && draft.instanceId !== instanceId)
 
   useEffect(() => {
-    if (copyNotice === null) return
-    const timer = window.setTimeout(() => setCopyNotice(null), COPY_NOTICE_MS)
-    return () => window.clearTimeout(timer)
-  }, [copyNotice])
-
-  useEffect(() => {
     if (!open) {
       setSelectedId(null)
-      setCopyNotice(null)
       setDeleteError(null)
     }
     if (open && instanceId) void loadList(instanceId)
@@ -490,7 +499,6 @@ export function useQuickNotes(
     loading: Boolean(instanceId && (!currentList || currentList.loading)),
     listError: currentList?.error,
     deleteError,
-    copyNotice,
     hasMore: currentList?.hasMore ?? false,
     atRisk: [...drafts.values()].some(isAtRisk) || isOwnDictationBusy || savingDictationId !== null,
     dictation: {

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { NotificationService } from '../notifications/notification-service'
 import { PluginRpcError } from './plugin-connection'
 import { PluginService } from './plugin-service'
 import { fakeSpawner, MemoryState, manifest, writeManifest } from './plugin-test-support'
@@ -42,6 +43,7 @@ describe('PluginService domain plugins (Host API 3)', () => {
       userDataPath: options?.userDataPath ?? root,
       bundledDirectories: [bundledDir],
       host: { name: 'NeKode', version: '1.0.0' },
+      notifications: new NotificationService(),
       openExternal: vi.fn().mockResolvedValue(undefined),
       listWslDistributions: vi.fn().mockResolvedValue([]),
       pickFolder: options?.pickFolder,
@@ -183,6 +185,7 @@ describe('PluginService domain plugins (Host API 3)', () => {
       userPluginsDir: join(root, 'plugins'),
       bundledDirectories: [bundledDir],
       host: { name: 'NeKode', version: '1.0.0' },
+      notifications: new NotificationService(),
       openExternal: vi.fn().mockResolvedValue(undefined),
       listWslDistributions: vi.fn().mockResolvedValue([]),
       spawn: spawner.spawn,
@@ -213,6 +216,7 @@ describe('PluginService domain plugins (Host API 3)', () => {
       userPluginsDir: join(root, 'plugins'),
       bundledDirectories: [bundledDir],
       host: { name: 'NeKode', version: '1.0.0' },
+      notifications: new NotificationService(),
       openExternal: vi.fn().mockResolvedValue(undefined),
       listWslDistributions: vi.fn().mockResolvedValue([]),
       activeProjectId: 'p1',

@@ -421,6 +421,14 @@ function startApplication(): void {
                 event,
               )
             },
+            broadcastNotifications: (snapshot) => {
+              broadcastToTrustedWindows(
+                appWindows(),
+                getTrustedRendererUrls(),
+                IPC_CHANNEL.notificationsChanged,
+                snapshot,
+              )
+            },
             broadcastActions: (event) => {
               broadcastToTrustedWindows(
                 appWindows(),

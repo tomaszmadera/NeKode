@@ -101,6 +101,14 @@ export interface AppServices {
     | 'shutdown'
     | 'startAll'
   >
+  /**
+   * In-app notification history (docs/features/notifications/spec.md).
+   * `onChanged` is main-only.
+   */
+  notifications: Pick<
+    import('../services/notifications/notification-service').NotificationService,
+    'show' | 'list' | 'dismiss' | 'clear' | 'markAllRead' | 'onChanged'
+  >
   usage: Pick<
     import('../services/usage/usage-service').UsageService,
     | 'listAdapters'

@@ -1,4 +1,5 @@
 import type { DictationResult } from '@shared/contracts/dictation-contract'
+import type { NotificationsSnapshot } from '@shared/contracts/notifications-contract'
 import type { PluginsChangedEvent } from '@shared/contracts/plugins-contract'
 import {
   type ActionsChangedEvent,
@@ -43,6 +44,8 @@ export interface RegisterHandlersOptions {
   broadcastResumeSources?: (event: ResumeSourcesChanged) => void
   /** plugins:changed fan-out to every trusted window (plugin-system Data/API). */
   broadcastPlugins?: (event: PluginsChangedEvent) => void
+  /** notifications:changed fan-out to every trusted window (notifications spec rule 5). */
+  broadcastNotifications?: (snapshot: NotificationsSnapshot) => void
   /** actions:changed fan-out to every trusted window (project-actions-file Behaviour 18). */
   broadcastActions?: (event: ActionsChangedEvent) => void
   /** Main-owned window identity. No renderer window/key/path is accepted. */
@@ -74,6 +77,7 @@ export function registerAppIpcHandlers(
   services.taskProgress.onChanged((event) => options.broadcastTaskProgress?.(event))
   services.resumeSources.onChanged((event) => options.broadcastResumeSources?.(event))
   services.plugins.onChanged((event) => options.broadcastPlugins?.(event))
+  services.notifications.onChanged((snapshot) => options.broadcastNotifications?.(snapshot))
   services.actions.onChanged((event) => options.broadcastActions?.(event))
 
   const validated = new Map<string, ValidatedChannel>()

@@ -1,3 +1,4 @@
+import type { NotificationsApi } from '@shared/contracts/notifications-contract'
 import {
   PLUGIN_STATUS_LABEL,
   type PluginInfo,
@@ -28,11 +29,14 @@ export function titleBarPlugins(plugins: PluginInfo[]): PluginInfo[] {
 export function PluginTitleBar({
   plugins,
   api,
+  notify,
   dictation,
   desktopDictation,
 }: {
   plugins: PluginInfo[]
   api: PluginsApi
+  /** Global notifications; Quick notes reports its copy result here (notifications rule 22). */
+  notify: NotificationsApi['show']
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
 }): React.JSX.Element | null {
@@ -44,11 +48,17 @@ export function PluginTitleBar({
       {plugins
         .filter((plugin) => plugin !== quickNotes && plugin.slots.includes('titleBar'))
         .map((plugin) => (
-          <PluginTitleBarItem key={`${plugin.id}:${plugin.source}`} plugin={plugin} api={api} />
+          <PluginTitleBarItem
+            key={`${plugin.id}:${plugin.source}`}
+            plugin={plugin}
+            api={api}
+            notify={notify}
+          />
         ))}
       <PluginTitleBarItem
         plugin={quickNotes}
         api={api}
+        notify={notify}
         quickNotes
         dictation={dictation}
         desktopDictation={desktopDictation}
@@ -60,12 +70,14 @@ export function PluginTitleBar({
 function PluginTitleBarItem({
   plugin,
   api,
+  notify,
   quickNotes = false,
   dictation,
   desktopDictation,
 }: {
   plugin: PluginInfo | undefined
   api: PluginsApi
+  notify: NotificationsApi['show']
   quickNotes?: boolean
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
@@ -82,6 +94,7 @@ function PluginTitleBarItem({
     noteInstanceId,
     quickNotes && open && shown,
     api,
+    notify,
     quickNotes ? dictation : undefined,
     quickNotes ? desktopDictation : undefined,
   )

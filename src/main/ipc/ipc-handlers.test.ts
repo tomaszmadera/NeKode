@@ -11,6 +11,7 @@ import {
 } from '../services/terminal/terminal-service'
 import { hostPath } from '../test-support/host-path'
 import { registerAppIpcHandlers } from './ipc-handlers'
+import { notificationsTestStub } from './notifications-test-stub'
 import { pluginsTestStub } from './plugins-test-stub'
 import { resumeSourcesTestStub } from './resume-sources-test-stub'
 import type { AppServices } from './service-registry'
@@ -297,6 +298,7 @@ function createHarness(
 
   const services: AppServices = {
     plugins: pluginsTestStub(),
+    notifications: notificationsTestStub(),
     resumeSources: resumeSourcesTestStub(),
     usage: usageTestStub(),
     appUpdate: {
@@ -448,6 +450,61 @@ describe('usage IPC authorization', () => {
     expect(services.usage[method]).not.toHaveBeenCalled()
     invoke(channel, [...payload])
     expect(services.usage[method]).toHaveBeenCalledExactlyOnceWith(...payload)
+  })
+})
+
+describe('notifications IPC (notifications spec rule 5)', () => {
+  const input = { kind: 'success', title: 'Quick notes', message: 'Note copied' }
+  it.each([
+    ['show', IPC_CHANNEL.notificationsShow, [input]],
+    ['list', IPC_CHANNEL.notificationsList, []],
+    ['dismiss', IPC_CHANNEL.notificationsDismiss, ['n1']],
+    ['clear', IPC_CHANNEL.notificationsClear, []],
+    ['markAllRead', IPC_CHANNEL.notificationsMarkAllRead, []],
+  ] as const)('routes only trusted main-window %s calls', (method, channel, payload) => {
+    const { invoke, services } = createHarness()
+    expect(() => invoke(channel, [...payload], 'https://untrusted.example/')).toThrow(
+      'Rejected untrusted IPC sender.',
+    )
+    expect(() => invoke(channel, [...payload], 'file:///renderer/index.html', false)).toThrow(
+      'Rejected untrusted IPC sender.',
+    )
+    expect(() => invoke(channel, [...payload], 'file:///renderer/index.html', true, 99)).toThrow(
+      'Rejected untrusted IPC sender.',
+    )
+    expect(services.notifications[method]).not.toHaveBeenCalled()
+    invoke(channel, [...payload])
+    expect(services.notifications[method]).toHaveBeenCalledExactlyOnceWith(...payload)
+  })
+
+  it.each([
+    ['no input', []],
+    ['an unknown kind', [{ ...input, kind: 'warning' }]],
+    ['unknown fields', [{ ...input, html: '<b>x</b>' }]],
+    ['a message over 300 characters', [{ ...input, message: 'x'.repeat(301) }]],
+    ['an extra argument', [input, 'extra']],
+  ])('rejects show with %s before the service runs', (_, payload) => {
+    const { invoke, services } = createHarness()
+    expect(() => invoke(IPC_CHANNEL.notificationsShow, payload)).toThrow(/validation/)
+    expect(services.notifications.show).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-string dismiss id', () => {
+    const { invoke, services } = createHarness()
+    expect(() => invoke(IPC_CHANNEL.notificationsDismiss, [1])).toThrow(/must be a string/)
+    expect(services.notifications.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('forwards notifications:changed snapshots to the broadcast hook', () => {
+    const { services } = createHarness()
+    const events: unknown[] = []
+    registerAppIpcHandlers(createFakeIpcMain().ipcMain, services, {
+      showOpenDialog: vi.fn() as never,
+      broadcastNotifications: (snapshot) => events.push(snapshot),
+    })
+    const listener = vi.mocked(services.notifications.onChanged).mock.calls.at(-1)?.[0]
+    listener?.({ notifications: [], unreadCount: 0 })
+    expect(events).toEqual([{ notifications: [], unreadCount: 0 }])
   })
 })
 

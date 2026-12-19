@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { build } from 'vite'
 import { vi } from 'vitest'
+import { NotificationService } from '../notifications/notification-service'
 import { PluginService } from '../plugins/plugin-service'
 import {
   type FakeChild,
@@ -79,6 +80,7 @@ export function taskProgressPluginHarness(specs: FakePluginSpec[]): TaskProgress
     userDataPath,
     bundledDirectories,
     host: { name: 'NeKode', version: '1.0.0' },
+    notifications: new NotificationService(),
     openExternal: vi.fn().mockResolvedValue(undefined),
     listWslDistributions: vi.fn().mockResolvedValue([]),
     spawn: spawner.spawn,
@@ -180,6 +182,7 @@ export function realPluginService(options: {
     userDataPath,
     bundledDirectories: options.bundledDirectories,
     host: { name: 'NeKode', version: '1.0.0' },
+    notifications: new NotificationService(),
     openExternal: vi.fn().mockResolvedValue(undefined),
     listWslDistributions: vi.fn().mockResolvedValue([]),
     spawn: (command, args, spawnOptions) => {

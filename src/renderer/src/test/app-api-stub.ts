@@ -210,6 +210,20 @@ export function createAppApiStub(): AppApi {
       saveProjectOverrides: vi.fn().mockResolvedValue(undefined),
       onChanged: vi.fn(() => () => undefined),
     },
+    notifications: {
+      show: vi.fn(async (input) => ({
+        ...input,
+        id: 'n1',
+        createdAt: '2026-12-19T10:00:00.000Z',
+        source: { type: 'app' as const },
+        read: false,
+      })),
+      list: vi.fn().mockResolvedValue({ notifications: [], unreadCount: 0 }),
+      dismiss: vi.fn().mockResolvedValue(undefined),
+      clear: vi.fn().mockResolvedValue(undefined),
+      markAllRead: vi.fn().mockResolvedValue(undefined),
+      onChanged: vi.fn(() => () => undefined),
+    },
     taskProgress: {
       adaptersList: vi.fn().mockResolvedValue({ adapters: [], warnings: [] }),
       getBinding: vi.fn().mockResolvedValue({ adapterId: null, config: {} }),

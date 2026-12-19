@@ -185,14 +185,6 @@ export function QuickNotesPanel({
           {notes.deleteError}
         </p>
       )}
-      {notes.copyNotice && (
-        <p
-          className={`quick-notes-message${notes.copyNotice.error ? ' quick-notes-error' : ''}`}
-          role={notes.copyNotice.error ? 'alert' : 'status'}
-        >
-          {notes.copyNotice.text}
-        </p>
-      )}
       {confirmDelete && (
         <div className="quick-notes-confirm">
           <p>Delete this note and its draft?</p>

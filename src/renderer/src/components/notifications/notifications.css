@@ -1,0 +1,205 @@
+/* In-app notifications (docs/features/notifications/spec.md). The bell and
+   the center popover follow the plugin title-bar trigger and popover
+   (plugins.css); toasts sit bottom-right above the 28px status bar. */
+.notification-bell,
+.notification-center,
+.notification-toasts {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--color-ink);
+  -webkit-app-region: no-drag;
+}
+.notification-bell {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  margin-left: 8px;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-edge);
+  border-radius: 8px;
+  background: var(--color-usage-surface);
+}
+.notification-bell:hover {
+  background: var(--color-usage-pin);
+}
+.notification-badge {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--color-info);
+  color: var(--color-app);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.notification-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(8, 9, 14, 0.35);
+}
+.notification-center {
+  position: fixed;
+  z-index: 91;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 62px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--color-edge);
+  border-radius: 8px;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(180, 205, 235, 0.08);
+  background: var(--color-usage-surface);
+  outline: none;
+}
+.notification-center > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--color-edge);
+}
+.notification-center h2 {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.notification-center button {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--color-ink-muted);
+}
+.notification-center button:hover:not(:disabled) {
+  background: var(--color-usage-pin);
+  color: var(--color-ink);
+}
+.notification-center button:disabled {
+  color: var(--color-ink-disabled);
+}
+.notification-center-close {
+  display: flex;
+  align-items: center;
+}
+.notification-empty,
+.notification-center-error {
+  margin: 10px 14px;
+  font-size: 11px;
+  color: var(--color-ink-muted);
+}
+.notification-center-error {
+  color: var(--color-error);
+}
+.notification-list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.notification-list > li,
+.notification-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.notification-list > li {
+  padding: 8px 8px 8px 14px;
+}
+.notification-list > li + li {
+  border-top: 1px solid var(--color-edge);
+}
+.notification-text {
+  min-width: 0;
+  flex: 1;
+}
+.notification-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.notification-title {
+  display: flex;
+  gap: 8px;
+  font-weight: 700;
+}
+.notification-title time {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--color-ink-muted);
+}
+.notification-message {
+  color: var(--color-ink-secondary);
+}
+.notification-kind-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.notification-kind-info .notification-kind-icon {
+  color: var(--color-info);
+}
+.notification-kind-success .notification-kind-icon {
+  color: var(--color-success);
+}
+.notification-kind-error .notification-kind-icon {
+  color: var(--color-error);
+}
+.notification-toasts {
+  position: fixed;
+  right: 12px;
+  bottom: 36px;
+  /* Above popovers and dialogs (90-92) so a toast raised from an open
+     popover, such as a Quick notes copy, stays readable and closable. */
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+}
+/* The always-mounted live regions add no box, so their toasts stack as flex
+   items of .notification-toasts in the order set on each toast. */
+.notification-region {
+  display: contents;
+}
+.notification-toast {
+  padding: 10px 6px 10px 12px;
+  border: 1px solid var(--color-edge);
+  border-radius: 8px;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(180, 205, 235, 0.08);
+  background: var(--color-usage-surface);
+}
+.notification-toast.notification-kind-error {
+  border-color: var(--color-error);
+}
+.notification-close {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--color-ink-muted);
+}
+.notification-close:hover {
+  background: var(--color-usage-pin);
+  color: var(--color-ink);
+}
+.notification-bell:focus-visible,
+.notification-center button:focus-visible,
+.notification-close:focus-visible {
+  outline: 2px solid var(--color-usage-current);
+  outline-offset: -2px;
+}

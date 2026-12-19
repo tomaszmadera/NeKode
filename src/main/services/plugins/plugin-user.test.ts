@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDatabase } from '../../db/connection'
 import { runMigrations } from '../../db/migrations'
 import { AppStateService } from '../app-state-service'
+import { NotificationService } from '../notifications/notification-service'
 import { PluginService, type PluginStateStore } from './plugin-service'
 import { PLUGINS_STATE_KEY, projectPluginsKey } from './plugin-settings'
 import {
@@ -85,6 +86,7 @@ function create(
     bundledDirectories: [join(root, 'bundled', 'sample')],
     safeStorage: fakeSafeStorage,
     host: { name: 'NeKode', version: '9.9.9' },
+    notifications: new NotificationService(),
     openExternal: async () => undefined,
     listWslDistributions: async () => [],
     pickFolder: async () => picked,
@@ -164,9 +166,9 @@ describe('install', () => {
     picked = join(root, 'empty')
     mkdirSync(picked)
     await expect(service.install()).rejects.toThrow('The chosen folder has no plugin.json.')
-    picked = source('future', { apiVersion: 4 })
+    picked = source('future', { apiVersion: 5 })
     await expect(service.install()).rejects.toThrow(
-      'Requires plugin API 4; NeKode supports 1, 2, 3',
+      'Requires plugin API 5; NeKode supports 1, 2, 3, 4',
     )
     expect(existsSync(userDir)).toBe(false)
   })

@@ -43,6 +43,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
     resumeSources: createAppApiStub().resumeSources,
     usage: createAppApiStub().usage,
     plugins: createAppApiStub().plugins,
+    notifications: createAppApiStub().notifications,
     window: createAppApiStub().window,
     appUpdate: createAppApiStub().appUpdate,
     dictation: createDictationApiStub(),

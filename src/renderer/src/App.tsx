@@ -24,6 +24,9 @@ import { NoticeBanner } from './components/layout/NoticeBanner'
 import { PanelFooter } from './components/layout/PanelFooter'
 import { RightPanel } from './components/layout/RightPanel'
 import { StatusBar } from './components/layout/StatusBar'
+import { NotificationCenter } from './components/notifications/NotificationCenter'
+import { NotificationToasts } from './components/notifications/NotificationToasts'
+import { useNotifications } from './components/notifications/useNotifications'
 import {
   PluginLeftNavigation,
   PluginRightPanel,
@@ -114,6 +117,7 @@ function AppContent({
   useEffect(() => installDictationHotkey(), [])
   const usage = useUsageQuota(app)
   const plugins = usePlugins(app.plugins)
+  const notifications = useNotifications(app.notifications)
   const appSettings = useAppSettingsDialog()
   const [modalTerminal, setModalTerminal] = useState<ModalTerminalSession | null>(null)
   const settingsStore = useSettingsStoreApi()
@@ -492,9 +496,11 @@ function AppContent({
         <PluginTitleBar
           plugins={plugins.plugins}
           api={app.plugins}
+          notify={app.notifications.show}
           dictation={dictationControl}
           desktopDictation={desktopDictation.control}
         />
+        <NotificationCenter notifications={notifications} />
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
       {/* The hairline under the title bar is owned by the content row
@@ -880,6 +886,7 @@ function AppContent({
         onToggleRight={layout.toggleRight}
         onScreenshotError={setNotice}
       />
+      <NotificationToasts toasts={notifications.toasts} onClose={notifications.closeToast} />
     </div>
   )
 }
