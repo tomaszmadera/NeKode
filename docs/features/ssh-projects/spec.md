@@ -16,6 +16,7 @@ Open a project stored on a remote SSH host and work in it from NeKode: browse it
 - [Project environments: opening WSL projects](../project-environments/spec.md) delivers the boundary between the filesystem location and the process runtime. SSH reuses that boundary: the persisted path selects the transport. Its non-goal "SSH" stays owned by this contract.
 - [Project files view](../project-files-view/spec.md) owns listing, preview, exclusions and containment rules. This contract keeps them and adds the remote transport.
 - [Project shell selection](../project-shell-selection/spec.md) owns shell discovery, selection and chat labels.
+- [SSH terminal image paste](../ssh-terminal-image-paste/spec.md) adds one write outside the project: a pasted clipboard image goes to a NeKode cache directory on the host. The non-goal on writing remote files below still covers project files.
 - SDD sections that list SSH sessions and a future runtime host over SSH (deferred there, implemented here in the minimal form below).
 
 ## Scope
@@ -110,7 +111,7 @@ Each failure is a typed `AppError` with a sanitized message; raw `ssh` stderr an
 - Missing OpenSSH client: `unknown`, "The OpenSSH client is not available on this machine."
 - Unresolvable host: `network`, "The SSH host could not be resolved."
 - Refused or timed out connection: `network`, "The SSH host is unreachable."
-- Local invocation timeout: `timeout`, "The SSH command did not finish in time or was interrupted." This is the 20 s local process limit (`SSH_SCRIPT_TIMEOUT_MS`) or a signal kill, not the remote `ConnectTimeout=10` connection failure, which stays `network`. It surfaces from `files:list`, `files:read` and `projects:addSsh`; the read-only Git path degrades to the no-git state and logs only the code.
+- Local invocation timeout: `timeout`, "The SSH command did not finish in time or was interrupted." This is the 20 s local process limit (`SSH_SCRIPT_TIMEOUT_MS`), the 120 s limit of an invocation that streams stdin (`SSH_UPLOAD_TIMEOUT_MS`, the image upload of [SSH terminal image paste](../ssh-terminal-image-paste/spec.md)) or a signal kill, not the remote `ConnectTimeout=10` connection failure, which stays `network`. It surfaces from `files:list`, `files:read`, `projects:addSsh` and `terminals:pasteImage`; the read-only Git path degrades to the no-git state and logs only the code.
 - Authentication failure in a non-interactive operation: `auth`, "The SSH host requires interactive authentication. Open a terminal for this project or configure a key or agent."
 - Unknown or changed host key: `auth`, "The SSH host key is not trusted. Verify the host key in known_hosts."
 - Missing, non-directory or inaccessible remote directory: `not_found`, "The remote directory does not exist or is not accessible."

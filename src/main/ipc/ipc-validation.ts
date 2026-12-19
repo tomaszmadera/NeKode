@@ -86,6 +86,7 @@ import {
 import { AppError } from '@shared/ipc-error'
 import { isSafeExternalUrl } from '@shared/safe-url'
 import { validateSshLocation } from '@shared/ssh-target'
+import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { wslProjectPath } from '@shared/wsl-path'
 import type { z } from 'zod'
 import type { AppServices } from './service-registry'
@@ -895,6 +896,27 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
         return payload
       },
       invoke: (args) => services.terminals.terminate(args[0] as string),
+    },
+    // Image paste (spec ssh-terminal-image-paste Invariants 3 and 7): a
+    // terminal id and PNG bytes within the size limit; main resolves the host.
+    {
+      channel: IPC_CHANNEL.terminalsPasteImage,
+      parse: (payload) => {
+        requireArgs(payload, 2, IPC_CHANNEL.terminalsPasteImage)
+        assertString(payload[0], `${IPC_CHANNEL.terminalsPasteImage} arg[0]`)
+        const png = payload[1]
+        if (
+          !(png instanceof ArrayBuffer) ||
+          png.byteLength === 0 ||
+          png.byteLength > PASTE_IMAGE_MAX_BYTES
+        ) {
+          throw new ValidationError(
+            `${IPC_CHANNEL.terminalsPasteImage} arg[1] must be non-empty PNG bytes within the size limit`,
+          )
+        }
+        return payload
+      },
+      invoke: (args) => services.terminals.pasteImage(args[0] as string, args[1] as ArrayBuffer),
     },
     // Read-only git status; failures degrade to "no git" inside the service.
     serviceChannel(IPC_CHANNEL.gitStatus, ['string'], (args) => services.git.getStatus(args[0])),

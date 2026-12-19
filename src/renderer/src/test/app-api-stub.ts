@@ -144,6 +144,7 @@ export function createAppApiStub(): AppApi {
       shellDetect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
       shellAddCustom: vi.fn().mockResolvedValue({ id: 'default', label: 'PowerShell' }),
       terminate: vi.fn().mockResolvedValue(undefined),
+      pasteImage: vi.fn().mockResolvedValue('/home/user/.cache/nekode/paste/clip.png'),
       onData: vi.fn().mockReturnValue(() => undefined),
       onExit: vi.fn().mockReturnValue(() => undefined),
     },

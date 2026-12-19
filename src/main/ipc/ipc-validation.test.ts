@@ -1,5 +1,6 @@
 import { emptyGitWorktree, IPC_CHANNEL } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
+import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { describe, expect, it, vi } from 'vitest'
 import { hostPath } from '../test-support/host-path'
 import { buildValidatedChannels, ValidationError } from './ipc-validation'
@@ -90,6 +91,7 @@ function fakeServices(): AppServices {
       shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
       shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
       shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),
+      pasteImage: vi.fn(async () => '/home/u/.cache/nekode/paste/clip.png'),
       terminate: vi.fn(),
       terminateProjectBottom: vi.fn(),
       terminateAll: vi.fn(),
@@ -394,6 +396,30 @@ describe('ipc payload validation', () => {
       enabled: true,
       confirmed: false,
     })
+  })
+  it('validates terminals:pasteImage terminal id and PNG size before invoking the service', () => {
+    const services = fakeServices()
+    const channels = new Map(
+      buildValidatedChannels(services).map((entry) => [entry.channel, entry]),
+    )
+    const paste = channels.get(IPC_CHANNEL.terminalsPasteImage)
+    if (!paste) throw new Error('Missing pasteImage channel')
+    for (const payload of [
+      [],
+      ['t1'],
+      [1, new ArrayBuffer(8)],
+      ['t1', null],
+      ['t1', 'C:\\image.png'],
+      ['t1', new Uint8Array(8)],
+      ['t1', new ArrayBuffer(0)],
+      ['t1', new ArrayBuffer(PASTE_IMAGE_MAX_BYTES + 1)],
+      ['t1', new ArrayBuffer(8), 'extra'],
+    ])
+      expect(() => paste.parse(payload)).toThrow(ValidationError)
+    expect(services.terminals.pasteImage).not.toHaveBeenCalled()
+    const png = new ArrayBuffer(PASTE_IMAGE_MAX_BYTES)
+    paste.invoke(paste.parse(['t1', png]))
+    expect(services.terminals.pasteImage).toHaveBeenCalledExactlyOnceWith('t1', png)
   })
   it('validates session start, binary WAV, cancel and exact arity before invoking services', () => {
     const services = fakeServices()

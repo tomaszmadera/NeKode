@@ -1,15 +1,27 @@
+import { execFile } from 'node:child_process'
 import { AppError } from '@shared/ipc-error'
 import { parseSshTarget, type SshTarget } from '@shared/ssh-target'
 import { describe, expect, it, vi } from 'vitest'
 import {
   quotePosix,
+  realRunner,
   remoteCommandLine,
   remoteWords,
+  SSH_SCRIPT_TIMEOUT_MS,
+  SSH_UPLOAD_TIMEOUT_MS,
   SshClient,
   type SshClientOptions,
   type SshRunner,
   sshFailure,
+  sshRunnerTimeoutMs,
 } from './ssh-client'
+
+// The default runner's execFile options are observable; every other test
+// injects its own runner, so the real execFile stays the default.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  return { ...actual, execFile: vi.fn(actual.execFile) }
+})
 
 // SSH client assembly and failure mapping (spec ssh-projects Required tests:
 // terminal word array, script word array, `--`, RemoteCommand=none,
@@ -258,6 +270,75 @@ describe('script assembly', () => {
       exitCode: 0,
       fields: [''],
     })
+  })
+})
+
+// Image paste upload (spec ssh-terminal-image-paste Invariant 4 and Failure
+// and edge behavior): the stdin invocation keeps the marker and exit 255
+// mapping of `runScript` and gets the longer upload timeout.
+describe('script with stdin input', () => {
+  const input = new Uint8Array([137, 80, 78, 71])
+
+  it('passes the bytes to the runner and reads the marked fields', async () => {
+    const { client: ssh, run } = client({ platform: 'linux' })
+    run.mockResolvedValue({
+      stdout: 'nekode-test\u0000/home/u/x.png\u0000',
+      stderr: '',
+      exitCode: 0,
+    })
+    await expect(
+      ssh.runScriptWithInput(target('ssh://host/p'), 'cat > "$1"', ['x.png'], input),
+    ).resolves.toEqual({ exitCode: 0, fields: ['/home/u/x.png', ''] })
+    expect(run.mock.calls[0]?.[2]).toBe(input)
+  })
+
+  it('rejects a missing marker as a non-POSIX remote shell', async () => {
+    const { client: ssh, run } = client({ platform: 'linux' })
+    run.mockResolvedValue({ stdout: '/home/u/x.png', stderr: '', exitCode: 0 })
+    await expect(
+      ssh.runScriptWithInput(target('ssh://host/p'), 'cat > "$1"', ['x.png'], input),
+    ).rejects.toMatchObject({
+      code: 'unknown',
+      message: 'The remote host did not run the command with a POSIX shell.',
+    })
+  })
+
+  it('throws the classified error for exit 255', async () => {
+    const { client: ssh, run } = client({ platform: 'linux' })
+    run.mockResolvedValue({
+      stdout: '',
+      stderr: 'tomek@minipc: Permission denied (publickey).',
+      exitCode: 255,
+    })
+    await expect(
+      ssh.runScriptWithInput(target('ssh://host/p'), 'cat > "$1"', ['x.png'], input),
+    ).rejects.toMatchObject({ code: 'auth' })
+  })
+
+  it('uses the 120-second upload timeout only for stdin input', () => {
+    expect(SSH_UPLOAD_TIMEOUT_MS).toBe(120_000)
+    expect(sshRunnerTimeoutMs(input)).toBe(SSH_UPLOAD_TIMEOUT_MS)
+    expect(sshRunnerTimeoutMs()).toBe(SSH_SCRIPT_TIMEOUT_MS)
+  })
+
+  it.each([
+    ['stdin input', input, SSH_UPLOAD_TIMEOUT_MS],
+    ['no input', undefined, SSH_SCRIPT_TIMEOUT_MS],
+  ])('the default runner passes the timeout to execFile for %s', async (_label, data, timeout) => {
+    const end = vi.fn()
+    const spawn = vi.mocked(execFile).mockImplementationOnce(((
+      _file: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: null, stdout: Buffer, stderr: Buffer) => void,
+    ) => {
+      callback(null, Buffer.from(''), Buffer.from(''))
+      return { stdin: { on: vi.fn(), end } }
+    }) as unknown as typeof execFile)
+    await realRunner('ssh', ['host'], data)
+    expect(spawn.mock.calls.at(-1)?.[2]).toMatchObject({ timeout })
+    if (data === undefined) expect(end).not.toHaveBeenCalled()
+    else expect(end).toHaveBeenCalledWith(data)
   })
 })
 

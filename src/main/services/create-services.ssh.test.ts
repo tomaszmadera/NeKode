@@ -307,6 +307,60 @@ describe('SSH launch routing', () => {
     services.closeDatabase?.()
   })
 
+  // Image paste (spec ssh-terminal-image-paste Invariants 3-5): the terminal
+  // id selects the project's target; non-SSH and unknown ids never reach ssh.
+  it.each([
+    ['a chat terminal', (_projectId: string, chatId: string) => chatId],
+    ['a bottom terminal', (projectId: string) => `bottom:${projectId}:tab1`],
+  ])(
+    'uploads a pasted image from %s to the project host over BatchMode ssh',
+    async (_label, id) => {
+      const services = setup()
+      const project = await register(services)
+      const chat = services.chats.create(project.id)
+      runner.mockImplementationOnce(async (_file, args) => {
+        const name = (args.at(-1) ?? '').slice(1, -1)
+        return {
+          stdout: `${MARKER}\u0000/home/tomek/.cache/nekode/paste/${name}\u0000`,
+          stderr: '',
+          exitCode: 0,
+        }
+      })
+      const png = new Uint8Array([137, 80, 78, 71])
+      const path = await services.terminals.pasteImage(id(project.id, chat.id), png.slice().buffer)
+      expect(path).toMatch(
+        /^\/home\/tomek\/\.cache\/nekode\/paste\/clip-\d{8}-\d{6}-[0-9a-f]{8}\.png$/,
+      )
+      const call = runner.mock.calls.at(-1)
+      expect(call?.[1]).toEqual(
+        expect.arrayContaining(['-o', 'BatchMode=yes', '-T', '--', 'minipc', 'sh', '-c', 'nekode']),
+      )
+      expect(call?.[2]).toEqual(png)
+      services.closeDatabase?.()
+    },
+  )
+
+  it.each([
+    ['a local project chat', 'local'],
+    ['an unknown terminal id', 'unknown'],
+    ['a bottom terminal of a missing project', 'bottom'],
+  ])('rejects image paste for %s without running ssh', async (_label, kind) => {
+    const services = setup()
+    const id =
+      kind === 'local'
+        ? services.chats.create(services.projects.add(process.cwd()).id).id
+        : kind === 'bottom'
+          ? 'bottom:missing-project:tab1'
+          : 'nope'
+    const error = await rejection(services.terminals.pasteImage(id, new ArrayBuffer(4)))
+    expect(error).toMatchObject({
+      code: 'unsupported',
+      message: 'Image paste is only available in SSH project terminals.',
+    })
+    expect(runner).not.toHaveBeenCalled()
+    services.closeDatabase?.()
+  })
+
   it('routes a bottom terminal through the same resolver', async () => {
     const services = setup()
     const project = await register(services)

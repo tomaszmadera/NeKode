@@ -3,6 +3,8 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { AppApi } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import { isSshProjectPath } from '@shared/ssh-target'
+import { PASTE_IMAGE_MAX_BYTES, PASTE_IMAGE_TOO_LARGE } from '@shared/terminal-image-paste'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivitySession } from '../../lib/chat-activity'
@@ -36,10 +38,15 @@ import { TerminalContextMenu } from './TerminalContextMenu'
 interface Clipboard {
   writeText(text: string): Promise<void>
   readText(): Promise<string>
+  /** Async clipboard items; the SSH image paste reads its `image/png` item. */
+  read(): Promise<ReadonlyArray<{ types: readonly string[]; getType(type: string): Promise<Blob> }>>
 }
 
 /** How long the Copy all output badge stays visible. */
 const COPY_NOTICE_MS = 2000
+
+/** How long an image paste error stays visible (spec ssh-terminal-image-paste Invariant 9). */
+export const PASTE_ERROR_NOTICE_MS = 8000
 
 /** Renderer clipboard (typed locally so tests can stub navigator.clipboard). */
 function navigatorClipboard(): Clipboard | null {
@@ -266,10 +273,18 @@ export function ChatTerminal({
   contextMenuRef.current = contextMenu
   // Copy all output feedback (NEKODE-230): a short badge over this terminal.
   // A fresh object per copy re-arms the timer even when the text repeats.
-  const [copyNotice, setCopyNotice] = useState<{ text: string } | null>(null)
+  // `durationMs` overrides the copy duration; null keeps the badge up until
+  // replaced (image upload in flight).
+  const [copyNotice, setCopyNotice] = useState<{
+    text: string
+    durationMs?: number | null
+  } | null>(null)
   useEffect(() => {
-    if (copyNotice === null) return
-    const timer = window.setTimeout(() => setCopyNotice(null), COPY_NOTICE_MS)
+    if (copyNotice === null || copyNotice.durationMs === null) return
+    const timer = window.setTimeout(
+      () => setCopyNotice(null),
+      copyNotice.durationMs ?? COPY_NOTICE_MS,
+    )
     return () => window.clearTimeout(timer)
   }, [copyNotice])
   // Latest PTY writer for the Send action below the terminal (assigned inside
@@ -484,6 +499,51 @@ export function ChatTerminal({
       return true
     }
 
+    // Image paste in an SSH project (spec ssh-terminal-image-paste): text
+    // wins; an image-only clipboard uploads the PNG to the project's host in
+    // main and pastes the returned remote path through the same paste call.
+    const sshProject = isSshProjectPath(cwd)
+    let imageUploading = false
+
+    async function pasteClipboardImage(clipboard: Clipboard): Promise<void> {
+      // Claimed before the first await, so a second paste during the
+      // clipboard read is ignored too (spec Invariant 9).
+      if (imageUploading) return
+      imageUploading = true
+      try {
+        // A clipboard read failure propagates to the caller, which pastes
+        // nothing, as for text.
+        const items = await clipboard.read()
+        const item = items.find((entry) => entry.types.includes('image/png'))
+        if (item === undefined) return
+        const png = await item.getType('image/png')
+        if (png.size > PASTE_IMAGE_MAX_BYTES) {
+          setCopyNotice({ text: PASTE_IMAGE_TOO_LARGE, durationMs: PASTE_ERROR_NOTICE_MS })
+          return
+        }
+        setCopyNotice({ text: 'Uploading image...', durationMs: null })
+        try {
+          const remotePath = await appRef.current.terminals.pasteImage(
+            chatId,
+            await png.arrayBuffer(),
+          )
+          // A closed terminal drops the result (spec Failure and edge behavior).
+          if (disposed) return
+          setCopyNotice(null)
+          terminal.paste(remotePath)
+        } catch (error) {
+          if (!disposed) {
+            setCopyNotice({
+              text: errorMessage(error, 'Image paste failed.'),
+              durationMs: PASTE_ERROR_NOTICE_MS,
+            })
+          }
+        }
+      } finally {
+        imageUploading = false
+      }
+    }
+
     function pasteClipboard(): void {
       const clipboard = navigatorClipboard()
       if (clipboard === null) {
@@ -494,6 +554,8 @@ export function ChatTerminal({
         .then((text) => {
           if (text.length > 0) {
             terminal.paste(text)
+          } else if (sshProject) {
+            return pasteClipboardImage(clipboard)
           }
         })
         .catch(() => undefined)

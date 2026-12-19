@@ -1,5 +1,6 @@
 import type { AppApi } from '@shared/ipc-contract'
 import { emptyGitWorktree } from '@shared/ipc-contract'
+import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ITerminalOptions } from '@xterm/xterm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,7 @@ import {
   resetMockTerminals,
   setMockScreenHeight,
 } from '../../test/xterm-mock'
-import { ChatTerminal } from './ChatTerminal'
+import { ChatTerminal, PASTE_ERROR_NOTICE_MS } from './ChatTerminal'
 
 // xterm.js is mocked at the module boundary (no real canvas in jsdom); these
 // tests assert NeKode's own wiring: mount → attach → lazy spawn, data/write/exit
@@ -91,6 +92,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
       shellDetect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
       shellAddCustom: vi.fn().mockResolvedValue({ id: 'default', label: 'PowerShell' }),
       terminate: vi.fn().mockResolvedValue(undefined),
+      pasteImage: vi.fn().mockResolvedValue('/home/u/.cache/nekode/paste/clip.png'),
       onData: vi.fn((_chatId: string, cb: (data: string) => void) => {
         dataListeners.add(cb)
         const unsubscribe = () => {
@@ -1534,6 +1536,190 @@ describe('ChatTerminal lifecycle', () => {
       await waitFor(() => expect(clipboard.readText).toHaveBeenCalled())
       expect(terminal.paste).not.toHaveBeenCalled()
       expect(bundle.app.terminals.write).not.toHaveBeenCalledWith('t1', 'pasted text')
+    })
+
+    // SSH image paste (spec ssh-terminal-image-paste): text wins; an
+    // image-only clipboard in an SSH project uploads through main and pastes
+    // the returned remote path; other projects keep today's behavior.
+    describe('SSH image paste', () => {
+      const SSH_CWD = 'ssh://tomek@minipc/srv/app'
+      const REMOTE = '/home/tomek/.cache/nekode/paste/clip-20261219-040506-deadbeef.png'
+
+      function stubImageClipboard(png: Blob, text = '') {
+        const clipboard = stubClipboard()
+        clipboard.readText.mockReturnValue(Promise.resolve(text))
+        const read = vi.fn(() =>
+          Promise.resolve([
+            { types: ['text/plain'], getType: vi.fn() },
+            { types: ['image/png'], getType: vi.fn(() => Promise.resolve(png)) },
+          ]),
+        )
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { ...clipboard, read },
+        })
+        return { ...clipboard, read }
+      }
+
+      function renderAt(cwd: string) {
+        const bundle = createAppMock()
+        render(
+          <ChatTerminal
+            app={bundle.app}
+            chatId="t1"
+            cwd={cwd}
+            visible
+            onExit={() => undefined}
+            onSpawnError={() => undefined}
+          />,
+        )
+        const terminal = mockTerminalInstances[mockTerminalInstances.length - 1]
+        showPrompt(terminal, bundle)
+        return { terminal, bundle }
+      }
+
+      function deferred<T>() {
+        let resolve: (value: T) => void = () => undefined
+        let reject: (error: unknown) => void = () => undefined
+        const promise = new Promise<T>((res, rej) => {
+          resolve = res
+          reject = rej
+        })
+        return { promise, resolve, reject }
+      }
+
+      // The notice must outlive the 2-second copy notice and be gone after
+      // 8 seconds. Fake time only moves forward, so a stalled runner cannot
+      // make the gone check flaky; the visible check keeps 5.5 s of margin.
+      async function expectPasteErrorNotice(text: string): Promise<void> {
+        await waitFor(() =>
+          expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe(text),
+        )
+        // The update landed outside act, so flush its effect (the notice
+        // timer) before measuring time from here.
+        await act(async () => undefined)
+        expect(PASTE_ERROR_NOTICE_MS).toBe(8000)
+        act(() => {
+          vi.advanceTimersByTime(2500)
+        })
+        expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe(text)
+        act(() => {
+          vi.advanceTimersByTime(PASTE_ERROR_NOTICE_MS - 2500)
+        })
+        expect(screen.queryByTestId(TEST_ID.terminalCopyNotice)).toBeNull()
+      }
+
+      it('uploads an image-only clipboard and pastes the remote path without Enter', async () => {
+        const bytes = new Uint8Array([137, 80, 78, 71, 0, 255])
+        stubImageClipboard(new Blob([bytes], { type: 'image/png' }))
+        const { terminal, bundle } = renderAt(SSH_CWD)
+        const upload = deferred<string>()
+        vi.mocked(bundle.app.terminals.pasteImage).mockReturnValue(upload.promise)
+
+        expect(pressKey(terminal, { key: 'v', ctrlKey: true })).toBe(false)
+        await waitFor(() => expect(bundle.app.terminals.pasteImage).toHaveBeenCalledOnce())
+        const [terminalId, png] = vi.mocked(bundle.app.terminals.pasteImage).mock.calls[0]
+        expect(terminalId).toBe('t1')
+        expect(new Uint8Array(png)).toEqual(bytes)
+        expect(screen.getByTestId(TEST_ID.terminalCopyNotice).textContent).toBe(
+          'Uploading image...',
+        )
+        expect(terminal.paste).not.toHaveBeenCalled()
+
+        await act(async () => upload.resolve(REMOTE))
+        expect(vi.mocked(terminal.paste).mock.calls).toEqual([[REMOTE]])
+        expect(screen.queryByTestId(TEST_ID.terminalCopyNotice)).toBeNull()
+      })
+
+      it('pastes text when the clipboard holds text and never reads the image', async () => {
+        const clipboard = stubImageClipboard(new Blob([new Uint8Array([1])]), 'hello')
+        const { terminal, bundle } = renderAt(SSH_CWD)
+
+        expect(pressKey(terminal, { key: 'v', ctrlKey: true, shiftKey: true })).toBe(false)
+        await waitFor(() => expect(terminal.paste).toHaveBeenCalledWith('hello'))
+        expect(clipboard.read).not.toHaveBeenCalled()
+        expect(bundle.app.terminals.pasteImage).not.toHaveBeenCalled()
+      })
+
+      it('pastes nothing for an image-only clipboard in a local project', async () => {
+        const clipboard = stubImageClipboard(new Blob([new Uint8Array([1])]))
+        const { terminal, bundle } = renderAt('D:/code/demo')
+
+        expect(pressKey(terminal, { key: 'v', ctrlKey: true })).toBe(false)
+        await waitFor(() => expect(clipboard.readText).toHaveBeenCalled())
+        await act(async () => undefined)
+        expect(clipboard.read).not.toHaveBeenCalled()
+        expect(bundle.app.terminals.pasteImage).not.toHaveBeenCalled()
+        expect(terminal.paste).not.toHaveBeenCalled()
+      })
+
+      it('ignores a second image paste while an upload is in flight', async () => {
+        const clipboard = stubImageClipboard(new Blob([new Uint8Array([1])]))
+        const { terminal, bundle } = renderAt(SSH_CWD)
+        const upload = deferred<string>()
+        vi.mocked(bundle.app.terminals.pasteImage).mockReturnValue(upload.promise)
+
+        // The second chord lands while the first is still reading the clipboard.
+        pressKey(terminal, { key: 'v', ctrlKey: true })
+        pressKey(terminal, { key: 'v', ctrlKey: true })
+        await waitFor(() => expect(bundle.app.terminals.pasteImage).toHaveBeenCalledOnce())
+        pressKey(terminal, { key: 'v', ctrlKey: true })
+        await act(async () => undefined)
+        expect(clipboard.read).toHaveBeenCalledOnce()
+        expect(bundle.app.terminals.pasteImage).toHaveBeenCalledOnce()
+
+        await act(async () => upload.resolve(REMOTE))
+        expect(vi.mocked(terminal.paste).mock.calls).toEqual([[REMOTE]])
+      })
+
+      it('shows the typed error for 8 seconds and pastes nothing when the upload fails', async () => {
+        // Timers advance in real time too, so the clipboard promises settle.
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+          stubImageClipboard(new Blob([new Uint8Array([1])]))
+          const { terminal, bundle } = renderAt(SSH_CWD)
+          const message =
+            'The SSH host requires interactive authentication. Open a terminal for this project or configure a key or agent.'
+          vi.mocked(bundle.app.terminals.pasteImage).mockRejectedValue({
+            nekodeAppError: true,
+            code: 'auth',
+            message,
+          })
+
+          pressKey(terminal, { key: 'v', ctrlKey: true })
+          await expectPasteErrorNotice(message)
+          expect(terminal.paste).not.toHaveBeenCalled()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('rejects an image over 20 MiB before calling main and shows the notice for 8 seconds', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+          stubImageClipboard(new Blob([new Uint8Array(PASTE_IMAGE_MAX_BYTES + 1)]))
+          const { terminal, bundle } = renderAt(SSH_CWD)
+
+          pressKey(terminal, { key: 'v', ctrlKey: true })
+          await expectPasteErrorNotice('The image is too large to paste (limit 20 MiB).')
+          expect(bundle.app.terminals.pasteImage).not.toHaveBeenCalled()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('drops the result when the terminal closes during the upload', async () => {
+        stubImageClipboard(new Blob([new Uint8Array([1])]))
+        const { terminal, bundle } = renderAt(SSH_CWD)
+        const upload = deferred<string>()
+        vi.mocked(bundle.app.terminals.pasteImage).mockReturnValue(upload.promise)
+
+        pressKey(terminal, { key: 'v', ctrlKey: true })
+        await waitFor(() => expect(bundle.app.terminals.pasteImage).toHaveBeenCalledOnce())
+        cleanup()
+        await act(async () => upload.resolve(REMOTE))
+        expect(terminal.paste).not.toHaveBeenCalled()
+      })
     })
 
     // Regression (user report 2026-10-01: Ctrl+V pasted twice): the custom

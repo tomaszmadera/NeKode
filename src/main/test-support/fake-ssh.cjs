@@ -9,6 +9,8 @@
 //   FAKE_SSH_CHATTER  when set, print a login banner to stdout first
 //   FAKE_SSH_EXIT     exit with this code instead of running the command
 //   FAKE_SSH_SH       POSIX shell used to run the command
+//
+// Stdin passes through to the shell, as ssh forwards it to the remote command.
 
 const { appendFileSync, writeSync } = require('node:fs')
 const { spawnSync } = require('node:child_process')
@@ -46,7 +48,7 @@ const MAX_BUFFER_BYTES = 8 * 1024 * 1024
 let result
 for (const shell of candidates) {
   const attempt = spawnSync(shell, ['-c', commandLine], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['inherit', 'pipe', 'pipe'],
     maxBuffer: MAX_BUFFER_BYTES,
   })
   if (attempt.error) continue

@@ -67,6 +67,7 @@ import { SshClient } from './ssh/ssh-client'
 import { TaskProgressService } from './task-progress/task-progress-service'
 import { createNodePty } from './terminal/node-pty-factory'
 import { ShellService } from './terminal/shell-service'
+import { PASTE_IMAGE_UNSUPPORTED, uploadPasteImage } from './terminal/ssh-image-paste'
 import { type ShellSpec, TerminalService } from './terminal/terminal-service'
 import {
   listWslDirectoriesAsync,
@@ -771,6 +772,28 @@ export function createServices(
         return entry
       },
       terminate: (chatId) => terminals.terminate(chatId),
+      // Image paste (spec ssh-terminal-image-paste Invariant 3): the terminal
+      // id resolves its project like `create`; only an SSH project uploads,
+      // and the renderer never supplies a host or a remote path.
+      pasteImage: async (terminalId, png) => {
+        const projectId = isBottomTabId(terminalId)
+          ? bottomTabProjectId(terminalId)
+          : (chats.get(terminalId)?.projectId ?? null)
+        // A bottom id names its project directly; a missing project is an
+        // unknown terminal, so it is `unsupported` like an unknown chat id.
+        const launch =
+          projectId === null || projects.get(projectId) === null
+            ? null
+            : resolveLaunch(projectId, null)
+        if (launch?.transport !== 'ssh' || launch.target === null) {
+          throw new AppError(
+            'unsupported',
+            PASTE_IMAGE_UNSUPPORTED,
+            IPC_CHANNEL.terminalsPasteImage,
+          )
+        }
+        return uploadPasteImage(sshClient, launch.target, new Uint8Array(png))
+      },
       terminateProjectBottom: (projectId) => terminals.terminateProjectBottom(projectId),
       terminateAll: () => terminals.terminateAll(),
       shutdown: (reportTimeout) => terminals.shutdown(reportTimeout),

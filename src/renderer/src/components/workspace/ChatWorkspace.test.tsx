@@ -108,6 +108,7 @@ function createAppMock(): AppMockBundle {
       shellDetect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
       shellAddCustom: vi.fn().mockResolvedValue({ id: 'default', label: 'PowerShell' }),
       terminate: vi.fn().mockResolvedValue(undefined),
+      pasteImage: vi.fn().mockResolvedValue('/home/u/.cache/nekode/paste/clip.png'),
       onData: vi.fn((chatId: string, cb: (data: string) => void) => {
         const listeners = dataListenersByChat.get(chatId) ?? new Set()
         listeners.add(cb)

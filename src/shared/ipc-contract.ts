@@ -180,6 +180,7 @@ export const IPC_CHANNEL = {
   terminalsResize: 'terminals:resize',
   terminalsTerminate: 'terminals:terminate',
   terminalsShellName: 'terminals:shellName',
+  terminalsPasteImage: 'terminals:pasteImage',
   terminalsShellList: 'terminals:shellList',
   terminalsShellDetect: 'terminals:shellDetect',
   terminalsShellAddCustom: 'terminals:shellAddCustom',
@@ -447,6 +448,12 @@ export interface AppApi {
      * application quit do not use this method.
      */
     terminate(bottomTabId: string): Promise<void>
+    /**
+     * Uploads a clipboard PNG to the SSH host of the terminal's project and
+     * resolves the remote absolute path to paste (spec
+     * ssh-terminal-image-paste). Rejects non-SSH projects with `unsupported`.
+     */
+    pasteImage(terminalId: string, png: ArrayBuffer): Promise<string>
     onData(chatId: string, callback: (data: string) => void): Unsubscribe
     onExit(chatId: string, callback: (exitCode: number) => void): Unsubscribe
   }

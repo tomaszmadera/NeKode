@@ -327,6 +327,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
           ? invoke<ShellInfo>(IPC_CHANNEL.terminalsShellAddCustom, path)
           : invoke<ShellInfo>(IPC_CHANNEL.terminalsShellAddCustom, path, projectId),
       terminate: (bottomTabId) => invoke<void>(IPC_CHANNEL.terminalsTerminate, bottomTabId),
+      pasteImage: (terminalId, png) =>
+        invoke<string>(IPC_CHANNEL.terminalsPasteImage, terminalId, png),
       onData: (chatId, callback) =>
         subscribe<string>(
           IPC_CHANNEL.terminalsData,

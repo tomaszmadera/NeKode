@@ -271,6 +271,12 @@ export interface AppServices {
      * tab ids. Project removal and chat close call it in main.
      */
     terminate(chatId: string): void
+    /**
+     * Uploads a clipboard PNG to the SSH host of the terminal's project and
+     * returns the remote path (spec ssh-terminal-image-paste). Rejects a
+     * terminal whose project is not an SSH project.
+     */
+    pasteImage(terminalId: string, png: ArrayBuffer): Promise<string>
     /** Bottom-tab PTYs whose id belongs to the removed project. */
     terminateProjectBottom(projectId: string): void
     /** App-quit teardown (spec Behaviour 8); not part of the renderer bridge. */

@@ -113,6 +113,7 @@ function realTerminals(createPty: PtyFactory) {
     shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),
+    pasteImage: vi.fn(async () => '/home/u/.cache/nekode/paste/clip.png'),
   })
 }
 
@@ -281,6 +282,7 @@ function createHarness(
     shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),
+    pasteImage: vi.fn(async () => '/home/u/.cache/nekode/paste/clip.png'),
     terminate: vi.fn(),
     terminateProjectBottom: vi.fn(),
     terminateAll: vi.fn(),

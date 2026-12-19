@@ -23,6 +23,18 @@ import type { ShellSpec } from '../terminal/terminal-service'
 export const SSH_SCRIPT_TIMEOUT_MS = 20_000
 
 /**
+ * Timeout of an invocation that streams stdin (spec ssh-terminal-image-paste
+ * Invariant 4): a 20 MiB upload over a slow uplink needs more than the script
+ * timeout.
+ */
+export const SSH_UPLOAD_TIMEOUT_MS = 120_000
+
+/** The default runner's timeout: stdin input means an upload. */
+export function sshRunnerTimeoutMs(input?: Uint8Array): number {
+  return input === undefined ? SSH_SCRIPT_TIMEOUT_MS : SSH_UPLOAD_TIMEOUT_MS
+}
+
+/**
  * Local buffer cap for one captured invocation. The spec caps a remote read at
  * 2 MB plus one byte (spec ssh-projects Business rules), and a full payload
  * also carries the per-call marker and NUL field separators, so the cap sits
@@ -67,8 +79,11 @@ export interface SshRunResult {
   stdoutBytes?: Uint8Array
 }
 
-/** Injectable command runner so tests never spawn a real ssh client. */
-export type SshRunner = (file: string, args: string[]) => Promise<SshRunResult>
+/**
+ * Injectable command runner so tests never spawn a real ssh client. `input`,
+ * when given, is written to the child's stdin, which is then closed.
+ */
+export type SshRunner = (file: string, args: string[], input?: Uint8Array) => Promise<SshRunResult>
 
 export interface SshScriptResult {
   exitCode: number
@@ -181,13 +196,18 @@ export function remoteShellFailure(): AppError {
   return new AppError('unknown', 'The remote host did not run the command with a POSIX shell.')
 }
 
-function realRunner(file: string, args: string[]): Promise<SshRunResult> {
+/** The default runner: execFile with the script or upload timeout and byte capture. */
+export function realRunner(
+  file: string,
+  args: string[],
+  input?: Uint8Array,
+): Promise<SshRunResult> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       file,
       args,
       {
-        timeout: SSH_SCRIPT_TIMEOUT_MS,
+        timeout: sshRunnerTimeoutMs(input),
         maxBuffer: SSH_MAX_BUFFER_BYTES,
         windowsHide: true,
         // Bytes, not text: a remote file read must survive NUL bytes and
@@ -220,6 +240,12 @@ function realRunner(file: string, args: string[]): Promise<SshRunResult> {
         })
       },
     )
+    if (input !== undefined) {
+      // A remote script that stops reading early closes the pipe; the exit
+      // status reports that failure, so the write error itself is not data.
+      child.stdin?.on('error', () => undefined)
+      child.stdin?.end(input)
+    }
   })
 }
 
@@ -332,19 +358,7 @@ export class SshClient {
     script: string,
     args: readonly string[] = [],
   ): Promise<SshScriptResult> {
-    const marker = this.#marker()
-    const result = await this.#invoke(this.#argvFor(target, script, args, marker))
-    // The marker ends a field, so chatter before it (with or without its own
-    // newline) is dropped instead of being read as data. A marker without its
-    // NUL terminator means the remote shell did not run the printf, so the
-    // payload cannot be trusted as data.
-    const needle = `${marker}\u0000`
-    const index = result.stdout.indexOf(needle)
-    if (index === -1) {
-      throw remoteShellFailure()
-    }
-    const payload = result.stdout.slice(index + needle.length)
-    return { exitCode: result.exitCode, fields: payload.split('\u0000') }
+    return this.#runText(target, script, args)
   }
 
   /**
@@ -371,6 +385,42 @@ export class SshClient {
     return { exitCode: result.exitCode, fields: splitBytes(bytes.subarray(index + needle.length)) }
   }
 
+  /**
+   * `runScript` with `input` streamed to the remote script's stdin (spec
+   * ssh-terminal-image-paste Invariant 4): the bytes never appear in the
+   * command line, and the script reads them with `cat`.
+   */
+  async runScriptWithInput(
+    target: SshTarget,
+    script: string,
+    args: readonly string[],
+    input: Uint8Array,
+  ): Promise<SshScriptResult> {
+    return this.#runText(target, script, args, input)
+  }
+
+  /** One marked text invocation; `input`, when given, goes to stdin. */
+  async #runText(
+    target: SshTarget,
+    script: string,
+    args: readonly string[],
+    input?: Uint8Array,
+  ): Promise<SshScriptResult> {
+    const marker = this.#marker()
+    const result = await this.#invoke(this.#argvFor(target, script, args, marker), input)
+    // The marker ends a field, so chatter before it (with or without its own
+    // newline) is dropped instead of being read as data. A marker without its
+    // NUL terminator means the remote shell did not run the printf, so the
+    // payload cannot be trusted as data.
+    const needle = `${marker}\u0000`
+    const index = result.stdout.indexOf(needle)
+    if (index === -1) {
+      throw remoteShellFailure()
+    }
+    const payload = result.stdout.slice(index + needle.length)
+    return { exitCode: result.exitCode, fields: payload.split('\u0000') }
+  }
+
   /** ssh words of one marked script invocation. */
   #argvFor(target: SshTarget, script: string, args: readonly string[], marker: string): string[] {
     const marked = `printf '%s\\0' ${quotePosix(marker)}; ${script}`
@@ -378,10 +428,13 @@ export class SshClient {
   }
 
   /** Runs the argv and maps spawn, timeout and connection failures to typed errors. */
-  async #invoke(argv: string[]): Promise<SshRunResult> {
+  async #invoke(argv: string[], input?: Uint8Array): Promise<SshRunResult> {
     let result: SshRunResult
     try {
-      result = await this.#run(this.executable(), argv)
+      result =
+        input === undefined
+          ? await this.#run(this.executable(), argv)
+          : await this.#run(this.executable(), argv, input)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT') throw new AppError('unknown', MISSING_CLIENT)
