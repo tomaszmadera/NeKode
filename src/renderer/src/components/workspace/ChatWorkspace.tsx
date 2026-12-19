@@ -137,6 +137,8 @@ interface ChatWorkspaceProps {
   onTerminalTitleChange?: (chatId: string, title: string) => void
   /** Current cleaned terminal title of a chat, read when a label is built. */
   terminalTitle?: (chatId: string) => string | undefined
+  /** OSC 7 working directory per chat terminal; empty clears (spec ssh-session-cwd). */
+  onReportedCwdChange?: (chatId: string, path: string) => void
   onActivityChange?: (active: ReadonlySet<string>) => void
   /**
    * Attention alert settings (attention-alert-settings spec): the chime
@@ -191,6 +193,7 @@ export function ChatWorkspace({
   onAttentionChange,
   onTerminalTitleChange,
   terminalTitle,
+  onReportedCwdChange,
   onActivityChange,
   attentionSettings,
   heldLaunches = EMPTY_HELD_LAUNCHES,
@@ -580,6 +583,9 @@ export function ChatWorkspace({
                   onTerminalTitleChange
                     ? (title) => onTerminalTitleChange(chatId, title)
                     : undefined
+                }
+                onCwdChange={
+                  onReportedCwdChange ? (path) => onReportedCwdChange(chatId, path) : undefined
                 }
                 onReady={() => onSessionStatusRef.current?.(chatId, true)}
                 onShellReady={() => onSessionReadyRef.current?.(chatId)}

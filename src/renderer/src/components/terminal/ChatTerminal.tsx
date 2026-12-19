@@ -13,6 +13,7 @@ import {
   type DraftPasteReadiness,
 } from '../../lib/draft-paste-readiness'
 import { isNewChatChord } from '../../lib/new-chat-chord'
+import { parseOsc7Cwd } from '../../lib/osc7-cwd'
 import { createOsc99Attention } from '../../lib/osc99-attention'
 import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
 import { writeSubmitLine } from '../../lib/pty-submit'
@@ -150,6 +151,12 @@ interface ChatTerminalProps {
    * clears the title. Passive: the stream is never consumed or rewritten.
    */
   onTitleChange?: (title: string) => void
+  /**
+   * Working directory reported by the shell through OSC 7 (spec
+   * ssh-session-cwd Invariants 5-6): an absolute path, reported only when it
+   * changes; an empty string clears it when the view goes away. Passive.
+   */
+  onCwdChange?: (path: string) => void
   /** Optional chat-only observer, registered for this exact stream subscription. */
   registerActivity?: (chatId: string) => ActivitySession
 }
@@ -207,6 +214,7 @@ export function ChatTerminal({
   onReady,
   onShellReady,
   onTitleChange,
+  onCwdChange,
   registerActivity,
   injected = null,
   onInjected,
@@ -302,6 +310,7 @@ export function ChatTerminal({
   const onReadyRef = useRef(onReady)
   const onShellReadyRef = useRef(onShellReady)
   const onTitleChangeRef = useRef(onTitleChange)
+  const onCwdChangeRef = useRef(onCwdChange)
   const registerActivityRef = useRef(registerActivity)
   const terminalCtrlVPasteRef = useRef(terminalCtrlVPaste)
   // Read inside the mount effect. A change does not respawn; the host remounts.
@@ -325,6 +334,7 @@ export function ChatTerminal({
   onReadyRef.current = onReady
   onShellReadyRef.current = onShellReady
   onTitleChangeRef.current = onTitleChange
+  onCwdChangeRef.current = onCwdChange
   registerActivityRef.current = registerActivity
   terminalCtrlVPasteRef.current = terminalCtrlVPaste
   suppressSpawnRef.current = suppressSpawn
@@ -451,6 +461,19 @@ export function ChatTerminal({
       if (title === lastTitle) return
       lastTitle = title
       onTitleChangeRef.current?.(title)
+    })
+
+    // --- Working directory (spec ssh-session-cwd Invariants 5-6) ------------
+    // OSC 7 from the injected shell hook (or any program that sends it). A
+    // rejected report changes nothing; repeats of the same path stay silent.
+    let lastCwd: string | null = null
+    const unsubscribeOsc7 = terminal.parser.registerOscHandler(7, (data) => {
+      const path = parseOsc7Cwd(data)
+      if (path !== null && path !== lastCwd) {
+        lastCwd = path
+        onCwdChangeRef.current?.(path)
+      }
+      return false
     })
 
     const unsubscribeBell = terminal.onBell(() => {
@@ -936,6 +959,9 @@ export function ChatTerminal({
       // The title belongs to this terminal view (spec session-titles
       // Behaviour 6): exit, retry or eviction clears it.
       if (lastTitle !== null && lastTitle.length > 0) onTitleChangeRef.current?.('')
+      unsubscribeOsc7.dispose()
+      // The directory belongs to this terminal view like the title.
+      if (lastCwd !== null) onCwdChangeRef.current?.('')
       unsubscribeBell.dispose()
       unsubscribeOsc9.dispose()
       unsubscribeOsc99.dispose()

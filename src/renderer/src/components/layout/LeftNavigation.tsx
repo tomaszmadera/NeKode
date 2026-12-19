@@ -172,15 +172,17 @@ export function LeftNavigation({
       collapsedProjectSections: state.collapsedProjectSections,
     })),
   )
-  const { chatsByProject, selectedChatId, attention, activity, terminalTitles } = useChatStore(
-    useShallow((state) => ({
-      chatsByProject: state.chatsByProject,
-      selectedChatId: state.selectedChatId,
-      attention: state.chatAttention,
-      activity: state.chatActivity,
-      terminalTitles: state.chatTerminalTitles,
-    })),
-  )
+  const { chatsByProject, selectedChatId, attention, activity, terminalTitles, reportedCwds } =
+    useChatStore(
+      useShallow((state) => ({
+        chatsByProject: state.chatsByProject,
+        selectedChatId: state.selectedChatId,
+        attention: state.chatAttention,
+        activity: state.chatActivity,
+        terminalTitles: state.chatTerminalTitles,
+        reportedCwds: state.chatReportedCwds,
+      })),
+    )
   const [renaming, setRenaming] = useState<RenameState | null>(null)
   const renameSaveTokenRef = useRef(0)
   const sessionTasks = useSessionTasks()
@@ -403,6 +405,7 @@ export function LeftNavigation({
         initials={item.initials}
         environment={item.environment}
         sshTileTemplate={sshTileTemplate}
+        reportedCwd={reportedCwds[item.chat.id]}
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}

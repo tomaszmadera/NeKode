@@ -1,10 +1,11 @@
 // SSH session tile second line (spec ssh-session-tile-format): a user template
-// with placeholders read from the parsed SSH target and the stored path. Pure:
-// no IPC, filesystem or remote access.
+// with placeholders read from the parsed SSH target, the stored path and the
+// working directory the shell reported (spec ssh-session-cwd Invariant 7).
+// Pure: no IPC, filesystem or remote access.
 
 import { type SshTarget, sshDestination } from '@shared/ssh-target'
 
-export const DEFAULT_SSH_TILE_TEMPLATE = '{destination}:{folder} {badge}'
+export const DEFAULT_SSH_TILE_TEMPLATE = '{destination}:{cwd} {badge}'
 export const SSH_TILE_TEMPLATE_MAX_LENGTH = 200
 
 /** Placeholders in legend order, each with its one-line description. */
@@ -15,6 +16,11 @@ export const SSH_TILE_PLACEHOLDERS = [
   { name: 'destination', description: 'user@host, or host alone without a user' },
   { name: 'folder', description: 'Last folder of the remote path' },
   { name: 'path', description: 'Full remote path' },
+  {
+    name: 'cwd',
+    description: 'Current shell folder: {folder}, {folder}/sub inside the project, else full path',
+  },
+  { name: 'cwdpath', description: 'Full current shell path, {path} until the shell reports one' },
   { name: 'badge', description: 'The SSH badge' },
 ] as const
 
@@ -27,7 +33,9 @@ export type SshTileSegment = { kind: 'text'; text: string } | { kind: 'badge' }
 
 export type SshTileTemplateCheck = { ok: true; value: string } | { ok: false; message: string }
 
-const PLACEHOLDER_LIST = '{user}, {host}, {port}, {destination}, {folder}, {path} or {badge}'
+const PLACEHOLDER_LIST = `${SSH_TILE_PLACEHOLDERS.slice(0, -1)
+  .map((p) => `{${p.name}}`)
+  .join(', ')} or {${SSH_TILE_PLACEHOLDERS.at(-1)?.name}}`
 
 /** Validates a template as typed; the accepted value is trimmed. */
 export function validateSshTileTemplate(input: string): SshTileTemplateCheck {
@@ -70,7 +78,33 @@ function lastSegment(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path
 }
 
-function placeholderValue(name: PlaceholderName, target: SshTarget): string {
+/** Path without trailing slashes; the root stays `/`. */
+function trimTrailingSlash(path: string): string {
+  const trimmed = path.replace(/\/+$/u, '')
+  return trimmed.length === 0 ? '/' : trimmed
+}
+
+/**
+ * `{cwd}`: the reported directory against the project path (spec
+ * ssh-session-cwd Invariant 7). Segment-wise, so `/home/ab` is not inside
+ * `/home/a`. The parsed project path is canonical: absolute, never the root,
+ * no trailing slash.
+ */
+function cwdValue(target: SshTarget, reportedCwd: string | undefined): string {
+  const folder = lastSegment(target.path)
+  if (reportedCwd === undefined) return folder
+  const project = target.path
+  const cwd = trimTrailingSlash(reportedCwd)
+  if (cwd === project) return folder
+  if (cwd.startsWith(`${project}/`)) return `${folder}${cwd.slice(project.length)}`
+  return cwd
+}
+
+function placeholderValue(
+  name: PlaceholderName,
+  target: SshTarget,
+  reportedCwd: string | undefined,
+): string {
   switch (name) {
     case 'user':
       return target.user ?? ''
@@ -84,9 +118,21 @@ function placeholderValue(name: PlaceholderName, target: SshTarget): string {
       return lastSegment(target.path)
     case 'path':
       return target.path
+    case 'cwd':
+      return cwdValue(target, reportedCwd)
+    case 'cwdpath':
+      return reportedCwd ?? target.path
     case 'badge':
       return ''
   }
+}
+
+/** Whether the template shows the reported directory (spec ssh-session-cwd Invariant 9). */
+export function usesReportedCwd(template: string): boolean {
+  for (const match of template.matchAll(TOKEN)) {
+    if (match[1] === 'cwd' || match[1] === 'cwdpath') return true
+  }
+  return false
 }
 
 /**
@@ -94,7 +140,11 @@ function placeholderValue(name: PlaceholderName, target: SshTarget): string {
  * merged, the outer whitespace of the whole line is trimmed, and empty text
  * segments are dropped.
  */
-export function renderSshTileTemplate(template: string, target: SshTarget): SshTileSegment[] {
+export function renderSshTileTemplate(
+  template: string,
+  target: SshTarget,
+  reportedCwd?: string,
+): SshTileSegment[] {
   const segments: SshTileSegment[] = []
   const pushText = (text: string): void => {
     const last = segments.at(-1)
@@ -106,7 +156,7 @@ export function renderSshTileTemplate(template: string, target: SshTarget): SshT
     pushText(template.slice(index, match.index))
     const name = match[1] as PlaceholderName
     if (name === 'badge') segments.push({ kind: 'badge' })
-    else pushText(placeholderValue(name, target))
+    else pushText(placeholderValue(name, target, reportedCwd))
     index = match.index + match[0].length
   }
   pushText(template.slice(index))

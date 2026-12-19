@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { AppError } from '@shared/ipc-error'
 import { type SshTarget, sshDestination } from '@shared/ssh-target'
 import type { ShellSpec } from '../terminal/terminal-service'
+import { LOGIN_SHELL_SCRIPT } from './ssh-shell-integration'
 
 // The system OpenSSH client as the only SSH transport (spec ssh-projects
 // Business rules): deterministic executable resolution, the exact argument
@@ -51,9 +52,6 @@ export const SSH_MAX_BUFFER_BYTES = 16 * 1024 * 1024
  * instead of closing the chat. Distinct from a normal exit status.
  */
 export const SSH_CD_FAILED_EXIT = 111
-
-/** The remote login shell form: change directory, then exec the login shell. */
-const LOGIN_SHELL_SCRIPT = `cd "$1" || exit ${SSH_CD_FAILED_EXIT}; if test -n "$SHELL"; then exec "$SHELL" -l; fi; exec /bin/sh -l`
 
 /** The agent launch form: positional argv, never interpolated into the script. */
 const AGENT_SCRIPT = `cd "$1" || exit ${SSH_CD_FAILED_EXIT}; shift; exec "$@"`

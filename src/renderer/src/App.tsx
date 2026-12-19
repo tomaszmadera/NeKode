@@ -190,6 +190,7 @@ function AppContent({
       setChatAttention: state.setChatAttention,
       setChatActivity: state.setChatActivity,
       setChatTerminalTitle: state.setChatTerminalTitle,
+      setChatReportedCwd: state.setChatReportedCwd,
     })),
   )
   const { tabsByProject, markdownViewByKey, updateTabsSession, setMarkdownView } = useTabsStore(
@@ -654,6 +655,7 @@ function AppContent({
               onAttentionChange={chat.setChatAttention}
               onTerminalTitleChange={chat.setChatTerminalTitle}
               terminalTitle={(chatId) => chatStoreApi.getState().chatTerminalTitles[chatId]}
+              onReportedCwdChange={chat.setChatReportedCwd}
               attentionSettings={settings.attentionSettings}
               terminalCwds={terminals.terminalCwds}
               terminalFontSize={settings.terminalFontSize}

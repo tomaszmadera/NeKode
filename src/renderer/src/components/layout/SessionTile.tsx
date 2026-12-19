@@ -5,7 +5,11 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { formatAgentBadgeLabel, getAgentColor } from '../../lib/agent-colors'
 import { contextLevel, describeContextTokens, formatContextTokens } from '../../lib/context-meter'
 import { Icon } from '../../lib/icons'
-import { DEFAULT_SSH_TILE_TEMPLATE, renderSshTileTemplate } from '../../lib/ssh-tile-template'
+import {
+  DEFAULT_SSH_TILE_TEMPLATE,
+  renderSshTileTemplate,
+  usesReportedCwd,
+} from '../../lib/ssh-tile-template'
 import { testIdFor } from '../../lib/test-ids'
 
 const ENVIRONMENT_SHELL_PREFIXES = new Set(['ssh', 'wsl'])
@@ -80,6 +84,8 @@ interface SessionTileProps {
   environment?: ProjectEnvironment
   /** Second-line template for SSH projects in the flat view (spec ssh-session-tile-format). */
   sshTileTemplate?: string
+  /** Working directory the chat's shell reported through OSC 7 (spec ssh-session-cwd). */
+  reportedCwd?: string
   status: SessionStatus
   active: boolean
   flat?: boolean
@@ -192,6 +198,7 @@ export function SessionTile({
   initials,
   environment,
   sshTileTemplate = DEFAULT_SSH_TILE_TEMPLATE,
+  reportedCwd,
   status,
   active,
   flat = false,
@@ -231,8 +238,14 @@ export function SessionTile({
   // segment (spec ssh-session-tile-format Edge cases).
   const renderedSsh =
     flat && environment?.kind === 'ssh'
-      ? renderSshTileTemplate(sshTileTemplate, environment.target)
+      ? renderSshTileTemplate(sshTileTemplate, environment.target, reportedCwd)
       : null
+  // The full reported path as hover text of the template's text (spec
+  // ssh-session-cwd Invariant 9); the accessible name stays unchanged.
+  const cwdTitle =
+    renderedSsh !== null && reportedCwd !== undefined && usesReportedCwd(sshTileTemplate)
+      ? reportedCwd
+      : undefined
   const sshSegments =
     renderedSsh !== null && renderedSsh.length === 0
       ? [{ kind: 'text' as const, text: '\u00a0' }]
@@ -352,7 +365,7 @@ export function SessionTile({
                   </span>
                 ) : (
                   // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional and static per template
-                  <span key={index} className="nk-session-folder">
+                  <span key={index} className="nk-session-folder" title={cwdTitle}>
                     {segment.text}
                   </span>
                 ),

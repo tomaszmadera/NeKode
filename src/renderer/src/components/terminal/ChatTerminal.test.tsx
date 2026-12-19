@@ -2237,6 +2237,32 @@ describe('ChatTerminal lifecycle', () => {
       expect(onTitleChange).not.toHaveBeenCalled()
     })
 
+    it('ssh-session-cwd: reports OSC 7 directories once per change and clears on unmount', () => {
+      const onCwdChange = vi.fn()
+      const bundle = createAppMock()
+      const view = render(
+        <ChatTerminal
+          app={bundle.app}
+          chatId="t1"
+          cwd="D:/code/demo"
+          visible
+          onExit={() => undefined}
+          onSpawnError={() => undefined}
+          onCwdChange={onCwdChange}
+        />,
+      )
+      act(() => {
+        bundle.emitData('\x1b]7;file://laptop/home/tomek\x07\x1b]7;file://laptop/home/tomek\x07')
+      })
+      expect(onCwdChange.mock.calls).toEqual([['/home/tomek']])
+      act(() => {
+        bundle.emitData('\x1b]7;file://laptop/bad%zz\x07\x1b]7;file://laptop/home/a%20b\x07')
+      })
+      expect(onCwdChange.mock.calls).toEqual([['/home/tomek'], ['/home/a b']])
+      view.unmount()
+      expect(onCwdChange).toHaveBeenLastCalledWith('')
+    })
+
     it('detection is passive: BEL and OSC bytes reach the terminal view unchanged', () => {
       const { terminal, bundle } = renderTerminalWithAttention()
       act(() => {

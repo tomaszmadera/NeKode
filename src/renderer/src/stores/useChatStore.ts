@@ -18,6 +18,9 @@ interface ChatState {
   // Cleaned OSC 0/2 titles of live chat terminals (spec session-titles
   // Behaviour 3-6): renderer memory only, never persisted.
   chatTerminalTitles: Record<string, string>
+  // Working directories reported by live chat terminals through OSC 7 (spec
+  // ssh-session-cwd Invariant 6): renderer memory only, never persisted.
+  chatReportedCwds: Record<string, string>
   taskSnapshots: Record<string, TaskProgressSnapshot>
 }
 
@@ -32,6 +35,8 @@ interface ChatActions {
   setTaskSnapshots: (update: StoreUpdate<ChatState['taskSnapshots']>) => void
   /** Stores one chat's cleaned terminal title; an empty title removes it. */
   setChatTerminalTitle: (chatId: string, title: string) => void
+  /** Stores one chat's reported working directory; an empty path removes it. */
+  setChatReportedCwd: (chatId: string, path: string) => void
 }
 
 function initialState(): ChatState {
@@ -44,6 +49,7 @@ function initialState(): ChatState {
     chatAttention: {},
     chatActivity: new Set(),
     chatTerminalTitles: {},
+    chatReportedCwds: {},
     taskSnapshots: {},
   }
 }
@@ -70,6 +76,26 @@ export function mergeFetchedChats(
   return [...byId.values()]
 }
 
+/**
+ * One chat's entry set to `value`, or removed when `value` is empty. Returns
+ * the same record when nothing changes, so subscribers do not re-render.
+ */
+function withEntry(
+  record: Record<string, string>,
+  chatId: string,
+  value: string,
+): Record<string, string> {
+  const current = record[chatId]
+  if (value.length === 0) {
+    if (current === undefined) return record
+    const next = { ...record }
+    delete next[chatId]
+    return next
+  }
+  if (current === value) return record
+  return { ...record, [chatId]: value }
+}
+
 export function createChatStore() {
   return createStore<ChatStore>()((set) => ({
     ...initialState(),
@@ -92,15 +118,13 @@ export function createChatStore() {
     // Unchanged titles return the same state, so navigation does not re-render.
     setChatTerminalTitle: (chatId, title) =>
       set((state) => {
-        const current = state.chatTerminalTitles[chatId]
-        if (title.length === 0) {
-          if (current === undefined) return state
-          const next = { ...state.chatTerminalTitles }
-          delete next[chatId]
-          return { chatTerminalTitles: next }
-        }
-        if (current === title) return state
-        return { chatTerminalTitles: { ...state.chatTerminalTitles, [chatId]: title } }
+        const next = withEntry(state.chatTerminalTitles, chatId, title)
+        return next === state.chatTerminalTitles ? state : { chatTerminalTitles: next }
+      }),
+    setChatReportedCwd: (chatId, path) =>
+      set((state) => {
+        const next = withEntry(state.chatReportedCwds, chatId, path)
+        return next === state.chatReportedCwds ? state : { chatReportedCwds: next }
       }),
   }))
 }

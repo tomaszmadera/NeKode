@@ -6,6 +6,7 @@ import {
   renderSshTileTemplate,
   resolveSshTileTemplate,
   SSH_TILE_PLACEHOLDERS,
+  usesReportedCwd,
   validateSshTileTemplate,
 } from './ssh-tile-template'
 
@@ -103,6 +104,40 @@ describe('renderSshTileTemplate', () => {
     expect(renderSshTileTemplate('{user}@{host} {path}', tomek)).toEqual([
       { kind: 'text', text: 'tomek@laptop /home/tomek' },
     ])
+  })
+
+  // Spec ssh-session-cwd Invariants 7-8 and AC1, AC5.
+  it('renders {cwd} and {cwdpath} against the project path', () => {
+    const cwd = (location: SshTarget, reported?: string) =>
+      renderSshTileTemplate('{cwd}|{cwdpath}', location, reported)
+    expect(cwd(tomek)).toEqual([{ kind: 'text', text: 'tomek|/home/tomek' }])
+    expect(cwd(tomek, '/home/tomek')).toEqual([{ kind: 'text', text: 'tomek|/home/tomek' }])
+    expect(cwd(tomek, '/home/tomek/')).toEqual([{ kind: 'text', text: 'tomek|/home/tomek/' }])
+    expect(cwd(tomek, '/home/tomek/Workspace/NeKode')).toEqual([
+      { kind: 'text', text: 'tomek/Workspace/NeKode|/home/tomek/Workspace/NeKode' },
+    ])
+    expect(cwd(tomek, '/home/tomekx')).toEqual([
+      { kind: 'text', text: '/home/tomekx|/home/tomekx' },
+    ])
+    expect(cwd(tomek, '/srv')).toEqual([{ kind: 'text', text: '/srv|/srv' }])
+    expect(cwd(tomek, '/')).toEqual([{ kind: 'text', text: '/|/' }])
+  })
+
+  it('keeps the previous default output until the shell reports a directory', () => {
+    expect(DEFAULT_SSH_TILE_TEMPLATE).toBe('{destination}:{cwd} {badge}')
+    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek)).toEqual(
+      renderSshTileTemplate('{destination}:{folder} {badge}', tomek),
+    )
+    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek, '/srv')).toEqual([
+      { kind: 'text', text: 'tomek@laptop:/srv ' },
+      { kind: 'badge' },
+    ])
+  })
+
+  it('detects templates that show the reported directory', () => {
+    expect(usesReportedCwd('{destination}:{cwd}')).toBe(true)
+    expect(usesReportedCwd('{cwdpath}')).toBe(true)
+    expect(usesReportedCwd('{destination}:{folder} {badge}')).toBe(false)
   })
 
   it('returns no segments for a line that renders to whitespace', () => {

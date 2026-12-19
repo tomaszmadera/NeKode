@@ -23,6 +23,20 @@ describe('chat store', () => {
   })
 })
 
+describe('reported working directory state (spec ssh-session-cwd)', () => {
+  it('stores a reported directory only on change and removes it when cleared', () => {
+    const store = createChatStore()
+    store.getState().setChatReportedCwd('c1', '/home/tomek/a')
+    const first = store.getState()
+    expect(first.chatReportedCwds).toEqual({ c1: '/home/tomek/a' })
+    store.getState().setChatReportedCwd('c1', '/home/tomek/a')
+    expect(store.getState()).toBe(first)
+    store.getState().setChatReportedCwd('c1', '')
+    expect(store.getState().chatReportedCwds).toEqual({})
+    expect(store.getState().chatTerminalTitles).toEqual({})
+  })
+})
+
 describe('session titles state (spec session-titles)', () => {
   it('stores terminal titles only on change and removes them when cleared', () => {
     const store = createChatStore()

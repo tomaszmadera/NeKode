@@ -15,6 +15,7 @@ import {
   sshFailure,
   sshRunnerTimeoutMs,
 } from './ssh-client'
+import { LOGIN_SHELL_SCRIPT } from './ssh-shell-integration'
 
 // The default runner's execFile options are observable; every other test
 // injects its own runner, so the real execFile stays the default.
@@ -28,8 +29,6 @@ vi.mock('node:child_process', async (importOriginal) => {
 // BatchMode only for non-interactive calls, forced TTY only for terminals,
 // hostile agent argv as positional arguments, stderr classification).
 
-const LOGIN_SCRIPT =
-  'cd "$1" || exit 111; if test -n "$SHELL"; then exec "$SHELL" -l; fi; exec /bin/sh -l'
 const AGENT_SCRIPT = 'cd "$1" || exit 111; shift; exec "$@"'
 
 function target(value: string): SshTarget {
@@ -127,7 +126,7 @@ describe('terminal assembly', () => {
         'tomek@minipc',
         'sh',
         '-c',
-        `'${LOGIN_SCRIPT}'`,
+        quotePosix(LOGIN_SHELL_SCRIPT),
         'nekode',
         "'/home/tomek/app'",
       ],

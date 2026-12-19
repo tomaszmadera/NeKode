@@ -144,6 +144,26 @@ describe('SessionTile shell, agent, and environment labels', () => {
     expect(badge?.getAttribute('title')).toBe('SSH: tomek@laptop')
   })
 
+  it('shows the reported directory with its full path as hover text (ssh-session-cwd)', () => {
+    render(
+      tile(undefined, {
+        chat: { id: 'c-ssh-cwd', projectId: 'p1', name: '[SSH]' },
+        label: 'Terminal',
+        folderName: 'tomek',
+        flat: true,
+        environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
+        reportedCwd: '/home/tomek/Workspace/NeKode',
+      }),
+    )
+    const row = screen.getByTestId(testIdFor.chatRow('c-ssh-cwd'))
+    const meta = row.querySelector('.nk-session-meta')
+    expect(meta?.textContent).toBe('tomek@laptop:tomek/Workspace/NeKode SSH')
+    expect(meta?.querySelector('.nk-session-folder')?.getAttribute('title')).toBe(
+      '/home/tomek/Workspace/NeKode',
+    )
+    expect(row.getAttribute('aria-label')).not.toContain('Workspace')
+  })
+
   it('keeps a blank SSH second line when the template renders to nothing', () => {
     render(
       tile(undefined, {
