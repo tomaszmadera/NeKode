@@ -166,9 +166,9 @@ export const TEST_ID = {
   reportIssueLink: 'report-issue-link',
   /** Left-panel footer: displays current application version and opens App Settings. */
   panelAppVersion: 'panel-app-version',
-  /** App Settings General: quiet update block. */
+  /** App Settings Update tab: quiet update block. */
   appUpdate: 'app-update',
-  /** App Settings General: download and start the published Windows installer. */
+  /** App Settings Update tab: download and start the published Windows installer. */
   appUpdateButton: 'app-update-button',
   settingsAutoSend: 'settings-auto-send',
   /** App Settings: quick theme switcher in status bar toggle. */
@@ -184,6 +184,8 @@ export const TEST_ID = {
   settingsGeneralTab: 'settings-general-tab',
   /** App Settings: Shortcuts tab button. */
   settingsShortcutsTab: 'settings-shortcuts-tab',
+  /** App Settings: Update tab button (last tab). */
+  settingsUpdateTab: 'settings-update-tab',
   /** App Settings: Instructions tab and its Handoff/Continue/Resume controls (NEKODE-172). */
   settingsInstructionsTab: 'settings-instructions-tab',
   instructionsAffectedProjects: 'instructions-affected-projects',

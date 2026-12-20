@@ -139,11 +139,15 @@ describe('login shell script', () => {
 describe('login shell integration with real shells', { timeout: 20_000 }, () => {
   it.skipIf(bash === null)('bash: login profiles, OSC 7 per prompt, no file left', () => {
     const fx = fixture()
-    writeFileSync(join(fx.home, '.bash_profile'), 'echo bash_profile >> "$HOME/log"\n')
-    writeFileSync(join(fx.home, '.profile'), 'echo profile >> "$HOME/log"\n')
+    const bashProfile = 'echo bash_profile >> "$HOME/log"\n'
+    const profile = 'echo profile >> "$HOME/log"\n'
+    writeFileSync(join(fx.home, '.bash_profile'), bashProfile)
+    writeFileSync(join(fx.home, '.profile'), profile)
     const output = runLogin(bash as string, fx, INPUT)
 
     expect(logLines(fx)).toEqual(['bash_profile'])
+    expect(readFileSync(join(fx.home, '.bash_profile'), 'utf8')).toBe(bashProfile)
+    expect(readFileSync(join(fx.home, '.profile'), 'utf8')).toBe(profile)
     const paths = osc7Paths(output)
     expect(paths[0]).toBe(fx.project)
     expect(paths).toContain(`${fx.project}/sub dir%25x`)
@@ -173,14 +177,23 @@ describe('login shell integration with real shells', { timeout: 20_000 }, () => 
 
   it.skipIf(zsh === null)('zsh: startup files in login order, OSC 7, ZDOTDIR restored', () => {
     const fx = fixture()
-    for (const name of ['.zshenv', '.zprofile', '.zshrc', '.zlogin']) {
-      writeFileSync(join(fx.home, name), `echo ${name} >> "$HOME/log"\n`)
+    const startup: Record<string, string> = {
+      '.zshenv': 'echo .zshenv >> "$HOME/log"\n',
+      '.zprofile': 'echo .zprofile >> "$HOME/log"\n',
+      '.zshrc': 'echo .zshrc >> "$HOME/log"\n',
+      '.zlogin': 'echo .zlogin >> "$HOME/log"\n',
+    }
+    for (const [name, content] of Object.entries(startup)) {
+      writeFileSync(join(fx.home, name), content)
     }
     const output = runLogin(zsh as string, fx, `echo "ZD=\${ZDOTDIR-unset}"\n${INPUT}`)
 
     // The first .zshenv is the `zsh -c` that parses the ssh command line, as
     // sshd runs it; the login shell then reads all four in login order.
     expect(logLines(fx)).toEqual(['.zshenv', '.zshenv', '.zprofile', '.zshrc', '.zlogin'])
+    for (const [name, content] of Object.entries(startup)) {
+      expect(readFileSync(join(fx.home, name), 'utf8')).toBe(content)
+    }
     expect(output).toContain('ZD=unset')
     const paths = osc7Paths(output)
     expect(paths[0]).toBe(fx.project)
@@ -197,11 +210,15 @@ describe('login shell integration with real shells', { timeout: 20_000 }, () => 
     const fx = fixture()
     const config = join(fx.home, 'cfg')
     mkdirSync(config)
-    writeFileSync(join(fx.home, '.zshenv'), `ZDOTDIR="${config}"\n`)
-    writeFileSync(join(config, '.zshrc'), 'echo cfg_zshrc >> "$HOME/log"\n')
+    const zshenv = `ZDOTDIR="${config}"\n`
+    const zshrc = 'echo cfg_zshrc >> "$HOME/log"\n'
+    writeFileSync(join(fx.home, '.zshenv'), zshenv)
+    writeFileSync(join(config, '.zshrc'), zshrc)
     const output = runLogin(zsh as string, fx, `echo "ZD=\${ZDOTDIR-unset}"\n${INPUT}`)
 
     expect(logLines(fx)).toEqual(['cfg_zshrc'])
+    expect(readFileSync(join(fx.home, '.zshenv'), 'utf8')).toBe(zshenv)
+    expect(readFileSync(join(config, '.zshrc'), 'utf8')).toBe(zshrc)
     expect(output).toContain(`ZD=${config}`)
     expect(osc7Paths(output)[0]).toBe(fx.project)
   })

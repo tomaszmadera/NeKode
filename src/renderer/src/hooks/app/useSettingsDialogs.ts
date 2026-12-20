@@ -43,33 +43,35 @@ export function useProjectSettingsDialog(
   return { open, projectId, tab, openProjectSettings, openAgentsSettings, closeProjectSettings }
 }
 
-type AppSettingsTab = 'general' | 'usage' | 'agents'
+type AppSettingsTab = 'general' | 'usage' | 'agents' | 'update'
 
 /** App Settings dialog: open state, the page it opens on and the agent-library refresh key. */
 export function useAppSettingsDialog() {
   const [open, setOpen] = useState(false)
-  const [scrollToUpdate, setScrollToUpdate] = useState(false)
+  const [update, setUpdate] = useState(false)
   const [usage, setUsage] = useState(false)
   const [agents, setAgents] = useState(false)
   // Bumped on close so Project Settings re-reads the global agent library.
   const [agentLibraryRefreshKey, setAgentLibraryRefreshKey] = useState(0)
 
-  function openAppSettings(options?: { scrollToUpdate?: boolean }): void {
-    if (options?.scrollToUpdate === true) {
+  function openAppSettings(options?: { update?: boolean }): void {
+    if (options?.update === true) {
       setUsage(false)
       setAgents(false)
     }
-    setScrollToUpdate(options?.scrollToUpdate === true)
+    setUpdate(options?.update === true)
     setOpen(true)
   }
 
   function openUsageSettings(): void {
     setUsage(true)
+    setUpdate(false)
     setOpen(true)
   }
 
   function openAgentSettings(): void {
     setAgents(true)
+    setUpdate(false)
     setOpen(true)
   }
 
@@ -77,12 +79,12 @@ export function useAppSettingsDialog() {
     setOpen(false)
     setUsage(false)
     setAgents(false)
-    setScrollToUpdate(false)
+    setUpdate(false)
     setAgentLibraryRefreshKey((current) => current + 1)
   }
 
-  const initialTab: AppSettingsTab = scrollToUpdate
-    ? 'general'
+  const initialTab: AppSettingsTab = update
+    ? 'update'
     : usage
       ? 'usage'
       : agents
@@ -91,7 +93,6 @@ export function useAppSettingsDialog() {
 
   return {
     open,
-    scrollToUpdate,
     initialTab,
     agentLibraryRefreshKey,
     openAppSettings,

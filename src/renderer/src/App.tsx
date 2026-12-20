@@ -773,7 +773,6 @@ function AppContent({
         <AppSettings
           app={app}
           initialTab={appSettings.initialTab}
-          scrollToUpdate={appSettings.scrollToUpdate}
           onUsageSaved={usage.handleUsageSaved}
           dictationApi={app.dictation}
           desktopDictation={desktopDictation}

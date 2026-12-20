@@ -23,6 +23,10 @@ describe('parseOsc7Cwd', () => {
     expect(parseOsc7Cwd('file://h/home/a%1Bb')).toBeNull()
   })
 
+  it('accepts C1 characters, because only C0 control characters and DEL are rejected', () => {
+    expect(parseOsc7Cwd('file://h/home/a%C2%85b')).toBe('/home/a\u0085b')
+  })
+
   it('rejects a path over the length limit', () => {
     expect(parseOsc7Cwd(`file://h/${'a'.repeat(OSC7_MAX_PATH_LENGTH - 1)}`)).toHaveLength(
       OSC7_MAX_PATH_LENGTH,

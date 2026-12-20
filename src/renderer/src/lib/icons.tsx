@@ -130,6 +130,7 @@ export const Icon = {
   projects: Folder,
   projectAdd: FolderPlus,
   retry: RefreshCw,
+  update: RefreshCw,
   resume: Play,
   run: Play,
   running: LoaderCircle,

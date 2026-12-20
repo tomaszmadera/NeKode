@@ -933,6 +933,50 @@ describe('notification/show (host API 4)', () => {
     expect(shown()[0].message).toBe('a=*** b=***')
   })
 
+  it('replaces a secret that overlaps itself with one mask', async () => {
+    writeSample({ configSchema: [{ key: 'token', label: 'Token', type: 'secret' }] })
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, config: { token: encrypted('aaaa') } } }),
+    )
+    const child = await startApi(4)
+    await show(child, { kind: 'error', message: 'before aaaaaa after' })
+    expect(shown()[0].message).toBe('before *** after')
+  })
+
+  it('stops redacting secrets that were not sent to the new process after a crash restart', async () => {
+    writeSample()
+    state.set(
+      PLUGINS_STATE_KEY,
+      JSON.stringify({ sample: { enabled: true, config: { token: encrypted('old-token-1') } } }),
+    )
+    const first = await startApi(4)
+    service.saveConfig('sample', { token: 'new-token-2' })
+    await settle()
+    await show(first, { kind: 'error', message: 'old=old-token-1 new=new-token-2' })
+    expect(shown()[0].message).toBe('old=*** new=***')
+
+    first.exit(1)
+    await settle()
+    await vi.advanceTimersByTimeAsync(1000)
+    await settle()
+    const second = plugin()
+    expect(second).not.toBe(first)
+    expect(second.received[0]).toMatchObject({
+      method: 'initialize',
+      params: { config: { token: 'new-token-2' } },
+    })
+    second.answer('initialize', { apiVersion: 4 })
+    await settle()
+    expect(info().status).toBe('running')
+
+    await show(second, { kind: 'error', message: 'old=old-token-1 new=new-token-2' })
+    expect(shown().map((notification) => notification.message)).toEqual([
+      'old=*** new=***',
+      'old=old-token-1 new=***',
+    ])
+  })
+
   it.each([
     ['overlapping', 'abcdef', 'cdefgh', 'x abcdefgh y', 'x *** y'],
     ['nested', 'abcd', 'abcdef', 'x abcdef y abcd', 'x *** y ***'],

@@ -607,23 +607,18 @@ describe('app settings and themes', () => {
     expect(switcher.textContent).toContain('NeKode Float')
   })
 
-  it('opens General from the version text and scrolls to the update block', () => {
-    const scroll = vi.fn()
-    const previous = HTMLElement.prototype.scrollIntoView
-    HTMLElement.prototype.scrollIntoView = scroll
-    try {
-      render(<App app={createAppApiStub()} />)
-      fireEvent.click(screen.getByTestId(TEST_ID.panelAppVersion))
-      expect(screen.getByRole('dialog', { name: 'App Settings' })).toBeTruthy()
-      expect(screen.getByTestId(TEST_ID.appUpdate)).toBeTruthy()
-      expect(scroll).toHaveBeenCalled()
-      fireEvent.click(screen.getByRole('button', { name: 'Close app settings' }))
-      scroll.mockClear()
-      fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-      expect(scroll).not.toHaveBeenCalled()
-    } finally {
-      HTMLElement.prototype.scrollIntoView = previous
-    }
+  it('opens the Update tab from the version text (NEKODE-258)', () => {
+    render(<App app={createAppApiStub()} />)
+    fireEvent.click(screen.getByTestId(TEST_ID.panelAppVersion))
+    expect(screen.getByRole('dialog', { name: 'App Settings' })).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.appUpdate)).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.settingsUpdateTab).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Close app settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    expect(screen.queryByTestId(TEST_ID.appUpdate)).toBeNull()
+    expect(screen.getByTestId(TEST_ID.settingsGeneralTab).getAttribute('aria-selected')).toBe(
+      'true',
+    )
   })
 
   it('Shortcuts tab documents the global and terminal chords, General keeps the controls', () => {
@@ -2259,9 +2254,15 @@ describe('action row and settings', () => {
         : Promise.resolve(id),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Inspect' }))
     const dialog = await screen.findByRole('dialog', { name: 'Inspect' })
-    expect(app.terminals.create).toHaveBeenCalledWith('bottom:p1:modal-race', 'D:/code/demo/app')
+    // The dialog can commit before ChatTerminal's mount effect calls
+    // terminals.create, so wait for the pending startup instead of assuming
+    // the effect already ran (the flake behind NEKODE-255).
+    await waitFor(() =>
+      expect(app.terminals.create).toHaveBeenCalledWith('bottom:p1:modal-race', 'D:/code/demo/app'),
+    )
+    expect(finishSpawn).toBeDefined()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close terminal' }))
     await waitFor(() =>

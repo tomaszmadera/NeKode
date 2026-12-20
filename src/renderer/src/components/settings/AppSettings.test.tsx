@@ -37,7 +37,7 @@ function desktopDictation(error: string | null) {
   }
 }
 
-function renderSettings(initialTab: 'general' | 'dictation') {
+function renderSettings(initialTab: 'general' | 'dictation' | 'update') {
   const app = createAppApiStub()
   const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
   // The same settings fixture the props supplied before the settings store.
@@ -300,5 +300,23 @@ describe('AppSettings dictation shortcut error', () => {
   it('does not offer a chat prompt display setting', () => {
     renderSettings('general')
     expect(screen.queryByRole('combobox', { name: 'Chat prompt' })).toBeNull()
+  })
+})
+
+describe('AppSettings update tab (NEKODE-258)', () => {
+  it('puts Update last, keeps the block off General, and shows it on the Update tab', async () => {
+    renderSettings('general')
+    expect(screen.queryByTestId(TEST_ID.appUpdate)).toBeNull()
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs[tabs.length - 1]?.getAttribute('data-testid')).toBe(TEST_ID.settingsUpdateTab)
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsUpdateTab))
+    expect(await screen.findByTestId(TEST_ID.appUpdate)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Update' })).toBeTruthy()
+  })
+
+  it('opens directly on the Update tab when initialTab is update', async () => {
+    renderSettings('update')
+    expect(await screen.findByTestId(TEST_ID.appUpdate)).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.settingsUpdateTab).getAttribute('aria-selected')).toBe('true')
   })
 })

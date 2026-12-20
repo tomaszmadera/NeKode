@@ -21,7 +21,8 @@ export function parseOsc7Cwd(data: string): string | null {
     return null
   }
   if (path.length === 0 || path.length > OSC7_MAX_PATH_LENGTH) return null
-  // Control characters (an encoded newline or ESC) have no place on a tile.
+  // C0 control characters and DEL (an encoded newline or ESC) have no place on
+  // a tile; the spec rejects nothing else, so C1 characters are accepted.
   for (let index = 0; index < path.length; index++) {
     const code = path.charCodeAt(index)
     if (code < 0x20 || code === 0x7f) return null

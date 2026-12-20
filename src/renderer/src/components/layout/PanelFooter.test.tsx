@@ -42,7 +42,7 @@ describe('PanelFooter', () => {
     expect(version.className).toContain('hover:text-ink')
     expect(version.className).toContain('cursor-pointer')
     expect(version.className).not.toContain('hover:bg-')
-    expect(version.getAttribute('aria-label')).toBe('Open app settings')
+    expect(version.getAttribute('aria-label')).toBe('Open app settings on the Update tab')
   })
 
   it('opens app settings from the version without adding a visible control', () => {
@@ -58,7 +58,7 @@ describe('PanelFooter', () => {
     const version = screen.getByTestId(TEST_ID.panelAppVersion)
     expect(version.textContent).toBe('v0.0.0-test')
     version.click()
-    expect(onOpenAppSettings).toHaveBeenCalledWith({ scrollToUpdate: true })
+    expect(onOpenAppSettings).toHaveBeenCalledWith({ update: true })
   })
 })
 

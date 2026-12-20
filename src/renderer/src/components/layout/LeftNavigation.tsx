@@ -66,7 +66,7 @@ export interface LeftNavigationProps {
    * Rejects with the typed IPC error, which the rename editor shows.
    */
   onRenameChat?: (chatId: string, name: string | null) => Promise<void>
-  onOpenAppSettings?: (options?: { scrollToUpdate?: boolean }) => void
+  onOpenAppSettings?: (options?: { update?: boolean }) => void
   notice: string | null
   children?: React.ReactNode
   app?: AppApi

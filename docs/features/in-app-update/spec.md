@@ -19,7 +19,7 @@ Let a person who installed NeKode on Windows download the latest published relea
 ## Scope
 
 - The left-panel version control: the same text as today, a quieter hover, and a click that opens App Settings.
-- A quiet update block on the General tab of App Settings.
+- A quiet update block on its own Update tab, the last tab in App Settings (NEKODE-258).
 - On a packaged Windows build, the Update action downloads the latest published Windows installer and its checksum, checks the file, starts the normal installer, and quits NeKode so the installer can replace the app and start it.
 - The release-notes sentence, the README update paragraph, and `docs/operations/releases.md` change so they describe this action and still say there is no background updater.
 
@@ -38,8 +38,8 @@ Let a person who installed NeKode on Windows download the latest published relea
 
 1. The version control shows `v` plus the running app version, in the same mono, size, color, and right-hand place as today. At rest it has no border, background, icon, badge, or extra label. Its tooltip stays `NeKode v` plus that version.
 2. Hover lightens the text the same way as the other footer actions (`text-ink`) and shows a pointer. Hover does not add a background. Keyboard focus uses the same focus outline as the other footer actions and does not change the resting look.
-3. Activating the control opens the existing App Settings dialog on the General tab and scrolls the update block into view. The settings button still opens General as it does now and does not scroll to the update block. Escape, the backdrop, and the close control still close the dialog.
-4. The update block sits at the bottom of General and uses the same label, help, and button styling as the other General rows. It shows the installed version. It does not use a warning color, an "update available" heading, or a version number inside the button label. The button label is `Update`. After the person chooses to continue, that control's label is `Close and update`.
+3. Activating the control opens the existing App Settings dialog directly on the Update tab. The settings button still opens General as it does now and does not show the update block. Escape, the backdrop, and the close control still close the dialog.
+4. The update block sits on the Update tab, the last tab in the App Settings tab list, and uses the same label, help, and button styling as the other settings rows. It shows the installed version. It does not use a warning color, an "update available" heading, or a version number inside the button label. The button label is `Update`. After the person chooses to continue, that control's label is `Close and update`.
 5. When the block is shown, the app may read the latest published GitHub release once. A muted line may then show that version number. The line does not tell the person to update. If the check fails, a short error is shown and Update stays usable. The footer does not change.
 6. Update is present only on a packaged Windows build, and only when a newer release was read or the release check failed. On Linux, and in an unpackaged build, the block shows the installed version and one muted line that update from this screen is only for an installed Windows build. It does not download or start a program.
 7. Update downloads the latest regular published release of `tomaszmadera/NeKode`. Drafts and pre-releases are not candidates. The tag must be numeric semver without a suffix. The installer name is `NeKode-Setup-<tag>.exe`. The checksum file is `SHA256SUMS.txt` from that same release. Download addresses are built from that tag. They are not taken from an arbitrary URL in the API response.
@@ -81,7 +81,7 @@ Failures stay in the update block as a short sentence. The app does not quit on 
 
 1. The version control's resting text, tooltip, and placement match the current footer, with no extra visible control.
 2. Hover lightens that text and shows a pointer, without a hover background.
-3. Activating it opens App Settings on General and brings the update block into view. The settings button does not scroll to that block.
+3. Activating it opens App Settings on the Update tab, the last tab in the tab list. The settings button opens General, which does not contain the update block.
 4. The footer never shows that a newer release exists.
 5. On a packaged Windows build, when a newer release exists, Update asks the person to save their work before NeKode closes. Continuing downloads only that installer, refuses a bad checksum, starts the checked installer without a silent switch, and then quits. The same or an older release offers no Update.
 6. On Linux and in an unpackaged build, the block does not download or start a program.

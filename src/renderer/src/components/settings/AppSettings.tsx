@@ -34,8 +34,6 @@ interface AppSettingsProps {
   onUsageSaved?: () => void
   app: AppApi
   initialTab?: SettingsTab
-  /** When the version control opened settings, bring the update block into view. */
-  scrollToUpdate?: boolean
   dictationApi: AppApi['dictation']
   desktopDictation: ReturnType<typeof import('../../hooks/useDesktopDictation').useDesktopDictation>
   onClose: () => void
@@ -51,6 +49,7 @@ type SettingsTab =
   | 'plugins'
   | 'instructions'
   | 'resume'
+  | 'update'
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }> = [
   { id: 'general', label: 'General', icon: Icon.sliders },
   { id: 'fonts', label: 'Fonts', icon: Icon.type },
@@ -61,6 +60,7 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: LucideIcon }>
   { id: 'resume', label: 'Work record sources', icon: Icon.sliders },
   { id: 'usage', label: 'Usage', icon: Icon.gauge },
   { id: 'plugins', label: 'Plugins', icon: Icon.plugin },
+  { id: 'update', label: 'Update', icon: Icon.update },
 ]
 function tabId(tab: SettingsTab): string {
   return tab === 'agents' ? 'app-settings-tab-agents' : `settings-tab-${tab}`
@@ -101,7 +101,6 @@ export function AppSettings({
   onUsageSaved,
   app,
   initialTab = 'general',
-  scrollToUpdate = false,
   dictationApi,
   desktopDictation,
   onClose,
@@ -237,11 +236,6 @@ export function AppSettings({
     }
   }, [])
 
-  useEffect(() => {
-    if (!scrollToUpdate) return
-    document.getElementById('app-update')?.scrollIntoView({ block: 'nearest' })
-  }, [scrollToUpdate])
-
   return (
     <SettingsShell
       labelledBy="app-settings-title"
@@ -263,7 +257,9 @@ export function AppSettings({
               ? TEST_ID.settingsShortcutsTab
               : tab.id === 'instructions'
                 ? TEST_ID.settingsInstructionsTab
-                : undefined,
+                : tab.id === 'update'
+                  ? TEST_ID.settingsUpdateTab
+                  : undefined,
       }))}
       activeId={activeTab}
       onSelect={(id) => setActiveTab(id as SettingsTab)}
@@ -416,7 +412,6 @@ export function AppSettings({
               />
             </GroupBox>
           </SettingsGroup>
-          <AppUpdateBlock app={app} />
         </div>
       ) : activeTab === 'instructions' ? (
         <InstructionSettings
@@ -466,6 +461,14 @@ export function AppSettings({
           />
           <DictationSettings api={dictationApi} desktopDictation={desktopDictation} />
           <DictationDictionary api={dictationApi} app={app} />
+        </div>
+      ) : activeTab === 'update' ? (
+        <div className="flex max-w-[660px] flex-col gap-7">
+          <PageIntro
+            title="Update"
+            description="Check for a newer NeKode release and install it from GitHub."
+          />
+          <AppUpdateBlock app={app} />
         </div>
       ) : (
         <div
