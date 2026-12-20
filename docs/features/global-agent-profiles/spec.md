@@ -24,7 +24,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 - An `AI profiles` tab in App Settings (named `Agents` before [AI profiles](../ai-profiles/spec.md)): the profile library, adding from a template, adding a custom profile, editing, copying and deleting.
 - A name and one `Command` field instead of `Executable` and `Argument N` rows, with an optional interactive-argument override for New Chat.
-- A `Chat and task profiles` tab in Project Settings for selecting available profiles and choosing the default. `Manage AI profiles` opens the library.
+- A `Chat and task profiles` section in Project Settings > `AI profiles` for selecting available profiles and choosing the default. `Manage AI profiles` opens the library.
 - Limiting the New Chat menu and the agent choice in Kanban Start/Resume to the profiles selected for the given project.
 - Validation in main, local persistence and migration of existing configurations.
 
@@ -66,7 +66,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 1. The New Chat menu and the Kanban modal show only the profiles selected in the given project. The order matches the order of profiles in the global library; the checkbox choice does not change it.
 2. The project's default choice is used only where the previous Start/Resume contract used the default profile. It does not start an agent automatically and does not change the plain New Chat.
-3. With an empty selection, `Configure agents` opens `Chat and task profiles` in Project Settings. It does not create a chat or a process.
+3. `Choose AI profiles…` opens Project Settings > `AI profiles` whether or not any profiles are enabled for the project. It does not create a chat or a process.
 4. Main reads the current definition and the project assignment at every launch. The global existence of a profile alone does not allow launching it in a project through these actions.
 5. The working directory stays the project directory. The new chat name, the spawn error rollback and the error transport stay consistent with the launch contracts.
 

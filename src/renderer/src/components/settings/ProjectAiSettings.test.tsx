@@ -35,7 +35,7 @@ function harness(consumers = true) {
   return app
 }
 
-describe('Project Settings AI section', () => {
+describe('Project Settings headless overrides', () => {
   it('overrides the default AI profile with inherited labels and headless profiles only', async () => {
     const app = harness()
     const select = (await screen.findByTestId(
@@ -109,12 +109,10 @@ describe('Project Settings AI section', () => {
     )
   })
 
-  it('shows a short note for an empty consumer registry and keeps the default selector', async () => {
+  it('shows the default selector without individual overrides for an empty consumer registry', async () => {
     harness(false)
-    expect((await screen.findByTestId(TEST_ID.settingsAiNoConsumers)).textContent).toBe(
-      'No app features use AI profiles yet.',
-    )
-    expect(screen.getByTestId(TEST_ID.settingsAiProjectDefault)).toBeTruthy()
+    expect(await screen.findByTestId(TEST_ID.settingsAiProjectDefault)).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'AI features' })).toBeNull()
   })
 
   it('shows a stored selection error instead of an empty form', async () => {

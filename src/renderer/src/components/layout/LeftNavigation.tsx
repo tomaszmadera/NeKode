@@ -1679,7 +1679,7 @@ export function NewChatAgentMenu({
               onConfigureAgents(state.projectId)
             }}
           >
-            Configure agents
+            Choose AI profiles…
           </button>
         ) : null}
         {phase === 'ready' && profiles.length > 0 ? (
@@ -1710,7 +1710,7 @@ export function NewChatAgentMenu({
                 onConfigureAgents(state.projectId)
               }}
             >
-              Add profile…
+              Choose AI profiles…
             </button>
           </>
         ) : null}

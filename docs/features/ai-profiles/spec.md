@@ -52,7 +52,7 @@ Out of scope:
 
 12. A consumer is a stable id for a place that needs headless AI. App features declare their consumer ids in shared code (id, English label, description); NEKODE-226 adds the first one. A plugin is a consumer through its own settings (rule 19).
 13. App Settings > `AI profiles` stores a `Default AI profile` (`null` by default). A consumer's own settings page shows `AI profile` with `Use default (<name or none>)` and every profile that has headless mode.
-14. Project Settings gets an `AI` section that can override the default AI profile and the selection of each registered app-feature consumer for that project. An empty override inherits the app value.
+14. Project Settings > `AI profiles` includes `Headless overrides` below the chat and task profiles. Here you can override the default headless AI profile and the selection of each registered app-feature consumer. An empty override inherits the app value.
 15. Effective profile for consumer C in project P, first match wins:
     1. P's override for C.
     2. The app selection for C.

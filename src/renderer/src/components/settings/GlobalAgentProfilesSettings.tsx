@@ -295,7 +295,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
     <div className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
         title="AI profiles"
-        description="Configure each AI application once: its command and how NeKode uses it in a chat, a Kanban task and a headless run. Pick profiles for chats and tasks in each project's Agents settings. Editing a profile affects future runs everywhere it is used."
+        description="Configure each AI application's command for chats, tasks and headless runs. Choose which profiles a project uses in Project Settings > AI profiles."
       />
       {error !== null ? (
         <p role="alert" className="text-xs text-error">

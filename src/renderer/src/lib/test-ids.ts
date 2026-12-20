@@ -78,7 +78,7 @@ export const TEST_ID = {
   newChatAgentMenuLoading: 'new-chat-agent-menu-loading',
   /** Menu row when the agent profiles could not be read. */
   newChatAgentMenuError: 'new-chat-agent-menu-error',
-  /** Empty profile list: opens Project Settings on the Agents tab. */
+  /** Opens Project Settings on the AI profiles tab. */
   newChatAgentConfigure: 'new-chat-agent-configure',
   chatWorkspace: 'chat-workspace',
   chatSurfaceHost: 'chat-surface-host',
@@ -302,11 +302,9 @@ export const TEST_ID = {
   settingsAgentsTab: 'settings-agents-tab',
   /** Project Settings `Plugins` tab (plugin-system spec rule 23). */
   settingsPluginsTab: 'settings-plugins-tab',
-  /** Project Settings `AI` tab and its controls (spec ai-profiles rules 14-15). */
-  settingsAiTab: 'settings-ai-tab',
+  /** Headless overrides under Project Settings > AI profiles (spec ai-profiles rules 14-15). */
   settingsAiPanel: 'settings-ai-panel',
   settingsAiProjectDefault: 'settings-ai-project-default',
-  settingsAiNoConsumers: 'settings-ai-no-consumers',
   settingsAiEffective: 'settings-ai-effective',
   /** App Settings > AI profiles: `Default AI profile` (spec ai-profiles rule 13). */
   settingsAiAppDefault: 'settings-ai-app-default',

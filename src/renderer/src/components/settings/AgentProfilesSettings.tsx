@@ -11,7 +11,6 @@ import {
   FieldRow,
   GroupBox,
   GroupFooter,
-  PageIntro,
   primaryClass,
   SectionLabel,
   SettingsGroup,
@@ -119,11 +118,8 @@ export function AgentProfilesSettings({
   const totalCount = library.profiles.length
 
   return (
-    <div data-testid={TEST_ID.settingsAgentsPanel} className="flex max-w-[660px] flex-col gap-7">
-      <PageIntro
-        title="Chat and task profiles"
-        description="Choose which AI profiles are available in New Chat and Tasks for this project."
-      />
+    <div data-testid={TEST_ID.settingsAgentsPanel} className="flex flex-col gap-3">
+      <SectionLabel title="Chat and task profiles" />
       {error !== null ? (
         <p role="alert" data-testid={TEST_ID.settingsAgentsError} className="text-xs text-error">
           {error}
@@ -219,7 +215,7 @@ export function AgentProfilesSettings({
               </p>
             ) : null}
             <FieldRow
-              label="Default profile"
+              label="Default chat and task profile"
               htmlFor="settings-agents-default"
               description="Used for New Chat and Tasks."
               divided

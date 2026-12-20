@@ -88,7 +88,6 @@ export type SettingsTabId =
   | 'workRecord'
   | 'taskProgress'
   | 'agents'
-  | 'ai'
   | 'plugins'
 
 const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
@@ -97,8 +96,7 @@ const PROJECT_TABS: Array<{ id: SettingsTabId; label: string; icon: LucideIcon }
   { id: 'kanban', label: 'Work items', icon: Icon.kanban },
   { id: 'workRecord', label: 'Work record', icon: Icon.book },
   { id: 'taskProgress', label: 'Step progress', icon: Icon.activity },
-  { id: 'agents', label: 'Chat and task profiles', icon: Icon.agent },
-  { id: 'ai', label: 'AI', icon: Icon.sparkles },
+  { id: 'agents', label: 'AI profiles', icon: Icon.agent },
   // Shown only when a plugin offers project settings (plugin-system rule 23).
   { id: 'plugins', label: 'Plugins', icon: Icon.plugin },
 ]
@@ -110,7 +108,6 @@ const TAB_TEST_ID: Record<SettingsTabId, string> = {
   workRecord: TEST_ID.settingsWorkRecordTab,
   taskProgress: TEST_ID.settingsTaskProgressTab,
   agents: TEST_ID.settingsAgentsTab,
-  ai: TEST_ID.settingsAiTab,
   plugins: TEST_ID.settingsPluginsTab,
 }
 
@@ -459,15 +456,22 @@ export function ActionSettings({
           projectId={projectId}
           plugins={plugins}
         />
-      ) : activeTab === 'ai' ? (
-        <ProjectAiSettings app={app} projectId={projectId} />
       ) : activeTab === 'agents' ? (
-        <AgentProfilesSettings
-          app={app}
-          projectId={projectId}
-          onManageAgents={onManageAgents}
-          libraryRefreshKey={libraryRefreshKey}
-        />
+        <div className="flex max-w-[660px] flex-col gap-7">
+          <PageIntro
+            title="AI profiles"
+            description="Choose which AI profiles this project uses."
+          />
+          <AgentProfilesSettings
+            app={app}
+            projectId={projectId}
+            onManageAgents={onManageAgents}
+            libraryRefreshKey={libraryRefreshKey}
+          />
+          {projectId !== null ? (
+            <ProjectAiSettings key={libraryRefreshKey} app={app} projectId={projectId} />
+          ) : null}
+        </div>
       ) : (
         <div className="flex max-w-[660px] flex-col gap-7">
           <PageIntro title="Actions" description="Command buttons in this project's toolbar." />

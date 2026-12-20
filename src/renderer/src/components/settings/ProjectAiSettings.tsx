@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { TEST_ID } from '../../lib/test-ids'
 import { AiProfileSelect, aiProfileName } from './AiProfileSelect'
-import { FieldRow, GroupBox, PageIntro, SettingsGroup } from './settings-ui'
+import { FieldRow, GroupBox, SectionLabel, SettingsGroup } from './settings-ui'
 
 interface Loaded {
   projectId: string
@@ -32,7 +32,7 @@ const SOURCE_LABEL: Record<AiProfileSource, string> = {
 }
 
 /**
- * Project Settings `AI` section (spec ai-profiles rules 14-16): overrides of
+ * Project Settings headless overrides (spec ai-profiles rules 14-16): overrides of
  * the default AI profile and of each registered app-feature consumer. An
  * empty override inherits the app value.
  */
@@ -103,11 +103,8 @@ export function ProjectAiSettings({
 
   const profiles = loaded?.library.profiles ?? []
   return (
-    <div data-testid={TEST_ID.settingsAiPanel} className="flex max-w-[660px] flex-col gap-7">
-      <PageIntro
-        title="AI"
-        description="Choose which AI profile app features use in this project. An empty value uses the selection from App Settings > AI profiles. Only profiles with headless mode can be selected."
-      />
+    <div data-testid={TEST_ID.settingsAiPanel} className="flex flex-col gap-3">
+      <SectionLabel title="Headless overrides" />
       {error !== null ? (
         <p role="alert" className="text-xs text-error">
           {error}
@@ -122,9 +119,9 @@ export function ProjectAiSettings({
           <SettingsGroup label="Default AI profile">
             <GroupBox>
               <FieldRow
-                label="Default AI profile"
+                label="Default headless AI profile"
                 htmlFor="project-ai-default"
-                description="Used by app features without their own selection."
+                description="Used by features and plugins without their own AI profile in this project."
               >
                 <AiProfileSelect
                   id="project-ai-default"
@@ -138,12 +135,8 @@ export function ProjectAiSettings({
               </FieldRow>
             </GroupBox>
           </SettingsGroup>
-          <SettingsGroup label="AI features">
-            {loaded.consumers.length === 0 ? (
-              <p className="text-xs text-ink-secondary" data-testid={TEST_ID.settingsAiNoConsumers}>
-                No app features use AI profiles yet.
-              </p>
-            ) : (
+          {loaded.consumers.length > 0 ? (
+            <SettingsGroup label="AI features">
               <GroupBox>
                 {loaded.consumers.map((state, index) => {
                   const { consumer } = state
@@ -184,8 +177,8 @@ export function ProjectAiSettings({
                   )
                 })}
               </GroupBox>
-            )}
-          </SettingsGroup>
+            </SettingsGroup>
+          ) : null}
         </>
       )}
     </div>

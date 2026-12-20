@@ -258,7 +258,7 @@ describe('Kanban tab shell', () => {
     expect(screen.queryByText('Handoff and instructions')).toBeNull()
   })
 
-  it('shows Chat and task profiles beside Shell, Actions, and Work items', async () => {
+  it('shows chat, task and headless choices on the same AI profiles tab', async () => {
     const selectionGet = vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null })
     const app = {
       ...kanbanAppMock(),
@@ -266,6 +266,17 @@ describe('Kanban tab shell', () => {
         libraryGet: vi.fn().mockResolvedValue({ version: 1, profiles: [] }),
         selectionGet,
         selectionSet: vi.fn(),
+      },
+      ai: {
+        selectionGet: vi
+          .fn()
+          .mockResolvedValue({ version: 1, defaultProfileId: null, consumers: {} }),
+        projectSelectionGet: vi.fn().mockResolvedValue({
+          version: 1,
+          defaultProfileId: null,
+          consumers: {},
+        }),
+        consumersList: vi.fn().mockResolvedValue([]),
       },
     } as unknown as AppApi
     const props = {
@@ -278,15 +289,20 @@ describe('Kanban tab shell', () => {
     }
     render(<ActionSettings {...props} />)
     const agentsTab = screen.getByTestId(TEST_ID.settingsAgentsTab)
-    expect(agentsTab.textContent).toBe('Chat and task profiles')
+    expect(agentsTab.textContent).toBe('AI profiles')
     expect(agentsTab.getAttribute('aria-selected')).toBe('false')
     expect(screen.getByRole('tab', { name: 'Shell' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Actions' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Work items' })).toBeTruthy()
     expect(screen.queryByRole('tab', { name: 'Kanban' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'AI' })).toBeNull()
 
     fireEvent.click(agentsTab)
     expect(await screen.findByTestId(TEST_ID.settingsAgentsEmpty)).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Headless overrides' })).toBeTruthy()
+    expect(
+      await screen.findByRole('combobox', { name: 'Default headless AI profile' }),
+    ).toBeTruthy()
     expect(selectionGet).toHaveBeenCalledWith('p1')
     expect(screen.queryByText('Handoff and instructions')).toBeNull()
     expect(screen.queryByTestId(TEST_ID.settingsKanbanPanel)).toBeNull()
@@ -323,8 +339,7 @@ describe('Kanban tab shell', () => {
       'Work items',
       'Work record',
       'Step progress',
-      'Chat and task profiles',
-      'AI',
+      'AI profiles',
     ])
     fireEvent.click(screen.getByTestId(TEST_ID.settingsTaskProgressTab))
     expect(await screen.findByTestId(TEST_ID.settingsTaskProgressEmpty)).toBeTruthy()

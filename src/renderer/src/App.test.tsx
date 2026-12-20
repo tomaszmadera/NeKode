@@ -230,9 +230,9 @@ describe('app settings and themes', () => {
     render(<App app={app} />)
     fireEvent.contextMenu(await screen.findByTestId(testIdFor.projectRow('p1')))
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Project Settings$/ }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Chat and task profiles' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'AI profiles' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /Enable Alpha/ }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Default profile' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Default chat and task profile' }), {
       target: { value: 'a' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Manage AI profiles' }))
@@ -264,8 +264,11 @@ describe('app settings and themes', () => {
       (within(project).getByRole('checkbox', { name: /Enable Copy/ }) as HTMLInputElement).checked,
     ).toBe(false)
     expect(
-      (within(project).getByRole('combobox', { name: 'Default profile' }) as HTMLSelectElement)
-        .value,
+      (
+        within(project).getByRole('combobox', {
+          name: 'Default chat and task profile',
+        }) as HTMLSelectElement
+      ).value,
     ).toBe('a')
     expect(app.agentProfiles.selectionGet).toHaveBeenCalledOnce()
     expect(app.agentProfiles.selectionSet).not.toHaveBeenCalled()
@@ -3989,14 +3992,14 @@ describe('project and chat data flow', () => {
     expect(row.textContent).not.toContain('Old profile name')
   })
 
-  it('new-chat agent menu: no profiles offers Configure agents and opens Chat and task profiles', async () => {
+  it('offers Choose AI profiles in New Chat when the project has no profiles', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.agentProfiles.get).mockResolvedValue({ defaultId: null, profiles: [] })
 
     render(<App app={app} />)
     await openAgentMenu()
-    fireEvent.click(await screen.findByTestId(TEST_ID.newChatAgentConfigure))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Choose AI profiles…' }))
 
     // Project Settings on the profile selection tab, and no chat of any kind.
     const agentsTab = await screen.findByTestId(TEST_ID.settingsAgentsTab)
@@ -4007,7 +4010,7 @@ describe('project and chat data flow', () => {
     expect(app.chats.create).not.toHaveBeenCalled()
   })
 
-  it('new-chat agent menu: with profiles loaded, Add profile opens Chat and task profiles', async () => {
+  it('offers Choose AI profiles in New Chat when the project has profiles', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.agentProfiles.get).mockResolvedValue({
@@ -4018,7 +4021,7 @@ describe('project and chat data flow', () => {
     render(<App app={app} />)
     await openAgentMenu()
     expect(await screen.findByTestId(testIdFor.newChatAgentProfile('prof-1'))).toBeTruthy()
-    fireEvent.click(await screen.findByTestId(TEST_ID.newChatAgentConfigure))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Choose AI profiles…' }))
 
     const agentsTab = await screen.findByTestId(TEST_ID.settingsAgentsTab)
     expect(agentsTab.getAttribute('aria-selected')).toBe('true')
