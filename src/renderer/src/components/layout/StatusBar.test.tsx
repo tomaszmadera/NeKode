@@ -629,3 +629,50 @@ describe('status bar — window screenshot (window-screenshot-terminal-clipboard
     expect(screen.getByTestId(TEST_ID.statusBar).querySelectorAll('.ml-auto')).toHaveLength(1)
   })
 })
+
+describe('status bar — notification center slot', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('renders the notification center last in the icon row, after the panel toggles', () => {
+    render(
+      <StatusBar
+        app={createAppApiStub()}
+        project={null}
+        onToggleBottom={vi.fn()}
+        onToggleLeft={vi.fn()}
+        onToggleRight={vi.fn()}
+        notificationCenter={
+          <button type="button" data-testid={TEST_ID.statusNotifications}>
+            Notifications
+          </button>
+        }
+      />,
+    )
+    const row = screen.getByTestId(TEST_ID.statusIconRow)
+    expect(Array.from(row.querySelectorAll('button')).map((b) => b.dataset.testid)).toEqual([
+      TEST_ID.statusTerminalToggle,
+      TEST_ID.statusLeftToggle,
+      TEST_ID.statusRightToggle,
+      TEST_ID.statusNotifications,
+    ])
+  })
+
+  it('renders the icon row with only the notification center and keeps it on the right', () => {
+    render(
+      <StatusBar
+        app={createAppApiStub()}
+        project={null}
+        notificationCenter={
+          <button type="button" data-testid={TEST_ID.statusNotifications}>
+            Notifications
+          </button>
+        }
+      />,
+    )
+    const row = screen.getByTestId(TEST_ID.statusIconRow)
+    expect(row.className).toContain('ml-auto')
+    expect(screen.getByTestId(TEST_ID.statusNotifications)).toBeTruthy()
+  })
+})

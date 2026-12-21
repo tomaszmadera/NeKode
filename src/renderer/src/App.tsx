@@ -501,7 +501,6 @@ function AppContent({
           dictation={dictationControl}
           desktopDictation={desktopDictation.control}
         />
-        <NotificationCenter notifications={notifications} />
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
       {/* The hairline under the title bar is owned by the content row
@@ -887,6 +886,7 @@ function AppContent({
         onToggleLeft={layout.toggleLeft}
         onToggleRight={layout.toggleRight}
         onScreenshotError={setNotice}
+        notificationCenter={<NotificationCenter notifications={notifications} />}
       />
       <NotificationToasts toasts={notifications.toasts} onClose={notifications.closeToast} />
     </div>

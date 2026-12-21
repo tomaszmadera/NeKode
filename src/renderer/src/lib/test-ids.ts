@@ -53,6 +53,8 @@ export const TEST_ID = {
   statusRightToggle: 'status-right-toggle',
   /** Toggle button for bottom terminal in the status bar. */
   statusTerminalToggle: 'status-terminal-toggle',
+  /** Notification bell at the end of the status-bar icon row. */
+  statusNotifications: 'status-notifications',
   centerSurface: 'region-center-surface',
   rightRegion: 'region-right',
   rightFilesEmpty: 'right-files-empty',

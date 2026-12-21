@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
+import { TEST_ID } from '../../lib/test-ids'
 import { NOTIFICATION_KIND_ICON } from './NotificationToasts'
 import type { UseNotificationsReturn } from './useNotifications'
 import './notifications.css'
@@ -15,7 +17,7 @@ function localTime(createdAt: string): string {
 }
 
 /**
- * Title-bar bell and session notification center popover (notifications
+ * Status-bar bell and session notification center popover (notifications
  * spec rules 11-13). Opening it marks every notification read.
  */
 export function NotificationCenter({
@@ -24,7 +26,9 @@ export function NotificationCenter({
   notifications: UseNotificationsReturn
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const [position, setPosition] = useState({ left: 12, top: 46 })
+  // The bell sits at the bottom-right of the status bar, so the popover
+  // opens upward, anchored by its bottom edge above the trigger.
+  const [position, setPosition] = useState({ left: 12, bottom: 34 })
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const titleId = useId()
@@ -38,7 +42,7 @@ export function NotificationCenter({
     if (rect)
       setPosition({
         left: Math.max(12, Math.min(rect.right - 400, window.innerWidth - 412)),
-        top: rect.bottom + 6,
+        bottom: window.innerHeight - rect.top + 6,
       })
     dialog.current?.focus()
   }, [open])
@@ -62,13 +66,18 @@ export function NotificationCenter({
       <button
         ref={trigger}
         type="button"
-        className="notification-bell no-drag"
+        className={cn(
+          'notification-bell relative flex h-5 w-5 shrink-0 cursor-pointer select-none items-center justify-center rounded transition-colors focus-visible:outline focus-visible:outline-info',
+          open ? 'bg-highlight text-ink' : 'text-ink-muted hover:bg-highlight hover:text-ink',
+        )}
+        data-testid={TEST_ID.statusNotifications}
         aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
         aria-haspopup="dialog"
         aria-expanded={open}
+        title="Notifications"
         onClick={toggle}
       >
-        <Icon.bell size={14} aria-hidden />
+        <Icon.bell size={13} aria-hidden />
         {unread > 0 && (
           <span className="notification-badge" aria-hidden="true">
             {unreadBadge(unread)}

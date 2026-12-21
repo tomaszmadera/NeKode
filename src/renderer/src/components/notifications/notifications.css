@@ -1,29 +1,13 @@
-/* In-app notifications (docs/features/notifications/spec.md). The bell and
-   the center popover follow the plugin title-bar trigger and popover
-   (plugins.css); toasts sit bottom-right above the 28px status bar. */
-.notification-bell,
+/* In-app notifications (docs/features/notifications/spec.md). The bell is
+   a status-bar icon and takes the status-bar icon classes in the markup;
+   the center popover follows the plugin title-bar popover (plugins.css);
+   toasts sit bottom-right above the 28px status bar. */
 .notification-center,
 .notification-toasts {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   color: var(--color-ink);
   -webkit-app-region: no-drag;
-}
-.notification-bell {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  margin-left: 8px;
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-edge);
-  border-radius: 8px;
-  background: var(--color-usage-surface);
-}
-.notification-bell:hover {
-  background: var(--color-usage-pin);
 }
 .notification-badge {
   position: absolute;
@@ -197,7 +181,6 @@
   background: var(--color-usage-pin);
   color: var(--color-ink);
 }
-.notification-bell:focus-visible,
 .notification-center button:focus-visible,
 .notification-close:focus-visible {
   outline: 2px solid var(--color-usage-current);

@@ -5,7 +5,7 @@ Path: `docs/features/notifications/spec.md`.
 
 ## Goal
 
-NeKode gets one in-app notification system: short toasts and a session notification center behind a bell in the title bar. Application code and plugins that use host API 4 report success, error and information events through it, with one look, one accessibility model and one secret policy.
+NeKode gets one in-app notification system: short toasts and a session notification center behind a bell at the end of the status-bar icon row, after the remaining status-bar icons. Application code and plugins that use host API 4 report success, error and information events through it, with one look, one accessibility model and one secret policy.
 
 Maintainer decisions from 2026-12-19 (task record `.agents/tasks/nekode-248/task.md`, section `Decisions`):
 - v1 has toasts and an in-memory notification center. History is not persisted.
@@ -43,7 +43,7 @@ Out of scope:
 
 ### Notification center
 
-11. A bell button in the title bar (no-drag region, next to the plugin title-bar items) opens the notification center as a popover. Its accessible name is `Notifications`, or `Notifications, <n> unread` with unread notifications. With unread notifications it shows a count badge, capped at `99+`.
+11. A bell button at the end of the status-bar icon row, after the remaining status-bar icons and styled like them, opens the notification center as a popover above the status bar. Its accessible name is `Notifications`, or `Notifications, <n> unread` with unread notifications. With unread notifications it shows a count badge, capped at `99+`.
 12. The popover lists the session history newest first. Each entry shows the kind icon, title, message, local time and a `Dismiss` button. An empty history shows `No notifications`. `Clear all` removes every notification.
 13. Escape, the close control and a click outside close the popover and return focus to the bell. Opening it moves focus into the popover. Tab reaches every control in it.
 

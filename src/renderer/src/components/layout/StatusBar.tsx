@@ -62,6 +62,12 @@ export interface StatusBarProps {
    * Without it the Screenshot button is not shown.
    */
   onScreenshotError?: (message: string) => void
+  /**
+   * Notification bell (with its popover) rendered last in the right-side
+   * icon row, after Screenshot, the terminal toggle and the panel toggles.
+   * Without it the icon row may still render for the other icons.
+   */
+  notificationCenter?: React.ReactNode
 }
 
 /** How long the Screenshot button shows `Copied` after a capture (spec Behaviour 3). */
@@ -121,6 +127,7 @@ export function StatusBar({
   onToggleLeft,
   onToggleRight,
   onScreenshotError,
+  notificationCenter,
 }: StatusBarProps): React.JSX.Element {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null)
   const [gitRefreshing, setGitRefreshing] = useState(false)
@@ -272,8 +279,9 @@ export function StatusBar({
         <ThemeSwitchSection theme={theme} onThemeChange={onThemeChange} />
       ) : null}
       {/* One contiguous icon row on the right; Screenshot leads it (user
-          decision 2026-12-12), so it sits flush with the toggles. */}
-      {screenshotShown || panelTogglesShown || onToggleBottom ? (
+          decision 2026-12-12), so it sits flush with the toggles. The
+          notification bell closes the row. */}
+      {screenshotShown || panelTogglesShown || onToggleBottom || notificationCenter ? (
         <div
           className={cn('flex shrink-0 items-center', !themeShown && 'ml-auto')}
           data-testid={TEST_ID.statusIconRow}
@@ -310,6 +318,7 @@ export function StatusBar({
               />
             </>
           ) : null}
+          {notificationCenter}
         </div>
       ) : null}
     </footer>

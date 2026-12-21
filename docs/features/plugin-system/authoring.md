@@ -128,7 +128,7 @@ One JSON-RPC 2.0 message per line, UTF-8. A line longer than 1 MiB (or 10 MiB fo
 
 ### Notifications (API 4)
 
-An API 4 plugin can show an in-app toast that also goes to the notification center behind the bell in the title bar:
+An API 4 plugin can show an in-app toast that also goes to the notification center behind the bell at the end of the status-bar icon row:
 
 ```json
 {"jsonrpc":"2.0","method":"notification/show","params":{"kind":"success","message":"Deploy finished."}}

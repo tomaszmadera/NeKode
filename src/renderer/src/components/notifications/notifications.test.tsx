@@ -256,7 +256,13 @@ describe('notification toasts', () => {
 describe('notification center', () => {
   it('labels the bell with the unread count and caps the badge at 99+ (rule 11)', async () => {
     const fake = await renderHarness()
-    expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
+    const bell = screen.getByRole('button', { name: 'Notifications' })
+    expect(bell).toBeTruthy()
+    // Same 20 by 20 button and 13 px icon as the other status-bar icons.
+    expect(bell.className).toContain('h-5')
+    expect(bell.className).toContain('w-5')
+    expect(bell.querySelector('svg')?.getAttribute('width')).toBe('13')
+    expect(bell.getAttribute('title')).toBe('Notifications')
     expect(document.querySelector('.notification-badge')).toBeNull()
     fake.add(note('info', 'a'), note('info', 'b'))
     expect(screen.getByRole('button', { name: 'Notifications, 2 unread' }).textContent).toBe('2')
