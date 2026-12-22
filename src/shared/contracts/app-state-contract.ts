@@ -50,6 +50,11 @@ export const APP_STATE_KEY = {
    * `{taskPath}`. Missing or blank means `Resume task {taskPath}`.
    */
   resumeInstruction: 'instructions.resume',
+  /**
+   * Multiline AI Dictation instruction (spec kanban-ai-dictation rule 10).
+   * Missing or blank means the built-in default.
+   */
+  aiDictationInstruction: 'instructions.aiDictation',
   /** JSON ResumeMigrationNotice of differing pre-NEKODE-187 prompts; empty means dismissed. */
   resumeMigration: 'instructions.resumeMigration',
   /** '1' after the ready Local work record source was seeded once into the library. */

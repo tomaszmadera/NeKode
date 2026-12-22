@@ -107,6 +107,7 @@ export type {
 export * from './contracts/files-contract'
 export * from './contracts/git-contract'
 export * from './contracts/handoffs-contract'
+export * from './contracts/kanban-ai-dictation-contract'
 export * from './contracts/kanban-contract'
 export * from './contracts/notifications-contract'
 export * from './contracts/preview-contract'

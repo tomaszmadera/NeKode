@@ -314,6 +314,9 @@ export const TEST_ID = {
   settingsAiAppDefault: 'settings-ai-app-default',
   /** A consumer's `AI profile` select on its feature settings page (rule 13). */
   settingsAiConsumerSelect: 'settings-ai-consumer-select',
+  settingsAiDictationInstruction: 'settings-ai-dictation-instruction',
+  settingsAiDictationSave: 'settings-ai-dictation-save',
+  settingsAiDictationReset: 'settings-ai-dictation-reset',
   settingsAgentsPanel: 'settings-agents-panel',
   settingsAgentsEmpty: 'settings-agents-empty',
   settingsAgentsError: 'settings-agents-error',
@@ -354,6 +357,10 @@ export const TEST_ID = {
   kanbanNewTaskCancel: 'kanban-new-task-cancel',
   kanbanNewTaskDictation: 'kanban-new-task-dictation',
   kanbanNewTaskDictationError: 'kanban-new-task-dictation-error',
+  kanbanNewTaskAiDictation: 'kanban-new-task-ai-dictation',
+  kanbanNewTaskAiDictationError: 'kanban-new-task-ai-dictation-error',
+  kanbanNewTaskAiUndo: 'kanban-new-task-ai-undo',
+  kanbanNewTaskAiInsert: 'kanban-new-task-ai-insert',
   kanbanNewTaskError: 'kanban-new-task-error',
   /** New task Parent select; only for a source with subtasks (NEKODE-212). */
   kanbanNewTaskParent: 'kanban-new-task-parent',

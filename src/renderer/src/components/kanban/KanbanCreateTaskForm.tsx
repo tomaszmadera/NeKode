@@ -1,11 +1,12 @@
-import type { KanbanState, WorkItem } from '@shared/ipc-contract'
+import type { AppApi, KanbanState, WorkItem } from '@shared/ipc-contract'
 import type React from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { DictationButton } from './DictationButton'
 import { KANBAN_FIELD_CLASS } from './KanbanItemActions'
 import {
   itemLabel,
@@ -16,20 +17,25 @@ import {
   prioritySelectValue,
   statesInAdapterOrder,
 } from './kanban-board-logic'
-import {
-  appendTranscript,
-  type KanbanDictationField,
-  useKanbanTaskDictation,
-} from './useKanbanTaskDictation'
+import { useKanbanAiDictation } from './useKanbanAiDictation'
+import { appendTranscript, useKanbanTaskDictation } from './useKanbanTaskDictation'
+import type { KanbanDictationField } from './useOwnDictationTake'
 
 // New task form under the board header (spec kanban-adapter-interface
 // Behaviour 14). The board owns the draft and the `kanban:createItem` call;
 // this form edits the draft, submits it (also on Ctrl+Enter), and cancels on
 // Escape unless busy. Dictation and the F8 shortcut follow spec
-// dictation-hotkey Behaviour 5-9. For a source with subtasks a `Parent`
+// dictation-hotkey Behaviour 5-9; AI Dictation follows spec
+// kanban-ai-dictation. For a source with subtasks a `Parent`
 // select (default `None`) sets the new item's parent (NEKODE-212 rule 14).
 
+const QUIET_BUTTON_CLASS =
+  'h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
+
 export interface KanbanCreateTaskFormProps {
+  app: Pick<AppApi, 'ai' | 'state'>
+  /** The board's project: the environment and the overrides of AI Dictation. */
+  projectId: string
   states: readonly KanbanState[]
   draft: NewTaskDraft
   /** True while the create request is in flight. */
@@ -54,6 +60,8 @@ function isSubmitChord(event: React.KeyboardEvent): boolean {
 }
 
 export function KanbanCreateTaskForm({
+  app,
+  projectId,
   states,
   draft,
   busy,
@@ -68,16 +76,35 @@ export function KanbanCreateTaskForm({
   const formRef = useRef<HTMLFormElement | null>(null)
   const titleRef = useRef<HTMLInputElement | null>(null)
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null)
-  const levelMeterRef = useRef<HTMLSpanElement | null>(null)
+  const aiButtonRef = useRef<HTMLButtonElement | null>(null)
   // Transcripts arrive after renders: append to the latest draft.
   const draftRef = useRef(draft)
   draftRef.current = draft
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
-  const speech = useKanbanTaskDictation({
+  const append = (field: KanbanDictationField, text: string): void => {
+    const current = draftRef.current
+    onChangeRef.current({ ...current, [field]: appendTranscript(current[field], text) })
+  }
+  const [lastField, setLastField] = useState<KanbanDictationField>('title')
+  const ai = useKanbanAiDictation({
+    app,
+    projectId,
     dictation,
     desktopDictation,
     creating: busy,
+    lastField,
+    read: () => ({ title: draftRef.current.title, description: draftRef.current.description }),
+    replace(text) {
+      onChangeRef.current({ ...draftRef.current, ...text })
+    },
+    append,
+  })
+  const speech = useKanbanTaskDictation({
+    dictation,
+    desktopDictation,
+    locked: busy || ai.running,
+    lastField,
     focusField(field) {
       const element = field === 'title' ? titleRef.current : descriptionRef.current
       if (element === null) return false
@@ -87,23 +114,37 @@ export function KanbanCreateTaskForm({
       element.setSelectionRange(end, end)
       return true
     },
-    append(field: KanbanDictationField, text: string) {
-      const current = draftRef.current
-      onChangeRef.current({ ...current, [field]: appendTranscript(current[field], text) })
-    },
+    append,
   })
-  useDictationHotkeySurface(true, () => formRef.current, speech.activate)
-  const { recording, subscribeLevel } = speech
+  // Locking a control the user was on drops the keyboard focus, and Esc would
+  // no longer reach the form.
+  const aiBusy = ai.takeBusy || ai.running
+  const aiLocked = aiBusy && ai.disabled
   useEffect(() => {
-    if (!recording || !subscribeLevel) return
-    return subscribeLevel((next) => {
-      const level = Number.isFinite(next) ? Math.min(1, Math.max(0, next)) : 0
-      levelMeterRef.current?.style.setProperty('--dictation-level', level.toFixed(3))
-    })
-  }, [recording, subscribeLevel])
+    const form = formRef.current
+    if (!aiLocked || form === null) return
+    const focused = document.activeElement
+    if (
+      focused === null ||
+      focused === document.body ||
+      (form.contains(focused) && focused.matches(':disabled'))
+    )
+      form.focus()
+  }, [aiLocked])
+  // The button is enabled again while recording: take back the focus that the
+  // lock moved to the form, so Space or Enter stops the recording.
+  useEffect(() => {
+    if (ai.recording && document.activeElement === formRef.current) aiButtonRef.current?.focus()
+  }, [ai.recording])
+  /** Plain Dictation; a new take withdraws the offers of the last AI take. */
+  function dictate(): void {
+    if (!speech.disabled && !speech.ownBusy) ai.clear()
+    speech.activate()
+  }
+  useDictationHotkeySurface(true, () => formRef.current, dictate)
   const ordered = statesInAdapterOrder(states)
   const canCreate =
-    draft.title.trim() !== '' && draft.stateRef.trim() !== '' && !busy && !speech.ownBusy
+    draft.title.trim() !== '' && draft.stateRef.trim() !== '' && !busy && !speech.ownBusy && !aiBusy
   const selectedState = ordered.find(
     (state) => state.id === draft.stateRef || state.name === draft.stateRef,
   )
@@ -111,9 +152,13 @@ export function KanbanCreateTaskForm({
   return (
     <form
       ref={formRef}
-      className="mb-3 flex flex-col gap-3 rounded-md border border-edge p-3"
+      tabIndex={-1}
+      className="mb-3 flex flex-col gap-3 rounded-md border border-edge p-3 outline-none"
       aria-label="New task"
       data-testid={TEST_ID.kanbanNewTaskForm}
+      // Settings open over the mounted form: coming back reads the profile again.
+      onPointerEnter={ai.refreshProfile}
+      onFocus={ai.refreshProfile}
       onSubmit={(event) => {
         event.preventDefault()
         onSubmit()
@@ -129,7 +174,7 @@ export function KanbanCreateTaskForm({
         event.preventDefault()
         event.stopPropagation()
         // Esc first cancels this form's busy take and keeps the form open.
-        if (speech.cancelOwn()) return
+        if (speech.cancelOwn() || ai.cancelOwn()) return
         onCancel()
       }}
     >
@@ -211,10 +256,11 @@ export function KanbanCreateTaskForm({
           id={TEST_ID.kanbanNewTaskTitle}
           ref={titleRef}
           type="text"
-          className={`h-control ${KANBAN_FIELD_CLASS}`}
+          className={`h-control read-only:opacity-50 ${KANBAN_FIELD_CLASS}`}
           data-testid={TEST_ID.kanbanNewTaskTitle}
           value={draft.title}
-          onFocus={() => speech.noteFocus('title')}
+          readOnly={ai.running}
+          onFocus={() => setLastField('title')}
           onChange={(event) => {
             onChange({ ...draft, title: event.target.value })
           }}
@@ -227,10 +273,11 @@ export function KanbanCreateTaskForm({
         <textarea
           id={TEST_ID.kanbanNewTaskDescription}
           ref={descriptionRef}
-          className={`min-h-16 py-2 ${KANBAN_FIELD_CLASS}`}
+          className={`min-h-16 py-2 read-only:opacity-50 ${KANBAN_FIELD_CLASS}`}
           data-testid={TEST_ID.kanbanNewTaskDescription}
           value={draft.description}
-          onFocus={() => speech.noteFocus('description')}
+          readOnly={ai.running}
+          onFocus={() => setLastField('description')}
           onChange={(event) => {
             onChange({ ...draft, description: event.target.value })
           }}
@@ -254,12 +301,26 @@ export function KanbanCreateTaskForm({
           {speech.error}
         </p>
       ) : null}
+      {ai.error !== null ? (
+        <p
+          role="alert"
+          className="text-[12.6px] text-error"
+          data-testid={TEST_ID.kanbanNewTaskAiDictationError}
+        >
+          {ai.error}
+        </p>
+      ) : null}
+      {ai.warning !== null ? (
+        <p role="status" className="text-[12.6px] text-warning">
+          {ai.warning}
+        </p>
+      ) : null}
       {speech.warning !== null ? (
         <p role="status" className="text-[12.6px] text-warning">
           {speech.warning}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="submit"
           className="h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
@@ -270,36 +331,60 @@ export function KanbanCreateTaskForm({
         </button>
         <button
           type="button"
-          className="h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+          className={QUIET_BUTTON_CLASS}
           data-testid={TEST_ID.kanbanNewTaskCancel}
           disabled={busy}
           onClick={onCancel}
         >
           Cancel
         </button>
-        <button
-          type="button"
-          className="flex h-control items-center gap-1.5 rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
-          data-testid={TEST_ID.kanbanNewTaskDictation}
+        <DictationButton
+          icon={Icon.dictation}
+          label={speech.label}
           title={speech.title}
           disabled={speech.disabled}
-          aria-busy={speech.ownBusy}
-          onClick={speech.activate}
-        >
-          {speech.recording ? (
-            <span ref={levelMeterRef} className="nk-dictation-level" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-              <span />
-            </span>
-          ) : speech.ownBusy ? (
-            <Icon.running size={14} className="animate-spin" aria-hidden />
-          ) : (
-            <Icon.dictation size={14} aria-hidden />
-          )}
-          {speech.label}
-        </button>
+          busy={speech.ownBusy}
+          recording={speech.recording}
+          subscribeLevel={dictation?.subscribeLevel}
+          testId={TEST_ID.kanbanNewTaskDictation}
+          onClick={dictate}
+        />
+        <DictationButton
+          icon={Icon.sparkles}
+          label={ai.label}
+          title={ai.title}
+          disabled={ai.disabled}
+          busy={aiBusy}
+          recording={ai.recording}
+          subscribeLevel={dictation?.subscribeLevel}
+          testId={TEST_ID.kanbanNewTaskAiDictation}
+          onClick={ai.activate}
+          ref={aiButtonRef}
+        />
+        {ai.undo !== null ? (
+          <button
+            type="button"
+            className={QUIET_BUTTON_CLASS}
+            data-testid={TEST_ID.kanbanNewTaskAiUndo}
+            title="Restore the title and description from before AI Dictation."
+            disabled={busy}
+            onClick={ai.undo}
+          >
+            Undo
+          </button>
+        ) : null}
+        {ai.insertTranscript !== null ? (
+          <button
+            type="button"
+            className={QUIET_BUTTON_CLASS}
+            data-testid={TEST_ID.kanbanNewTaskAiInsert}
+            title="Add the transcript without AI changes."
+            disabled={busy}
+            onClick={ai.insertTranscript}
+          >
+            Insert transcript
+          </button>
+        ) : null}
       </div>
     </form>
   )

@@ -1052,4 +1052,37 @@ describe('dictation provider architecture orchestration', () => {
       text: 'Quick note transcript',
     })
   })
+
+  // Spec kanban-ai-dictation rule 4; plain Kanban takes keep post-processing.
+  it.each(['provider_native', 'external_llm'] as const)(
+    'skips %s post-processing for an AI Dictation take only',
+    async (mode) => {
+      const h = createTestHarness()
+      h.service.providersSetConfig('elevenlabs', { apiKey: 'my-api-key' })
+      h.service.postProcessingSetSettings({ mode, level: 'full', apiKey: 'pp-key' })
+      const transcribe = vi.spyOn(h.mockAdapter, 'transcribe').mockResolvedValue({
+        text: 'spoken words',
+        rawText: 'spoken words',
+        providerId: 'elevenlabs',
+      })
+      const process = vi
+        .spyOn(h.postProcessor, 'process')
+        .mockResolvedValue({ text: 'edited', rawText: 'spoken words', editedText: 'edited' })
+
+      const ai = h.service.start({ kind: 'kanban-task-ai' }, null)
+      await h.service.audio(ai.sessionId as string, wav())
+      expect(process).not.toHaveBeenCalled()
+      expect(transcribe.mock.calls[0][0].nativeEditInstruction || '').toBe('')
+      expect(h.results.at(-1)).toMatchObject({
+        destination: { kind: 'kanban-task-ai' },
+        outcome: 'success',
+        text: 'spoken words',
+      })
+
+      const plain = h.service.start({ kind: 'kanban-task' }, null)
+      await h.service.audio(plain.sessionId as string, wav())
+      expect(process).toHaveBeenCalledOnce()
+      expect(h.results.at(-1)).toMatchObject({ outcome: 'success', text: 'edited' })
+    },
+  )
 })

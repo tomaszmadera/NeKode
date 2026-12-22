@@ -625,6 +625,8 @@ export function KanbanBoard({
       {onToolbarControls ? null : <KanbanHeader {...toolbarControls} />}
       {phase === 'ready' && reviewItem === null && draft !== null ? (
         <KanbanCreateTaskForm
+          app={app}
+          projectId={projectId}
           states={board.states}
           draft={draft}
           busy={creatingBusy}

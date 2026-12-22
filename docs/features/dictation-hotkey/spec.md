@@ -55,6 +55,7 @@ none
 ## Data / API
 
 - `DictationDestination` gains `{ kind: 'kanban-task' }`. `isDictationDestination` accepts it with no other keys. A `DictationResult` with this destination has `chatId: ''`. Main validates it in `dictation:start` like `quick-notes` and resolves no chat project for the dictionary. Unlike Quick notes, a Kanban take uses the configured post-processing, including the external LLM mode, as a chat take does.
+- [Kanban AI dictation](../kanban-ai-dictation/spec.md) adds the destination `{ kind: 'kanban-task-ai' }` for its own button in the same form. It is also excluded from chat target-loss handling, skips post-processing, and is never started or stopped by F8.
 - No persistence change. Typed IPC channels are unchanged except the widened destination union.
 
 ## Edge cases

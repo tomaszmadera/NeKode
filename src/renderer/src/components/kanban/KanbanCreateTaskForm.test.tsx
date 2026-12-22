@@ -5,6 +5,8 @@ import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 import { installDictationHotkey } from '../../lib/dictation/hotkey'
 import { TEST_ID } from '../../lib/test-ids'
+import { createAppApiStub } from '../../test/app-api-stub'
+import { dictationControl } from '../../test/dictation-control-stub'
 import { kanbanBoardFixture } from '../../test/kanban-fixtures'
 import { KanbanCreateTaskForm, type KanbanCreateTaskFormProps } from './KanbanCreateTaskForm'
 import type { NewTaskDraft } from './kanban-board-logic'
@@ -17,6 +19,8 @@ const EMPTY_DRAFT: NewTaskDraft = { stateRef: '', title: '', description: '', pr
 
 function renderForm(overrides: Partial<KanbanCreateTaskFormProps> = {}): KanbanCreateTaskFormProps {
   const props: KanbanCreateTaskFormProps = {
+    app: createAppApiStub(),
+    projectId: 'project-1',
     states: kanbanBoardFixture.states,
     draft: EMPTY_DRAFT,
     busy: false,
@@ -98,43 +102,6 @@ describe('KanbanCreateTaskForm', () => {
 
 // Expected results: spec dictation-hotkey Behaviour 5-9 and AC4-AC7.
 
-function dictationControl(overrides: Partial<UseDictationReturn> = {}): UseDictationReturn {
-  const inserted = new Set<string>()
-  return {
-    state: 'idle',
-    chatId: null,
-    destination: null,
-    result: null,
-    durationSeconds: 0,
-    orphanedTranscripts: [],
-    isRecording: false,
-    isTranscribing: false,
-    isBusy: false,
-    error: null,
-    warning: null,
-    rawText: null,
-    text: null,
-    hasModifiedTranscript: false,
-    reverted: false,
-    start: vi.fn(async () => {}),
-    stop: vi.fn(async () => {}),
-    cancel: vi.fn(async () => {}),
-    reset: vi.fn(),
-    revertToRaw: vi.fn(),
-    restoreEdited: vi.fn(),
-    setActiveChatId: vi.fn(),
-    setTargetMounted: vi.fn(),
-    dismissOrphaned: vi.fn(),
-    consumeOrphaned: vi.fn(() => null),
-    subscribeLevel: vi.fn(() => () => {}),
-    markInserted: (id: string) => {
-      inserted.add(id)
-    },
-    isInserted: (id: string) => inserted.has(id),
-    ...overrides,
-  }
-}
-
 const RECORDING: Partial<UseDictationReturn> = {
   state: 'recording',
   destination: { kind: 'kanban-task' },
@@ -161,6 +128,8 @@ const VALID: NewTaskDraft = { ...EMPTY_DRAFT, stateRef: 's1', title: 'Fix login'
 describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
   function setup(draft: NewTaskDraft, control = dictationControl()) {
     const props: KanbanCreateTaskFormProps = {
+      app: createAppApiStub(),
+      projectId: 'project-1',
       states: kanbanBoardFixture.states,
       draft,
       busy: false,
@@ -359,6 +328,8 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
     }
     render(
       <KanbanCreateTaskForm
+        app={createAppApiStub()}
+        projectId="project-1"
         states={kanbanBoardFixture.states}
         draft={{ ...VALID, description: 'abc' }}
         busy={false}

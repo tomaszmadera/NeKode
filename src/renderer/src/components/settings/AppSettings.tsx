@@ -10,6 +10,7 @@ import { settingsError, useSettingsStore } from '../../stores/useSettingsStore'
 import { PluginsSettings } from '../plugins/PluginsSettings'
 import { UsageSettings } from '../usage/UsageSettings'
 import { ActionBarLayoutSettings } from './ActionBarLayoutSettings'
+import { AiDictationSettings } from './AiDictationSettings'
 import { AppUpdateBlock } from './AppUpdateBlock'
 import { DictationDictionary } from './DictationDictionary'
 import { DictationSettings } from './DictationSettings'
@@ -460,6 +461,7 @@ export function AppSettings({
             description="Speech-to-text for session input. Recordings go to the provider you choose below."
           />
           <DictationSettings api={dictationApi} desktopDictation={desktopDictation} />
+          <AiDictationSettings app={app} />
           <DictationDictionary api={dictationApi} app={app} />
         </div>
       ) : activeTab === 'update' ? (

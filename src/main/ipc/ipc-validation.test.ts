@@ -459,6 +459,7 @@ describe('ipc payload validation', () => {
       [{ kind: 'quick-notes', extra: true }, null],
       [{ kind: 'kanban-task', extra: true }, null],
       [{ kind: 'kanban-task', chatId: 'chat' }, null],
+      [{ kind: 'kanban-task-ai', extra: true }, null],
       [{ kind: 'chat', chatId: '' }, null],
     ])
       expect(() => start.parse(payload)).toThrow(ValidationError)
@@ -468,6 +469,8 @@ describe('ipc payload validation', () => {
     expect(services.dictation.start).toHaveBeenLastCalledWith({ kind: 'quick-notes' }, null)
     start.invoke(start.parse([{ kind: 'kanban-task' }, null]))
     expect(services.dictation.start).toHaveBeenLastCalledWith({ kind: 'kanban-task' }, null)
+    start.invoke(start.parse([{ kind: 'kanban-task-ai' }, null]))
+    expect(services.dictation.start).toHaveBeenLastCalledWith({ kind: 'kanban-task-ai' }, null)
     const audio = channels.get(IPC_CHANNEL.dictationAudio)
     if (!audio) throw new Error('Missing audio channel')
     for (const payload of [

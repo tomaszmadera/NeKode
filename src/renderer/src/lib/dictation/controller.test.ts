@@ -288,7 +288,7 @@ describe('renderer dictation controller', () => {
     h.controller.dispose()
   })
 
-  it.each(['quick-notes', 'kanban-task'] as const)(
+  it.each(['quick-notes', 'kanban-task', 'kanban-task-ai'] as const)(
     'keeps %s takes routed to their surface across chat switches and unmounted chat targets',
     async (kind) => {
       const h = harness()

@@ -1,4 +1,5 @@
 import type { AgentProfile } from './agent-profiles-contract'
+import { KANBAN_AI_DICTATION_CONSUMER_ID } from './kanban-ai-dictation-contract'
 
 // Selection of AI profiles by consumers (spec ai-profiles rules 12-18, 22).
 // A consumer is a stable id for a place in NeKode that needs a headless run.
@@ -14,11 +15,14 @@ export interface AiConsumer {
   description: string
 }
 
-/**
- * App-feature consumers, in display order. Empty until the first feature
- * (AI dictation, NEKODE-226) adds its id; settings handle an empty list.
- */
-export const AI_CONSUMERS: readonly AiConsumer[] = []
+/** App-feature consumers, in display order. */
+export const AI_CONSUMERS: readonly AiConsumer[] = [
+  {
+    id: KANBAN_AI_DICTATION_CONSUMER_ID,
+    label: 'AI Dictation',
+    description: 'Fills in the title and description of a new Kanban task from your speech.',
+  },
+]
 
 /** The app or project selection document (spec ai-profiles rule 22). */
 export interface AiSelection {

@@ -55,22 +55,32 @@ export type DictationError =
   | 'provider-failure'
 
 /** Where a take's transcript goes. Only `chat` names a chat; the others are
-    single-instance renderer surfaces (spec dictation-hotkey). */
+    single-instance renderer surfaces (spec dictation-hotkey); `kanban-task-ai` is the AI Dictation take of the
+    new-task form (spec kanban-ai-dictation). */
 export type DictationDestination =
   | { kind: 'chat'; chatId: string }
   | { kind: 'quick-notes' }
   | { kind: 'kanban-task' }
+  | { kind: 'kanban-task-ai' }
 
 /** True for destinations that are not a chat (no chatId, no chat project). */
 export function isSurfaceDestination(
   destination: DictationDestination | null | undefined,
-): destination is { kind: 'quick-notes' } | { kind: 'kanban-task' } {
-  return destination?.kind === 'quick-notes' || destination?.kind === 'kanban-task'
+): destination is Exclude<DictationDestination, { kind: 'chat' }> {
+  return (
+    destination?.kind === 'quick-notes' ||
+    destination?.kind === 'kanban-task' ||
+    destination?.kind === 'kanban-task-ai'
+  )
 }
 
 export function isDictationDestination(value: unknown): value is DictationDestination {
   if (!object(value)) return false
-  if (value.kind === 'quick-notes' || value.kind === 'kanban-task')
+  if (
+    value.kind === 'quick-notes' ||
+    value.kind === 'kanban-task' ||
+    value.kind === 'kanban-task-ai'
+  )
     return Object.keys(value).length === 1
   return (
     value.kind === 'chat' &&

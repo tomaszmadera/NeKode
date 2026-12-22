@@ -442,7 +442,8 @@ export function useQuickNotes(
         : !dictation
           ? 'Dictation is unavailable.'
           : isOtherDictationBusy
-            ? dictation.destination?.kind === 'kanban-task'
+            ? dictation.destination?.kind === 'kanban-task' ||
+              dictation.destination?.kind === 'kanban-task-ai'
               ? 'Wait for the active new Kanban task dictation to finish.'
               : 'Wait for the active chat dictation to finish.'
             : null

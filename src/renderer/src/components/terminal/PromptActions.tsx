@@ -246,9 +246,9 @@ export function PromptActions({
           ? 'Send Ctrl + Super / Tap to OpenWhispr (F8). It pastes into the currently focused field.'
           : 'Desktop dictation is available in chat prompts after setup in Settings.'))
       : isQuickNotesActive
-        ? otherSurfaceKind === 'kanban-task'
-          ? 'Dictation is active in the new Kanban task.'
-          : 'Dictation is active in Quick notes.'
+        ? otherSurfaceKind === 'quick-notes'
+          ? 'Dictation is active in Quick notes.'
+          : 'Dictation is active in the new Kanban task.'
         : (dictationControl?.disabledReason ??
           (dictationControl
             ? dictationControl.isRecording

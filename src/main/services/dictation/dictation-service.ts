@@ -597,6 +597,9 @@ export class DictationService {
       // Quick notes skip external LLM post-processing (quick-notes spec); Kanban
       // new-task takes post-process like chat takes (spec dictation-hotkey).
       const isQuickNotes = session.destination.kind === 'quick-notes'
+      // AI Dictation rewrites the transcript itself, so its takes skip every
+      // post-processing mode (spec kanban-ai-dictation rule 4).
+      const isAiDictation = session.destination.kind === 'kanban-task-ai'
       // Surface destinations (Quick notes, Kanban new task) have no chat project.
       const chatProjectId =
         session.destination.kind !== 'chat'
@@ -615,7 +618,7 @@ export class DictationService {
       let nativeEditInstruction: string | undefined
       if (adapter.manifest.capabilities.nativeEditing) {
         nativeEditInstruction =
-          ppSettings.mode === 'provider_native'
+          ppSettings.mode === 'provider_native' && !isAiDictation
             ? (config.nativeEditPrompt as string) || 'Format and punctuate transcript.'
             : ''
       }
@@ -655,6 +658,7 @@ export class DictationService {
 
         if (
           ppSettings.mode !== 'disabled' &&
+          !isAiDictation &&
           !(isQuickNotes && ppSettings.mode === 'external_llm')
         ) {
           let ppApiKey: string | undefined

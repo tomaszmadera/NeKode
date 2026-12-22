@@ -249,6 +249,8 @@ describe('cached background refresh', () => {
 
 function appWith(listBoard: AppApi['kanban']['listBoard']): AppApi {
   return {
+    // The New task form reads the AI Dictation profile.
+    ai: { consumersList: vi.fn().mockResolvedValue([]) },
     kanban: {
       listBoard,
       getComments: vi.fn().mockResolvedValue([]),
