@@ -14,8 +14,8 @@ import {
 export interface KanbanTaskDictationOptions {
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
-  /** True while the form creates the item or AI Dictation rewrites it. */
-  locked: boolean
+  /** Why the form blocks dictation now (it creates the item, or AI rewrites it), or null. */
+  lockedReason: string | null
   /** The last focused text field, Title before any focus (Behaviour 6). */
   lastField: KanbanDictationField
   /** Focuses a field with the caret at the end; false when it cannot. */
@@ -50,7 +50,7 @@ export function appendTranscript(current: string, text: string): string {
 export function useKanbanTaskDictation({
   dictation,
   desktopDictation,
-  locked,
+  lockedReason,
   lastField,
   focusField,
   append,
@@ -68,6 +68,7 @@ export function useKanbanTaskDictation({
   const ownBusy = !desktop && take.busy
   const otherBusy = !desktop && dictation?.isBusy === true && !ownBusy
 
+  const locked = lockedReason !== null
   let disabled: boolean
   let title: string
   if (desktop) {
@@ -78,6 +79,7 @@ export function useKanbanTaskDictation({
       desktopDictation.busy
     title =
       desktopDictation?.disabledReason ??
+      lockedReason ??
       'Send Ctrl + Super / Tap to OpenWhispr (F8). It pastes into the focused field.'
   } else if (!dictation) {
     disabled = true
@@ -89,7 +91,7 @@ export function useKanbanTaskDictation({
     disabled = locked || (ownBusy && !dictation.isRecording)
     title = ownBusy
       ? 'Click or press F8 to stop recording (or press Esc to cancel).'
-      : 'Click or press F8 to dictate.'
+      : (lockedReason ?? 'Click or press F8 to dictate.')
   }
 
   let label = 'Dictation'

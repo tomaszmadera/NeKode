@@ -64,10 +64,21 @@ function take(overrides: Partial<DictationResult> = {}): DictationResult {
 
 const button = (id: string) => screen.getByTestId(id) as HTMLButtonElement
 const ai = () => button(TEST_ID.kanbanNewTaskAiDictation)
+const plain = () => button(TEST_ID.kanbanNewTaskDictation)
 const form = () => screen.getByTestId(TEST_ID.kanbanNewTaskForm)
 const title = () => screen.getByTestId(TEST_ID.kanbanNewTaskTitle) as HTMLInputElement
 const description = () =>
   screen.getByTestId(TEST_ID.kanbanNewTaskDescription) as HTMLTextAreaElement
+
+function desktopShortcut(): DesktopDictationControl {
+  return {
+    selected: true,
+    disabledReason: null,
+    busy: false,
+    error: null,
+    activate: vi.fn(async () => {}),
+  } as unknown as DesktopDictationControl
+}
 
 async function setup(
   options: { profileId?: string | null; desktop?: DesktopDictationControl } = {},
@@ -144,15 +155,7 @@ describe('AI Dictation availability', () => {
   })
 
   it('is disabled with the reason for the OpenWhispr desktop shortcut', async () => {
-    await setup({
-      desktop: {
-        selected: true,
-        disabledReason: null,
-        busy: false,
-        error: null,
-        activate: vi.fn(async () => {}),
-      } as unknown as DesktopDictationControl,
-    })
+    await setup({ desktop: desktopShortcut() })
     expect(ai().disabled).toBe(true)
     expect(ai().title).toContain('OpenWhispr')
   })
@@ -178,6 +181,16 @@ describe('AI Dictation availability', () => {
     await h.rerender({})
     expect(ai().disabled).toBe(true)
     expect(ai().title).toBe('The task is being created.')
+    expect(plain().disabled).toBe(true)
+    expect(plain().title).toBe('The task is being created.')
+  })
+
+  it('gives plain Dictation the creating reason with the OpenWhispr desktop shortcut too', async () => {
+    const h = await setup({ desktop: desktopShortcut() })
+    h.props.busy = true
+    await h.rerender({})
+    expect(plain().disabled).toBe(true)
+    expect(plain().title).toBe('The task is being created.')
   })
 })
 
@@ -212,7 +225,8 @@ describe('AI Dictation run', () => {
     await h.speak()
     expect([title().readOnly, description().readOnly]).toEqual([true, true])
     expect(button(TEST_ID.kanbanNewTaskCreate).disabled).toBe(true)
-    expect(button(TEST_ID.kanbanNewTaskDictation).disabled).toBe(true)
+    expect(plain().disabled).toBe(true)
+    expect(plain().title).toBe('AI is filling in the title and description.')
     expect(ai().getAttribute('aria-busy')).toBe('true')
     fireEvent.keyDown(title(), { key: 'Enter', ctrlKey: true })
     expect(h.props.onSubmit).not.toHaveBeenCalled()

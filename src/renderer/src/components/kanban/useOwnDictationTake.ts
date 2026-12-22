@@ -8,6 +8,9 @@ import type { UseDictationReturn } from '../../hooks/useDictation'
 
 export type KanbanDictationField = 'title' | 'description'
 
+/** Why both dictation buttons are disabled while the form creates the item. */
+export const TASK_CREATING_REASON = 'The task is being created.'
+
 export interface OwnDictationTake {
   /** This form's take is preparing, recording, or transcribing. */
   busy: boolean

@@ -14,6 +14,7 @@ import {
   type KanbanDictationField,
   otherTakeReason,
   ownTakeLabel,
+  TASK_CREATING_REASON,
   takeWarning,
   useOwnDictationTake,
 } from './useOwnDictationTake'
@@ -197,7 +198,7 @@ export function useKanbanAiDictation({
     reason = desktopDictation.disabledReason ?? 'Checking dictation settings...'
   else if (!dictation) reason = 'Dictation is not available.'
   else if (dictation.isBusy) reason = otherTakeReason(dictation.destination)
-  else reason = profileReason ?? (creating ? 'The task is being created.' : null)
+  else reason = profileReason ?? (creating ? TASK_CREATING_REASON : null)
 
   let disabled: boolean
   let title: string

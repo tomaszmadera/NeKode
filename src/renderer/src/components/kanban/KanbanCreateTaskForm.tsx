@@ -19,7 +19,7 @@ import {
 } from './kanban-board-logic'
 import { useKanbanAiDictation } from './useKanbanAiDictation'
 import { appendTranscript, useKanbanTaskDictation } from './useKanbanTaskDictation'
-import type { KanbanDictationField } from './useOwnDictationTake'
+import { type KanbanDictationField, TASK_CREATING_REASON } from './useOwnDictationTake'
 
 // New task form under the board header (spec kanban-adapter-interface
 // Behaviour 14). The board owns the draft and the `kanban:createItem` call;
@@ -103,7 +103,11 @@ export function KanbanCreateTaskForm({
   const speech = useKanbanTaskDictation({
     dictation,
     desktopDictation,
-    locked: busy || ai.running,
+    lockedReason: busy
+      ? TASK_CREATING_REASON
+      : ai.running
+        ? 'AI is filling in the title and description.'
+        : null,
     lastField,
     focusField(field) {
       const element = field === 'title' ? titleRef.current : descriptionRef.current
