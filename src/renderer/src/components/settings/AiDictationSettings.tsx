@@ -20,6 +20,7 @@ import {
   GroupFooter,
   primaryClass,
   quietClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   StackedRow,
@@ -105,15 +106,7 @@ export function AiDictationSettings({ app }: { app: AppApi }): React.JSX.Element
             </p>
           ) : null}
         </StackedRow>
-        <GroupFooter
-          status={
-            status !== null ? (
-              <span role="status" className="text-success">
-                {status}
-              </span>
-            ) : null
-          }
-        >
+        <GroupFooter status={<SaveStatus saved={status !== null} message={status ?? undefined} />}>
           <button
             type="button"
             className={quietClass}

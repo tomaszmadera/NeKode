@@ -22,6 +22,7 @@ import {
   MaskedKeyControl,
   PageIntro,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -98,6 +99,7 @@ export function ProjectPluginsSettings({
             plugin={plugin}
             override={overrides[plugin.id] ?? INHERIT}
             saved={savedId === plugin.id}
+            onDirty={() => setSavedId((current) => (current === plugin.id ? null : current))}
             onSaved={async () => {
               setSavedId(plugin.id)
               await load()
@@ -126,6 +128,7 @@ function ProjectPluginForm({
   plugin,
   override,
   saved,
+  onDirty,
   onSaved,
 }: {
   api: PluginsApi
@@ -134,6 +137,8 @@ function ProjectPluginForm({
   plugin: PluginInfo
   override: PluginProjectOverride
   saved: boolean
+  /** Any edit or new save attempt: the last `Saved` no longer applies. */
+  onDirty: () => void
   onSaved: () => Promise<void>
 }): React.JSX.Element {
   const fields = plugin.configSchema.filter((field) => field.projectOverridable === true)
@@ -194,6 +199,7 @@ function ProjectPluginForm({
 
   async function save(): Promise<void> {
     setSaving(true)
+    onDirty()
     setFieldErrors({})
     setFormError(null)
     try {
@@ -211,7 +217,17 @@ function ProjectPluginForm({
     }
   }
 
-  const set = (key: string, value: string) => setDraft((current) => ({ ...current, [key]: value }))
+  function changeSecrets(
+    update: (current: Record<string, string | null>) => Record<string, string | null>,
+  ): void {
+    onDirty()
+    setSecrets(update)
+  }
+
+  const set = (key: string, value: string) => {
+    onDirty()
+    setDraft((current) => ({ ...current, [key]: value }))
+  }
   const inherit = (field: PluginConfigField) => `Inherit (${globalValue(plugin, field)})`
 
   function control(field: PluginConfigField, id: string, invalid: boolean): React.ReactNode {
@@ -227,15 +243,17 @@ function ProjectPluginForm({
             inputId={id}
             invalid={invalid}
             tone="stored"
-            onValueChange={(next) => setSecrets((current) => ({ ...current, [field.key]: next }))}
-            onEdit={() => setSecrets((current) => ({ ...current, [field.key]: '' }))}
+            onValueChange={(next) =>
+              changeSecrets((current) => ({ ...current, [field.key]: next }))
+            }
+            onEdit={() => changeSecrets((current) => ({ ...current, [field.key]: '' }))}
             onClear={
               stored
-                ? () => setSecrets((current) => ({ ...current, [field.key]: null }))
+                ? () => changeSecrets((current) => ({ ...current, [field.key]: null }))
                 : undefined
             }
             onCancel={() =>
-              setSecrets((current) => {
+              changeSecrets((current) => {
                 const next = { ...current }
                 delete next[field.key]
                 return next
@@ -381,7 +399,10 @@ function ProjectPluginForm({
             <SettingsSelect
               id={enabledId}
               value={enabled}
-              onChange={(next) => setEnabled(next as PluginProjectEnablement)}
+              onChange={(next) => {
+                onDirty()
+                setEnabled(next as PluginProjectEnablement)
+              }}
             >
               <option value="inherit">{`Inherit (${plugin.enabled ? 'On' : 'Off'})`}</option>
               <option value="on">On</option>
@@ -414,16 +435,9 @@ function ProjectPluginForm({
           <button type="submit" className={primaryClass} disabled={saving}>
             Save project settings
           </button>
-          {saved && !formError ? (
-            <span role="status" className="text-xs text-success">
-              Saved.
-            </span>
-          ) : null}
-          {formError ? (
-            <span role="alert" className="text-xs text-error">
-              {formError}
-            </span>
-          ) : null}
+          <span className="text-xs">
+            <SaveStatus saved={saved} error={formError} />
+          </span>
         </div>
       </form>
     </SettingsGroup>

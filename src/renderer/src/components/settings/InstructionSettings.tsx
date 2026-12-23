@@ -13,9 +13,11 @@ import { TEST_ID } from '../../lib/test-ids'
 import {
   GroupBox,
   GroupFooter,
+  NOT_SAVED_MESSAGE,
   PageIntro,
   primaryClass,
   quietClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSwitch,
@@ -118,8 +120,16 @@ function InstructionEditor({
 }: InstructionEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   const [validation, setValidation] = useState<string | null>(null)
-  const [status, setStatus] = useState<'saved' | 'reset' | null>(null)
+  const [status, setStatus] = useState<'saved' | 'reset' | 'failed' | null>(null)
+  const [seenValue, setSeenValue] = useState(value)
   const editorId = `instruction-${action}`
+
+  // The store restores the previous text when a write fails. The draft stays,
+  // so the text can be saved again.
+  if (value !== seenValue) {
+    setSeenValue(value)
+    if (value !== draft && status !== null) setStatus('failed')
+  }
 
   useEffect(() => {
     if (externalDraft == null) return
@@ -174,11 +184,11 @@ function InstructionEditor({
         </div>
         <GroupFooter
           status={
-            status !== null ? (
-              <span className="text-success">
-                {status === 'saved' ? 'Saved' : 'Default restored'}
-              </span>
-            ) : null
+            <SaveStatus
+              saved={status !== null}
+              error={status === 'failed' ? NOT_SAVED_MESSAGE : null}
+              message={status === 'reset' ? 'Default restored' : 'Saved'}
+            />
           }
         >
           <button

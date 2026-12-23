@@ -274,6 +274,38 @@ export function GroupFooter({
   )
 }
 
+/**
+ * Result of the last save, shown in the footer next to its Save button
+ * (settings-dialog-restyle spec, Save feedback). An error replaces `Saved`.
+ */
+export function SaveStatus({
+  saved,
+  error = null,
+  message = 'Saved',
+  testId,
+}: {
+  saved: boolean
+  error?: string | null
+  message?: string
+  testId?: string
+}): React.JSX.Element | null {
+  if (error !== null)
+    return (
+      <span role="alert" className="text-error">
+        {error}
+      </span>
+    )
+  if (!saved) return null
+  return (
+    <span role="status" data-testid={testId} className="text-success">
+      {message}
+    </span>
+  )
+}
+
+/** Shown when a stored value returns to the previous one after a failed write. */
+export const NOT_SAVED_MESSAGE = 'Not saved. The previous value is still in use.'
+
 export function SettingsSelect({
   id,
   value,

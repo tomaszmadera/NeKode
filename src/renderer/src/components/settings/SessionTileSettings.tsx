@@ -6,8 +6,10 @@ import {
   GroupBox,
   GroupFooter,
   monoClass,
+  NOT_SAVED_MESSAGE,
   primaryClass,
   quietClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
 } from './settings-ui'
@@ -31,16 +33,16 @@ export function SessionTileSettings({
 }: SessionTileSettingsProps): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   const [validation, setValidation] = useState<string | null>(null)
-  const [status, setStatus] = useState<'saved' | 'reset' | null>(null)
+  const [status, setStatus] = useState<'saved' | 'reset' | 'failed' | null>(null)
   const [seenValue, setSeenValue] = useState(value)
   const fieldId = 'app-ssh-tile-template'
   const errorId = `${fieldId}-error`
 
   // Hydration or a failed save changes the effective value from outside. A save
-  // or reset stores the trimmed draft, so any other value invalidates its status.
+  // or reset stores the trimmed draft, so any other value means it was not kept.
   if (value !== seenValue) {
     setSeenValue(value)
-    if (value !== draft.trim()) setStatus(null)
+    if (value !== draft.trim()) setStatus(status === null ? null : 'failed')
     setDraft(value)
   }
 
@@ -107,11 +109,11 @@ export function SessionTileSettings({
         </div>
         <GroupFooter
           status={
-            status !== null ? (
-              <span className="text-success">
-                {status === 'saved' ? 'Saved' : 'Default restored'}
-              </span>
-            ) : null
+            <SaveStatus
+              saved={status !== null}
+              error={status === 'failed' ? NOT_SAVED_MESSAGE : null}
+              message={status === 'reset' ? 'Default restored' : 'Saved'}
+            />
           }
         >
           <button

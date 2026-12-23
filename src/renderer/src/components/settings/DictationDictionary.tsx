@@ -431,12 +431,6 @@ export function DictationDictionary({
               {editingId ? 'Edit Dictionary Term' : 'Add Dictionary Term'}
             </h4>
 
-            {formError ? (
-              <div role="alert" className="text-xs text-error">
-                {formError}
-              </div>
-            ) : null}
-
             <div className="space-y-2">
               <div>
                 <label htmlFor="dictation-form-term" className="block text-xs font-medium text-ink">
@@ -538,6 +532,11 @@ export function DictationDictionary({
               ) : null}
             </div>
 
+            {formError ? (
+              <div role="alert" className="text-xs text-error">
+                {formError}
+              </div>
+            ) : null}
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
@@ -545,7 +544,7 @@ export function DictationDictionary({
                 disabled={formSaving}
                 className="rounded bg-button px-3 py-1 text-xs font-medium text-ink hover:bg-button-hover disabled:opacity-50"
               >
-                {formSaving ? 'Saving...' : editingId ? 'Save Changes' : 'Add Term'}
+                {editingId ? 'Save Changes' : 'Add Term'}
               </button>
               <button
                 type="button"

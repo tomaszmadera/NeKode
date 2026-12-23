@@ -62,10 +62,24 @@ describe('ProjectPluginsSettings', () => {
       }),
     )
     const saved = await screen.findByRole('form', { name: 'Example project settings' })
-    expect(await within(saved).findByText('Saved.')).toBeTruthy()
+    expect(await within(saved).findByText('Saved')).toBeTruthy()
     expect(
       (within(saved).getByLabelText('Enabled in this project') as HTMLSelectElement).value,
     ).toBe('off')
+    fireEvent.change(within(saved).getByLabelText('Greeting'), { target: { value: 'Hi' } })
+    expect(within(saved).queryByText('Saved')).toBeNull()
+  })
+
+  it('keeps Saved on one plugin while another one is edited', async () => {
+    const api = pluginsApi({ projectOverrides: vi.fn().mockResolvedValue({}) })
+    const other = pluginInfo({ ...scoped, id: 'other', name: 'Other' })
+    render(<ProjectPluginsSettings api={api} projectId="p1" plugins={[scoped, other]} />)
+    const form = await screen.findByRole('form', { name: 'Example project settings' })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save project settings' }))
+    await within(form).findByText('Saved')
+    const otherForm = screen.getByRole('form', { name: 'Other project settings' })
+    fireEvent.change(within(otherForm).getByLabelText('Greeting'), { target: { value: 'Hi' } })
+    expect(within(form).getByText('Saved')).toBeTruthy()
   })
 
   it('shows a field error from main and keeps the draft', async () => {

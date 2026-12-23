@@ -152,6 +152,7 @@ describe('AppSettings SSH session tile format', () => {
     )
     expect(field.value).toBe(DEFAULT_SSH_TILE_TEMPLATE)
     expect(screen.queryByText('Saved')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Not saved.')
   })
 
   it('keeps the Saved status after a successful save of a trimmed value', async () => {

@@ -160,6 +160,41 @@ describe('project agent opt-in', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })
 
+  it('confirms a save beside the button until the selection changes', async () => {
+    const app = appStub()
+    render(<AgentProfilesSettings app={app} projectId="p1" />)
+    const input = await screen.findByRole('checkbox', { name: /Enable Alpha/ })
+    fireEvent.click(input)
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect((await screen.findByRole('status')).textContent).toBe('Saved')
+    fireEvent.click(input)
+    expect(screen.queryByText('Saved')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Saved')
+    fireEvent.click(input)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'a' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Saved')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } })
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
+  it('replaces Saved with the error in the footer when a later save fails', async () => {
+    const app = appStub()
+    render(<AgentProfilesSettings app={app} projectId="p1" />)
+    await screen.findByRole('checkbox', { name: /Enable Alpha/ })
+    const save = screen.getByRole('button', { name: 'Save' })
+    fireEvent.click(save)
+    await screen.findByText('Saved')
+    vi.mocked(app.agentProfiles.selectionSet).mockRejectedValue(new Error('disk full'))
+    fireEvent.click(save)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Failed to save the profile selection.')
+    expect(save.parentElement?.contains(alert)).toBe(true)
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
   it('ignores delayed load and save responses from the previous project', async () => {
     const app = appStub()
     let resolveLoad!: (selection: AgentProjectSelection) => void

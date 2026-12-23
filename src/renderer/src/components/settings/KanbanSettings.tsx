@@ -27,6 +27,7 @@ import {
   PageIntro,
   primaryClass,
   RequiredMark,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -335,6 +336,9 @@ export function KanbanSettings({
     await guard.run(async () => {
       setFormError(null)
       setSavedState('idle')
+      // The footer shows one message: an old test result must not hide the save.
+      setTestState('idle')
+      setTestMessage(null)
       if (adapterId === null) {
         // Deselecting clears the binding; stored field values stay (Behaviour 7).
         try {
@@ -652,9 +656,7 @@ export function KanbanSettings({
         {testMessage}
       </span>
     ) : savedState === 'saved' ? (
-      <span className="text-success" data-testid={TEST_ID.settingsKanbanSaved}>
-        Saved
-      </span>
+      <SaveStatus saved testId={TEST_ID.settingsKanbanSaved} />
     ) : (
       <span role="status">Not tested yet</span>
     )

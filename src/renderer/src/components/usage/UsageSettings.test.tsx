@@ -356,6 +356,16 @@ describe('Usage settings', () => {
     const sent = vi.mocked(app.usage.saveSettings).mock.calls[0][0]
     expect(sent.connections).toEqual(STORED.connections)
     expect(sent.export).toMatchObject({ enabled: true, path: 'C:/data/export.json' })
+    const save = screen.getByRole('button', { name: 'Save export settings' })
+    const footer = within(save.parentElement as HTMLElement)
+    expect(footer.getByRole('status').textContent).toBe('Saved')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Usage export output file' }), {
+      target: { value: 'C:/data/other.json' },
+    })
+    expect(footer.queryByRole('status')).toBeNull()
+    vi.mocked(app.usage.saveSettings).mockRejectedValueOnce(new Error('Export file is locked'))
+    fireEvent.click(save)
+    expect((await footer.findByRole('alert')).textContent).toContain('Export file is locked')
   })
   it('shows each usage plugin under Adapters with origin, state, executable and errors (P3)', async () => {
     setup()

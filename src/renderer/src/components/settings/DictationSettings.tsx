@@ -15,6 +15,7 @@ import {
   GroupFooter,
   MaskedKeyControl,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -53,6 +54,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   // Secret editing state: map of fieldKey -> boolean (true if in input mode)
@@ -76,6 +78,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   const [ppKeyInput, setPpKeyInput] = useState<string>('')
   const [savingPp, setSavingPp] = useState(false)
   const [ppSaveStatus, setPpSaveStatus] = useState<string | null>(null)
+  const [ppSaveError, setPpSaveError] = useState<string | null>(null)
 
   // Initial load: providers, active provider, post-processing settings
   useEffect(() => {
@@ -146,6 +149,16 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     await handleProviderChange(value)
   }
 
+  function clearSaveFeedback() {
+    setSaveStatus(null)
+    setSaveError(null)
+  }
+
+  function clearPpFeedback() {
+    setPpSaveStatus(null)
+    setPpSaveError(null)
+  }
+
   // Switch provider handler
   async function handleProviderChange(newProviderId: string) {
     setActiveProviderId(newProviderId)
@@ -153,7 +166,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     setDiscoveredModels([])
     setEditingSecrets({})
     setSecretInputs({})
-    setSaveStatus(null)
+    clearSaveFeedback()
 
     try {
       await api.setActiveProvider(newProviderId)
@@ -167,13 +180,14 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   // Update field in config
   function handleFieldChange(key: string, value: unknown) {
     setConfig((prev) => ({ ...prev, [key]: value }))
-    setSaveStatus(null)
+    clearSaveFeedback()
   }
 
   // Secret controls
   function startEditingSecret(key: string) {
     setEditingSecrets((prev) => ({ ...prev, [key]: true }))
     setSecretInputs((prev) => ({ ...prev, [key]: '' }))
+    clearSaveFeedback()
   }
 
   function cancelEditingSecret(key: string) {
@@ -186,7 +200,8 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   }
 
   async function handleClearSecret(key: string) {
-    setSaveStatus(null)
+    clearSaveFeedback()
+    setTestResult(null)
     setSaving(true)
     try {
       await api.providersSetConfig(activeProviderId, { ...config, [key]: '' })
@@ -200,7 +215,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       })
       setSaveStatus('Secret cleared.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear secret.')
+      setSaveError(err instanceof Error ? err.message : 'Failed to clear secret.')
     } finally {
       setSaving(false)
     }
@@ -211,7 +226,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     if (!activeProviderId) return
     setSaving(true)
     setError(null)
-    setSaveStatus(null)
+    clearSaveFeedback()
     setTestResult(null)
 
     const payload: Record<string, unknown> = { ...config }
@@ -233,9 +248,9 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       // Reload masked metadata
       const reloaded = await api.providersGetConfig(activeProviderId)
       setConfig(reloaded ?? {})
-      setSaveStatus('Configuration saved.')
+      setSaveStatus('Saved')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save configuration.')
+      setSaveError(err instanceof Error ? err.message : 'Failed to save configuration.')
     } finally {
       setSaving(false)
     }
@@ -246,7 +261,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     if (!activeProviderId) return
     setTestingConnection(true)
     setTestResult(null)
-    setSaveStatus(null)
+    clearSaveFeedback()
 
     const currentConfig = configWithUnsavedSecrets()
 
@@ -280,7 +295,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   // Save post-processing settings
   async function handleSavePostProcessing() {
     setSavingPp(true)
-    setPpSaveStatus(null)
+    clearPpFeedback()
     try {
       await api.postProcessingSetSettings({
         mode: ppMode,
@@ -292,9 +307,11 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       setEditingPpKey(false)
       const updated = await api.postProcessingGetSettings()
       setPostProcessing(updated)
-      setPpSaveStatus('Post-processing settings saved.')
+      setPpSaveStatus('Saved')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save post-processing settings.')
+      setPpSaveError(
+        err instanceof Error ? err.message : 'Failed to save post-processing settings.',
+      )
     } finally {
       setSavingPp(false)
     }
@@ -302,6 +319,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
 
   async function handleClearPpKey() {
     setSavingPp(true)
+    clearPpFeedback()
     try {
       await api.postProcessingSetSettings({
         mode: ppMode,
@@ -315,7 +333,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       setPostProcessing(updated)
       setPpSaveStatus('API key cleared.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear API key.')
+      setPpSaveError(err instanceof Error ? err.message : 'Failed to clear API key.')
     } finally {
       setSavingPp(false)
     }
@@ -346,11 +364,14 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
         <span data-testid="dictation-test-error">{testResult.message || 'Connection failed'}</span>
       )}
     </span>
-  ) : saveStatus ? (
-    <span data-testid="dictation-save-status" role="status" className="text-success">
-      {saveStatus}
-    </span>
-  ) : null
+  ) : (
+    <SaveStatus
+      saved={saveStatus !== null}
+      error={saveError}
+      message={saveStatus ?? undefined}
+      testId="dictation-save-status"
+    />
+  )
 
   const methodError = desktopDictation?.control.error ? (
     <p role="alert" data-testid="dictation-method-error" className="text-xs text-error">
@@ -544,9 +565,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                       inputId={fieldId}
                       placeholder={field.placeholder || 'Enter secret key'}
                       invalid={connectionFailed}
-                      onValueChange={(next) =>
+                      onValueChange={(next) => {
                         setSecretInputs((prev) => ({ ...prev, [field.key]: next }))
-                      }
+                        clearSaveFeedback()
+                      }}
                       onEdit={() => startEditingSecret(field.key)}
                       onClear={() => handleClearSecret(field.key)}
                       onCancel={isEditing ? () => cancelEditingSecret(field.key) : undefined}
@@ -641,7 +663,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                 onClick={() => void handleSaveConfig()}
                 className={primaryClass}
               >
-                {saving ? 'Saving...' : 'Save'}
+                Save
               </button>
             </GroupFooter>
           </GroupBox>
@@ -661,7 +683,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                 id="dictation-post-processing-mode"
                 testId="dictation-post-processing-mode"
                 value={ppMode}
-                onChange={(value) => setPpMode(value as DictationPostProcessingMode)}
+                onChange={(value) => {
+                  setPpMode(value as DictationPostProcessingMode)
+                  clearPpFeedback()
+                }}
               >
                 <option value="disabled">Disabled</option>
                 <option value="provider_native">Provider Native (ElevenLabs Scribe v2)</option>
@@ -684,7 +709,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                   testId="dictation-post-processing-level"
                   value={ppLevel}
                   disabled={ppMode === 'disabled'}
-                  onChange={(value) => setPpLevel(value as DictationPostProcessingLevel)}
+                  onChange={(value) => {
+                    setPpLevel(value as DictationPostProcessingLevel)
+                    clearPpFeedback()
+                  }}
                 >
                   <option value="light">Light (Punctuation & Glossary)</option>
                   <option value="medium">Medium (Light + Remove Filler Words & Grammar)</option>
@@ -700,7 +728,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                     type="text"
                     data-testid="dictation-post-processing-model"
                     value={ppModel}
-                    onChange={(e) => setPpModel(e.target.value)}
+                    onChange={(e) => {
+                      setPpModel(e.target.value)
+                      clearPpFeedback()
+                    }}
                     placeholder="openai/gpt-4o-mini"
                     className={textClass}
                   />
@@ -713,7 +744,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                     inputId="dictation-pp-secret-input"
                     ariaLabel="OpenRouter API Key"
                     placeholder="sk-or-v1-..."
-                    onValueChange={setPpKeyInput}
+                    onValueChange={(value) => {
+                      setPpKeyInput(value)
+                      clearPpFeedback()
+                    }}
                     onEdit={() => setEditingPpKey(true)}
                     onClear={() => void handleClearPpKey()}
                     onCancel={
@@ -735,14 +769,13 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
             ) : null}
             <GroupFooter
               status={
-                ppSaveStatus ? (
-                  <span
-                    data-testid="dictation-pp-save-status"
-                    role="status"
-                    className="text-success"
-                  >
-                    {ppSaveStatus}
-                  </span>
+                ppSaveStatus !== null || ppSaveError !== null ? (
+                  <SaveStatus
+                    saved={ppSaveStatus !== null}
+                    error={ppSaveError}
+                    message={ppSaveStatus ?? undefined}
+                    testId="dictation-pp-save-status"
+                  />
                 ) : (
                   <span>Applies to new transcriptions.</span>
                 )
@@ -755,7 +788,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                 onClick={() => void handleSavePostProcessing()}
                 className={primaryClass}
               >
-                {savingPp ? 'Saving...' : 'Save'}
+                Save
               </button>
             </GroupFooter>
           </GroupBox>

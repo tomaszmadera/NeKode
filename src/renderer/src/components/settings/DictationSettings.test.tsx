@@ -436,6 +436,37 @@ describe('DictationSettings', () => {
     })
   })
 
+  it('shows Saved or the error in the footer of the section that was saved', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockOpenRouterSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('openrouter')
+    vi.mocked(api.providersGetConfig).mockResolvedValue({ model: 'm' })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+    render(<DictationSettings api={api} />)
+
+    const save = await screen.findByTestId('dictation-save-config')
+    fireEvent.click(save)
+    expect((await screen.findByTestId('dictation-save-status')).textContent).toBe('Saved')
+    fireEvent.change(screen.getByTestId('secret-input-apiKey'), { target: { value: 'sk-new' } })
+    expect(screen.queryByTestId('dictation-save-status')).toBeNull()
+    vi.mocked(api.providersSetConfig).mockRejectedValueOnce(new Error('config failed'))
+    fireEvent.click(save)
+    const configError = await screen.findByText('config failed')
+    expect(save.parentElement?.contains(configError)).toBe(true)
+
+    const savePp = screen.getByTestId('dictation-post-processing-save')
+    fireEvent.click(savePp)
+    expect((await screen.findByTestId('dictation-pp-save-status')).textContent).toBe('Saved')
+    fireEvent.change(screen.getByTestId('dictation-post-processing-mode'), {
+      target: { value: 'provider_native' },
+    })
+    expect(screen.queryByTestId('dictation-pp-save-status')).toBeNull()
+    vi.mocked(api.postProcessingSetSettings).mockRejectedValueOnce(new Error('pp failed'))
+    fireEvent.click(savePp)
+    const ppError = await screen.findByText('pp failed')
+    expect(savePp.parentElement?.contains(ppError)).toBe(true)
+  })
+
   function desktopDictationStub(enabled: boolean, supported = true) {
     const stub: ReturnType<typeof import('../../hooks/useDesktopDictation').useDesktopDictation> = {
       setup: { supported, settings: { enabled, confirmed: enabled } },

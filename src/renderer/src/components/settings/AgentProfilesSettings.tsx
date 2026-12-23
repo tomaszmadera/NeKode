@@ -12,6 +12,7 @@ import {
   GroupBox,
   GroupFooter,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -39,6 +40,8 @@ export function AgentProfilesSettings({
   const [saved, setSaved] = useState<AgentProjectSelectionInput>(EMPTY_SELECTION)
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [justSaved, setJustSaved] = useState(false)
   const [loading, setLoading] = useState(true)
   const guard = useMutationGuard()
   const projectRef = useRef(projectId)
@@ -48,6 +51,8 @@ export function AgentProfilesSettings({
     let alive = true
     guard.reset()
     setError(null)
+    setSaveError(null)
+    setJustSaved(false)
     setLoading(true)
     setLoadedFor(null)
     if (projectId === null) {
@@ -91,21 +96,29 @@ export function AgentProfilesSettings({
     }
   }, [app, libraryRefreshKey])
 
+  function change(next: AgentProjectSelectionInput): void {
+    setSelection(next)
+    setSaveError(null)
+    setJustSaved(false)
+  }
+
   async function save(): Promise<void> {
     if (projectId === null || loadedFor !== projectId) return
     const savedFor = projectId
     await guard.run(
       async () => {
-        setError(null)
+        setSaveError(null)
+        setJustSaved(false)
         try {
           const next = await app.agentProfiles.selectionSet(savedFor, selection)
           if (projectRef.current !== savedFor) return
           const draft = { selectedIds: next.selectedIds, defaultId: next.defaultId }
           setSelection(draft)
           setSaved(draft)
+          setJustSaved(true)
         } catch (cause) {
           if (projectRef.current === savedFor)
-            setError(
+            setSaveError(
               parseAppErrorPayload(cause)?.message ?? 'Failed to save the profile selection.',
             )
         }
@@ -169,13 +182,15 @@ export function AgentProfilesSettings({
                       disabled={guard.busy}
                       onChange={(event) => {
                         const checked = event.target.checked
-                        setSelection((current) => ({
+                        change({
                           selectedIds: checked
-                            ? [...current.selectedIds, profile.id]
-                            : current.selectedIds.filter((id) => id !== profile.id),
+                            ? [...selection.selectedIds, profile.id]
+                            : selection.selectedIds.filter((id) => id !== profile.id),
                           defaultId:
-                            !checked && current.defaultId === profile.id ? null : current.defaultId,
-                        }))
+                            !checked && selection.defaultId === profile.id
+                              ? null
+                              : selection.defaultId,
+                        })
                       }}
                     />
                     <span
@@ -225,7 +240,7 @@ export function AgentProfilesSettings({
                 value={selection.defaultId ?? ''}
                 disabled={guard.busy}
                 testId={TEST_ID.settingsAgentsDefault}
-                onChange={(value) => setSelection({ ...selection, defaultId: value || null })}
+                onChange={(value) => change({ ...selection, defaultId: value || null })}
               >
                 <option value="">None (choose at launch)</option>
                 {library.profiles
@@ -237,14 +252,11 @@ export function AgentProfilesSettings({
                   ))}
               </SettingsSelect>
             </FieldRow>
-            <GroupFooter>
+            <GroupFooter status={<SaveStatus saved={justSaved} error={saveError} />}>
               <button
                 type="button"
                 disabled={guard.busy}
-                onClick={() => {
-                  setSelection(saved)
-                  setError(null)
-                }}
+                onClick={() => change(saved)}
                 className={secondaryClass}
               >
                 Cancel

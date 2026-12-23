@@ -120,13 +120,15 @@ describe('PluginsSettings', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Change' }))
     fireEvent.change(within(form).getByLabelText('Token'), { target: { value: 'new-secret' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
-    expect(await within(form).findByText('Saved.')).toBeTruthy()
+    expect(await within(form).findByText('Saved')).toBeTruthy()
     expect(saveConfig).toHaveBeenLastCalledWith('docker', {
       source: 'wsl:Gone',
       refreshSeconds: 10,
       filter: 'web',
       token: 'new-secret',
     })
+    fireEvent.click(within(form).getByRole('button', { name: 'Change' }))
+    expect(within(form).queryByText('Saved')).toBeNull()
   })
 
   it('renders an aiProfile field as a select of headless profiles with Use default', async () => {

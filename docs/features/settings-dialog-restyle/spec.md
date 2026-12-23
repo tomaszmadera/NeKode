@@ -45,6 +45,16 @@ The two dialogs keep different keyboard models:
 - App Settings listens on the dialog. Escape stops propagation and closes it. Tab cycles inside the dialog. Focus moves in on open and returns to the previous control on close.
 - Project Settings listens for Escape on the window, because focus can stay on the opener. That listener does nothing while the dialog is suspended (App Settings is open on top). A confirm dialog that portals to the document body and stops Escape does not close Project Settings.
 
+### Save feedback
+
+Every `Save` in both dialogs reacts the same way (NEKODE-261):
+
+- A form that stays open shows `Saved` in the footer of its own group, next to the button, and announces it with `role="status"`. The text is always `Saved`. An edit or a new save attempt removes it.
+- A failed save shows the error with `role="alert"` in place of `Saved`, in the same footer or directly above it. A field validation error stays under its field. When the store restores the previous value after a failed write, the footer says that the change was not saved.
+- An editor that replaces a list (action, AI profile, usage source, work record source, dictionary entry) closes after a successful save, and the saved entry in the list is the confirmation. A failed save keeps it open with the error next to the button.
+- `Save` is disabled only while a save is running. Exception: Shell also disables it while the selected shell is the saved shell.
+- A control without a `Save` button (switches, project colour, `Headless overrides`) saves on change. Its new value is the confirmation, and only a failure shows a message.
+
 ### App Settings
 
 The header is 52 pixels: a gear icon, the breadcrumb Settings then the page name, and the close button. The accessible dialog name stays "App Settings". The close button name stays "Close app settings".

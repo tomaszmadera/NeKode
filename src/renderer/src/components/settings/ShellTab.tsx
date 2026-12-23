@@ -20,6 +20,7 @@ import {
   monoClass,
   PageIntro,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -299,6 +300,7 @@ export function ShellTab({
                     onChange={(value) => {
                       setSelected(value)
                       setSaveState('idle')
+                      setSaveError(null)
                     }}
                   >
                     {shellOptions.map((shell) => (
@@ -360,15 +362,11 @@ export function ShellTab({
               {projectId !== null ? (
                 <GroupFooter
                   status={
-                    saveState === 'saved' ? (
-                      <span className="text-success" data-testid={TEST_ID.settingsShellSaved}>
-                        Saved
-                      </span>
-                    ) : saveError ? (
-                      <span role="alert" className="text-error">
-                        {saveError}
-                      </span>
-                    ) : null
+                    <SaveStatus
+                      saved={saveState === 'saved'}
+                      error={saveError}
+                      testId={TEST_ID.settingsShellSaved}
+                    />
                   }
                 >
                   <button

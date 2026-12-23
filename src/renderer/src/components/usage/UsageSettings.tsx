@@ -16,6 +16,7 @@ import {
   PageIntro,
   primaryClass,
   quietClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSwitch,
@@ -74,7 +75,9 @@ export function UsageSettings({
     [enabled, setEnabled] = useState(false),
     [view, setView] = useState<View>({ kind: 'list' }),
     [removing, setRemoving] = useState<string | null>(null),
-    [exportDraft, setExportDraft] = useState<Settings['export'] | null>(null)
+    [exportDraft, setExportDraft] = useState<Settings['export'] | null>(null),
+    [exportSaved, setExportSaved] = useState(false),
+    [exportError, setExportError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
     [notice, setNotice] = useState<string | null>(null),
@@ -115,8 +118,26 @@ export function UsageSettings({
       setBusy(false)
     }
   }
+  function changeExport(next: Settings['export']): void {
+    setExportDraft(next)
+    setExportSaved(false)
+    setExportError(null)
+  }
+  async function saveExport(current: Settings, next: Settings['export']): Promise<void> {
+    setExportSaved(false)
+    setExportError(null)
+    await action(async () => {
+      try {
+        const saved = await store({ ...current, export: next })
+        setExportDraft(saved.export)
+        setExportSaved(true)
+      } catch (e) {
+        setExportError(formatErrorMessage(e))
+      }
+    })
+  }
   /** Store a whole settings value built from the stored one (spec rules 23, 27). */
-  async function store(next: Settings, message: string): Promise<Settings> {
+  async function store(next: Settings, message: string | null = null): Promise<Settings> {
     const saved = await app.usage.saveSettings(next)
     setSettings(saved)
     setAdapters(await app.usage.listAdapters())
@@ -338,6 +359,16 @@ export function UsageSettings({
           source can report one account or, like a hub, several subscriptions.
         </p>
         {sources}
+        {error ? (
+          <p role="alert" className="text-xs text-error">
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p role="status" className="text-xs text-success">
+            {notice}
+          </p>
+        ) : null}
       </section>
       <SettingsGroup label="JSON export">
         <SectionLabel title="JSON export" />
@@ -352,7 +383,7 @@ export function UsageSettings({
             label="Write usage to a JSON file"
             checked={writeOn}
             disabled={busy}
-            onChange={(next) => setExportDraft({ ...exportDraft, enabled: next })}
+            onChange={(next) => changeExport({ ...exportDraft, enabled: next })}
           />
           <StackedRow label="Output file" htmlFor="usage-export-path" divided dimmed={!writeOn}>
             <div className="flex gap-2">
@@ -362,7 +393,7 @@ export function UsageSettings({
                 disabled={!writeOn}
                 className={monoClass}
                 value={exportDraft.path ?? ''}
-                onChange={(e) => setExportDraft({ ...exportDraft, path: e.target.value || null })}
+                onChange={(e) => changeExport({ ...exportDraft, path: e.target.value || null })}
               />
               <button
                 type="button"
@@ -372,7 +403,7 @@ export function UsageSettings({
                 onClick={() =>
                   void action(async () => {
                     const path = await app.usage.pickFile(true)
-                    if (path) setExportDraft({ ...exportDraft, path })
+                    if (path) changeExport({ ...exportDraft, path })
                   })
                 }
               >
@@ -386,20 +417,15 @@ export function UsageSettings({
             checked={exportDraft.replaceExisting === true}
             disabled={!writeOn || busy}
             divided
-            onChange={(next) => setExportDraft({ ...exportDraft, replaceExisting: next })}
+            onChange={(next) => changeExport({ ...exportDraft, replaceExisting: next })}
           />
-          <GroupFooter>
+          <GroupFooter status={<SaveStatus saved={exportSaved} error={exportError} />}>
             <button
               type="button"
               disabled={busy}
               aria-label="Save export settings"
               className={primaryClass}
-              onClick={() =>
-                void action(async () => {
-                  const saved = await store({ ...s, export: exportDraft }, 'Export settings saved.')
-                  setExportDraft(saved.export)
-                })
-              }
+              onClick={() => void saveExport(s, exportDraft)}
             >
               Save
             </button>
@@ -464,12 +490,6 @@ export function UsageSettings({
           </GroupBox>
         ) : null}
       </section>
-      {error ? (
-        <p role="alert" className="text-error">
-          {error}
-        </p>
-      ) : null}
-      {notice ? <p role="status">{notice}</p> : null}
     </div>
   )
 }

@@ -267,6 +267,22 @@ describe('InstructionSettings', () => {
     expect(editorValue(TEST_ID.instructionContinueEditor)).toBe(DEFAULT_CONTINUE_INSTRUCTION)
   })
 
+  it('replaces Saved with an error when the write fails and the previous text returns', () => {
+    const { props, view } = renderSettings(makeApp())
+    const draft = 'Record and stop'
+    fireEvent.change(screen.getByTestId(TEST_ID.instructionHandoffEditor), {
+      target: { value: draft },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionHandoffSave))
+    // The store accepts the text at once and restores the previous one on failure.
+    view.rerender(<InstructionSettings {...props} handoffInstruction={draft} />)
+    expect(screen.getByRole('status').textContent).toBe('Saved')
+    view.rerender(<InstructionSettings {...props} />)
+    expect(screen.queryByText('Saved')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Not saved.')
+    expect(editorValue(TEST_ID.instructionHandoffEditor)).toBe(draft)
+  })
+
   it('routes Manage work record sources to the source editor', () => {
     const onManageTemplates = vi.fn()
     renderSettings(makeApp(), { onManageTemplates })

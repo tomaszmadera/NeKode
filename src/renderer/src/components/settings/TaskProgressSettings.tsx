@@ -19,6 +19,7 @@ import {
   PageIntro,
   primaryClass,
   RequiredMark,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -580,16 +581,19 @@ export function TaskProgressSettings({
               ) : null}
               <GroupFooter
                 status={
-                  <button
-                    type="button"
-                    className={secondaryClass}
-                    data-testid={TEST_ID.settingsTaskProgressCopy}
-                    onClick={() => {
-                      void loadCopySources()
-                    }}
-                  >
-                    Copy from project
-                  </button>
+                  <span className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      className={secondaryClass}
+                      data-testid={TEST_ID.settingsTaskProgressCopy}
+                      onClick={() => {
+                        void loadCopySources()
+                      }}
+                    >
+                      Copy from project
+                    </button>
+                    <SaveStatus saved={saved} testId={TEST_ID.settingsTaskProgressSaved} />
+                  </span>
                 }
               >
                 <button
@@ -617,11 +621,6 @@ export function TaskProgressSettings({
               </GroupFooter>
             </GroupBox>
           </SettingsGroup>
-          {saved ? (
-            <p className="text-xs text-success" data-testid={TEST_ID.settingsTaskProgressSaved}>
-              Saved
-            </p>
-          ) : null}
           {copyError !== null ? (
             <p role="alert" className="text-xs text-error">
               {copyError}

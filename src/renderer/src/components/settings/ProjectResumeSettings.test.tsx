@@ -135,6 +135,18 @@ describe('ProjectResumeSettings', () => {
     expect(onManageTemplates).toHaveBeenCalledOnce()
   })
 
+  it('drops a save error when another project is shown', async () => {
+    const app = localRecordApp()
+    vi.mocked(app.resumeSources.bind).mockRejectedValue(new Error('disk full'))
+    const view = render(<ProjectResumeSettings app={app} projectId="p1" />)
+    await screen.findByTestId('project-resume-source-summary')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('alert')
+    view.rerender(<ProjectResumeSettings app={app} projectId="p2" />)
+    await waitFor(() => expect(app.resumeSources.binding).toHaveBeenCalledWith('p2'))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('offers Teach agents only while a work record source is bound', async () => {
     const app = createAppApiStub()
     vi.mocked(app.resumeSources.list).mockResolvedValue({

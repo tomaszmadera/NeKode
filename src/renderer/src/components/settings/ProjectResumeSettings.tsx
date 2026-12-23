@@ -17,6 +17,7 @@ import {
   GroupBox,
   GroupFooter,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -89,6 +90,7 @@ export function ProjectResumeSettings({
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [teachDialog, setTeachDialog] = useState<TeachDialogState | null>(null)
   const [teachError, setTeachError] = useState<string | null>(null)
   const [teachWriting, setTeachWriting] = useState(false)
@@ -113,6 +115,8 @@ export function ProjectResumeSettings({
 
   useEffect(() => {
     let alive = true
+    setError(null)
+    setSaveError(null)
     if (projectId === null || !app.resumeSources) {
       setTemplates([])
       setSelectedTemplateId('')
@@ -194,6 +198,8 @@ export function ProjectResumeSettings({
   async function handleSave(): Promise<void> {
     if (projectId === null || !app.resumeSources) return
     setSaving(true)
+    setSaved(false)
+    setSaveError(null)
     setError(null)
     try {
       await app.resumeSources.bind(projectId, selectedTemplateId ? selectedTemplateId : null)
@@ -201,8 +207,7 @@ export function ProjectResumeSettings({
       setSaved(true)
       setTeachDone(false)
     } catch (cause) {
-      setError(errorMessage(cause))
-      setSaved(false)
+      setSaveError(errorMessage(cause))
     } finally {
       setSaving(false)
     }
@@ -283,6 +288,7 @@ export function ProjectResumeSettings({
                   onChange={(value) => {
                     setSelectedTemplateId(value)
                     setSaved(false)
+                    setSaveError(null)
                   }}
                 >
                   <option value="">None (Unconfigured)</option>
@@ -313,13 +319,7 @@ export function ProjectResumeSettings({
               </p>
             ) : null}
             <GroupFooter
-              status={
-                saved ? (
-                  <span className="text-success" data-testid="project-resume-saved">
-                    Saved
-                  </span>
-                ) : null
-              }
+              status={<SaveStatus saved={saved} error={saveError} testId="project-resume-saved" />}
             >
               <button
                 type="button"

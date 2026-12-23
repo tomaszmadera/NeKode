@@ -31,6 +31,7 @@ import {
   PageIntro,
   primaryClass,
   quietClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -297,7 +298,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
         title="AI profiles"
         description="Configure each AI application's command for chats, tasks and headless runs. Choose which profiles a project uses in Project Settings > AI profiles."
       />
-      {error !== null ? (
+      {error !== null && form === null ? (
         <p role="alert" className="text-xs text-error">
           {error}
         </p>
@@ -512,7 +513,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               your CLI's login or configuration. On Windows, use a native executable or node.exe
               with the CLI script, rather than a .cmd or .ps1 launcher.
             </p>
-            <GroupFooter>
+            <GroupFooter status={<SaveStatus saved={false} error={error} />}>
               <button
                 type="button"
                 disabled={guard.busy}

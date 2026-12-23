@@ -34,6 +34,7 @@ import {
   monoClass,
   PageIntro,
   primaryClass,
+  SaveStatus,
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
@@ -583,6 +584,7 @@ export function PluginConfigForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [environments, setEnvironments] = useState<PluginEnvironmentOption[] | null>(null)
   const [environmentError, setEnvironmentError] = useState<string | null>(null)
   const needsEnvironments = plugin.configSchema.some((field) => field.type === 'environment')
@@ -631,6 +633,7 @@ export function PluginConfigForm({
     setFieldErrors({})
     setFormError(null)
     setSaved(false)
+    setSaving(true)
     try {
       await api.saveConfig(plugin.id, input())
       setSecrets({})
@@ -641,7 +644,16 @@ export function PluginConfigForm({
       if (payload?.detail && plugin.configSchema.some((field) => field.key === payload.detail))
         setFieldErrors({ [payload.detail]: message })
       else setFormError(message)
+    } finally {
+      setSaving(false)
     }
+  }
+
+  function changeSecrets(
+    update: (current: Record<string, string | null>) => Record<string, string | null>,
+  ): void {
+    setSaved(false)
+    setSecrets(update)
   }
 
   const set = (key: string, value: string | boolean) => {
@@ -670,15 +682,17 @@ export function PluginConfigForm({
             inputId={id}
             invalid={invalid}
             tone="stored"
-            onValueChange={(next) => setSecrets((current) => ({ ...current, [field.key]: next }))}
-            onEdit={() => setSecrets((current) => ({ ...current, [field.key]: '' }))}
+            onValueChange={(next) =>
+              changeSecrets((current) => ({ ...current, [field.key]: next }))
+            }
+            onEdit={() => changeSecrets((current) => ({ ...current, [field.key]: '' }))}
             onClear={
               stored
-                ? () => setSecrets((current) => ({ ...current, [field.key]: null }))
+                ? () => changeSecrets((current) => ({ ...current, [field.key]: null }))
                 : undefined
             }
             onCancel={() =>
-              setSecrets((current) => {
+              changeSecrets((current) => {
                 const next = { ...current }
                 delete next[field.key]
                 return next
@@ -855,19 +869,12 @@ export function PluginConfigForm({
         })}
       </div>
       <div className="flex items-center gap-3">
-        <button type="submit" className={primaryClass}>
+        <button type="submit" className={primaryClass} disabled={saving}>
           Save settings
         </button>
-        {saved ? (
-          <span role="status" className="text-xs text-success">
-            Saved.
-          </span>
-        ) : null}
-        {formError ? (
-          <span role="alert" className="text-xs text-error">
-            {formError}
-          </span>
-        ) : null}
+        <span className="text-xs">
+          <SaveStatus saved={saved} error={formError} />
+        </span>
       </div>
     </form>
   )

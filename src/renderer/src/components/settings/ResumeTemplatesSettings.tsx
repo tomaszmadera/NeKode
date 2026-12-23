@@ -208,7 +208,7 @@ export function ResumeTemplatesSettings({
         title="Work record sources"
         description="Configure where Resume finds the record of work on a work item. Each project selects one source; the Resume instruction is set in Instructions. Test previews saved settings without changing the project's Resume action."
       />
-      {error !== null && (
+      {error !== null && form === null && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
@@ -533,6 +533,11 @@ export function ResumeTemplatesSettings({
                   <p className="text-xs text-ink-secondary">
                     Saving applies this source to:{' '}
                     {usage.projects.map((project) => project.name).join(', ')}.
+                  </p>
+                ) : null}
+                {error !== null ? (
+                  <p role="alert" className="text-xs text-error">
+                    {error}
                   </p>
                 ) : null}
                 <div className="flex gap-2">
