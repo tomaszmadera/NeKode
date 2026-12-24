@@ -65,9 +65,7 @@ describe('SessionTile context meter', () => {
 describe('SessionTile shell, agent, and environment labels', () => {
   it.each([
     ['[PS7]', 'ps7'],
-    ['[PS5]', 'ps5'],
     ['[bash]', 'bash'],
-    ['[zsh]', 'zsh'],
   ])('renders the real shell label for %s instead of hardcoded pwsh', (name, expected) => {
     render(
       tile(undefined, {

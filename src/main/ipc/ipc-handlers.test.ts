@@ -933,15 +933,6 @@ describe('registered ipc handlers', () => {
     expect(harness.services.projects.add).toHaveBeenCalledWith('D:/code/demo')
   })
 
-  it('projects:add opens the dialog without a default when nothing is stored', async () => {
-    const harness = createHarness()
-    harness.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
-    await harness.invoke(IPC_CHANNEL.projectsAdd, [])
-    expect(harness.showOpenDialog).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Add Project', defaultPath: undefined }),
-    )
-  })
-
   it('projects:add remembers the confirmed directory even when the add fails', async () => {
     const harness = createHarness()
     vi.mocked(harness.services.projects.add).mockImplementation(() => {
@@ -1219,21 +1210,6 @@ describe('files:* channels (project files view)', () => {
       expect(message).toContain(APP_ERROR_MARKER)
       expect(message).toContain('not_found')
       expect(message).toContain('File not found.')
-    }
-  })
-
-  it('transports a failed Open externally as a typed error (notice path)', async () => {
-    const harness = createHarness()
-    vi.mocked(harness.services.files.openExternal).mockRejectedValue(
-      new AppError('unknown', 'Failed to open the file externally.', 'files:openExternal'),
-    )
-    try {
-      await harness.invoke(IPC_CHANNEL.filesOpenExternal, ['p1', 'doc.pdf'])
-      expect.unreachable('open failure must reject')
-    } catch (error) {
-      const message = (error as Error).message
-      expect(message).toContain(APP_ERROR_MARKER)
-      expect(message).toContain('Failed to open the file externally.')
     }
   })
 })

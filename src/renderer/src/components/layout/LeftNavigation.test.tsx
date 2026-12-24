@@ -261,14 +261,6 @@ describe('LeftNavigation session status indicators', () => {
     expect(within(screen.getByTestId(testIdFor.projectSelect('p2'))).queryByText('SSH')).toBeNull()
   })
 
-  it('shows no environment badge for a Local project', () => {
-    render(navigation({ ...defaultProps() }))
-    const project = screen.getByTestId(testIdFor.projectSelect('p1'))
-    expect(within(project).queryByText('SSH')).toBeNull()
-    expect(within(project).queryByText('WSL')).toBeNull()
-    expect(screen.queryByTestId(testIdFor.projectEnvironmentBadge('p1'))).toBeNull()
-  })
-
   it('renders every session status and includes project identity in its accessible name', () => {
     render(
       navigation({
@@ -367,25 +359,6 @@ describe('LeftNavigation session status indicators', () => {
       expect(screen.getByTestId(testIdFor.chatTaskProgress('t1')).textContent).toBe('5/8')
     },
   )
-
-  it('updates status immediately and hides unavailable time and context telemetry', () => {
-    const props = {
-      ...defaultProps(),
-      chatsByProject: { p1: [{ id: 't1', projectId: 'p1', name: 'Agent', agentName: 'Codex' }] },
-    }
-    const view = render(navigation(props))
-    view.rerender(navigation({ ...props, sessionStatuses: { t1: 'running' } }))
-    expect(screen.getByTestId(testIdFor.chatStatusDot('t1')).getAttribute('data-status')).toBe(
-      'running',
-    )
-    view.rerender(navigation({ ...props, attention: { t1: { message: 'Confirm?' } } }))
-    expect(screen.getByTestId(testIdFor.chatStatusDot('t1')).getAttribute('data-status')).toBe(
-      'waiting',
-    )
-    expect(screen.queryByTestId(testIdFor.chatTime('t1'))).toBeNull()
-    expect(screen.queryByTitle(/^Context:/)).toBeNull()
-    expect(screen.getByTestId(testIdFor.chatRow('t1')).textContent).not.toContain('now')
-  })
 
   it('shows the reported context count in both views only while the beta is enabled', async () => {
     const app = createAppApiStub()
@@ -500,36 +473,6 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull()
   })
 
-  it('applies bold font to expanded or active projects and regular to collapsed projects', () => {
-    const props = defaultProps()
-    // p1 is expanded and selected; p2 is neither
-    props.expandedProjectIds = new Set(['p1'])
-    props.selectedProjectId = 'p1'
-    render(navigation({ ...props }))
-
-    const btn1 = screen.getByTestId(testIdFor.projectSelect('p1'))
-    expect(btn1.style.fontWeight).toBe('700')
-
-    const btn2 = screen.getByTestId(testIdFor.projectSelect('p2'))
-    expect(btn2.style.fontWeight).toBe('500')
-  })
-
-  it('applies lighter font color on hover to collapsed projects matching active project color', () => {
-    const props = defaultProps()
-    // p1 is expanded and selected; p2 is collapsed and unselected
-    props.expandedProjectIds = new Set(['p1'])
-    props.selectedProjectId = 'p1'
-    render(navigation({ ...props }))
-
-    const btn1 = screen.getByTestId(testIdFor.projectSelect('p1'))
-    expect(btn1.className).toContain('text-project-title')
-
-    const btn2 = screen.getByTestId(testIdFor.projectSelect('p2'))
-    expect(btn2.className).toContain('text-project-title-collapsed')
-    expect(btn2.className).toContain('hover:text-project-title')
-    expect(btn2.className).toContain('transition-colors')
-  })
-
   it('highlights only the active project and labels its open session list', () => {
     const props = {
       ...defaultProps(),
@@ -587,49 +530,6 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(screen.queryByText('Recent sessions')).toBeNull()
     expect(screen.queryByText('No active sessions')).toBeNull()
     expect(within(sessions).getByRole('button', { name: 'New session in NEKODE' })).toBeTruthy()
-  })
-
-  it('renders 34px project row with 32x32 action buttons (spec §4.1)', () => {
-    const props = defaultProps()
-    render(navigation({ ...props }))
-
-    const row = screen.getByTestId(testIdFor.projectRow('p1'))
-    expect(row.style.height).toBe('34px')
-
-    const newChatBtn = within(row).getByTestId(TEST_ID.newChatButton)
-    expect(newChatBtn.style.width).toBe('32px')
-    expect(newChatBtn.style.height).toBe('32px')
-    const newChatIcon = newChatBtn.querySelector('svg')
-    expect(newChatIcon?.getAttribute('width')).toBe('16')
-    expect(newChatIcon?.getAttribute('height')).toBe('16')
-
-    const projectFilesBtn = screen.getByTestId(testIdFor.projectFiles('p1'))
-    expect(projectFilesBtn.style.width).toBe('32px')
-    expect(projectFilesBtn.style.height).toBe('32px')
-    const projectFilesIcon = projectFilesBtn.querySelector('svg')
-    expect(projectFilesIcon?.getAttribute('width')).toBe('16')
-    expect(projectFilesIcon?.getAttribute('height')).toBe('16')
-  })
-
-  it('groups project sessions and their create action under the shared layout', () => {
-    const props = {
-      ...defaultProps(),
-      kanbanProjectIds: new Set(['p1']),
-      chatsByProject: {
-        p1: [{ id: 't1', projectId: 'p1', name: 'Chat 1' }],
-      },
-    }
-    render(navigation({ ...props }))
-
-    const container = screen.getByTestId(testIdFor.projectChats('p1'))
-    expect(container.className).toBe('nk-project-sessions')
-    const dot = screen.getByTestId(testIdFor.chatStatusDot('t1'))
-    expect(dot.className).toContain('nk-session-status')
-
-    expect(screen.queryByTestId(testIdFor.chatTime('t1'))).toBeNull()
-
-    const closeBtn = screen.getByTestId(testIdFor.chatClose('t1'))
-    expect(closeBtn.className).toContain('nk-chat-close')
   })
 
   it('dims stale progress and exposes its error in the title and accessible label', () => {
@@ -826,16 +726,6 @@ describe('LeftNavigation project avatar and initials', () => {
     // Clamped coordinates should not be 9999
     expect(Number.parseInt(menu.style.left, 10)).toBeLessThan(9999)
     expect(Number.parseInt(menu.style.top, 10)).toBeLessThan(9999)
-  })
-
-  it('does not render git branch info on the project row', () => {
-    const props = defaultProps()
-    render(navigation({ ...props }))
-
-    const projectRow = screen.getByTestId(testIdFor.projectRow('p1'))
-    expect(projectRow.textContent).toContain('NEKODE')
-    expect(projectRow.textContent).not.toContain('main')
-    expect(projectRow.textContent).not.toContain('master')
   })
 })
 

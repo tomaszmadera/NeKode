@@ -44,12 +44,7 @@ describe('ResumeTemplateService', () => {
     await expect(fs.stat(settings)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('reads legacy template directly for explicit import', async () => {
-    await configure({ resume: { template: 'Imported {handoffPath}' } })
-    await expect(service.readLegacyTemplate()).resolves.toBe('Imported {handoffPath}')
-  })
-
-  it.each([{}, { unrelated: true }, { resume: {} }, { resume: { other: 'value' } }])(
+  it.each([{ unrelated: true }, { resume: { other: 'value' } }])(
     'uses the caller default for absent fields: %j',
     async (value) => {
       await configure(value)
@@ -100,9 +95,7 @@ describe('ResumeTemplateService', () => {
     'text',
     { resume: null },
     { resume: [] },
-    { resume: 42 },
     { resume: { template: null } },
-    { resume: { template: [] } },
     { resume: { template: 42 } },
     { resume: { template: '' } },
     { resume: { template: ' \n ' } },

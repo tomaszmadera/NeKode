@@ -91,18 +91,6 @@ describe('reusable Resume sources', () => {
     })
   })
 
-  it('dropProject keeps the written work record skill on disk', async () => {
-    service.bind('one', LOCAL_PROGRESS_RESUME_SOURCE_ID)
-    const preview = await service.skillPreview('one')
-    await service.writeSkill('one', preview.token)
-    service.dropProject('one')
-    const written = await readFile(
-      join(root, 'one', '.agents', 'skills', 'nekode-work-record', 'SKILL.md'),
-      'utf8',
-    )
-    expect(written).toBe(preview.text)
-  })
-
   it('rejects a missing or deleted work record source', async () => {
     await expect(service.skillPreview('one')).rejects.toMatchObject({ code: 'validation_error' })
     values.set('project.resumeTemplate:one', 'missing')

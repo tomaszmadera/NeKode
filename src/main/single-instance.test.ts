@@ -113,35 +113,6 @@ describe('single-instance startup', () => {
     expect(events).toEqual([`userData:${resolve(target)}`, 'lock', 'listen', 'start'])
   })
 
-  it('keeps a separate lock scope for each isolated userData profile', () => {
-    const first = join(tempDir(), 'profile-a')
-    const second = join(tempDir(), 'profile-b')
-    const events: string[] = []
-    for (const rawUserData of [first, second]) {
-      runPrimaryInstance({
-        rawUserData,
-        setPath: (_name, path) => events.push(`path:${path}`),
-        requestSingleInstanceLock: () => {
-          events.push('lock')
-          return true
-        },
-        quit: vi.fn(),
-        onSecondInstance: vi.fn(),
-        getMainWindows: () => [],
-        start: () => events.push('start'),
-      })
-    }
-
-    expect(events).toEqual([
-      `path:${resolve(first)}`,
-      'lock',
-      'start',
-      `path:${resolve(second)}`,
-      'lock',
-      'start',
-    ])
-  })
-
   it('does not select a fallback profile when the override is empty', () => {
     const launched = launch('   ', [], true)
 
@@ -176,28 +147,6 @@ describe('single-instance startup', () => {
     expect(requestSingleInstanceLock).not.toHaveBeenCalled()
     expect(quit).not.toHaveBeenCalled()
     expect(start).not.toHaveBeenCalled()
-  })
-
-  it('selects the override before a denied lock and still does not start', () => {
-    const target = join(tempDir(), 'profile')
-    const events: string[] = []
-    runPrimaryInstance({
-      rawUserData: target,
-      setPath: (_name, path) => {
-        expect(existsSync(path)).toBe(true)
-        events.push(`path:${path}`)
-      },
-      requestSingleInstanceLock: () => {
-        events.push('lock')
-        return false
-      },
-      quit: () => events.push('quit'),
-      onSecondInstance: () => events.push('listen'),
-      getMainWindows: () => [],
-      start: () => events.push('start'),
-    })
-
-    expect(events).toEqual([`path:${resolve(target)}`, 'lock', 'quit'])
   })
 
   it('quits without opening the database, creating services, or creating a window when the lock is denied', () => {

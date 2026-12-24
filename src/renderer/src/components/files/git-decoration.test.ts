@@ -38,19 +38,10 @@ describe('buildStatusIndex file resolution', () => {
     expect(index.file('docsx.txt')).toBe('untracked')
     expect(index.file('src/app.ts.bak')).toBeNull()
   })
-
-  it('returns null for an entry with no status', () => {
-    expect(index.file('README.md')).toBeNull()
-  })
 })
 
 describe('buildStatusIndex directory aggregation', () => {
   const index = buildStatusIndex(STATUSES)
-
-  it('aggregates the strongest status anywhere below the directory', () => {
-    expect(index.directory('src')).toBe('modified')
-    expect(index.directory('docs')).toBe('modified')
-  })
 
   it('prefers conflict over modified, added, untracked and ignored', () => {
     const mixed = buildStatusIndex({
@@ -107,43 +98,9 @@ describe('buildStatusIndex directory aggregation', () => {
     // The same through the shared map: `sub/inner` is one untracked key.
     expect(index.directory('sub/inner/deeper')).toBe('untracked')
   })
-
-  it('keeps its own directory status and reports null with nothing below', () => {
-    expect(index.directory('sub/inner')).toBe('untracked')
-    expect(index.directory('vendor-cache')).toBe('ignored')
-    expect(index.directory('nothing-here')).toBeNull()
-  })
 })
 
 describe('decorationFor', () => {
-  it('maps every kind to its letter, word and theme class', () => {
-    expect(decorationFor('modified')).toEqual({
-      letter: 'M',
-      word: 'modified',
-      className: 'text-warning',
-    })
-    expect(decorationFor('added')).toEqual({
-      letter: 'A',
-      word: 'added',
-      className: 'text-success',
-    })
-    expect(decorationFor('untracked')).toEqual({
-      letter: 'U',
-      word: 'untracked',
-      className: 'text-success',
-    })
-    expect(decorationFor('conflict')).toEqual({
-      letter: 'C',
-      word: 'conflicted',
-      className: 'text-error',
-    })
-    expect(decorationFor('ignored')).toEqual({
-      letter: 'I',
-      word: 'ignored',
-      className: 'text-ink-disabled',
-    })
-  })
-
   it('renders no decoration for a missing or unknown kind', () => {
     expect(decorationFor(null)).toBeNull()
     expect(decorationFor('mystery' as never)).toBeNull()

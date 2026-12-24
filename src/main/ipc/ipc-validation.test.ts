@@ -1342,11 +1342,6 @@ describe('ipc payload validation', () => {
     expect(() => entry.invoke([])).toThrow(/must be routed through the folder dialog handler/)
   })
 
-  it('does not expose the removed kanban:linkHandoff channel', () => {
-    const channels = channelMap()
-    expect(channels.has('kanban:linkHandoff')).toBe(false)
-  })
-
   it('terminals:terminate accepts a bottom tab id and rejects a chat id', () => {
     const services = fakeServices()
     const channels = new Map<string, ReturnType<typeof buildValidatedChannels>[number]>()

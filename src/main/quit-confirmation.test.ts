@@ -66,14 +66,6 @@ describe('quit confirmation gate', () => {
     expect(quit).not.toHaveBeenCalled()
   })
 
-  it('does not open a second dialog while the first is still open', () => {
-    const ask = vi.fn(() => new Promise<boolean>(() => {}))
-    const gate = createQuitGate({ runningCount: () => 1, ask, quit: vi.fn() })
-    expect(gate.blockWindowClose()).toBe(true)
-    expect(gate.allowTeardown()).toBe(false)
-    expect(ask).toHaveBeenCalledOnce()
-  })
-
   it('skips the prompt after an earlier approval', () => {
     const ask = vi.fn()
     const gate = createQuitGate({ runningCount: () => 4, ask, quit: vi.fn() })

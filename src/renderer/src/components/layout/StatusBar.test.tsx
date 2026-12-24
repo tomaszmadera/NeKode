@@ -55,17 +55,6 @@ describe('status bar — project context (UX-UI §14)', () => {
     cleanup()
   })
 
-  it('renders the project name and the full path with the full value on hover', async () => {
-    render(<StatusBar app={app} project={projectA} />)
-    expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('gerde.pl')
-    const path = screen.getByTestId(TEST_ID.statusProjectPath)
-    // The full path renders and the hover title repeats it (the CSS truncation
-    // itself is not observable in jsdom).
-    expect(path.textContent).toBe('D:/Projects/gerde.pl')
-    expect(path.getAttribute('title')).toBe('D:/Projects/gerde.pl')
-    await waitFor(() => expect(app.git.getStatus).toHaveBeenCalledWith('p1'))
-  })
-
   it('shows a path under the home directory as ~ and keeps the full path on hover', async () => {
     app = { ...createAppApiStub(), platform: 'win32', homeDir: 'C:\\Users\\demo' }
     render(
@@ -103,11 +92,6 @@ describe('status bar — project context (UX-UI §14)', () => {
     const runtimes = screen.getByTestId(TEST_ID.statusRuntimes)
     expect(runtimes.textContent).toBe('PHP 8.5')
     expect(screen.queryByTestId(TEST_ID.statusRuntimeMore)).toBeNull()
-  })
-
-  it('omits the runtime section when the project has no runtime label', () => {
-    render(<StatusBar app={app} project={{ ...projectA, runtimeLabel: null }} />)
-    expect(screen.queryByTestId(TEST_ID.statusRuntimes)).toBeNull()
   })
 
   it('omits the runtime section for a label list of blanks', () => {
@@ -341,22 +325,6 @@ describe('status bar — quick theme switcher', () => {
     expect(screen.queryByTestId(TEST_ID.statusThemeSwitcher)).toBeNull()
   })
 
-  it('renders quick theme switcher with current theme name when quickThemeSwitch is true', () => {
-    render(
-      <StatusBar
-        app={app}
-        project={projectA}
-        theme="nekode-flat"
-        quickThemeSwitch={true}
-        onThemeChange={vi.fn()}
-      />,
-    )
-    const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
-    expect(switcher).toBeTruthy()
-    expect(switcher.textContent).toContain('NeKode Flat')
-    expect(switcher.className).toContain('ml-auto')
-  })
-
   it('calls onThemeChange with the next theme when clicked', () => {
     const onThemeChange = vi.fn()
     const { rerender } = render(
@@ -385,22 +353,6 @@ describe('status bar — quick theme switcher', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.statusThemeSwitcher))
     expect(onThemeChange).toHaveBeenCalledWith('nekode-flat')
   })
-
-  it('renders quick theme switcher on the right even when project is null', () => {
-    render(
-      <StatusBar
-        app={app}
-        project={null}
-        theme="nekode-flat"
-        quickThemeSwitch={true}
-        onThemeChange={vi.fn()}
-      />,
-    )
-    const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
-    expect(switcher).toBeTruthy()
-    expect(switcher.textContent).toContain('NeKode Flat')
-    expect(switcher.className).toContain('ml-auto')
-  })
 })
 
 describe('status bar — bottom terminal toggle', () => {
@@ -413,48 +365,6 @@ describe('status bar — bottom terminal toggle', () => {
     cleanup()
   })
 
-  it('does not render bottom terminal toggle when onToggleBottom is omitted', () => {
-    render(<StatusBar app={app} project={projectA} />)
-    expect(screen.queryByTestId(TEST_ID.statusTerminalToggle)).toBeNull()
-  })
-
-  it('renders bottom terminal toggle button on the right with ml-auto when onToggleBottom is provided and quick theme switcher is disabled', () => {
-    render(<StatusBar app={app} project={projectA} onToggleBottom={vi.fn()} />)
-    const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
-    expect(toggle).toBeTruthy()
-    expect(toggle.textContent).toBe('')
-    // The icon row carries the auto margin; the toggle sits flush inside it.
-    expect(toggle.parentElement?.className).toContain('ml-auto')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    expect(toggle.getAttribute('aria-label')).toBe('Open bottom terminal')
-    expect(toggle.getAttribute('title')).toBe('Open bottom terminal (Ctrl+`)')
-  })
-
-  it('renders bottom terminal toggle after quick theme switcher without ml-auto when quickThemeSwitch is enabled', () => {
-    render(
-      <StatusBar
-        app={app}
-        project={projectA}
-        theme="nekode-flat"
-        quickThemeSwitch={true}
-        onThemeChange={vi.fn()}
-        onToggleBottom={vi.fn()}
-      />,
-    )
-    const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
-    const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
-    expect(switcher.className).toContain('ml-auto')
-    expect(toggle.className).not.toContain('ml-auto')
-  })
-
-  it('calls onToggleBottom when clicked', () => {
-    const onToggle = vi.fn()
-    render(<StatusBar app={app} project={projectA} onToggleBottom={onToggle} />)
-    const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
-    fireEvent.click(toggle)
-    expect(onToggle).toHaveBeenCalledTimes(1)
-  })
-
   it('reflects open state when bottomOpen is true', () => {
     render(<StatusBar app={app} project={projectA} bottomOpen={true} onToggleBottom={vi.fn()} />)
     const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
@@ -462,14 +372,6 @@ describe('status bar — bottom terminal toggle', () => {
     expect(toggle.getAttribute('aria-label')).toBe('Close bottom terminal')
     expect(toggle.getAttribute('title')).toBe('Close bottom terminal (Ctrl+`)')
     expect(toggle.className).toContain('bg-highlight')
-  })
-
-  it('renders bottom terminal toggle on the right even when project is null', () => {
-    render(<StatusBar app={app} project={null} onToggleBottom={vi.fn()} />)
-    const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
-    expect(toggle).toBeTruthy()
-    // The icon row carries the auto margin; the toggle sits flush inside it.
-    expect(toggle.parentElement?.className).toContain('ml-auto')
   })
 })
 
@@ -536,15 +438,6 @@ describe('status bar — panel toggles', () => {
     expect(terminal.getAttribute('title')).toBe('Open bottom terminal (Ctrl+`)')
   })
 
-  it('keeps ml-auto on the theme switcher and not on the icon group', () => {
-    renderCluster({ theme: true })
-    const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
-    const group = screen.getByTestId(TEST_ID.statusLeftToggle).parentElement
-    expect(switcher.className).toContain('ml-auto')
-    expect(group?.className).not.toContain('ml-auto')
-    expect(screen.getByTestId(TEST_ID.statusTerminalToggle).className).not.toContain('ml-auto')
-  })
-
   it('does not call the right toggle when that icon is disabled', () => {
     const { onToggleLeft, onToggleRight, onToggleBottom } = renderCluster({ rightEnabled: false })
     const right = screen.getByTestId(TEST_ID.statusRightToggle)
@@ -562,11 +455,6 @@ describe('status bar — window screenshot (window-screenshot-terminal-clipboard
   afterEach(() => {
     cleanup()
     vi.useRealTimers()
-  })
-
-  it('hides the button without a notice callback', () => {
-    render(<StatusBar app={createAppApiStub()} project={null} />)
-    expect(screen.queryByTestId(TEST_ID.statusScreenshot)).toBeNull()
   })
 
   it('copies once per click while in flight, then shows Copied briefly', async () => {

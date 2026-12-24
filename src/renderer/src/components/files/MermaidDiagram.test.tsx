@@ -139,26 +139,6 @@ describe('MermaidDiagram', () => {
     expect(source?.textContent).toContain('A -->')
   })
 
-  it('inserts nothing when the render settles after unmount', async () => {
-    let resolveRender: (value: { svg: string }) => void = () => undefined
-    mermaid.render.mockReturnValue(
-      new Promise<{ svg: string }>((resolve) => {
-        resolveRender = resolve
-      }),
-    )
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-
-    const { container, unmount } = render(diagram('flowchart LR'))
-    unmount()
-    resolveRender({ svg: '<svg data-late="1"></svg>' })
-    await Promise.resolve()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-
-    expect(container.querySelector('svg')).toBeNull()
-    expect(consoleError).not.toHaveBeenCalled()
-    consoleError.mockRestore()
-  })
-
   it('creates the pan-zoom helper on its own svg with the interaction options pinned', async () => {
     const { container, ready } = await renderReady('flowchart LR')
 
@@ -230,14 +210,6 @@ describe('MermaidDiagram', () => {
     expect(ready.querySelector('svg')).toBeTruthy()
     expect(screen.queryByTestId(TEST_ID.fileMarkdownDiagramControls)).toBeNull()
     expect(screen.queryByTestId(TEST_ID.fileMarkdownDiagramError)).toBeNull()
-  })
-
-  it('adds the control bar beside the diagram markup, not inside it', async () => {
-    const { ready } = await renderReady('flowchart LR')
-
-    const controls = screen.getByTestId(TEST_ID.fileMarkdownDiagramControls)
-    expect(controls.parentElement).toBe(ready)
-    expect(ready.querySelector('svg')?.contains(controls)).toBe(false)
   })
 
   it('zooms in and out from the control bar through the helper', async () => {

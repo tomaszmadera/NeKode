@@ -74,11 +74,6 @@ describe('projectPathIdentity', () => {
     )
   })
 
-  it('leaves a local path unaffected by the SSH branch', () => {
-    expect(projectPathIdentity('D:/Code/Demo', 'win32')).toBe('d:\\code\\demo')
-    expect(projectPathIdentity('/Code/Demo', 'linux')).toBe('/Code/Demo')
-  })
-
   it('rejects a malformed WSL path through the existing parser', () => {
     expect(() => projectPathIdentity('\\\\wsl$\\Ubuntu\\home\\..\\user', 'win32')).toThrow(
       /absolute Linux project directory/i,

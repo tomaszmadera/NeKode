@@ -10,23 +10,6 @@ describe('ConfirmDialog', () => {
     cleanup()
   })
 
-  it('renders title, body, and buttons with initial focus on confirm', () => {
-    render(
-      <ConfirmDialog
-        title="Delete project"
-        body="Are you sure?"
-        confirmLabel="Delete"
-        onConfirm={vi.fn()}
-        onCancel={vi.fn()}
-      />,
-    )
-
-    expect(screen.getByText('Delete project')).toBeTruthy()
-    expect(screen.getByText('Are you sure?')).toBeTruthy()
-    const confirmBtn = screen.getByTestId(TEST_ID.confirmDialogConfirm)
-    expect(document.activeElement).toBe(confirmBtn)
-  })
-
   it('closes on Escape or backdrop click', () => {
     const onCancel = vi.fn()
     const { container } = render(

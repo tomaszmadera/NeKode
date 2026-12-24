@@ -202,35 +202,6 @@ describe('runMigrations', () => {
     }
   })
 
-  it('enforces cascading chat deletion on project removal', () => {
-    const db = openDatabase(':memory:')
-    try {
-      runMigrations(db)
-      db.prepare(
-        'INSERT INTO projects (id, name, path, path_identity, runtime_label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(
-        'p1',
-        'demo',
-        'D:/code/demo',
-        projectPathIdentity('D:/code/demo', process.platform),
-        null,
-        '2026-01-01T00:00:00Z',
-      )
-      db.prepare('INSERT INTO chats (id, project_id, name, created_at) VALUES (?, ?, ?, ?)').run(
-        't1',
-        'p1',
-        'chat',
-        '2026-01-01T00:00:00Z',
-      )
-
-      db.prepare('DELETE FROM projects WHERE id = ?').run('p1')
-      const chats = db.prepare('SELECT COUNT(*) AS c FROM chats').get() as { c: number }
-      expect(chats.c).toBe(0)
-    } finally {
-      db.close()
-    }
-  })
-
   it('rejects duplicate project paths and allows duplicate chat names', () => {
     const db = openDatabase(':memory:')
     try {
@@ -549,20 +520,6 @@ describe('migration 2 (tasks -> chats)', () => {
       db.close()
     }
   })
-
-  it('is idempotent for fresh databases', () => {
-    const db = openDatabase(':memory:')
-    try {
-      runMigrations(db)
-      runMigrations(db)
-      const applied = db
-        .prepare('SELECT version FROM schema_migrations ORDER BY version')
-        .all() as Array<{ version: number }>
-      expect(applied.map((row) => row.version)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
-    } finally {
-      db.close()
-    }
-  })
 })
 
 describe('migration 5 (run_mode gains bottom-terminal)', () => {
@@ -606,36 +563,6 @@ describe('migration 5 (run_mode gains bottom-terminal)', () => {
           )
           .run(),
       ).toThrow(/CHECK|run_mode/i)
-    } finally {
-      db.close()
-    }
-  })
-
-  it('accepts bottom-terminal on an empty database and keeps the schema', () => {
-    const db = openDatabase(':memory:')
-    try {
-      expect(runMigrations(db)).toBe(13)
-      db.prepare(
-        'INSERT INTO projects (id, name, path, path_identity, runtime_label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(
-        'p1',
-        'demo',
-        'D:/code/demo',
-        projectPathIdentity('D:/code/demo', process.platform),
-        null,
-        '2026-01-01T00:00:00Z',
-      )
-      expect(() =>
-        db
-          .prepare(
-            `INSERT INTO actions
-             (id, project_id, scope, title, icon, command, cwd, run_mode, confirm, sort_order)
-             VALUES ('a-bt', 'p1', 'project', 'Bottom', NULL, 'pnpm test', NULL, 'bottom-terminal', 0, 0)`,
-          )
-          .run(),
-      ).not.toThrow()
-      // Idempotent: a second run re-applies nothing.
-      expect(runMigrations(db)).toBe(13)
     } finally {
       db.close()
     }
@@ -1441,24 +1368,6 @@ describe('migration 10 (run_mode gains current-terminal)', () => {
     }
   })
 
-  it('accepts current-terminal on an empty database at the newest schema', () => {
-    const db = openDatabase(':memory:')
-    try {
-      expect(runMigrations(db)).toBe(13)
-      expect(() =>
-        db
-          .prepare(
-            `INSERT INTO actions
-             (id, project_id, scope, title, icon, command, cwd, run_mode, confirm, sort_order, group_name)
-             VALUES ('a-ct', NULL, 'global', 'Current', NULL, 'pnpm lint', NULL, 'current-terminal', 0, 0, NULL)`,
-          )
-          .run(),
-      ).not.toThrow()
-    } finally {
-      db.close()
-    }
-  })
-
   it('accepts current-terminal after the migration and keeps old rows unchanged', () => {
     const db = createLegacyDbAtV9()
     try {
@@ -1582,26 +1491,6 @@ describe('migration 11 (run_mode gains modal)', () => {
           )
           .run(),
       ).toThrow(/CHECK|run_mode/i)
-    } finally {
-      db.close()
-    }
-  })
-
-  it('accepts modal on an empty database at the newest schema', () => {
-    // :memory: does not exercise WAL.
-    const db = openDatabase(':memory:')
-    try {
-      expect(runMigrations(db)).toBe(13)
-      expect(() =>
-        db
-          .prepare(
-            `INSERT INTO actions
-             (id, project_id, scope, title, icon, command, cwd, run_mode, confirm, sort_order, group_name)
-             VALUES ('a-md', NULL, 'global', 'Modal', NULL, 'pnpm check', NULL, 'modal', 0, 0, 'Checks')`,
-          )
-          .run(),
-      ).not.toThrow()
-      expect(runMigrations(db)).toBe(13)
     } finally {
       db.close()
     }

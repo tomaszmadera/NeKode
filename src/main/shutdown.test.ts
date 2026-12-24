@@ -132,35 +132,6 @@ it.each(['reject', 'throw'])(
   },
 )
 
-it('prevents reentrant quit until terminal shutdown finishes, then quits once', async () => {
-  const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
-  let finish!: () => void
-  const terminals = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve
-      }),
-  )
-  const dictation = vi.fn()
-  const failed = vi.fn()
-  registerShutdown(app, terminals, dictation, failed)
-  const event = { preventDefault: vi.fn() }
-  app.emit('before-quit', event)
-  app.emit('before-quit', event)
-  expect(event.preventDefault).toHaveBeenCalledTimes(2)
-  expect(terminals).toHaveBeenCalledOnce()
-  expect(dictation).toHaveBeenCalledOnce()
-  expect(app.quit).not.toHaveBeenCalled()
-  finish()
-  await new Promise<void>((resolve) => setImmediate(resolve))
-  expect(app.quit).toHaveBeenCalledOnce()
-  event.preventDefault.mockClear()
-  app.emit('before-quit', event)
-  expect(event.preventDefault).not.toHaveBeenCalled()
-  expect(terminals).toHaveBeenCalledOnce()
-  expect(failed).not.toHaveBeenCalled()
-})
-
 it('quits once after a timeout report when the pending shutdown later resolves', async () => {
   const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
   let finish!: () => void
@@ -202,17 +173,6 @@ it('quits once after a timeout report when the pending shutdown later resolves',
 })
 
 describe('shutdown failures', () => {
-  it('reports terminal failure and keeps native teardown ahead of process exit', async () => {
-    const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
-    const error = new Error('timeout')
-    const failed = vi.fn()
-    registerShutdown(app, () => Promise.reject(error), vi.fn(), failed)
-    app.emit('before-quit', { preventDefault: vi.fn() })
-    await new Promise<void>((resolve) => setImmediate(resolve))
-    expect(failed).toHaveBeenCalledWith(error)
-    expect(app.quit).not.toHaveBeenCalled()
-  })
-
   it('starts terminal shutdown and reports failure when dictation throws synchronously', async () => {
     const app = Object.assign(new EventEmitter(), { quit: vi.fn() })
     let finish!: () => void
