@@ -1,6 +1,6 @@
 import type { ChatInfo, SessionStatus, SessionTaskProgress } from '@shared/ipc-contract'
 import { type ProjectEnvironment, sshEnvironmentTarget } from '@shared/project-environment'
-import { sshDestination } from '@shared/ssh-target'
+import { type SshTarget, sshDestination, sshTargetName } from '@shared/ssh-target'
 import type React from 'react'
 import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import { getSessionAppName } from '../../lib/agent-colors'
@@ -24,6 +24,15 @@ function getEnvironmentBadge(
     return { label: 'WSL', title: `WSL: ${environment.distribution}` }
   }
   return null
+}
+
+/**
+ * Registration names a project after the last segment of its path, but one
+ * opened in the home folder `[user@]host`. A folder named like its host
+ * therefore proves no home project.
+ */
+function isSshHomeProject(projectName: string, target: SshTarget): boolean {
+  return projectName === sshDestination(target) && projectName !== sshTargetName(target)
 }
 
 /** Connection and project of a Sessions view tile, in the order the tile shows them. */
@@ -282,8 +291,7 @@ export function SessionTile({
   const app = getSessionAppName(chat.agentName)
   const environmentBadge = flat ? getEnvironmentBadge(environment) : null
   const sshTarget = flat && environment?.kind === 'ssh' ? environment.target : null
-  // Registration names a project opened in the home folder `[user@]host`.
-  const sshHome = sshTarget !== null && projectName === sshDestination(sshTarget)
+  const sshHome = sshTarget !== null && isSshHomeProject(projectName, sshTarget)
   // The default template has the tile's own layout; any other keeps the
   // rendering of its segments. A line that renders to nothing keeps its height
   // with one blank text segment (spec ssh-session-tile-format Edge cases).

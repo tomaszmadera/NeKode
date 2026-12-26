@@ -110,6 +110,25 @@ describe('SessionTile lines', () => {
     rerender(tile(undefined, { ...home, sshTileTemplate: '{destination}' }))
     expect(row().querySelector('.nk-session-path')).toBeNull()
   })
+
+  it.each([
+    ['laptop', 'ssh://laptop/srv/laptop', 'SSH laptop, laptop', '/srv/laptop'],
+    [
+      'tomek@laptop',
+      'ssh://tomek@laptop/srv/tomek@laptop',
+      'SSH tomek@laptop, tomek@laptop',
+      '/srv/tomek@laptop',
+    ],
+  ])(
+    'gives the folder of a project in a folder named %s like its host',
+    (projectName, path, place, folder) => {
+      render(tile(undefined, { projectName, flat: true, environment: projectEnvironment(path) }))
+      expect(row().querySelector('.nk-session-path')).toBeNull()
+      const text = `Build the meter, ${place}, Claude, idle, ${folder}`
+      expect(row().getAttribute('title')).toBe(text)
+      expect(row().getAttribute('aria-label')).toBe(text)
+    },
+  )
 })
 
 describe('SessionTile hover text and accessible name', () => {
