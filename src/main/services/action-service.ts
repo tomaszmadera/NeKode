@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { isDatabaseCwd } from '@shared/action-cwd'
 import { createBottomTabId } from '@shared/bottom-tab-id'
 import {
   type AppNotificationInput,
@@ -1240,12 +1240,7 @@ export class ActionService {
       throw new AppError('validation', 'Project scope requires a project.', 'actions:create')
     if (input.projectId !== null && !this.#projectPath(input.projectId))
       throw new AppError('not_found', 'Project not found.', 'actions:create')
-    if (
-      input.cwd !== null &&
-      (!isAbsolute(input.cwd) ||
-        input.cwd.includes('\u0000') ||
-        input.cwd.split(/[\\/]+/).includes('..'))
-    )
+    if (input.cwd !== null && !isDatabaseCwd(input.cwd, process.platform === 'win32'))
       throw new AppError(
         'validation',
         'Working directory must be an absolute path without traversal.',

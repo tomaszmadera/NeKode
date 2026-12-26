@@ -2535,8 +2535,10 @@ describe('action row and settings', () => {
     fireEvent.change(select, { target: { value: 'build' } })
     expect((select as HTMLSelectElement).value).toBe('build')
     expect(screen.queryByTestId(TEST_ID.settingsActionIconEmoji)).toBeNull()
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Build' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Build' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm build' },
+    })
     vi.mocked(app.actions.create).mockResolvedValue({ ...buildAction, icon: 'build' })
     vi.mocked(app.actions.list).mockResolvedValue({
       actions: [{ ...buildAction, icon: 'build' }],
@@ -2577,9 +2579,14 @@ describe('action row and settings', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
-    expect(screen.getByRole('alert').textContent).toContain('Title and command')
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Build' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
+    expect(screen.getAllByRole('alert').map((element) => element.textContent)).toEqual([
+      'Title is required.',
+      'Command is required.',
+    ])
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Build' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm build' },
+    })
     vi.mocked(app.actions.create).mockResolvedValue(buildAction)
     vi.mocked(app.actions.list).mockResolvedValue({ actions: [buildAction], files: [] })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
@@ -2589,6 +2596,23 @@ describe('action row and settings', () => {
       ),
     )
     await waitFor(() => expect(screen.getByRole('button', { name: 'Build' })).toBeTruthy())
+  })
+
+  it('keeps a changed action form after Project Settings closes', async () => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    const openActions = (): void => {
+      fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
+      fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
+    }
+    openActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Half' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }))
+    expect(screen.queryByLabelText('Title (required)')).toBeNull()
+    openActions()
+    expect((screen.getByLabelText('Title (required)') as HTMLInputElement).value).toBe('Half')
   })
 
   it('offers Bottom terminal in Run In and saves the bottom-terminal mode', async () => {
@@ -2606,8 +2630,10 @@ describe('action row and settings', () => {
       'current-terminal',
       'modal',
     ])
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Tests' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm test' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Tests' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm test' },
+    })
     fireEvent.change(runIn, { target: { value: 'bottom-terminal' } })
     vi.mocked(app.actions.create).mockResolvedValue({
       ...buildAction,
@@ -2639,7 +2665,7 @@ describe('action row and settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Test' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Test' } })
     vi.mocked(app.actions.update).mockResolvedValue({ ...buildAction, title: 'Test' })
     vi.mocked(app.actions.list).mockResolvedValue({
       actions: [{ ...buildAction, title: 'Test' }],
@@ -2676,8 +2702,11 @@ describe('action row and settings', () => {
     )
     await waitFor(() => expect(within(screen.getByRole('dialog')).queryByText('Gone')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Next' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm next' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Next' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm next' },
+    })
+    vi.mocked(app.actions.create).mockResolvedValue({ ...buildAction, title: 'Next' })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
       expect(app.actions.create).toHaveBeenCalledWith(expect.objectContaining({ sortOrder: 2 })),

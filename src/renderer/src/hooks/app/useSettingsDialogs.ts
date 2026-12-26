@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import type { SettingsTabId } from '../../components/actions/ActionSettings'
+import type { ActionDrafts, SettingsTabId } from '../../components/actions/ActionSettings'
 import type { SetNotice } from './useWorkspaceRuntime'
 
 /** Project Settings dialog: open state, target project and the tab it opens on. */
@@ -13,6 +13,10 @@ export function useProjectSettingsDialog(
   // button sets 'kanban'; every other opener names its own tab (the dialog
   // remounts per open, so the initial value is read fresh).
   const [tab, setTab] = useState<SettingsTabId>('shell')
+
+  // Changed action forms outlive the dialog, one per project
+  // (center-layout-tabs-actions spec, `project-actions.draft`).
+  const [actionDrafts] = useState<ActionDrafts>(() => new Map())
 
   const openProjectSettings = useCallback(
     (targetProjectId: string | null, targetTab: SettingsTabId): void => {
@@ -40,7 +44,15 @@ export function useProjectSettingsDialog(
     void refreshKanbanBindings()
   }, [refreshKanbanBindings])
 
-  return { open, projectId, tab, openProjectSettings, openAgentsSettings, closeProjectSettings }
+  return {
+    open,
+    projectId,
+    tab,
+    actionDrafts,
+    openProjectSettings,
+    openAgentsSettings,
+    closeProjectSettings,
+  }
 }
 
 type AppSettingsTab = 'general' | 'usage' | 'agents' | 'update'

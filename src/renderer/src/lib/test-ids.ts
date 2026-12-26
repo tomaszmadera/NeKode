@@ -453,6 +453,7 @@ export const TEST_ID = {
   /** Action form icon picker: preset select and the custom-emoji input. */
   settingsActionIconSelect: 'settings-action-icon-select',
   settingsActionIconEmoji: 'settings-action-icon-emoji',
+  settingsActionIconPreview: 'settings-action-icon-preview',
   /** Action form group field (optional group name) and its suggestion list. */
   settingsActionGroup: 'settings-action-group',
   settingsActionGroupOptions: 'settings-action-group-options',

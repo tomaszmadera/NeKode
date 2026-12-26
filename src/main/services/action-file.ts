@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as nodeFs } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { fileCwdProblem } from '@shared/action-cwd'
 import { ACTION_FILE_PATH, type ActionInput } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { errnoCode, isInside } from './kanban/local-task-file'
@@ -108,22 +108,9 @@ function nonBlank(value: unknown): value is string {
 
 const DRIVE = /^[A-Za-z]:/
 
-/**
- * `cwd` rule: null, a relative path with `/` separators and no `..`, or an
- * absolute path under the database rule (absolute, no `..`, no NUL). A path
- * that starts with `/`, `\` or a drive letter is judged as absolute.
- */
+/** Why the file cannot hold this `cwd` on this host, or null (shared rule). */
 export function cwdProblem(cwd: string): string | null {
-  if (cwd.includes('\u0000')) return 'must not contain NUL characters'
-  if (cwd.startsWith('/') || cwd.startsWith('\\') || DRIVE.test(cwd)) {
-    if (!isAbsolute(cwd)) return 'must be an absolute path or a relative path'
-    if (cwd.split(/[\\/]+/).includes('..')) return 'must not contain ".." segments'
-    return null
-  }
-  if (cwd.trim().length === 0) return 'must be a non-empty path or null'
-  if (cwd.includes('\\')) return 'must use "/" separators in a relative path'
-  if (cwd.split('/').includes('..')) return 'must not contain ".." segments'
-  return null
+  return fileCwdProblem(cwd, process.platform === 'win32')
 }
 
 /** Strict parse of `.nekode/actions.json` (spec Business rules). */

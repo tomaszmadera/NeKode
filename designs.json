@@ -94,6 +94,13 @@
       "sections": [
         "project-actions-bar"
       ]
+    },
+    "/project-settings/actions": {
+      "prototype": "nekode",
+      "revision": "53fb4f4f062cf0da2a861871393a6a5e09901250",
+      "sections": [
+        "project-actions"
+      ]
     }
   }
 }

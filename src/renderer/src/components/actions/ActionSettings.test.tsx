@@ -1,11 +1,12 @@
 import type { ActionControl, ActionInput, AppApi } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
+import { useRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub, skillPreviewStub } from '../../test/app-api-stub'
 import { renderWithSettings } from '../../test/render-with-settings'
-import { ActionSettings } from './ActionSettings'
+import { type ActionDrafts, ActionSettings } from './ActionSettings'
 
 afterEach(cleanup)
 
@@ -50,8 +51,8 @@ describe('PowerShell action option', () => {
     // Actions tab.
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Example' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: command } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Example' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: command } })
     fireEvent.change(screen.getByLabelText('Run in'), { target: { value: 'background' } })
     fireEvent.click(screen.getByLabelText(PS_LABEL))
     // Checkbox state is read by role/label, never by DOM position.
@@ -63,7 +64,7 @@ describe('PowerShell action option', () => {
     expect(saved.command).toBe(
       'powershell -NoProfile -ExecutionPolicy Bypass -File "./scripts/zażółć 🐱/start.ps1" -Name "Example value"',
     )
-    await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
+    await waitFor(() => expect(screen.queryByLabelText('Command (required)')).toBeNull())
 
     view.rerender(
       <ActionSettings
@@ -73,11 +74,11 @@ describe('PowerShell action option', () => {
     )
     expect(screen.getByText(command)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
-    expect((screen.getByLabelText('Command') as HTMLInputElement).value).toBe(command)
+    expect((screen.getByLabelText('Command (required)') as HTMLInputElement).value).toBe(command)
     expect(screen.getByLabelText(PS_LABEL).getAttribute('aria-checked') === 'true').toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() => expect(update).toHaveBeenCalledWith('a1', saved))
-    await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
+    await waitFor(() => expect(screen.queryByLabelText('Command (required)')).toBeNull())
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByLabelText(PS_LABEL))
@@ -85,7 +86,7 @@ describe('PowerShell action option', () => {
     await waitFor(() =>
       expect(update).toHaveBeenLastCalledWith('a1', expect.objectContaining({ command })),
     )
-    await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
+    await waitFor(() => expect(screen.queryByLabelText('Command (required)')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
     expect(screen.getByLabelText(PS_LABEL).getAttribute('aria-checked') === 'true').toBe(false)
   })
@@ -114,8 +115,10 @@ describe('PowerShell action option', () => {
     )
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Example' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm build' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Example' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm build' },
+    })
     fireEvent.change(screen.getByLabelText('Run in'), { target: { value: runMode } })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() => expect(create).toHaveBeenCalledOnce())
@@ -363,20 +366,26 @@ describe('action save error handling and duplicate prevention', () => {
     }
     renderWithSettings(<ActionSettings {...props} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo hello' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'My Action' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'echo hello' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
 
     await waitFor(() => expect(create).toHaveBeenCalledOnce())
     // Mutation succeeded: form must be cleared so user cannot submit a duplicate
-    await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
+    await waitFor(() => expect(screen.queryByLabelText('Command (required)')).toBeNull())
     // The refresh error must be surfaced to the user in its own message (not "Failed to save action.")
     expect((await screen.findByRole('alert')).textContent).toContain('Failed to refresh actions.')
 
     // Clicking Add Action creates a fresh form without duplicate submission
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Second Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo second' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Second Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'echo second' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
     expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Second Action' }))
@@ -399,8 +408,12 @@ describe('custom emoji icon selection', () => {
     }
     const view = renderWithSettings(<ActionSettings {...props} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Emoji Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo emoji' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Emoji Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'echo emoji' },
+    })
 
     const iconSelect = screen.getByTestId(TEST_ID.settingsActionIconSelect)
     fireEvent.change(iconSelect, { target: { value: 'custom' } })
@@ -473,8 +486,10 @@ describe('custom emoji icon selection', () => {
 
     // Case 1: Custom emoji selected but left blank saves icon: null
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Blank Emoji Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 1' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Blank Emoji Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: 'echo 1' } })
     fireEvent.change(screen.getByTestId(TEST_ID.settingsActionIconSelect), {
       target: { value: 'custom' },
     })
@@ -484,8 +499,10 @@ describe('custom emoji icon selection', () => {
 
     // Case 2: Custom emoji with whitespace is trimmed
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Trimmed Emoji Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 2' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Trimmed Emoji Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: 'echo 2' } })
     fireEvent.change(screen.getByTestId(TEST_ID.settingsActionIconSelect), {
       target: { value: 'custom' },
     })
@@ -498,8 +515,10 @@ describe('custom emoji icon selection', () => {
 
     // Case 3: Changing from custom back to none hides input and saves icon: null
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Reset To None Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 3' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Reset To None Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: 'echo 3' } })
     fireEvent.change(screen.getByTestId(TEST_ID.settingsActionIconSelect), {
       target: { value: 'custom' },
     })
@@ -562,15 +581,17 @@ describe('mutation in-flight guards and duplicate prevention', () => {
     const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
     renderWithSettings(<ActionSettings {...guardProps(app)} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Guarded Action' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 1' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), {
+      target: { value: 'Guarded Action' },
+    })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: 'echo 1' } })
     return {
       button: screen.getByRole('button', { name: 'Save action' }) as HTMLButtonElement,
       call: create,
       complete: async () => {
         resolveCreate({ id: 'a1' })
         // Original non-guard step: a successful save closes the form.
-        await waitFor(() => expect(screen.queryByLabelText('Command')).toBeNull())
+        await waitFor(() => expect(screen.queryByLabelText('Command (required)')).toBeNull())
       },
       rearm: () => {
         create.mockRejectedValueOnce({
@@ -579,8 +600,12 @@ describe('mutation in-flight guards and duplicate prevention', () => {
           message: 'Backend error',
         })
         fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-        fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Guarded Action 2' } })
-        fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 2' } })
+        fireEvent.change(screen.getByLabelText('Title (required)'), {
+          target: { value: 'Guarded Action 2' },
+        })
+        fireEvent.change(screen.getByLabelText('Command (required)'), {
+          target: { value: 'echo 2' },
+        })
         return screen.getByRole('button', { name: 'Save action' }) as HTMLButtonElement
       },
       errorMessage: 'Backend error',
@@ -677,7 +702,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
     // Click Delete in list: dialog opens, delete has NOT been called
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     const dialog = screen.getByTestId(TEST_ID.confirmDialog)
-    expect(dialog.textContent).toContain('Delete action "Action 1"?')
+    expect(dialog.textContent).toContain('Delete action "Action 1" from all projects?')
     expect(del).not.toHaveBeenCalled()
 
     // Cancel closes dialog without deleting
@@ -767,8 +792,10 @@ describe('Action group field', () => {
       .querySelectorAll('option')
     expect([...options].map((option) => option.getAttribute('value'))).toEqual(['Release'])
 
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Publish' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm publish' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Publish' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm publish' },
+    })
     fireEvent.change(screen.getByLabelText('Group'), { target: { value: '  Release  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
 
@@ -785,8 +812,10 @@ describe('Action group field', () => {
     renderSettings(app, [])
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lint' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm lint' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Lint' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm lint' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
 
     await waitFor(() => expect(create).toHaveBeenCalledOnce())
@@ -898,7 +927,9 @@ describe('project actions file', () => {
     expect(
       screen.getByText('Stored in .nekode/actions.json, so it stays a project action.'),
     ).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm dev --host' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), {
+      target: { value: 'pnpm dev --host' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
       expect(app.actions.update).toHaveBeenCalledWith(
@@ -915,8 +946,8 @@ describe('project actions file', () => {
     vi.mocked(app.actions.create).mockResolvedValue(actions[1])
     renderActions(ok, { app })
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
-    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Web' } })
-    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'pnpm web' } })
+    fireEvent.change(screen.getByLabelText('Title (required)'), { target: { value: 'Web' } })
+    fireEvent.change(screen.getByLabelText('Command (required)'), { target: { value: 'pnpm web' } })
     fireEvent.change(screen.getByLabelText('Working directory'), { target: { value: 'web' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save action' }))
     await waitFor(() =>
@@ -939,7 +970,7 @@ describe('project actions file', () => {
       ),
     )
     expect(onRefresh).toHaveBeenCalledOnce()
-    expect(screen.getByLabelText('Command')).toBeTruthy()
+    expect(screen.getByLabelText('Command (required)')).toBeTruthy()
   })
 
   it('deletes a file action with its revision and reloads after a conflict', async () => {
@@ -1124,7 +1155,8 @@ describe('clone action', () => {
     renderActions(app, [untrusted], ok)
     const clone = screen.getByRole('button', { name: 'Clone' }) as HTMLButtonElement
     expect(clone.disabled).toBe(true)
-    expect(clone.title).toBe('Confirm this file action before cloning it.')
+    const reason = screen.getByText('Confirm this file action before cloning it.')
+    expect(clone.getAttribute('aria-describedby')).toBe(reason.id)
     fireEvent.click(clone)
     expect(create).not.toHaveBeenCalled()
   })
@@ -1154,5 +1186,324 @@ describe('clone action', () => {
         2,
       ),
     )
+  })
+})
+
+// Expected results: center-layout-tabs-actions spec, Behaviour 17, rules `project-actions.*`.
+describe('project-actions rules', () => {
+  const base = {
+    source: 'database' as const,
+    scope: 'project' as const,
+    projectId: 'p1',
+    icon: null,
+    group: null,
+    cwd: null,
+    runMode: 'background' as const,
+    confirm: false,
+  }
+  const three: ActionControl[] = ['One', 'Two', 'Three'].map((title, index) => ({
+    ...base,
+    id: `a${index + 1}`,
+    title,
+    command: title.toLowerCase(),
+    sortOrder: index,
+  }))
+  const absent = { projectId: 'p1', state: 'absent' as const, revision: null, message: null }
+  const file = { projectId: 'p1', state: 'ok' as const, revision: 2, message: null }
+
+  /** Page over a small store: a write changes it and the refresh shows it, as in the application. */
+  function Page({
+    app,
+    initial,
+    drafts,
+    projectId = 'p1',
+    projectPath = '/repo',
+    fileStatus = absent,
+  }: {
+    app: AppApi
+    initial: ActionControl[]
+    drafts?: ActionDrafts
+    projectId?: string
+    projectPath?: string
+    fileStatus?: React.ComponentProps<typeof ActionSettings>['fileStatus']
+  }): React.JSX.Element {
+    const [actions, setActions] = useState(initial)
+    const store = useRef(initial)
+    vi.mocked(app.actions.create).mockImplementation(async (input) => {
+      const created = { ...input, id: 'new', source: 'database' } as ActionControl
+      store.current = [...store.current, created]
+      return created
+    })
+    vi.mocked(app.actions.update).mockImplementation(async (id, input) => {
+      const updated = { ...input, id, source: 'database' } as ActionControl
+      store.current = store.current.map((action) => (action.id === id ? updated : action))
+      return updated
+    })
+    vi.mocked(app.actions.delete).mockImplementation(async (id) => {
+      store.current = store.current.filter((action) => action.id !== id)
+    })
+    vi.mocked(app.actions.moveToFile).mockResolvedValue(undefined)
+    return (
+      <ActionSettings
+        app={app}
+        actions={actions}
+        fileStatus={fileStatus}
+        projectId={projectId}
+        projectPath={projectPath}
+        drafts={drafts}
+        initialTab="actions"
+        onRefresh={async () => setActions(store.current)}
+        onClose={vi.fn()}
+      />
+    )
+  }
+
+  const title = () => screen.getByLabelText('Title (required)') as HTMLInputElement
+  const command = () => screen.getByLabelText('Command (required)') as HTMLInputElement
+  const folder = () => screen.getByLabelText('Working directory') as HTMLInputElement
+  const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } })
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const row = (text: string) => screen.getByText(text).closest('li') as HTMLElement
+  const editOf = (text: string) => within(row(text)).getByRole('button', { name: 'Edit' })
+  const inDialog = (name: string) =>
+    fireEvent.click(within(screen.getByTestId(TEST_ID.confirmDialog)).getByRole('button', { name }))
+
+  it('save: shows the result at the action and focuses its Edit', async () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
+    click('Add action')
+    type(title(), 'Four')
+    type(command(), 'four')
+    click('Save action')
+    const status = await screen.findByText('Action saved: Four')
+    expect(row('Four').contains(status)).toBe(true)
+    await waitFor(() => expect(document.activeElement).toBe(editOf('Four')))
+    click('Add action')
+    click('Cancel')
+    expect(screen.queryByText('Action saved: Four')).toBeNull()
+  })
+
+  it('ssh-mode: a new action of an SSH project starts in the current terminal', () => {
+    renderWithSettings(
+      <Page
+        app={createAppApiStub()}
+        initial={[]}
+        projectPath="ssh://user@host/srv/app"
+        fileStatus={null}
+      />,
+    )
+    click('Add action')
+    expect((screen.getByLabelText('Run in') as HTMLSelectElement).value).toBe('current-terminal')
+  })
+
+  it('required: each blank field has its message, focus is in the first, editing clears it', async () => {
+    const app = createAppApiStub()
+    renderWithSettings(<Page app={app} initial={[]} />)
+    click('Add action')
+    type(title(), '  ')
+    click('Save action')
+    expect(screen.getAllByRole('alert').map((element) => element.textContent)).toEqual([
+      'Title is required.',
+      'Command is required.',
+    ])
+    expect(document.activeElement).toBe(title())
+    expect(title().getAttribute('aria-describedby')).toBe(screen.getAllByRole('alert')[0].id)
+    type(title(), 'Build')
+    expect(screen.getAllByRole('alert').map((element) => element.textContent)).toEqual([
+      'Command is required.',
+    ])
+    click('Save action')
+    expect(document.activeElement).toBe(command())
+    expect(app.actions.create).not.toHaveBeenCalled()
+  })
+
+  it('icon: the preview follows the choice and shows Play without an icon', () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={[]} />)
+    click('Add action')
+    const preview = () => screen.getByTestId(TEST_ID.settingsActionIconPreview)
+    const select = screen.getByTestId(TEST_ID.settingsActionIconSelect)
+    const play = preview().innerHTML
+    expect(play).toContain('<svg')
+    type(select, 'build')
+    expect(preview().innerHTML).toContain('<svg')
+    expect(preview().innerHTML).not.toBe(play)
+    type(select, 'custom')
+    expect(preview().innerHTML).toBe(play)
+    type(screen.getByTestId(TEST_ID.settingsActionIconEmoji), '🚀')
+    expect(preview().textContent).toBe('🚀')
+  })
+
+  it('folder: the message stands at the field and follows the target storage', async () => {
+    const app = { ...createAppApiStub(), platform: 'linux' }
+    renderWithSettings(<Page app={app} initial={[]} fileStatus={file} />)
+    click('Add action')
+    type(title(), 'Web')
+    type(command(), 'pnpm web')
+    type(folder(), '../web')
+    click('Save action')
+    expect(screen.getByRole('alert').id).toBe(folder().getAttribute('aria-describedby'))
+    expect(document.activeElement).toBe(folder())
+    // A global action is stored in NeKode, where a relative folder is wrong.
+    type(folder(), 'web')
+    expect(screen.queryByRole('alert')).toBeNull()
+    type(screen.getByLabelText('Scope'), 'global')
+    click('Save action')
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Working directory must be an absolute path without "..".',
+    )
+    expect(app.actions.create).not.toHaveBeenCalled()
+    type(screen.getByLabelText('Scope'), 'project')
+    expect(screen.queryByRole('alert')).toBeNull()
+    click('Save action')
+    await waitFor(() =>
+      expect(app.actions.create).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'web' }), 2),
+    )
+  })
+
+  it('clone: names the copy at its row and focuses its Edit', async () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
+    fireEvent.click(within(row('One')).getByRole('button', { name: 'Clone' }))
+    const status = await screen.findByText('Action cloned: One copy')
+    expect(row('One copy').contains(status)).toBe(true)
+    await waitFor(() => expect(document.activeElement).toBe(editOf('One copy')))
+  })
+
+  it('delete: focus goes to the next action, then the last one, then Add action', async () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
+    const remove = async (name: string) => {
+      const button = within(row(name)).getByRole('button', { name: 'Delete' })
+      button.focus()
+      fireEvent.click(button)
+      expect(screen.getByText(`Delete action "${name}"? This cannot be undone.`)).toBeTruthy()
+      inDialog('Delete')
+      await waitFor(() => expect(screen.queryByText(name)).toBeNull())
+    }
+    await remove('Two')
+    await waitFor(() => expect(document.activeElement).toBe(editOf('Three')))
+    await remove('Three')
+    await waitFor(() => expect(document.activeElement).toBe(editOf('One')))
+    await remove('One')
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add action' })),
+    )
+  })
+
+  it('move: says how many actions went to the file', async () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
+    click('Move actions to .nekode/actions.json')
+    inDialog('Move actions')
+    expect(await screen.findByText('Moved 3 actions to .nekode/actions.json.')).toBeTruthy()
+  })
+
+  it('draft: a changed form survives closing, separately for each project', () => {
+    const drafts: ActionDrafts = new Map()
+    const open = (projectId: string) =>
+      renderWithSettings(
+        <Page app={createAppApiStub()} initial={three} drafts={drafts} projectId={projectId} />,
+      )
+    open('p1')
+    fireEvent.click(editOf('Two'))
+    type(command(), 'two --fast')
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsShellTab))
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
+    expect(command().value).toBe('two --fast')
+    cleanup()
+    open('p2')
+    expect(screen.queryByLabelText('Command (required)')).toBeNull()
+    click('Add action')
+    type(title(), 'Other')
+    cleanup()
+    open('p1')
+    expect(screen.getByRole('heading', { name: 'Edit action' })).toBeTruthy()
+    expect(command().value).toBe('two --fast')
+    click('Cancel')
+    cleanup()
+    open('p1')
+    expect(screen.queryByLabelText('Command (required)')).toBeNull()
+    cleanup()
+    open('p2')
+    expect(title().value).toBe('Other')
+  })
+
+  it('draft: Back asks only when something changed, and Cancel in the question keeps the form', () => {
+    renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
+    fireEvent.click(editOf('One'))
+    click('Back to actions')
+    expect(screen.queryByLabelText('Command (required)')).toBeNull()
+    fireEvent.click(editOf('One'))
+    type(command(), 'changed')
+    click('Back to actions')
+    inDialog('Cancel')
+    expect(command().value).toBe('changed')
+    click('Back to actions')
+    inDialog('Discard')
+    expect(screen.queryByLabelText('Command (required)')).toBeNull()
+    expect(editOf('One')).toBeTruthy()
+  })
+
+  it('draft: saving one whose action is gone keeps the form and says so', () => {
+    const app = createAppApiStub()
+    const drafts: ActionDrafts = new Map()
+    renderWithSettings(<Page app={app} initial={three} drafts={drafts} />)
+    fireEvent.click(editOf('Two'))
+    type(command(), 'two --fast')
+    cleanup()
+    renderWithSettings(<Page app={app} initial={[three[0]]} drafts={drafts} />)
+    click('Save action')
+    expect(screen.getByRole('alert').textContent).toContain('This action no longer exists.')
+    expect(command().value).toBe('two --fast')
+    expect(app.actions.update).not.toHaveBeenCalled()
+  })
+
+  it('file-error: a draft of a file action reports the broken file and stays', () => {
+    const app = createAppApiStub()
+    const drafts: ActionDrafts = new Map()
+    const dev: ActionControl = {
+      ...three[0],
+      id: 'file:p1:dev',
+      source: 'file',
+      fileRevision: 2,
+      trusted: true,
+    }
+    renderWithSettings(<Page app={app} initial={[dev]} drafts={drafts} fileStatus={file} />)
+    fireEvent.click(editOf('One'))
+    type(command(), 'one --fast')
+    cleanup()
+    const message = 'The action file .nekode/actions.json is not valid: it is not valid JSON.'
+    renderWithSettings(
+      <Page
+        app={app}
+        initial={[]}
+        drafts={drafts}
+        fileStatus={{ projectId: 'p1', state: 'error', revision: null, message }}
+      />,
+    )
+    click('Save action')
+    expect(screen.getByRole('alert').textContent).toBe(message)
+    expect(command().value).toBe('one --fast')
+    expect(app.actions.update).not.toHaveBeenCalled()
+  })
+
+  it('draft: is not offered again during its save, and comes back when the save fails', async () => {
+    const app = createAppApiStub()
+    const drafts: ActionDrafts = new Map()
+    renderWithSettings(<Page app={app} initial={three} drafts={drafts} />)
+    let fail: (cause: Error) => void = () => undefined
+    vi.mocked(app.actions.create).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject
+        }),
+    )
+    click('Add action')
+    type(title(), 'Four')
+    type(command(), 'four')
+    expect(drafts.size).toBe(1)
+    click('Save action')
+    await waitFor(() => expect(app.actions.create).toHaveBeenCalledOnce())
+    expect(drafts.size).toBe(0)
+    await act(async () => fail(new Error('disk')))
+    expect(await screen.findByText('Failed to save action.')).toBeTruthy()
+    expect(drafts.get('p1')?.form.title).toBe('Four')
+    expect(title().value).toBe('Four')
   })
 })

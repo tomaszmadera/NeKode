@@ -1,3 +1,4 @@
+import { actionCwdError } from '@shared/action-cwd'
 import type { PluginInfo } from '@shared/contracts/plugins-contract'
 import {
   ACTION_FILE_PATH,
@@ -7,8 +8,9 @@ import {
   type AppApi,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import { isSshProjectPath } from '@shared/ssh-target'
 import type React from 'react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
 import {
@@ -77,9 +79,25 @@ interface Props {
   projectColor?: string | null
   libraryRefreshKey?: number
   suspended?: boolean
+  /**
+   * Changed action forms by project, owned by the opener so that they outlive
+   * this dialog (`project-actions.draft`). Without it a form lives only here.
+   */
+  drafts?: ActionDrafts
   /** Live plugin list (App `usePlugins`); a `projectScoped` one adds the Plugins tab. */
   plugins?: PluginInfo[]
 }
+
+/** One open action form: what it edits, its content and its opening shape. */
+export interface ActionDraft {
+  /** Edited action, or null for a new one. */
+  editingId: string | null
+  form: ActionInput
+  runWithPowerShell: boolean
+  opened: string
+}
+
+export type ActionDrafts = Map<string | null, ActionDraft>
 
 export type SettingsTabId =
   | 'shell'
@@ -132,7 +150,85 @@ function nextSortOrder(actions: ActionControl[]): number {
   return max + 1
 }
 
-function emptyInput(projectId: string | null, sortOrder: number): ActionInput {
+/** Form content as one comparable value; an emptied optional field equals an unset one. */
+function formShape(form: ActionInput, runWithPowerShell: boolean): string {
+  return JSON.stringify([
+    form.scope,
+    form.title,
+    form.icon || null,
+    form.group || null,
+    form.command,
+    form.cwd,
+    form.runMode,
+    form.confirm,
+    runWithPowerShell,
+  ])
+}
+
+const FIELD_ID = {
+  title: 'settings-action-title',
+  command: 'settings-action-command',
+  cwd: 'settings-action-cwd',
+} as const
+type CheckedField = keyof typeof FIELD_ID
+type FieldErrors = Partial<Record<CheckedField, string>>
+
+function FieldError({
+  field,
+  errors,
+}: {
+  field: CheckedField
+  errors: FieldErrors
+}): React.JSX.Element | null {
+  const message = errors[field]
+  if (message === undefined) return null
+  return (
+    <p id={`${FIELD_ID[field]}-error`} role="alert" className="text-xs text-error">
+      {message}
+    </p>
+  )
+}
+
+function RequiredLabel({ children }: { children: string }): React.JSX.Element {
+  return (
+    <>
+      {children} <span className="text-xs font-normal text-ink-muted">(required)</span>
+    </>
+  )
+}
+
+/** The action's icon as its row shows it; no icon gives the Play glyph. */
+function ActionIconTile({
+  icon,
+  testId,
+}: {
+  icon: string | null
+  testId?: string
+}): React.JSX.Element {
+  const Glyph = actionIconGlyph(icon)
+  const emoji = icon?.trim()
+  return (
+    <span
+      aria-hidden
+      data-testid={testId}
+      className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-button text-ink-secondary"
+    >
+      {Glyph ? (
+        <Glyph size={14} />
+      ) : emoji ? (
+        <span className="text-sm">{emoji}</span>
+      ) : (
+        <Icon.run size={14} />
+      )}
+    </span>
+  )
+}
+
+function emptyInput(
+  projectId: string | null,
+  sortOrder: number,
+  runMode: ActionInput['runMode'],
+): ActionInput {
   return {
     scope: projectId === null ? 'global' : 'project',
     projectId,
@@ -141,7 +237,7 @@ function emptyInput(projectId: string | null, sortOrder: number): ActionInput {
     group: null,
     command: '',
     cwd: null,
-    runMode: 'background',
+    runMode,
     confirm: false,
     sortOrder,
   }
@@ -180,6 +276,7 @@ export function ActionSettings({
   projectColor = null,
   libraryRefreshKey,
   suspended = false,
+  drafts,
   plugins = [],
 }: Props): React.JSX.Element {
   // Tab state is renderer-local (spec project-shell-selection Stage 4): the
@@ -187,10 +284,19 @@ export function ActionSettings({
   // explicit `initialTab` (the board's Configure button) overrides the default
   // for this mount only.
   const [selectedTab, setActiveTab] = useState<SettingsTabId>(initialTab ?? 'shell')
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [form, setForm] = useState<ActionInput | null>(null)
-  const [runWithPowerShell, setRunWithPowerShell] = useState(false)
+  const [draft, setDraft] = useState<ActionDraft | null>(() => drafts?.get(projectId) ?? null)
+  const editingId = draft?.editingId ?? null
+  const form = draft?.form ?? null
+  const runWithPowerShell = draft?.runWithPowerShell ?? false
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [discarding, setDiscarding] = useState(false)
+  /** Result of the last page action: at one action's row, or above the list. */
+  const [note, setNote] = useState<{ actionId: string | null; text: string } | null>(null)
+  /** Edit of this action takes focus once the page is idle; null means Add action. */
+  const [focusEdit, setFocusEdit] = useState<{ actionId: string | null } | null>(null)
+  const editButtons = useRef(new Map<string, HTMLButtonElement>())
+  const addButton = useRef<HTMLButtonElement>(null)
   const [actionToDelete, setActionToDelete] = useState<ActionControl | null>(null)
   const [confirmMove, setConfirmMove] = useState(false)
   const visible = actions.filter(
@@ -209,6 +315,7 @@ export function ActionSettings({
     (action) => action.source === 'database' && action.scope === 'project',
   )
   const canMove = projectId !== null && fileStatus !== null && databaseProjectActions.length > 0
+  const moveCount = `${databaseProjectActions.length} ${databaseProjectActions.length === 1 ? 'action' : 'actions'}`
   const canCreateFile =
     projectId !== null && fileStatus?.state === 'absent' && databaseProjectActions.length === 0
   const editedAction =
@@ -218,7 +325,100 @@ export function ActionSettings({
   const formTargetsFile =
     editedAction !== undefined
       ? editedAction.source === 'file'
-      : form?.scope === 'project' && fileStatus?.state === 'ok'
+      : form?.scope === 'project' && fileStatus !== null && fileStatus.state !== 'absent'
+  const noteRowId = visible.some((action) => action.id === note?.actionId) ? note?.actionId : null
+
+  // Saving, cloning, deleting and moving remove the control that had focus.
+  // The confirmation returns focus to its opener first, so this waits for it.
+  const dialogOpen = actionToDelete !== null || confirmMove
+  useEffect(() => {
+    if (focusEdit === null || guard.busy || dialogOpen) return
+    const button =
+      focusEdit.actionId === null ? undefined : editButtons.current.get(focusEdit.actionId)
+    ;(button ?? addButton.current)?.focus()
+    setFocusEdit(null)
+  }, [focusEdit, guard.busy, dialogOpen])
+
+  /** Starts a page action: results of the previous one disappear. */
+  function begin(): void {
+    setError(null)
+    setNote(null)
+    setFieldErrors({})
+  }
+
+  /** Shows `next` and keeps it for this project while it holds changes. */
+  function putDraft(next: ActionDraft | null): void {
+    setDraft(next)
+    if (next !== null && formShape(next.form, next.runWithPowerShell) !== next.opened)
+      drafts?.set(projectId, next)
+    else drafts?.delete(projectId)
+  }
+
+  function openForm(id: string | null, input: ActionInput, powerShell: boolean): void {
+    begin()
+    putDraft({
+      editingId: id,
+      form: input,
+      runWithPowerShell: powerShell,
+      opened: formShape(input, powerShell),
+    })
+  }
+
+  function setForm(next: ActionInput): void {
+    if (draft !== null) putDraft({ ...draft, form: next })
+  }
+
+  /** One edited field: its message no longer describes the content. */
+  function changeField(field: CheckedField, next: ActionInput): void {
+    setForm(next)
+    setFieldErrors(({ [field]: _cleared, ...rest }) => rest)
+    setError(null)
+  }
+
+  /** Whether the directory is valid depends on the storage, which follows the scope. */
+  function changeScope(scope: ActionInput['scope']): void {
+    if (form === null) return
+    changeField('cwd', { ...form, scope, projectId: scope === 'global' ? null : projectId })
+  }
+
+  function closeForm(): void {
+    begin()
+    setDiscarding(false)
+    putDraft(null)
+  }
+
+  /** Back looks like moving around, so it asks before dropping changes; Cancel does not. */
+  function goBack(): void {
+    if (draft !== null && formShape(draft.form, draft.runWithPowerShell) !== draft.opened)
+      setDiscarding(true)
+    else closeForm()
+  }
+
+  /** Every wrong field with its own message, by the rules main applies on save. */
+  function checkForm(input: ActionInput): FieldErrors {
+    const cwd = input.cwd?.trim()
+    const cwdError = cwd
+      ? actionCwdError(
+          cwd,
+          formTargetsFile ? 'file' : 'database',
+          (app.platform ?? 'win32') === 'win32',
+        )
+      : null
+    return {
+      ...(input.title.trim() ? {} : { title: 'Title is required.' }),
+      ...(input.command.trim() ? {} : { command: 'Command is required.' }),
+      ...(cwdError === null ? {} : { cwd: cwdError }),
+    }
+  }
+
+  function fieldProps(field: CheckedField) {
+    const wrong = fieldErrors[field] !== undefined
+    return {
+      id: FIELD_ID[field],
+      'aria-invalid': wrong,
+      'aria-describedby': wrong ? `${FIELD_ID[field]}-error` : undefined,
+    }
+  }
 
   /**
    * Reports a failed write. A `conflict` means the file changed on disk: the
@@ -235,6 +435,15 @@ export function ActionSettings({
     }
   }
 
+  /** Reloads the list after a successful write; a failure is an error of its own. */
+  async function refreshList(): Promise<void> {
+    try {
+      await onRefresh()
+    } catch (cause) {
+      setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
+    }
+  }
+
   /** File revision a write carries: the listed one for a file target, none for the database. */
   function fileRevisionFor(
     action: ActionControl | undefined,
@@ -247,29 +456,44 @@ export function ActionSettings({
 
   function edit(action: ActionControl): void {
     const decoded = actionCommand(action.command)
-    setRunWithPowerShell(decoded.powerShell)
-    setEditingId(action.id)
-    setForm({
-      scope: action.scope,
-      projectId: action.projectId,
-      title: action.title,
-      icon: action.icon,
-      group: action.group,
-      command: decoded.command,
-      cwd: action.cwd,
-      runMode: action.runMode,
-      confirm: action.confirm,
-      sortOrder: action.sortOrder,
-    })
-    setError(null)
+    openForm(
+      action.id,
+      {
+        scope: action.scope,
+        projectId: action.projectId,
+        title: action.title,
+        icon: action.icon,
+        group: action.group,
+        command: decoded.command,
+        cwd: action.cwd,
+        runMode: action.runMode,
+        confirm: action.confirm,
+        sortOrder: action.sortOrder,
+      },
+      decoded.powerShell,
+    )
   }
 
   async function save(): Promise<void> {
     // The in-flight check stays before the validation error: while a save is
     // in flight a second activation must return silently, not re-report.
     if (!form || guard.inFlight()) return
-    if (!form.title.trim() || !form.command.trim()) {
-      setError('Title and command are required.')
+    begin()
+    const wrong = checkForm(form)
+    setFieldErrors(wrong)
+    const first = (Object.keys(FIELD_ID) as CheckedField[]).find((key) => wrong[key] !== undefined)
+    if (first !== undefined) {
+      document.getElementById(FIELD_ID[first])?.focus()
+      return
+    }
+    // A kept draft can outlive the action it edits.
+    if (editingId !== null && editedAction === undefined) {
+      // A broken file lists none of its actions, so the file is the reason.
+      if (editingId.startsWith('file:') && fileStatus?.state === 'error') {
+        setError(fileStatus.message ?? `Could not read ${ACTION_FILE_PATH}.`)
+        return
+      }
+      setError('This action no longer exists. Cancel this form and add the action again.')
       return
     }
     const input = {
@@ -277,34 +501,47 @@ export function ActionSettings({
       icon: form.icon?.trim() ? form.icon.trim() : null,
       group: form.group?.trim() ? form.group.trim() : null,
       command: runWithPowerShell ? powerShellCommand(form.command) : form.command,
+      cwd: form.cwd?.trim() ? form.cwd.trim() : null,
+      // A kept draft may be older than the list, so the position comes from now.
+      sortOrder: editedAction?.sortOrder ?? nextSortOrder(actions),
     }
     const fileRevision = fileRevisionFor(editedAction, input)
     await guard.run(async () => {
+      // A page reopened during the write must not offer the same content again.
+      const kept = drafts?.get(projectId)
+      drafts?.delete(projectId)
+      let saved: ActionControl
       try {
         if (editingId) {
-          if (fileRevision === undefined) await app.actions.update(editingId, input)
-          else await app.actions.update(editingId, input, fileRevision)
-        } else if (fileRevision === undefined) await app.actions.create(input)
-        else await app.actions.create(input, fileRevision)
+          saved =
+            fileRevision === undefined
+              ? await app.actions.update(editingId, input)
+              : await app.actions.update(editingId, input, fileRevision)
+        } else {
+          saved =
+            fileRevision === undefined
+              ? await app.actions.create(input)
+              : await app.actions.create(input, fileRevision)
+        }
       } catch (cause) {
+        if (kept !== undefined && !drafts?.has(projectId)) drafts?.set(projectId, kept)
         await reportWriteError(cause, 'Failed to save action.')
         return
       }
 
-      setForm(null)
-      setEditingId(null)
-      setError(null)
-
-      try {
-        await onRefresh()
-      } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
-      }
+      closeForm()
+      await refreshList()
+      setNote({ actionId: saved.id, text: `Action saved: ${saved.title}` })
+      setFocusEdit({ actionId: saved.id })
     })
   }
 
   async function remove(action: ActionControl): Promise<void> {
     const { id } = action
+    const index = visible.findIndex((candidate) => candidate.id === id)
+    const rest = visible.filter((candidate) => candidate.id !== id)
+    const next = rest[index] ?? rest.at(-1)
+    begin()
     await guard.run(async () => {
       try {
         if (action.source === 'file') await app.actions.delete(id, action.fileRevision)
@@ -313,16 +550,8 @@ export function ActionSettings({
         await reportWriteError(cause, 'Failed to delete action.')
         return
       }
-      try {
-        await onRefresh()
-        if (editingId === id) {
-          setForm(null)
-          setEditingId(null)
-        }
-        setError(null)
-      } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
-      }
+      await refreshList()
+      setFocusEdit({ actionId: next?.id ?? null })
     })
   }
 
@@ -348,20 +577,21 @@ export function ActionSettings({
       sortOrder: nextSortOrder(actions),
     }
     const fileRevision = fileRevisionFor(action.source === 'file' ? action : undefined, input)
+    begin()
     await guard.run(async () => {
+      let copy: ActionControl
       try {
-        if (fileRevision === undefined) await app.actions.create(input)
-        else await app.actions.create(input, fileRevision)
+        copy =
+          fileRevision === undefined
+            ? await app.actions.create(input)
+            : await app.actions.create(input, fileRevision)
       } catch (cause) {
         await reportWriteError(cause, 'Failed to clone action.')
         return
       }
-      setError(null)
-      try {
-        await onRefresh()
-      } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
-      }
+      await refreshList()
+      setNote({ actionId: copy.id, text: `Action cloned: ${copy.title}` })
+      setFocusEdit({ actionId: copy.id })
     })
   }
 
@@ -369,8 +599,10 @@ export function ActionSettings({
   async function writeProjectFile(
     write: (projectId: string) => Promise<void>,
     fallback: string,
+    done: string | null,
   ): Promise<void> {
     if (projectId === null) return
+    begin()
     await guard.run(async () => {
       try {
         await write(projectId)
@@ -378,12 +610,9 @@ export function ActionSettings({
         await reportWriteError(cause, fallback)
         return
       }
-      setError(null)
-      try {
-        await onRefresh()
-      } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to refresh actions.')
-      }
+      await refreshList()
+      if (done !== null) setNote({ actionId: null, text: done })
+      setFocusEdit({ actionId: null })
     })
   }
 
@@ -482,20 +711,34 @@ export function ActionSettings({
                   title={`Toolbar actions · ${visible.length}`}
                   action={
                     <button
+                      ref={addButton}
                       type="button"
                       className={secondaryClass}
-                      onClick={() => {
-                        setEditingId(null)
-                        setForm(emptyInput(projectId, nextSortOrder(actions)))
-                        setRunWithPowerShell(false)
-                        setError(null)
-                      }}
+                      onClick={() =>
+                        openForm(
+                          null,
+                          emptyInput(
+                            projectId,
+                            nextSortOrder(actions),
+                            // Over SSH only actions of the current terminal run.
+                            projectPath !== null && isSshProjectPath(projectPath)
+                              ? 'current-terminal'
+                              : 'background',
+                          ),
+                          false,
+                        )
+                      }
                     >
                       <Icon.plus size={14} aria-hidden />
                       Add action
                     </button>
                   }
                 />
+                {note !== null && noteRowId === null ? (
+                  <p role="status" className="text-xs text-success">
+                    {note.text}
+                  </p>
+                ) : null}
                 {fileStatus?.state === 'error' ? (
                   <p role="alert" className="text-xs text-error">
                     {fileStatus.message}
@@ -505,7 +748,7 @@ export function ActionSettings({
                   <ul>
                     {visible.map((action, index) => {
                       const decoded = actionCommand(action.command)
-                      const Glyph = actionIconGlyph(action.icon)
+                      const locked = action.source === 'file' && !action.trusted
                       const mode = RUN_MODE_LABELS[action.runMode]
                       return (
                         <li
@@ -515,18 +758,7 @@ export function ActionSettings({
                             index > 0 && 'border-t border-edge',
                           )}
                         >
-                          <span
-                            aria-hidden
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-button text-ink-secondary"
-                          >
-                            {Glyph ? (
-                              <Glyph size={14} />
-                            ) : action.icon ? (
-                              <span className="text-sm">{action.icon}</span>
-                            ) : (
-                              <Icon.run size={14} />
-                            )}
-                          </span>
+                          <ActionIconTile icon={action.icon} />
                           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                             <span className="truncate text-[13px] font-semibold text-project-title">
                               {action.title}
@@ -544,20 +776,37 @@ export function ActionSettings({
                                 ? ` · ${action.source === 'file' ? ACTION_FILE_PATH : 'Stored in NeKode'}`
                                 : ''}
                             </span>
+                            {locked ? (
+                              <span
+                                id={`action-clone-locked-${index}`}
+                                className="text-xs text-ink-muted"
+                              >
+                                Confirm this file action before cloning it.
+                              </span>
+                            ) : null}
+                            {noteRowId === action.id ? (
+                              <span role="status" className="text-xs text-success">
+                                {note?.text}
+                              </span>
+                            ) : null}
                           </span>
-                          <button type="button" className={quietClass} onClick={() => edit(action)}>
+                          <button
+                            ref={(element) => {
+                              if (element === null) editButtons.current.delete(action.id)
+                              else editButtons.current.set(action.id, element)
+                            }}
+                            type="button"
+                            className={quietClass}
+                            onClick={() => edit(action)}
+                          >
                             <Icon.edit size={13} aria-hidden />
                             Edit
                           </button>
                           <button
                             type="button"
-                            disabled={guard.busy || (action.source === 'file' && !action.trusted)}
+                            disabled={guard.busy || locked}
                             className={quietClass}
-                            title={
-                              action.source === 'file' && !action.trusted
-                                ? 'Confirm this file action before cloning it.'
-                                : undefined
-                            }
+                            aria-describedby={locked ? `action-clone-locked-${index}` : undefined}
                             onClick={() => void clone(action)}
                           >
                             <Icon.copy size={13} aria-hidden />
@@ -600,6 +849,7 @@ export function ActionSettings({
                           void writeProjectFile(
                             (id) => app.actions.createFile(id),
                             `Failed to create ${ACTION_FILE_PATH}.`,
+                            null,
                           )
                         }}
                       >
@@ -623,10 +873,7 @@ export function ActionSettings({
                   aria-label="Back to actions"
                   title="Back to actions"
                   className={quietClass}
-                  onClick={() => {
-                    setForm(null)
-                    setError(null)
-                  }}
+                  onClick={goBack}
                 >
                   <Icon.back size={15} aria-hidden />
                 </button>
@@ -642,16 +889,22 @@ export function ActionSettings({
               >
                 <GroupBox>
                   <FieldRow
-                    label="Title"
+                    label={<RequiredLabel>Title</RequiredLabel>}
                     htmlFor="settings-action-title"
                     description="Label of the toolbar button."
                   >
-                    <input
-                      id="settings-action-title"
-                      className={textClass}
-                      value={form.title}
-                      onChange={(event) => setForm({ ...form, title: event.target.value })}
-                    />
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <input
+                        {...fieldProps('title')}
+                        aria-required
+                        className={textClass}
+                        value={form.title}
+                        onChange={(event) =>
+                          changeField('title', { ...form, title: event.target.value })
+                        }
+                      />
+                      <FieldError field="title" errors={fieldErrors} />
+                    </div>
                   </FieldRow>
                   <FieldRow
                     label="Icon"
@@ -659,23 +912,28 @@ export function ActionSettings({
                     description="A Lucide glyph, or Custom to paste any emoji."
                     divided
                   >
-                    <SettingsSelect
-                      id="settings-action-icon"
-                      value={iconModeOf(form.icon)}
-                      testId={TEST_ID.settingsActionIconSelect}
-                      onChange={(value) => {
-                        setForm({
-                          ...form,
-                          icon: value === ACTION_NONE ? null : value === 'custom' ? '' : value,
-                        })
-                      }}
-                    >
-                      {ICON_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </SettingsSelect>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ActionIconTile icon={form.icon} testId={TEST_ID.settingsActionIconPreview} />
+                      <div className="min-w-0 flex-1">
+                        <SettingsSelect
+                          id="settings-action-icon"
+                          value={iconModeOf(form.icon)}
+                          testId={TEST_ID.settingsActionIconSelect}
+                          onChange={(value) => {
+                            setForm({
+                              ...form,
+                              icon: value === ACTION_NONE ? null : value === 'custom' ? '' : value,
+                            })
+                          }}
+                        >
+                          {ICON_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </SettingsSelect>
+                      </div>
+                    </div>
                   </FieldRow>
                   {iconModeOf(form.icon) === 'custom' ? (
                     <FieldRow label="Icon emoji" htmlFor="settings-action-emoji" divided>
@@ -727,13 +985,7 @@ export function ActionSettings({
                       id="settings-action-scope"
                       disabled={editedAction?.source === 'file'}
                       value={form.scope}
-                      onChange={(value) =>
-                        setForm({
-                          ...form,
-                          scope: value as ActionInput['scope'],
-                          projectId: value === 'global' ? null : projectId,
-                        })
-                      }
+                      onChange={(value) => changeScope(value as ActionInput['scope'])}
                     >
                       <option value="project" disabled={projectId === null}>
                         Project
@@ -741,14 +993,22 @@ export function ActionSettings({
                       <option value="global">Global</option>
                     </SettingsSelect>
                   </FieldRow>
-                  <StackedRow label="Command" htmlFor="settings-action-command" divided>
+                  <StackedRow
+                    label={<RequiredLabel>Command</RequiredLabel>}
+                    htmlFor="settings-action-command"
+                    divided
+                  >
                     <input
-                      id="settings-action-command"
+                      {...fieldProps('command')}
+                      aria-required
                       className={monoClass}
                       value={form.command}
                       spellCheck={false}
-                      onChange={(event) => setForm({ ...form, command: event.target.value })}
+                      onChange={(event) =>
+                        changeField('command', { ...form, command: event.target.value })
+                      }
                     />
+                    <FieldError field="command" errors={fieldErrors} />
                   </StackedRow>
                   <SettingsSwitch
                     id="action-powershell"
@@ -756,7 +1016,9 @@ export function ActionSettings({
                     description={`Wraps the command in ${POWERSHELL_PREFIX.trim()}`}
                     checked={runWithPowerShell}
                     divided
-                    onChange={setRunWithPowerShell}
+                    onChange={(next) => {
+                      if (draft !== null) putDraft({ ...draft, runWithPowerShell: next })
+                    }}
                   />
                   <FieldRow
                     label="Working directory"
@@ -768,14 +1030,19 @@ export function ActionSettings({
                     }
                     divided
                   >
-                    <input
-                      id="settings-action-cwd"
-                      className={monoClass}
-                      value={form.cwd ?? ''}
-                      placeholder="Project root"
-                      spellCheck={false}
-                      onChange={(event) => setForm({ ...form, cwd: event.target.value || null })}
-                    />
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <input
+                        {...fieldProps('cwd')}
+                        className={monoClass}
+                        value={form.cwd ?? ''}
+                        placeholder="Project root"
+                        spellCheck={false}
+                        onChange={(event) =>
+                          changeField('cwd', { ...form, cwd: event.target.value || null })
+                        }
+                      />
+                      <FieldError field="cwd" errors={fieldErrors} />
+                    </div>
                   </FieldRow>
                   <FieldRow
                     label="Run in"
@@ -810,14 +1077,7 @@ export function ActionSettings({
                     </p>
                   ) : null}
                   <GroupFooter>
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      onClick={() => {
-                        setForm(null)
-                        setError(null)
-                      }}
-                    >
+                    <button type="button" className={secondaryClass} onClick={closeForm}>
                       Cancel
                     </button>
                     <button type="submit" disabled={guard.busy} className={primaryClass}>
@@ -830,10 +1090,20 @@ export function ActionSettings({
           )}
         </div>
       )}
+      {discarding ? (
+        <ConfirmDialog
+          title="Discard changes?"
+          body="The changes to this action are not saved."
+          confirmLabel="Discard"
+          destructive
+          onConfirm={closeForm}
+          onCancel={() => setDiscarding(false)}
+        />
+      ) : null}
       {actionToDelete ? (
         <ConfirmDialog
           title="Delete action"
-          body={`Delete action "${actionToDelete.title}"? This cannot be undone.`}
+          body={`Delete action "${actionToDelete.title}"${actionToDelete.scope === 'global' ? ' from all projects' : ''}? This cannot be undone.`}
           confirmLabel="Delete"
           destructive
           confirmDisabled={guard.busy}
@@ -850,7 +1120,7 @@ export function ActionSettings({
       {confirmMove ? (
         <ConfirmDialog
           title={`Move actions to ${ACTION_FILE_PATH}`}
-          body={`Move ${databaseProjectActions.length} ${databaseProjectActions.length === 1 ? 'action' : 'actions'} stored in NeKode to ${ACTION_FILE_PATH}? The file will appear in the repository's working tree.`}
+          body={`Move ${moveCount} stored in NeKode to ${ACTION_FILE_PATH}? The file will appear in the repository's working tree.`}
           confirmLabel="Move actions"
           confirmDisabled={guard.busy}
           onConfirm={async () => {
@@ -858,6 +1128,7 @@ export function ActionSettings({
               await writeProjectFile(
                 (id) => app.actions.moveToFile(id),
                 `Failed to move actions to ${ACTION_FILE_PATH}.`,
+                `Moved ${moveCount} to ${ACTION_FILE_PATH}.`,
               )
             } finally {
               setConfirmMove(false)

@@ -783,6 +783,8 @@ function AppContent({
       ) : null}
       {projectSettings.open ? (
         <ActionSettings
+          key={projectSettings.projectId}
+          drafts={projectSettings.actionDrafts}
           suspended={appSettings.open}
           libraryRefreshKey={appSettings.agentLibraryRefreshKey}
           onManageAgents={appSettings.openAgentSettings}
