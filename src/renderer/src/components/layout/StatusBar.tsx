@@ -481,6 +481,8 @@ function ThemeSwitchSection({
   const currentTheme = THEMES[theme] ?? THEMES[BASE_THEME_ID]
   const next = nextThemeId(theme)
   const nextLabel = THEMES[next]?.label ?? next
+  // With one theme on offer the button only names it.
+  const hasNext = next !== theme
 
   return (
     <button
@@ -489,9 +491,19 @@ function ThemeSwitchSection({
         'status-bar-theme-switcher ml-auto flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded border border-edge bg-button px-2 py-0.5 text-xs text-ink transition-colors hover:bg-button-hover hover:text-ink focus-visible:outline focus-visible:outline-info',
       )}
       data-testid={TEST_ID.statusThemeSwitcher}
-      aria-label={`Current theme: ${currentTheme.label}. Click to switch to ${nextLabel}`}
-      title={`Current theme: ${currentTheme.label} (click to switch to ${nextLabel})`}
-      onClick={() => onThemeChange(next)}
+      aria-label={
+        hasNext
+          ? `Current theme: ${currentTheme.label}. Click to switch to ${nextLabel}`
+          : `Current theme: ${currentTheme.label}. No other themes yet`
+      }
+      title={
+        hasNext
+          ? `Current theme: ${currentTheme.label} (click to switch to ${nextLabel})`
+          : `Current theme: ${currentTheme.label} (no other themes yet)`
+      }
+      onClick={() => {
+        if (hasNext) onThemeChange(next)
+      }}
     >
       <Icon.theme size={12} aria-hidden className="text-ink-secondary" />
       <span className="font-medium">{currentTheme.label}</span>

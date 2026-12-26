@@ -101,35 +101,38 @@ Example:
 
 This makes later theme variants possible without rewriting components.
 
-Implementation status (2026-10-01, updated 2026-10-21): `src/renderer/src/theme.css` imports the
+Implementation status (2026-10-01, updated 2026-12-26): `src/renderer/src/theme.css` imports the
 `default` tokens from `themes/default.css` (Tailwind v4 `@theme`) and the
-override theme from `themes/nekode-float.css`.
+override themes from `themes/nekode-float.css` and `themes/nekode-midnight.css`.
 Every override theme covers every default token name (theme.test.ts asserts
 shared name parity against `default.css` for each override file, not value parity).
 NeKode Float also has local `--float-*` tokens for repeated colors, overlays,
 glow and the primary gradient in its structure overrides. These extend the shared
 base token surface without changing NeKode Flat; themes may diverge freely.
+NeKode Midnight does the same with `--midnight-*` tokens.
 Theme membership, display labels and the shell
 layout variant live in the registry `src/renderer/src/lib/theme.ts`:
-`nekode-flat` ("NeKode Flat", the base tokens without overrides) keeps the attached shell, and `nekode-float`
-("NeKode Float", the default theme) uses a dark indigo palette with glowing accents. It
-switches the shell to the floating layout: the title bar
+`nekode-midnight` ("NeKode Midnight", the default and only visible theme since
+2026-12-26) uses a dark indigo palette with a near-black terminal, `nekode-flat`
+("NeKode Flat", hidden, the base tokens without overrides) keeps the attached shell, and `nekode-float`
+("NeKode Float", hidden) uses a dark indigo palette with glowing accents. NeKode Midnight and NeKode Float
+switch the shell to the floating layout: the title bar
 strip without its separating hairline (the app name stays top-left beside
 the Windows caption buttons), a detached rounded left panel with a gap to
 the center column, and file tabs attached to the top of the rounded frame
 around the center content below the tab strip (App.tsx, user decision
 2026-10-04). The original NeKode Float was removed on 2026-10-21; on
 2026-10-22 NeKode Float v2 was renamed NeKode Float and made the default,
-and a stored `nekode-float-v2` id resolves to `nekode-float`. A theme restyles shell
+and a stored `nekode-float-v2` id stands for `nekode-float`. A theme restyles shell
 elements beyond tokens only through `nk-` semantic hooks or existing
 semantic classes and state attributes, never through test
 ids, utility-class combinations or DOM position
 (`docs/features/themes/spec.md`, Behaviour 6 and 7).
 App Settings applies the selected theme
 through `data-theme` on the document root and saves its identifier in
-`localStorage` under `nekode.theme.v1`. Missing or unknown identifiers use
-`nekode-float`, and the pre-rename identifiers `nekode-float-v2` and `default`
-resolve to `nekode-float` and `nekode-flat`; storage failures are shown in App Settings. Renderer components
+`localStorage` under `nekode.theme.v1`. Missing, unknown and hidden
+identifiers use `nekode-midnight`, and a saved choice of a hidden theme stays
+in storage; storage failures are shown in App Settings. Renderer components
 continue to consume semantic utilities. The xterm terminal palette resolves
 the active theme's `--color-terminal`, `--color-ink`, and `--color-scrollbar`
 at mount (components/lib/theme-color.ts); the Monaco palette is not

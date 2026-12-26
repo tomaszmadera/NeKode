@@ -1,0 +1,308 @@
+/* nekode-midnight: NeKode Midnight. Dark indigo palette with a near-black terminal,
+   from the "nekode" prototype of the designs studio (nekode/styles.css, theme Midnight).
+   Floating layout variant. Every color utility (bg-panel, text-ink, border-edge, ...)
+   derives from the shared names; --midnight-* tokens serve the structure overrides below. */
+[data-theme="nekode-midnight"] {
+  /* Subscription quota panel: values from usage.css of the prototype.
+     Stale keeps the coral ring of spec rule 10 (same value as default.css). */
+  --color-usage-surface: #181d34;
+  --color-usage-track: #262d4a;
+  --color-usage-fill: #b9a6ff;
+  --color-usage-current: #5ee7ff;
+  /* Unused allowance of past slices: behind pace, a loss to act on (not amber). */
+  --color-usage-behind: #ff7ab8;
+  --color-usage-pin: #21263c;
+  --color-usage-stale: #ff8b87;
+  /* Surfaces */
+  --color-app: #12152b;
+  --color-panel: #191d35;
+  --color-highlight: #262a47;
+  /* Row hover */
+  --color-row-hover: #262a47;
+  --color-button: #1e2239;
+  --color-button-hover: #262a47;
+  --color-button-active: #2c2d4e;
+  --color-button-active-hover: #363860;
+  --color-tab-inactive: #191d35;
+  --color-terminal: #121212;
+
+  /* Text */
+  --color-ink: #e7e9f4;
+  --color-ink-secondary: #9aa0bb;
+  --color-ink-muted: #8d93a9;
+  --color-ink-disabled: #5d627c;
+
+  /* Semantic text and indicators */
+  --color-success: #56b884;
+  --color-warning: #e8a33d;
+  --color-error: #ff7ab8;
+  --color-info: #5ee7ff;
+  /* Left navigation: names of open projects and sessions stand out */
+  --color-project-title: #e7e9f4;
+  --color-project-title-collapsed: #9aa0bb;
+  --color-projects-header: #9aa0bb;
+  --color-chat-title: #e7e9f4;
+  /* Selection accent */
+  --color-accent: #b9a6ff;
+  --color-dialog: #121628;
+  --color-field: #0b0e1a;
+  --color-group: #1c223a;
+  --color-selected: #2c2d4e;
+  --color-on-accent: #141018;
+  --color-switch-knob: #ffffff;
+
+  /* Structure: panel borders, control outlines and hairline separators */
+  --color-edge: #272b45;
+  --color-control-edge: #3a3f5f;
+  --color-divider: #2b2f4b;
+
+  /* Scrollbars */
+  --color-scrollbar: #3a3f5f;
+  --color-scrollbar-active: #4b5178;
+
+  /* Radius scale: 4px marks, 6px buttons and rows, 10px cards and panels */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.625rem;
+  --radius-pill: 999px;
+
+  /* Control scale: 42px visible height */
+  --spacing-control: 2.625rem;
+
+  /* Terminal-facing mono stack: preserve standard app mono fonts */
+  --font-mono:
+    "Recursive Mono Casual", "Symbols Nerd Font Mono", Consolas, "Courier New", monospace;
+
+  /* Transitions and motion */
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Midnight-only palette details used by the structure overrides below. */
+  --midnight-glow: #202048;
+  --midnight-glow-end: #161932;
+  --midnight-tab-active: #1d213f;
+  --midnight-surface: #171b32;
+  --midnight-surface-end: #121528;
+  --midnight-raised: #1d2139;
+  --midnight-status-bar: #1b1e36;
+  --midnight-control-edge: #303349;
+  --midnight-terminal-edge: #1e1e1e;
+  --midnight-tab-icon: #f472b6;
+  --midnight-continue: #4fe0a0;
+  --midnight-focus: #a58cff;
+  --midnight-primary: linear-gradient(135deg, #6b4be0, #7a5af0);
+  --midnight-primary-hover: #7251e4;
+  --midnight-on-primary: #ffffff;
+}
+
+/* Structure overrides. Selectors use only nk- hooks and existing semantic
+   classes or state attributes (docs/features/themes/spec.md, Behaviour 6 and 7). */
+
+[data-theme="nekode-midnight"] :focus-visible {
+  outline-color: var(--midnight-focus);
+}
+
+/* App shell: two soft glows behind the panels; the bars let them through */
+[data-theme="nekode-midnight"] .nk-app-shell {
+  background:
+    radial-gradient(60% 40% at 58% 0%, var(--midnight-glow), transparent),
+    radial-gradient(50% 60% at 100% 100%, var(--midnight-glow-end), transparent), var(--color-app);
+}
+
+[data-theme="nekode-midnight"] .nk-title-bar,
+[data-theme="nekode-midnight"] .nk-center-column,
+[data-theme="nekode-midnight"] .nk-tab-strip {
+  background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-workspace-row {
+  padding: 8px;
+  gap: 6px;
+}
+
+[data-theme="nekode-midnight"] .nk-workspace-row > aside {
+  margin: 0;
+}
+
+/* The first tab starts after the rounded corner of the frame */
+[data-theme="nekode-midnight"] .nk-tab-strip {
+  padding-left: 20px;
+}
+
+/* The active tab and the content frame read as one surface */
+[data-theme="nekode-midnight"] .nk-content-frame {
+  margin: 0;
+  border-radius: var(--radius-lg);
+  border-color: var(--color-edge);
+  background: linear-gradient(to bottom, var(--midnight-surface) 80%, var(--midnight-surface-end));
+}
+
+[data-theme="nekode-midnight"] .nk-tab-active,
+[data-theme="nekode-midnight"] .nk-tab-inactive {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-active {
+  background: linear-gradient(to bottom, var(--midnight-tab-active), var(--midnight-surface));
+  border-color: var(--color-edge);
+  border-bottom: none;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-tab-active::after {
+  background-color: var(--midnight-surface);
+}
+
+[data-theme="nekode-midnight"] .nk-tab-inactive {
+  border-color: transparent;
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-tab-inactive:hover {
+  background-color: var(--color-highlight);
+  color: var(--color-ink);
+}
+
+/* One icon on a session tab: the terminal */
+[data-theme="nekode-midnight"] .tab-chat-icon {
+  display: none;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-terminal .session-icon {
+  display: block;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-terminal svg,
+[data-theme="nekode-midnight"] .nk-tab-kanban svg {
+  color: var(--midnight-tab-icon);
+}
+
+/* Action bar: joined buttons share one frame */
+[data-theme="nekode-midnight"] .nk-action-row {
+  background-color: transparent;
+  border-bottom: none;
+}
+
+[data-theme="nekode-midnight"] .nk-action-row[data-kanban="true"] {
+  border-bottom: 1px solid var(--color-edge);
+}
+
+[data-theme="nekode-midnight"] .nk-btn-group {
+  border-radius: var(--radius-lg);
+  border-color: var(--midnight-control-edge);
+  background-color: var(--color-button);
+}
+
+[data-theme="nekode-midnight"] [data-fixed-action="handoff"]:not(:disabled) svg {
+  color: var(--color-accent);
+}
+
+[data-theme="nekode-midnight"] [data-fixed-action="resume"]:not(:disabled) svg {
+  color: var(--color-info);
+}
+
+[data-theme="nekode-midnight"] [data-fixed-action="stop"]:not(:disabled) svg {
+  color: var(--color-error);
+}
+
+[data-theme="nekode-midnight"] [data-fixed-action="continue"]:not(:disabled) svg {
+  color: var(--midnight-continue);
+}
+
+[data-theme="nekode-midnight"] [data-fixed-action]:not(:disabled) svg {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
+}
+
+/* Message field and main buttons */
+[data-theme="nekode-midnight"] .nk-prompt {
+  background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-prompt-frame {
+  border-radius: var(--radius-lg);
+  border-color: var(--color-control-edge);
+  background: var(--midnight-raised);
+}
+
+[data-theme="nekode-midnight"] .nk-prompt-frame:focus-within {
+  border-color: var(--midnight-focus);
+}
+
+[data-theme="nekode-midnight"] .nk-prompt-submit,
+[data-theme="nekode-midnight"] .artwork-primary-btn,
+[data-theme="nekode-midnight"] .artwork-welcome button {
+  background: var(--midnight-primary);
+  color: var(--midnight-on-primary);
+}
+
+[data-theme="nekode-midnight"] .nk-prompt-submit:hover:not(:disabled) {
+  background: var(--midnight-primary-hover);
+}
+
+/* Terminal card of the workspace. The action dialog provides its own frame. */
+[data-theme="nekode-midnight"] .nk-terminal-canvas {
+  background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-terminal-inset:not(:where(.nk-action-terminal-dialog *)) {
+  padding: 0 12px 12px;
+}
+
+[data-theme="nekode-midnight"] .terminal-fit-host:not(:where(.nk-action-terminal-dialog *)) {
+  border: 1px solid var(--midnight-terminal-edge);
+  border-radius: var(--radius-lg);
+  background: var(--color-terminal);
+}
+
+[data-theme="nekode-midnight"]
+  .terminal-fit-host:not(:where(.nk-action-terminal-dialog *))
+  > .xterm {
+  box-sizing: border-box;
+  padding: 12px 16px;
+}
+
+/* Status bar */
+[data-theme="nekode-midnight"] .nk-status-bar {
+  border-top: 1px solid var(--color-edge);
+  background: var(--midnight-status-bar);
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-status-project {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+[data-theme="nekode-midnight"] .status-bar-section {
+  border-left-color: var(--color-control-edge);
+}
+
+[data-theme="nekode-midnight"] .status-bar-terminal-toggle[aria-pressed="true"] {
+  background: var(--color-button-active);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-settings-nav[aria-current="page"] {
+  background-color: var(--color-button-active);
+  color: var(--color-ink);
+}
+
+/* Square buttons */
+[data-theme="nekode-midnight"] .nk-add-project {
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-md);
+  background: var(--midnight-raised);
+}
+
+[data-theme="nekode-midnight"] .nk-project-settings {
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-lg);
+  background: var(--midnight-raised);
+}
+
+[data-theme="nekode-midnight"] .nk-add-project:hover,
+[data-theme="nekode-midnight"] .nk-project-settings:hover {
+  background: var(--color-highlight);
+  color: var(--color-ink);
+}

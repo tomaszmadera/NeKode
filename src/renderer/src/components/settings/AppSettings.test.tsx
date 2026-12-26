@@ -42,7 +42,7 @@ function renderSettings(initialTab: 'general' | 'dictation' | 'update') {
   const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
   // The same settings fixture the props supplied before the settings store.
   settingsStore.setState({
-    theme: 'nekode-float',
+    theme: 'nekode-midnight',
     quickThemeSwitch: false,
     chatSwitchEnabled: false,
     projectNamesUppercase: false,

@@ -1,7 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BASE_THEME_ID, THEMES } from './theme'
+import {
+  BASE_THEME_ID,
+  DEFAULT_THEME_ID,
+  isThemeId,
+  nextThemeId,
+  resolveStoredThemeId,
+  THEME_IDS,
+  THEMES,
+} from './theme'
 
 const THEMES_DIR = 'src/renderer/src/themes'
 
@@ -37,6 +45,27 @@ describe('theme registry', () => {
     expect(files).toEqual(ids)
     expect(imports).toEqual(ids)
   })
+
+  it('offers only visible themes and starts on one of them', () => {
+    expect(THEME_IDS).toEqual(['nekode-midnight'])
+    expect(DEFAULT_THEME_ID).toBe('nekode-midnight')
+    expect(isThemeId('nekode-flat')).toBe(false)
+    expect(isThemeId('nekode-float')).toBe(false)
+    expect(nextThemeId('nekode-midnight')).toBe('nekode-midnight')
+  })
+
+  it.each([
+    null,
+    'removed-theme',
+    'nekode-midnight',
+    'nekode-flat',
+    'nekode-float',
+    // Ids from before the 2026-10-22 renames.
+    'nekode-float-v2',
+    'default',
+  ])('resolves the stored id %s to the visible default', (stored) => {
+    expect(resolveStoredThemeId(stored)).toBe('nekode-midnight')
+  })
 })
 
 describe('theme palettes', () => {
@@ -52,8 +81,8 @@ describe('theme palettes', () => {
       expect(names.length).toBeGreaterThan(0)
       // A theme override file must cover the full default token surface: a
       // missing name would silently fall back to the default palette there.
-      // Float-only structure tokens extend that shared surface.
-      expect(names.filter((name) => !name.startsWith('--float-'))).toEqual(defaultNames)
+      // Theme-only structure tokens extend that shared surface.
+      expect(names.filter((name) => !/^--(?:float|midnight)-/.test(name))).toEqual(defaultNames)
     },
   )
 })

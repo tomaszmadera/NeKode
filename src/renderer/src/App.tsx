@@ -422,7 +422,7 @@ function AppContent({
   const actionSettingsProject =
     projects.find((project) => project.id === projectSettings.projectId) ?? null
 
-  // Floating shell theme (NeKode Float): the title bar strip stays (without
+  // Floating shell theme (NeKode Midnight): the title bar strip stays (without
   // its hairline), the left panel floats detached with rounded corners and
   // the center content below the tab strip sits in a rounded frame with the
   // tabs attached to its top. Attached themes keep the window-edge shell.

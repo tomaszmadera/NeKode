@@ -75,7 +75,7 @@ describe('settings store: device-local settings', () => {
       ].sort(),
     )
     expect(state).toMatchObject({
-      theme: 'nekode-float',
+      theme: 'nekode-midnight',
       quickThemeSwitch: false,
       terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
       terminalFontFamilies: DEFAULT_TERMINAL_FONT_FAMILIES,
@@ -96,7 +96,9 @@ describe('settings store: device-local settings', () => {
     const app = fakeApp()
     const store = createSettingsStore({ app, reportError: vi.fn() })
     const actions = store.getState()
+    // A hidden theme differs from the default, so the write is visible.
     actions.setTheme('nekode-flat')
+    expect(store.getState().theme).toBe('nekode-flat')
     actions.setQuickThemeSwitch(true)
     actions.setTerminalFontSize(18)
     actions.setTerminalCtrlVPaste(false)
@@ -120,7 +122,8 @@ describe('settings store: device-local settings', () => {
 
     const reloaded = createSettingsStore({ app, reportError: vi.fn() }).getState()
     expect(reloaded).toMatchObject({
-      theme: 'nekode-flat',
+      // The saved hidden theme shows the default one.
+      theme: 'nekode-midnight',
       quickThemeSwitch: true,
       terminalFontSize: 18,
       terminalCtrlVPaste: false,
@@ -138,7 +141,7 @@ describe('settings store: device-local settings', () => {
     })
     const state = createSettingsStore({ app: fakeApp(), reportError: vi.fn() }).getState()
     expect(state).toMatchObject({
-      theme: 'nekode-float',
+      theme: 'nekode-midnight',
       themeError: 'Failed to load the saved theme.',
       quickThemeSwitch: false,
       quickThemeSwitchError: 'Failed to load the quick theme switch setting.',
@@ -203,7 +206,7 @@ describe('settings store: device-local settings', () => {
     expect(store.getState().quickThemeSwitch).toBe(false)
     expect(settingsError(store.getState())).toBe('Failed to save the quick theme switch setting.')
     actions.setTheme('nekode-flat')
-    expect(store.getState().theme).toBe('nekode-float')
+    expect(store.getState().theme).toBe('nekode-midnight')
     expect(settingsError(store.getState())).toBe('Failed to save the theme.')
     actions.toggleMascot()
     expect(store.getState()).toMatchObject({
@@ -212,7 +215,7 @@ describe('settings store: device-local settings', () => {
     })
 
     vi.mocked(Storage.prototype.setItem).mockRestore()
-    actions.setTheme('nekode-flat')
+    actions.setTheme('nekode-midnight')
     expect(store.getState().themeError).toBeNull()
   })
 })

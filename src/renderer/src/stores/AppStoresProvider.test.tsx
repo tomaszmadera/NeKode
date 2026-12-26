@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { THEME_STORAGE_KEY } from '../lib/theme'
+import { QUICK_THEME_SWITCH_STORAGE_KEY } from '../lib/theme'
 import { AppStoresProvider } from './AppStoresProvider'
 import { useChatStore } from './useChatStore'
 import { useProjectStore } from './useProjectStore'
@@ -23,7 +23,7 @@ function wrapperFor(reportError: (message: string) => void) {
 }
 
 it('gives each App mount fresh project, chat, tabs and settings stores', () => {
-  localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
+  localStorage.setItem(QUICK_THEME_SWITCH_STORAGE_KEY, '1')
   const useDomains = () => ({
     project: useProjectStore((state) => state),
     chat: useChatStore((state) => state),
@@ -31,7 +31,7 @@ it('gives each App mount fresh project, chat, tabs and settings stores', () => {
     settings: useSettingsStore((state) => state),
   })
   const first = renderHook(useDomains, { wrapper: wrapperFor(vi.fn()) })
-  expect(first.result.current.settings.theme).toBe('nekode-flat')
+  expect(first.result.current.settings.quickThemeSwitch).toBe(true)
   const oldActions = first.result.current
   act(() => {
     oldActions.tabs.updateTabsSession('p1', (session) => ({ ...session, openFiles: ['a.md'] }))

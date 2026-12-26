@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { TEST_ID, testIdFor } from '../lib/test-ids'
-import { THEME_STORAGE_KEY } from '../lib/theme'
 import { createAppApiStub } from './app-api-stub'
 import { resetMockFitAddons } from './fit-addon-mock'
 import { openProjectHome } from './open-project-home'
@@ -307,8 +306,7 @@ describe('workspace layout modes', () => {
     expect(terminalWrites).toEqual([[APP_STATE_KEY.bottomRegionOpen, '1']])
   })
 
-  it('uses the left slot detached treatment on the right slot in the float theme', async () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-float')
+  it('uses the left slot detached treatment on the right slot in a floating theme', async () => {
     render(<App app={app} />)
     fireEvent.click(await screen.findByTestId(TEST_ID.statusRightToggle))
     const right = await screen.findByTestId(TEST_ID.rightRegion)
@@ -319,15 +317,6 @@ describe('workspace layout modes', () => {
     expect(left.closest('.nk-workspace-row')).not.toBeNull()
     expect(left.className).toContain('rounded-[10px]')
     expect(right.className).not.toContain('border-l')
-  })
-
-  it('gives the right slot a left border outside the float theme', async () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
-    render(<App app={app} />)
-    fireEvent.click(await screen.findByTestId(TEST_ID.statusRightToggle))
-    const right = await screen.findByTestId(TEST_ID.rightRegion)
-    expect(right.className).toContain('border-l')
-    expect(right.className).not.toContain('m-2')
   })
 
   it('toggles left panel on Ctrl+B and right panel on Ctrl+Alt+B, and ignores chords when a modal is open', async () => {

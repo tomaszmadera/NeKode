@@ -155,6 +155,13 @@ describe('tab strip - order and labels (spec Behaviour 1-3, AC1)', () => {
     expect(homeTab.getAttribute('title')).toBe('Tasks: Very long project name')
   })
 
+  it('has a hairline under the strip in an attached theme', () => {
+    renderCenterTabs({ floating: false })
+    const classes = screen.getByTestId(TEST_ID.tabStrip).classList
+    expect(classes.contains('border-b')).toBe(true)
+    expect(classes.contains('border-edge')).toBe(true)
+  })
+
   it('renders no home tab and no file views without a project', () => {
     renderCenterTabs({ project: null, chatName: null, session: sessionWith(['README.md']) })
     expect(screen.queryByTestId(TEST_ID.kanbanTab)).toBeNull()

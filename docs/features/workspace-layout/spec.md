@@ -103,7 +103,7 @@ Startup hydration reads the new keys with the existing region reads. Cleanup of 
 - Selected session in project A, then click project B's name: the session selection clears and the tree shows B.
 - Click the already selected project's name: the session stays, and the tree stays on that session's project.
 - No projects: both layouts show the existing empty projects state. Three-panel right slot shows the empty sentence.
-- Float theme and reduced motion: the left track keeps its current reduced-motion snap. The right slot adds no extra animation.
+- Floating theme and reduced motion: the left track keeps its current reduced-motion snap. The right slot adds no extra animation.
 
 ## Errors
 
@@ -145,7 +145,7 @@ Renderer tests with a mocked `window.app` bridge:
 - Closing the right panel selects `two` and opens that project's tree in the left slot. Reopening selects `three` and shows the resolved project's tree on the right.
 - Status-bar order, button size, icon size, enabled right icon in both layouts, and the terminal toggle still writing only `region.bottom.open`.
 - Right width clamp and persist. Left and right open flags persist. A toggle before hydration is not overwritten.
-- Float theme renders the right slot with the left slot's detached treatment.
+- A floating theme renders the right slot with the left slot's detached treatment.
 
 A failed state write is covered once for the layout key: the notice is shown and the mode stays.
 

@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { TEST_ID } from '../../lib/test-ids'
 import { ResizeHandle } from './ResizeHandle'
 
-/** Right slot. The float theme uses the same detached frame as the left slot. */
+/** Right slot. A floating theme uses the same detached frame as the left slot. */
 export function RightPanel({
   width,
   floating = false,

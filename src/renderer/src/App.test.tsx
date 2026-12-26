@@ -441,7 +441,7 @@ describe('app settings and themes', () => {
     delete document.documentElement.dataset.theme
   })
 
-  it('opens app settings without a project, switches themes and restores the saved choice', () => {
+  it('opens app settings without a project and shows the theme picker with one theme', () => {
     const app = createAppApiStub()
     const view = render(<App app={app} />)
     const opener = screen.getByTestId(TEST_ID.appSettingsButton)
@@ -450,16 +450,16 @@ describe('app settings and themes', () => {
     const dialog = screen.getByRole('dialog', { name: 'App Settings' })
     const select = within(dialog).getByRole('combobox', { name: 'Theme' })
     expect(document.activeElement).toBe(select)
-    expect((select as HTMLSelectElement).value).toBe('nekode-float')
+    // The picker stays visible and enabled with a single theme, so the user
+    // knows that NeKode supports themes (user decision 2026-12-26).
+    expect((select as HTMLSelectElement).value).toBe('nekode-midnight')
+    expect((select as HTMLSelectElement).disabled).toBe(false)
     expect(
       within(select)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['NeKode Flat', 'NeKode Float'])
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
-    fireEvent.change(select, { target: { value: 'nekode-flat' } })
-    expect(document.documentElement.dataset.theme).toBe('nekode-flat')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-flat')
+    ).toEqual(['NeKode Midnight'])
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
     const close = within(dialog).getByRole('button', { name: 'Close app settings' })
     close.focus()
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
@@ -482,74 +482,43 @@ describe('app settings and themes', () => {
     expect(document.activeElement).toBe(opener)
     view.unmount()
     render(<App app={app} />)
-    expect(document.documentElement.dataset.theme).toBe('nekode-flat')
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const restored = screen.getByRole('combobox', { name: 'Theme' })
-    expect((restored as HTMLSelectElement).value).toBe('nekode-flat')
-    fireEvent.change(restored, { target: { value: 'nekode-float' } })
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-float')
+    expect((restored as HTMLSelectElement).value).toBe('nekode-midnight')
     fireEvent.click(screen.getByRole('button', { name: 'Close app settings' }))
     expect(screen.queryByRole('dialog', { name: 'App Settings' })).toBeNull()
   })
 
-  it.each([
-    { stored: null, expected: 'nekode-float' },
-    { stored: 'removed-theme', expected: 'nekode-float' },
-    // nekode-float-v2 is the pre-rename id of NeKode Float (spec themes Behaviour 4).
-    { stored: 'nekode-float-v2', expected: 'nekode-float' },
-    { stored: 'nekode-flat', expected: 'nekode-flat' },
-    // default is the pre-rename id of NeKode Flat.
-    { stored: 'default', expected: 'nekode-flat' },
-  ])('resolves the saved theme $stored to $expected', ({ stored, expected }) => {
-    if (stored !== null) localStorage.setItem(THEME_STORAGE_KEY, stored)
-    render(<App app={createAppApiStub()} />)
-    expect(document.documentElement.dataset.theme).toBe(expected)
-  })
+  it.each(['nekode-flat', 'nekode-float'])(
+    'renders the default theme for the hidden theme %s and keeps the saved choice',
+    (stored) => {
+      localStorage.setItem(THEME_STORAGE_KEY, stored)
+      render(<App app={createAppApiStub()} />)
+      expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
+      expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe(stored)
+    },
+  )
 
   it('floating theme keeps the title bar, detaches the left panel and keeps the status bar', () => {
     // jsdom computes no Tailwind styles (no layout, paint or cascade), so the
     // floating-shell detach (user decision 2026-10-04) is visible only through
     // the class hook the left-panel slot sets when the theme is floating
-    // (LeftPanelTrack.tsx:160: the detached frame vs the window-edge border).
-    // One named pair centralizes that jsdom limitation. The tab-strip restyle
-    // (user requests 2026-10-08, 2026-10-13) is keyed the same way: both themes
-    // sit on the darker app background (bg-app), while attached keeps the
-    // hairline under the row (border-b border-edge) that floating drops.
-    const FLOATING_PANEL_FRAME = 'rounded-[10px]'
-    const ATTACHED_PANEL_FRAME = 'border-r'
-    const ATTACHED_TAB_FRAME = 'border-b border-edge'
-
-    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
-    const app = createAppApiStub()
-    const view = render(<App app={app} />)
-    // Attached shell first: the title bar strip is present and the left panel
-    // sits flush in the window-edge slot.
-    expect(screen.getByTestId(TEST_ID.titleBar)).toBeTruthy()
-    expect(screen.getByTestId(TEST_ID.leftNav).className).toContain(ATTACHED_PANEL_FRAME)
-    expect(screen.getByTestId(TEST_ID.leftNav).className).not.toContain(FLOATING_PANEL_FRAME)
-    // Tab-strip frame: attached keeps the bottom border hairline and dark app background.
-    expect(screen.getByTestId(TEST_ID.tabStrip).className).toContain(ATTACHED_TAB_FRAME)
-    expect(screen.getByTestId(TEST_ID.tabStrip).className).toContain('bg-app')
-    fireEvent.click(screen.getByTestId(TEST_ID.appSettingsButton))
-    const dialog = screen.getByRole('dialog', { name: 'App Settings' })
-    const select = within(dialog).getByRole('combobox', { name: 'Theme' })
-    fireEvent.change(select, { target: { value: 'nekode-float' } })
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-float')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close app settings' }))
-    expect(screen.queryByRole('dialog', { name: 'App Settings' })).toBeNull()
-    // Floating shell (user decision 2026-10-04): the title bar stays (the app
-    // name top-left beside the Windows caption buttons) and the left panel
-    // floats detached in its own framed slot. The status bar stays in every
-    // theme.
+    // (LeftPanelTrack.tsx: the detached frame vs the window-edge border).
+    // The attached shell belongs to the hidden NeKode Flat; its panel frame is
+    // covered in LeftPanelTrack.test.tsx.
+    render(<App app={createAppApiStub()} />)
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
+    // The title bar stays (the app name top-left beside the Windows caption
+    // buttons) and the left panel floats detached in its own framed slot. The
+    // status bar stays in every theme.
     expect(screen.getByTestId(TEST_ID.titleBar)).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.statusBar)).toBeTruthy()
-    expect(screen.getByTestId(TEST_ID.leftNav).className).toContain(FLOATING_PANEL_FRAME)
-    expect(screen.getByTestId(TEST_ID.leftNav).className).not.toContain(ATTACHED_PANEL_FRAME)
-    // Tab-strip frame, floating drops the attached hairline border.
+    expect(screen.getByTestId(TEST_ID.leftNav).className).toContain('rounded-[10px]')
+    expect(screen.getByTestId(TEST_ID.leftNav).className).not.toContain('border-r')
+    // Floating drops the hairline under the tab strip that attached keeps.
     expect(screen.getByTestId(TEST_ID.tabStrip).className).toContain('bg-app')
-    expect(screen.getByTestId(TEST_ID.tabStrip).className).not.toContain(ATTACHED_TAB_FRAME)
+    expect(screen.getByTestId(TEST_ID.tabStrip).className).not.toContain('border-b border-edge')
     // Structure (user decision 2026-10-04): the tab strip stays outside the
     // rounded content frame but attached to its top - the frame is the tab
     // strip's next sibling and carries the center surface.
@@ -557,10 +526,10 @@ describe('app settings and themes', () => {
     expect(tabStrip.nextElementSibling?.contains(screen.getByTestId(TEST_ID.centerSurface))).toBe(
       true,
     )
-    view.unmount()
   })
 
-  it('toggles quick theme switcher from app settings and switches theme via status bar', () => {
+  it('toggles quick theme switcher from app settings and keeps the saved choice on a click', () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
     const app = createAppApiStub()
     render(<App app={app} />)
 
@@ -581,22 +550,15 @@ describe('app settings and themes', () => {
     // Close App Settings
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close app settings' }))
 
-    // Quick theme switcher is now visible in the status bar showing "NeKode Float"
+    // The switcher names the only theme and does not promise another one
     const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
-    expect(switcher).toBeTruthy()
-    expect(switcher.textContent).toContain('NeKode Float')
+    expect(switcher.textContent).toContain('NeKode Midnight')
+    expect(switcher.title).toBe('Current theme: NeKode Midnight (no other themes yet)')
 
-    // Click quick theme switcher to toggle theme to "NeKode Flat"
+    // A click has nothing to switch to, so it must not overwrite the choice of a hidden theme
     fireEvent.click(switcher)
-    expect(switcher.textContent).toContain('NeKode Flat')
-    expect(document.documentElement.dataset.theme).toBe('nekode-flat')
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-flat')
-
-    // Click again to toggle back to "NeKode Float"
-    fireEvent.click(switcher)
-    expect(switcher.textContent).toContain('NeKode Float')
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-float')
   })
 
   it('restores quick theme switcher setting from localStorage on load', () => {
@@ -604,7 +566,7 @@ describe('app settings and themes', () => {
     render(<App app={createAppApiStub()} />)
     const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
     expect(switcher).toBeTruthy()
-    expect(switcher.textContent).toContain('NeKode Float')
+    expect(switcher.textContent).toContain('NeKode Midnight')
   })
 
   it('opens the Update tab from the version text (NEKODE-258)', () => {
@@ -666,7 +628,7 @@ describe('app settings and themes', () => {
 
   it.each([
     {
-      scenario: 'shows a storage error and keeps the current theme when saving fails',
+      scenario: 'shows a storage error when saving the theme fails',
       phase: 'save' as const,
       expectedNotice: 'Failed to save the theme.',
     },
@@ -688,12 +650,12 @@ describe('app settings and themes', () => {
         throw new Error('Storage unavailable')
       })
       fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), {
-        target: { value: 'nekode-flat' },
+        target: { value: 'nekode-midnight' },
       })
     }
     const dialog = screen.getByRole('dialog', { name: 'App Settings' })
     expect(within(dialog).getByRole('alert').textContent).toBe(expectedNotice)
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
   })
 
   /** Font sizes of every mounted terminal. */

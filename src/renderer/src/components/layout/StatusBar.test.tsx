@@ -325,9 +325,29 @@ describe('status bar — quick theme switcher', () => {
     expect(screen.queryByTestId(TEST_ID.statusThemeSwitcher)).toBeNull()
   })
 
-  it('calls onThemeChange with the next theme when clicked', () => {
+  it('names the only theme and changes nothing when clicked', () => {
     const onThemeChange = vi.fn()
-    const { rerender } = render(
+    render(
+      <StatusBar
+        app={app}
+        project={projectA}
+        theme="nekode-midnight"
+        quickThemeSwitch={true}
+        onThemeChange={onThemeChange}
+      />,
+    )
+    const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
+    expect(switcher.textContent).toContain('NeKode Midnight')
+    expect(switcher.getAttribute('aria-label')).toBe(
+      'Current theme: NeKode Midnight. No other themes yet',
+    )
+    fireEvent.click(switcher)
+    expect(onThemeChange).not.toHaveBeenCalled()
+  })
+
+  it('switches to the next visible theme when there is another one', () => {
+    const onThemeChange = vi.fn()
+    render(
       <StatusBar
         app={app}
         project={projectA}
@@ -337,21 +357,9 @@ describe('status bar — quick theme switcher', () => {
       />,
     )
     const switcher = screen.getByTestId(TEST_ID.statusThemeSwitcher)
+    expect(switcher.title).toContain('click to switch to NeKode Midnight')
     fireEvent.click(switcher)
-    expect(onThemeChange).toHaveBeenCalledWith('nekode-float')
-
-    rerender(
-      <StatusBar
-        app={app}
-        project={projectA}
-        theme="nekode-float"
-        quickThemeSwitch={true}
-        onThemeChange={onThemeChange}
-      />,
-    )
-    expect(screen.getByTestId(TEST_ID.statusThemeSwitcher).textContent).toContain('NeKode Float')
-    fireEvent.click(screen.getByTestId(TEST_ID.statusThemeSwitcher))
-    expect(onThemeChange).toHaveBeenCalledWith('nekode-flat')
+    expect(onThemeChange).toHaveBeenCalledWith('nekode-midnight')
   })
 })
 

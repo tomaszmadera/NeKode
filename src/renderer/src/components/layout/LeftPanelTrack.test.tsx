@@ -32,10 +32,11 @@ function track(): HTMLElement {
   return node
 }
 
-function renderTrack(view: LeftPanelView) {
+function renderTrack(view: LeftPanelView, floating?: boolean) {
   return render(
     <LeftPanelTrack
       view={view}
+      floating={floating}
       width={280}
       onResizeStart={() => {}}
       onResizeNudge={() => {}}
@@ -49,6 +50,16 @@ describe('LeftPanelTrack', () => {
   afterEach(() => {
     cleanup()
     removeMatchMedia()
+  })
+
+  it.each([
+    { floating: true, frame: 'rounded-[10px]', other: 'border-r' },
+    { floating: false, frame: 'border-r', other: 'rounded-[10px]' },
+  ])('frames the panel for floating=$floating', ({ floating, frame, other }) => {
+    renderTrack('projects', floating)
+    const classes = screen.getByTestId(TEST_ID.leftNav).classList
+    expect(classes.contains(frame)).toBe(true)
+    expect(classes.contains(other)).toBe(false)
   })
 
   it('swaps immediately when matchMedia is unavailable', () => {

@@ -181,16 +181,17 @@ describe('PreviewApp', () => {
     expect((await screen.findByTestId(TEST_ID.previewNotice)).textContent).toBe('No app.')
   })
 
-  it('applies the stored theme and follows a theme change from the main window', async () => {
+  it('renders the visible theme and applies it again after a change in the main window', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
     const { api } = createPreviewStub([text('x')])
     render(<PreviewApp preview={api} />)
-    expect(document.documentElement.dataset.theme).toBe('nekode-flat')
-    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-float')
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
+    delete document.documentElement.dataset.theme
+    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-midnight')
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY }))
     })
-    expect(document.documentElement.dataset.theme).toBe('nekode-float')
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
   })
 
   it('unsubscribes from change notices on unmount', async () => {

@@ -10,7 +10,7 @@ filtering, sorting, review, Start, Resume, and host callbacks keep the
 
 The Kanban view fills the main card under the tabs: the existing toolbar at
 the top, then the scrollable task list. The toolbar layout does not change. In
-the Float theme its background is transparent so the card gradient shows, and
+NeKode Midnight and NeKode Float its background is transparent so the card gradient shows, and
 its 1px bottom border stays. Flat keeps its solid bar.
 
 ## Toolbar
