@@ -196,3 +196,42 @@ describe('useChatSelection - creating a chat in a project whose list was never l
     expect(setNotice).toHaveBeenLastCalledWith('Failed to load chats.')
   })
 })
+
+describe('useChatSelection - switching past hidden chats', () => {
+  const chat = (id: string, projectId: string, hidden = false): ChatInfo => ({
+    id,
+    projectId,
+    name: id,
+    ...(hidden ? { hidden: true } : {}),
+  })
+
+  it.each([
+    ['skips a hidden chat forward, across projects', 'a1', 1, 'b1'],
+    ['skips a hidden chat backward, across projects', 'b1', -1, 'a1'],
+    ['wraps past a hidden last chat', 'b1', 1, 'a1'],
+    ['goes forward from the place of an open hidden chat', 'a2', 1, 'b1'],
+    ['goes backward from the place of an open hidden chat', 'a2', -1, 'a1'],
+    ['starts with the last visible chat backward without a selection', null, -1, 'b1'],
+  ] as const)('%s', (_name, current, direction, expected) => {
+    const runtime = createMockRuntime()
+    runtime.projectsRef.current = [{ id: 'a' }, { id: 'b' }] as typeof runtime.projectsRef.current
+    runtime.chatsByProjectRef.current = {
+      a: [chat('a1', 'a'), chat('a2', 'a', true)],
+      b: [chat('b1', 'b'), chat('b2', 'b', true)],
+    }
+    runtime.selectionRef.current = { projectId: 'a', chatId: current }
+    const { result } = renderHook(() => useChatSelection(runtime, vi.fn()), { wrapper: wrapper() })
+    act(() => result.current.handleSwitchChat(direction))
+    expect(runtime.persistSelection).toHaveBeenCalledWith(expected.slice(0, 1), expected)
+  })
+
+  it('does nothing without another visible chat', () => {
+    const runtime = createMockRuntime()
+    runtime.projectsRef.current = [{ id: 'a' }] as typeof runtime.projectsRef.current
+    runtime.chatsByProjectRef.current = { a: [chat('a1', 'a'), chat('a2', 'a', true)] }
+    runtime.selectionRef.current = { projectId: 'a', chatId: 'a1' }
+    const { result } = renderHook(() => useChatSelection(runtime, vi.fn()), { wrapper: wrapper() })
+    act(() => result.current.handleSwitchChat(1))
+    expect(runtime.persistSelection).not.toHaveBeenCalled()
+  })
+})

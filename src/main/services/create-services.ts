@@ -719,6 +719,7 @@ export function createServices(
         agentChats.removeChat(chatId)
       },
       rename: (chatId, name) => chats.rename(chatId, name),
+      setHidden: (chatId, hidden) => chats.setHidden(chatId, hidden),
       contextUsage: () => contextUsage.usage(),
     },
     state: {

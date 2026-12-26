@@ -229,6 +229,11 @@
 .nk-session-tile[aria-current="true"] .nk-session-name {
   color: var(--color-switch-knob);
 }
+.nk-session-hidden-icon {
+  flex: none;
+  margin-left: 4px;
+  color: var(--color-ink-muted);
+}
 .nk-session-spacer {
   flex: 1;
 }
@@ -410,6 +415,43 @@
 .nk-session-item {
   position: relative;
   min-width: 0;
+}
+/* Hidden sessions: the heading stays at the lower edge of a long list. It
+   covers the full panel width, so it goes over the 10px padding of the list. */
+.nk-hidden-heading {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 -10px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--color-edge);
+  background: var(--color-panel);
+}
+.nk-hidden-heading .nk-project-counts {
+  margin-left: auto;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.nk-hidden-heading [data-holds-open="true"] {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  color: var(--color-ink);
+}
+/* No gap under the heading: a gap tells that the heading is held at the edge
+   (toggleHiddenSection). The scroll margins keep the heading from covering a
+   focused tile and keep it in view above its own sessions. */
+.nk-hidden-body {
+  min-width: 0;
+  margin-top: -12px;
+  padding-bottom: 12px;
+  scroll-margin-top: 37px;
+}
+.nk-session-groups:has(> .nk-hidden-heading) > .nk-session-group .nk-session-tile {
+  scroll-margin-bottom: 41px;
+}
+.nk-all-hidden {
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--color-ink-disabled);
 }
 /* The marks are vertically centered, so each half of the line ends 8px from
    the middle of its tile. 16px is the mark center less half of the line. */

@@ -180,6 +180,8 @@ export const IPC_CHANNEL = {
   chatsRemove: 'chats:remove',
   /** Sets or clears a chat's manual session name (spec session-titles). */
   chatsRename: 'chats:rename',
+  /** Hides a chat in the Sessions list or shows it again (spec left-panel). */
+  chatsSetHidden: 'chats:setHidden',
   /** Current context tokens per agent chat (left-panel session tiles). */
   chatsContextUsage: 'chats:contextUsage',
   stateGet: 'state:get',
@@ -422,6 +424,7 @@ export interface AppApi {
      * `not_found` or `sqlite` error.
      */
     rename(chatId: string, name: string | null): Promise<ChatInfo>
+    setHidden(chatId: string, hidden: boolean): Promise<ChatInfo>
     /**
      * Context tokens currently in use per agent chat (spec left-panel
      * Behaviour): read from the agent CLI's own transcript, keyed by chat id.

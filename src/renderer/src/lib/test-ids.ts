@@ -95,6 +95,8 @@ export const TEST_ID = {
   projectContextMenu: 'project-context-menu',
   /** Context menu of a session tile in the Sessions view. */
   sessionContextMenu: 'session-context-menu',
+  /** Heading of the hidden sessions at the end of the Sessions view. */
+  hiddenSessionsHeading: 'hidden-sessions-heading',
   filesBackButton: 'files-back-button',
   filesProjectName: 'files-project-name',
   /** Project path in the Files subheader (home shown as `~`). */

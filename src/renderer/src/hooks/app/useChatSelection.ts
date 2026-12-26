@@ -103,7 +103,8 @@ export function useChatSelection(
   // nonce, tree selection and tab activation behave exactly like a click on
   // the chat row — including making the chat's project the active one.
   // Chats of projects whose list was never loaded cannot participate: the
-  // chord stays synchronous and does not fetch.
+  // chord stays synchronous and does not fetch. Hidden chats keep their place
+  // in the order but are never a target (spec left-panel, hidden sessions).
   const handleSwitchChat = useCallback(
     (direction: 1 | -1): void => {
       const projectId = selectionRef.current.projectId
@@ -111,21 +112,22 @@ export function useChatSelection(
         return
       }
       const chatsByProject = chatsByProjectRef.current
-      const flat: Array<{ projectId: string; chatId: string }> = []
+      const flat: Array<{ projectId: string; chatId: string; hidden: boolean }> = []
       for (const project of projectsRef.current) {
         for (const chat of chatsByProject[project.id] ?? []) {
-          flat.push({ projectId: project.id, chatId: chat.id })
+          flat.push({ projectId: project.id, chatId: chat.id, hidden: chat.hidden === true })
         }
-      }
-      if (flat.length === 0) {
-        return
       }
       const currentId = selectionRef.current.chatId
       const currentIndex =
         currentId === null ? -1 : flat.findIndex((entry) => entry.chatId === currentId)
-      const base = currentIndex === -1 ? (direction === 1 ? -1 : 0) : currentIndex
-      const next = flat[(base + direction + flat.length) % flat.length]
-      handleSelectChat(next.projectId, next.chatId)
+      const ordered = direction === 1 ? flat : [...flat].reverse()
+      const from =
+        currentIndex === -1 || direction === 1 ? currentIndex : flat.length - 1 - currentIndex
+      const next = [...ordered.slice(from + 1), ...ordered.slice(0, Math.max(from, 0))].find(
+        (entry) => !entry.hidden,
+      )
+      if (next !== undefined) handleSelectChat(next.projectId, next.chatId)
     },
     [chatsByProjectRef, handleSelectChat, projectsRef, selectionRef],
   )

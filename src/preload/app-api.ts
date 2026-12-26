@@ -302,6 +302,7 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<ChatInfo>(IPC_CHANNEL.chatsCreateWithAgent, projectId, profileId),
       remove: (chatId) => invoke<void>(IPC_CHANNEL.chatsRemove, chatId),
       rename: (chatId, name) => invoke<ChatInfo>(IPC_CHANNEL.chatsRename, chatId, name),
+      setHidden: (chatId, hidden) => invoke<ChatInfo>(IPC_CHANNEL.chatsSetHidden, chatId, hidden),
       // Context tokens in use per agent chat; empty object when no transcript
       // can be read, so the tile renders no number instead of a guess.
       contextUsage: () => invoke<Record<string, number>>(IPC_CHANNEL.chatsContextUsage),

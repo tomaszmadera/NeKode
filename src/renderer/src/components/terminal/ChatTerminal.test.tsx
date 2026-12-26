@@ -76,6 +76,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
       createWithAgent: vi.fn().mockResolvedValue({ id: 't1', projectId: 'p1', name: 'n' }),
       remove: vi.fn().mockResolvedValue(undefined),
       rename: vi.fn(),
+      setHidden: vi.fn(),
       contextUsage: vi.fn().mockResolvedValue({}),
     },
     state: {

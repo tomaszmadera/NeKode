@@ -1038,6 +1038,250 @@ describe('LeftNavigation session keyboard', () => {
 
 // Session titles (docs/features/session-titles/spec.md): label priority,
 // hover hints, the project-tree menu and the inline rename editor.
+describe('LeftNavigation hidden sessions', () => {
+  const tileOf = (id: string) => screen.getByTestId(testIdFor.chatRow(id))
+  const heading = () => screen.getByTestId(TEST_ID.hiddenSessionsHeading)
+  const order = () =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-chat-id]')).map(
+      (tile) => tile.dataset.chatId,
+    )
+
+  /** Projects p1 (a1, a2, a3) and p2 (b1); main answers after the menu closed. */
+  function hiddenNavigation(
+    hiddenIds: string[],
+    {
+      view = 'Sessions',
+      selectedChatId = 'a2',
+      ...overrides
+    }: { view?: string; selectedChatId?: string } & Partial<NavigationFixture> = {},
+  ) {
+    const chat = (id: string, projectId: string): ChatInfo => ({
+      id,
+      projectId,
+      name: id,
+      ...(hiddenIds.includes(id) ? { hidden: true } : {}),
+    })
+    const chatStore = createChatStore()
+    const updateChats = (update: (chats: ChatInfo[]) => ChatInfo[]) =>
+      act(() =>
+        chatStore.setState((state) => ({
+          chatsByProject: Object.fromEntries(
+            Object.entries(state.chatsByProject).map(([id, list]) => [id, update(list)]),
+          ),
+        })),
+      )
+    const onSetChatHidden = vi.fn()
+    const props = {
+      ...defaultProps(),
+      chatsByProject: {
+        p1: [chat('a1', 'p1'), chat('a2', 'p1'), chat('a3', 'p1')],
+        p2: [chat('b1', 'p2')],
+      },
+      expandedProjectIds: new Set(['p1', 'p2']),
+      selectedChatId,
+      onSetChatHidden,
+      onRenameChat: vi.fn(),
+      ...overrides,
+    }
+    render(navigation(props, createProjectStore(), chatStore))
+    if (view === 'Sessions') fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    const choose = (id: string, item: string) => {
+      act(() => tileOf(id).focus())
+      fireEvent.contextMenu(tileOf(id))
+      fireEvent.click(screen.getByRole('menuitem', { name: item }))
+      const hidden = item === 'Hide session'
+      expect(onSetChatHidden).toHaveBeenLastCalledWith(id, hidden)
+      updateChats((list) =>
+        list.map((chat) =>
+          chat.id === id ? { ...chat, hidden: hidden ? true : undefined } : chat,
+        ),
+      )
+    }
+    const close = (id: string) => updateChats((list) => list.filter((item) => item.id !== id))
+    return { choose, close }
+  }
+
+  it('lists hidden sessions by project under a collapsed heading and leaves them out of the count', () => {
+    hiddenNavigation(['a1', 'b1'])
+    expect(order()).toEqual(['a2', 'a3'])
+    expect(screen.getByRole('button', { name: /^Sessions/ }).textContent).toBe('Sessions2')
+    expect(heading().getAttribute('aria-expanded')).toBe('false')
+    expect(heading().getAttribute('aria-label')).toMatch(/^Hidden, 2 sessions/)
+
+    fireEvent.click(heading())
+    expect(order()).toEqual(['a2', 'a3', 'a1', 'b1'])
+    const list = screen.getByRole('list', { name: 'Hidden sessions' })
+    expect(list.querySelectorAll('.nk-session-group')).toHaveLength(2)
+    fireEvent.click(heading())
+    expect(order()).toEqual(['a2', 'a3'])
+  })
+
+  it('has no heading without hidden sessions and starts collapsed again after the last one', () => {
+    const { choose } = hiddenNavigation(['a1'])
+    fireEvent.click(heading())
+    choose('a1', 'Show session')
+    expect(screen.queryByTestId(TEST_ID.hiddenSessionsHeading)).toBeNull()
+    expect(document.activeElement).toBe(tileOf('a1'))
+    choose('a3', 'Hide session')
+    expect(heading().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('shows the count and the states of the hidden sessions in the heading', () => {
+    hiddenNavigation(['a1', 'a3', 'b1'], {
+      sessionStatuses: { a1: 'running', a2: 'running', a3: 'waiting' },
+    })
+    expect(heading().getAttribute('aria-label')).toBe(
+      'Hidden, 3 sessions, 1 waiting for input, 1 running',
+    )
+    expect(heading().querySelector('.nk-project-group-count')?.textContent).toBe('3')
+    expect(
+      Array.from(heading().querySelectorAll('.nk-project-count')).map((item) =>
+        item.getAttribute('title'),
+      ),
+    ).toEqual(['1 waiting for input', '1 running'])
+  })
+
+  it('does not mark the heading while another tab than the terminal is active', () => {
+    hiddenNavigation(['a2'], { terminalTabActive: false })
+    expect(heading().dataset.holdsOpen).toBe('false')
+    expect(heading().getAttribute('aria-label')).toBe('Hidden, 1 session')
+    expect(heading().tabIndex).toBe(0)
+  })
+
+  it('scrolls to the sessions on expanding', () => {
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    try {
+      hiddenNavigation(['a1'])
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      fireEvent.click(heading())
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('lets a terminal take focus after hiding', () => {
+    const { choose } = hiddenNavigation([])
+    const terminal = document.createElement('div')
+    terminal.className = 'nk-terminal-canvas'
+    terminal.tabIndex = -1
+    document.body.append(terminal)
+    try {
+      choose('a1', 'Hide session')
+      expect(document.activeElement).toBe(tileOf('a2'))
+      act(() => terminal.focus())
+      expect(document.activeElement).toBe(terminal)
+    } finally {
+      terminal.remove()
+    }
+  })
+
+  it('offers hiding between renaming and closing', () => {
+    hiddenNavigation([])
+    fireEvent.contextMenu(tileOf('a1'))
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Rename session',
+      'Hide session',
+      'Close chat',
+    ])
+  })
+
+  it('moves focus from a hidden tile to the next, the previous, then the heading', () => {
+    const { choose } = hiddenNavigation([])
+    choose('a3', 'Hide session')
+    expect(document.activeElement).toBe(tileOf('b1'))
+    choose('b1', 'Hide session')
+    expect(document.activeElement).toBe(tileOf('a2'))
+    choose('a2', 'Hide session')
+    expect(document.activeElement).toBe(tileOf('a1'))
+    choose('a1', 'Hide session')
+    expect(document.activeElement).toBe(heading())
+    expect(screen.getByText('All sessions are hidden')).toBeTruthy()
+  })
+
+  it('keeps focus on the tile with the section expanded and after showing', () => {
+    const { choose } = hiddenNavigation(['a1'])
+    fireEvent.click(heading())
+    choose('a2', 'Hide session')
+    expect(order()).toEqual(['a3', 'b1', 'a1', 'a2'])
+    expect(document.activeElement).toBe(tileOf('a2'))
+    choose('a1', 'Show session')
+    expect(order()).toEqual(['a1', 'a3', 'b1', 'a2'])
+    expect(document.activeElement).toBe(tileOf('a1'))
+  })
+
+  it('moves focus after closing past the collapsed section', () => {
+    const { close } = hiddenNavigation(['b1'])
+    act(() => tileOf('a3').focus())
+    close('a3')
+    expect(document.activeElement).toBe(tileOf('a2'))
+    close('a2')
+    close('a1')
+    expect(document.activeElement).toBe(heading())
+  })
+
+  it('reaches the section with the arrow keys', () => {
+    hiddenNavigation(['a1', 'b1'])
+    const press = (key: string) => fireEvent.keyDown(document.activeElement as Element, { key })
+    act(() => tileOf('a2').focus())
+    press('End')
+    expect(document.activeElement).toBe(heading())
+    press('ArrowRight')
+    expect(order()).toEqual(['a2', 'a3', 'a1', 'b1'])
+    expect(document.activeElement).toBe(heading())
+    press('ArrowRight')
+    expect(document.activeElement).toBe(tileOf('a1'))
+    press('ArrowLeft')
+    expect(document.activeElement).toBe(heading())
+    press('ArrowLeft')
+    expect(order()).toEqual(['a2', 'a3'])
+    press('ArrowUp')
+    expect(document.activeElement).toBe(tileOf('a3'))
+    press('ArrowRight')
+    expect(document.activeElement).toBe(tileOf('a3'))
+  })
+
+  it('marks the heading that hides the open session and gives it the only Tab stop', () => {
+    hiddenNavigation(['a2'])
+    expect(heading().getAttribute('aria-label')).toMatch(/, has the open session$/)
+    expect(heading().dataset.holdsOpen).toBe('true')
+    expect(heading().tabIndex).toBe(0)
+    expect(['a1', 'a3', 'b1'].map((id) => tileOf(id).tabIndex)).toEqual([-1, -1, -1])
+    fireEvent.click(heading())
+    expect(heading().dataset.holdsOpen).toBe('false')
+    expect(heading().tabIndex).toBe(-1)
+    expect(tileOf('a2').tabIndex).toBe(0)
+  })
+
+  it('scrolls to the sessions instead of collapsing while the heading is held at the edge', () => {
+    hiddenNavigation(['a1'])
+    fireEvent.click(heading())
+    const body = screen.getByRole('list', { name: 'Hidden sessions' }).parentElement as HTMLElement
+    const scrollIntoView = vi.fn()
+    body.scrollIntoView = scrollIntoView
+    const top = vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 200, 10, 50))
+    fireEvent.click(heading())
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(heading().getAttribute('aria-expanded')).toBe('true')
+    top.mockReturnValue(new DOMRect(0, 0, 10, 50))
+    fireEvent.click(heading())
+    expect(heading().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('keeps the place under the project with an icon and the word hidden', () => {
+    const { choose } = hiddenNavigation(['a1'], { view: 'Projects' })
+    expect(order()).toEqual(['a1', 'a2', 'a3', 'b1'])
+    expect(tileOf('a1').getAttribute('aria-label')).toMatch(/, hidden$/)
+    expect(tileOf('a1').querySelector('.nk-session-hidden-icon')).not.toBeNull()
+    expect(tileOf('a2').getAttribute('aria-label')).not.toMatch(/hidden/)
+    choose('a2', 'Hide session')
+    expect(order()).toEqual(['a1', 'a2', 'a3', 'b1'])
+    expect(document.activeElement).toBe(tileOf('a2'))
+  })
+})
+
 describe('LeftNavigation session titles', () => {
   function titled(
     chats: ChatInfo[],

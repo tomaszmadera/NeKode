@@ -31,6 +31,7 @@ interface ChatRow {
   task_ref: string | null
   agent_name: string | null
   custom_name: string | null
+  hidden: number
   created_at: string
 }
 
@@ -49,6 +50,7 @@ function toInfo(row: ChatRow): ChatInfo {
     ...(row.task_ref === null ? {} : { taskRef: row.task_ref }),
     ...(row.agent_name === null ? {} : { agentName: row.agent_name }),
     ...(row.custom_name === null ? {} : { customName: row.custom_name }),
+    ...(row.hidden === 0 ? {} : { hidden: true }),
   }
 }
 
@@ -66,7 +68,7 @@ export class ChatService {
   list(projectId: string): ChatInfo[] {
     const rows = this.db
       .prepare(
-        'SELECT id, project_id, name, task_ref, agent_name, custom_name FROM chats WHERE project_id = ? ORDER BY created_at, name',
+        'SELECT id, project_id, name, task_ref, agent_name, custom_name, hidden FROM chats WHERE project_id = ? ORDER BY created_at, name',
       )
       .all(projectId) as ChatRow[]
     return rows.map(toInfo)
@@ -154,7 +156,7 @@ export class ChatService {
   get(chatId: string): ChatInfo | null {
     const row = this.db
       .prepare(
-        'SELECT id, project_id, name, task_ref, agent_name, custom_name FROM chats WHERE id = ?',
+        'SELECT id, project_id, name, task_ref, agent_name, custom_name, hidden FROM chats WHERE id = ?',
       )
       .get(chatId) as ChatRow | undefined
     return row ? toInfo(row) : null
@@ -183,6 +185,25 @@ export class ChatService {
       changes = this.db
         .prepare('UPDATE chats SET custom_name = ? WHERE id = ?')
         .run(trimmed.length === 0 ? null : trimmed, chatId).changes
+    } catch (error) {
+      console.error(`[sqlite] ${channel} failed:`, error)
+      throw new AppError('sqlite', 'Database error.', channel)
+    }
+    const chat = changes === 0 ? null : this.get(chatId)
+    if (chat === null) {
+      throw new AppError('not_found', 'Chat not found.', channel)
+    }
+    return chat
+  }
+
+  /** Hides a chat in the Sessions list or shows it again (spec left-panel). */
+  setHidden(chatId: string, hidden: boolean): ChatInfo {
+    const channel = 'chats:setHidden'
+    let changes: number
+    try {
+      changes = this.db
+        .prepare('UPDATE chats SET hidden = ? WHERE id = ?')
+        .run(hidden ? 1 : 0, chatId).changes
     } catch (error) {
       console.error(`[sqlite] ${channel} failed:`, error)
       throw new AppError('sqlite', 'Database error.', channel)

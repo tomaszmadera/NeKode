@@ -156,6 +156,25 @@ describe('ChatService', () => {
     expect(chats.get(chat.id)).toEqual(chat)
   })
 
+  it('hides a chat, keeps it across a reopen and shows it again (left-panel)', () => {
+    const { db, projects, chats } = createServices()
+    const project = projects.add(demoPath)
+    const chat = chats.create(project.id)
+    const other = chats.create(project.id)
+    expect(chat.hidden).toBeUndefined()
+
+    expect(chats.setHidden(chat.id, true)).toEqual({ ...chat, hidden: true })
+    const reopened = new ChatService({ db })
+    const stored = reopened.list(project.id)
+    expect(stored.find((item) => item.id === chat.id)?.hidden).toBe(true)
+    expect(stored.find((item) => item.id === other.id)?.hidden).toBeUndefined()
+
+    expect(chats.setHidden(chat.id, false)).toEqual(chat)
+    expect(expectAppError(() => chats.setHidden('missing', true), 'not_found').channel).toBe(
+      'chats:setHidden',
+    )
+  })
+
   it.each([
     ['over 120 characters', 'x'.repeat(121)],
     ['a control character', 'bad\u0007name'],

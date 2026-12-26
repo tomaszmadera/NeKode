@@ -94,6 +94,7 @@ function createAppMock(): AppMockBundle {
       createWithAgent: vi.fn().mockResolvedValue(chatTwo),
       remove: vi.fn().mockResolvedValue(undefined),
       rename: vi.fn(),
+      setHidden: vi.fn(),
       contextUsage: vi.fn().mockResolvedValue({}),
     },
     state: {

@@ -71,6 +71,8 @@ export interface LeftNavigationProps {
    * Rejects with the typed IPC error, which the rename editor shows.
    */
   onRenameChat?: (chatId: string, name: string | null) => Promise<void>
+  /** Hides a session from the Sessions list and Ctrl+Tab, or shows it again. */
+  onSetChatHidden?: (chatId: string, hidden: boolean) => void
   onOpenAppSettings?: (options?: { update?: boolean }) => void
   notice: string | null
   children?: React.ReactNode
@@ -91,6 +93,7 @@ interface NewChatMenuState {
 interface SessionMenuState {
   chatId: string
   label: string
+  hidden: boolean
   x: number
   y: number
 }
@@ -109,6 +112,61 @@ interface RenameState {
 /** States a collapsed project row counts, in display order. */
 /** Most important first: a narrow row drops counters from the end. */
 const COUNTED_STATUSES = ['failed', 'waiting', 'running'] as const
+
+/** Names the heading of the hidden sessions where a chat id names a tile. */
+const HIDDEN_HEADING = 'hidden-heading'
+
+function countStatuses(
+  items: Array<{ status: SessionTileStatus }>,
+): Array<{ status: SessionTileStatus; count: number }> {
+  return COUNTED_STATUSES.map((status) => ({
+    status,
+    count: items.filter((item) => item.status === status).length,
+  })).filter(({ count }) => count > 0)
+}
+
+function StatusCounts({
+  counts,
+}: {
+  counts: ReturnType<typeof countStatuses>
+}): React.JSX.Element | null {
+  if (counts.length === 0) return null
+  return (
+    <span className="nk-project-counts">
+      {counts.map(({ status, count }) => (
+        <span
+          key={status}
+          className="nk-project-count"
+          title={`${count} ${SESSION_STATUS_CONFIG[status].label}`}
+          style={{ color: SESSION_STATUS_CONFIG[status].color }}
+        >
+          <SessionStateMark status={status} />
+          {count}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function SectionChevron({ open }: { open: boolean }): React.JSX.Element {
+  return (
+    <svg
+      className="nk-project-chevron"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
+      aria-hidden="true"
+    >
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  )
+}
 
 function findByData(root: HTMLElement | null, name: 'chatId' | 'projectToggle', id: string) {
   const selector = name === 'chatId' ? '[data-chat-id]' : '[data-project-toggle]'
@@ -190,6 +248,7 @@ export function LeftNavigation({
   onCopyProjectPath,
   onRequestCloseChat,
   onRenameChat,
+  onSetChatHidden,
   onOpenAppSettings,
   notice,
   children,
@@ -247,7 +306,11 @@ export function LeftNavigation({
   const [sessionMenu, setSessionMenu] = useState<SessionMenuState | null>(null)
   const listRef = useRef<HTMLElement>(null)
   const sessionsViewRef = useRef<HTMLButtonElement>(null)
-  const [lastUsedChatId, setLastUsedChatId] = useState<string | null>(null)
+  const hiddenHeadingRef = useRef<HTMLButtonElement>(null)
+  const hiddenBodyRef = useRef<HTMLLIElement>(null)
+  const [hiddenOpen, setHiddenOpen] = useState(false)
+  /** Chat id of the last used tile, or `HIDDEN_HEADING`. */
+  const [lastUsedStop, setLastUsedStop] = useState<string | null>(null)
   /** Session whose tile (or its X) has focus. */
   const focusedSessionRef = useRef<{ chatId: string; onTile: boolean } | null>(null)
   const releaseFocusRef = useRef<(() => void) | null>(null)
@@ -280,14 +343,6 @@ export function LeftNavigation({
     setSessionMenu(null)
     setNewChatMenu({ projectId, x, y })
   }
-
-  const totalSessionCount = useMemo(() => {
-    let count = 0
-    for (const project of projects) {
-      count += (chatsByProject[project.id] ?? []).length
-    }
-    return count
-  }, [projects, chatsByProject])
 
   // Flat list of sessions from all projects for the Sessions view
   const allSessions = useMemo(() => {
@@ -358,7 +413,24 @@ export function LeftNavigation({
     terminalTitles,
   ])
 
-  const previousSessionsRef = useRef(allSessions)
+  const shownSessions = useMemo(
+    () => allSessions.filter((item) => item.chat.hidden !== true),
+    [allSessions],
+  )
+  const hiddenSessions = useMemo(
+    () => allSessions.filter((item) => item.chat.hidden === true),
+    [allSessions],
+  )
+  // The next hidden session starts a collapsed section again.
+  if (hiddenOpen && hiddenSessions.length === 0) setHiddenOpen(false)
+  /** Tiles of the Sessions view from top to bottom. */
+  const sessionsViewItems = useMemo(
+    () => (hiddenOpen ? [...shownSessions, ...hiddenSessions] : shownSessions),
+    [shownSessions, hiddenSessions, hiddenOpen],
+  )
+  /** Sessions that can have a tile in the current view. */
+  const listedSessions = sidebarView === 'sessions' ? sessionsViewItems : allSessions
+  const previousSessionsRef = useRef(listedSessions)
 
   function openSessionMenu(item: (typeof allSessions)[number], x: number, y: number): void {
     setContextMenu(null)
@@ -366,36 +438,50 @@ export function LeftNavigation({
     setSessionMenu({
       chatId: item.chat.id,
       label: item.label,
+      hidden: item.chat.hidden === true,
       x,
       y,
     })
   }
 
-  // One Tab stop in the Sessions view: the last used tile, at first the open
-  // session. A tile that is gone passes the stop on.
-  const tabStopId = (
-    allSessions.find((item) => item.chat.id === lastUsedChatId) ??
-    allSessions.find((item) => item.isChatSelected) ??
-    allSessions[0]
-  )?.chat.id
+  const hiddenHoldsOpenSession = !hiddenOpen && hiddenSessions.some((item) => item.isChatSelected)
+
+  // One Tab stop in the Sessions view: the last used tile or heading, at first
+  // the open session, or the heading that hides it. A tile that is gone passes
+  // the stop on.
+  function resolveTabStop(): string {
+    if (lastUsedStop === HIDDEN_HEADING && hiddenSessions.length > 0) return HIDDEN_HEADING
+    const lastUsed = sessionsViewItems.find((item) => item.chat.id === lastUsedStop)
+    if (lastUsed !== undefined) return lastUsed.chat.id
+    if (hiddenHoldsOpenSession) return HIDDEN_HEADING
+    const first = sessionsViewItems.find((item) => item.isChatSelected) ?? sessionsViewItems[0]
+    return first?.chat.id ?? HIDDEN_HEADING
+  }
+  const tabStop = resolveTabStop()
 
   // React fires no blur for an element it removes, so the ref still names the
   // tile that had focus when its session left the list.
   useLayoutEffect(() => {
     const previous = previousSessionsRef.current
-    previousSessionsRef.current = allSessions
+    previousSessionsRef.current = listedSessions
     const focused = focusedSessionRef.current
     if (focused === null) return
-    const remaining = new Set(allSessions.map((item) => item.chat.id))
-    if (remaining.has(focused.chatId)) return
+    const remaining = new Set(listedSessions.map((item) => item.chat.id))
+    if (remaining.has(focused.chatId)) {
+      // Hiding or showing moves the tile to the other list as a new element.
+      if (document.activeElement === document.body) {
+        findByData(listRef.current, 'chatId', focused.chatId)?.focus()
+      }
+      return
+    }
     focusedSessionRef.current = null
-    const closed = previous.find((item) => item.chat.id === focused.chatId)
-    if (closed === undefined) return
+    const gone = previous.find((item) => item.chat.id === focused.chatId)
+    if (gone === undefined) return
     const list =
       sidebarView === 'sessions'
         ? previous
-        : previous.filter((item) => item.project.id === closed.project.id)
-    const index = list.indexOf(closed)
+        : previous.filter((item) => item.project.id === gone.project.id)
+    const index = list.indexOf(gone)
     const next = [...list.slice(index + 1), ...list.slice(0, index).reverse()].find((item) =>
       remaining.has(item.chat.id),
     )
@@ -403,28 +489,65 @@ export function LeftNavigation({
       next !== undefined
         ? findByData(listRef.current, 'chatId', next.chat.id)
         : sidebarView === 'projects'
-          ? findByData(listRef.current, 'projectToggle', closed.project.id)
-          : sessionsViewRef.current
+          ? findByData(listRef.current, 'projectToggle', gone.project.id)
+          : (hiddenHeadingRef.current ?? sessionsViewRef.current)
     if (target === undefined || target === null) return
-    if (focused.onTile) {
+    // Only closing opens another session, whose terminal would take focus.
+    const closed = !allSessions.some((item) => item.chat.id === focused.chatId)
+    if (focused.onTile && closed) {
       releaseFocusRef.current?.()
       releaseFocusRef.current = focusAndHold(target)
     } else {
       target.focus()
     }
-  }, [allSessions, sidebarView])
+  }, [allSessions, listedSessions, sidebarView])
   useEffect(() => () => releaseFocusRef.current?.(), [])
+  // The heading can stand at the lower edge, with its sessions below the view.
+  useEffect(() => {
+    if (hiddenOpen) hiddenBodyRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [hiddenOpen])
+
+  function toggleHiddenSection(): void {
+    const heading = hiddenHeadingRef.current?.parentElement
+    const body = hiddenBodyRef.current
+    // Without scrolling the body starts right under its heading. A gap means
+    // that the heading is held at the lower edge and its sessions are below.
+    if (
+      heading &&
+      body &&
+      body.getBoundingClientRect().top - heading.getBoundingClientRect().bottom > 1
+    ) {
+      body.scrollIntoView?.({ block: 'nearest' })
+      return
+    }
+    setHiddenOpen(!hiddenOpen)
+  }
 
   function moveBetweenTiles(event: React.KeyboardEvent<HTMLElement>): void {
     if (hasModifier(event)) return
-    const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-chat-id]'))
-    const index = tiles.findIndex((tile) => tile.parentElement?.contains(event.target as Node))
+    // The tiles and the heading of the hidden sessions, from top to bottom.
+    const stops = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[data-chat-id], [data-hidden-heading]'),
+    )
+    const index = stops.findIndex((stop) => stop.parentElement?.contains(event.target as Node))
     if (index === -1) return
+    const heading = hiddenHeadingRef.current
+    if (heading !== null && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      const onHeading = stops[index] === heading
+      const inHidden = hiddenBodyRef.current?.contains(stops[index]) === true
+      if (!onHeading && !(inHidden && event.key === 'ArrowLeft')) return
+      event.preventDefault()
+      if (!onHeading) heading.focus()
+      else if (event.key === 'ArrowLeft') setHiddenOpen(false)
+      else if (hiddenOpen) stops[index + 1]?.focus()
+      else setHiddenOpen(true)
+      return
+    }
     const targets: Record<string, HTMLElement | undefined> = {
-      ArrowUp: tiles[index - 1],
-      ArrowDown: tiles[index + 1],
-      Home: tiles[0],
-      End: tiles.at(-1),
+      ArrowUp: stops[index - 1],
+      ArrowDown: stops[index + 1],
+      Home: stops[0],
+      End: stops.at(-1),
     }
     if (!(event.key in targets)) return
     event.preventDefault()
@@ -519,7 +642,7 @@ export function LeftNavigation({
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}
-        rovingTabIndex={flat ? (item.chat.id === tabStopId ? 0 : -1) : undefined}
+        rovingTabIndex={flat ? (item.chat.id === tabStop ? 0 : -1) : undefined}
         task={item.task}
         contextTokens={contextUsageVisible ? contextUsage[item.chat.id] : undefined}
         attentionVisible={attentionVisible}
@@ -528,7 +651,9 @@ export function LeftNavigation({
         onSelect={() => onSelectChat(item.project.id, item.chat.id)}
         onClose={onRequestCloseChat ? () => onRequestCloseChat(item.chat.id) : undefined}
         onOpenContextMenu={
-          onRenameChat !== undefined || onRequestCloseChat !== undefined
+          onRenameChat !== undefined ||
+          onSetChatHidden !== undefined ||
+          onRequestCloseChat !== undefined
             ? (x, y) => openSessionMenu(item, x, y)
             : undefined
         }
@@ -540,29 +665,79 @@ export function LeftNavigation({
    * Sessions view: the sessions of each project in one group. The list already
    * keeps them together, so the source order stays (spec left-panel Behaviour).
    */
-  function renderSessionGroups(): React.JSX.Element {
-    const groups = projects
-      .map((project) => allSessions.filter((item) => item.project.id === project.id))
+  function renderSessionGroups(sessions: typeof allSessions): React.JSX.Element[] {
+    return projects
+      .map((project) => sessions.filter((item) => item.project.id === project.id))
       .filter((items) => items.length > 0)
+      .map((items) => (
+        <li
+          key={items[0].project.id}
+          className="nk-session-group"
+          data-joined={items.length > 1}
+          style={{ '--project-color': items[0].projectColor } as React.CSSProperties}
+        >
+          <ul className="nk-session-group-list">
+            {items.map((item) => (
+              <li key={item.chat.id} className="nk-session-item">
+                {renderSession(item, true)}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))
+  }
+
+  /**
+   * Hidden sessions at the end of the Sessions view. The heading and its
+   * sessions are two items, so the heading can stick to the lower edge of the
+   * whole list (spec left-panel Behaviour).
+   */
+  function renderHiddenSessions(): React.JSX.Element | null {
+    if (hiddenSessions.length === 0) return null
+    const count = hiddenSessions.length
+    // Marked under the same condition as an open tile.
+    const marksOpen = hiddenHoldsOpenSession && terminalTabActive
+    const counts = countStatuses(hiddenSessions)
+    const name = [
+      'Hidden',
+      `${count} ${count === 1 ? 'session' : 'sessions'}`,
+      ...counts.map((entry) => `${entry.count} ${SESSION_STATUS_CONFIG[entry.status].label}`),
+      ...(marksOpen ? ['has the open session'] : []),
+    ].join(', ')
     return (
-      <ul className="nk-session-groups" data-groups={sessionGroups}>
-        {groups.map((items) => (
-          <li
-            key={items[0].project.id}
-            className="nk-session-group"
-            data-joined={items.length > 1}
-            style={{ '--project-color': items[0].projectColor } as React.CSSProperties}
+      <>
+        <li className="nk-hidden-heading">
+          <button
+            ref={hiddenHeadingRef}
+            type="button"
+            className="nk-project-group-heading"
+            aria-expanded={hiddenOpen}
+            aria-label={name}
+            title={name}
+            tabIndex={tabStop === HIDDEN_HEADING ? 0 : -1}
+            data-hidden-heading
+            data-holds-open={marksOpen}
+            data-testid={TEST_ID.hiddenSessionsHeading}
+            onClick={toggleHiddenSection}
           >
-            <ul className="nk-session-group-list">
-              {items.map((item) => (
-                <li key={item.chat.id} className="nk-session-item">
-                  {renderSession(item, true)}
-                </li>
-              ))}
+            <SectionChevron open={hiddenOpen} />
+            <span>Hidden</span>
+            <span className="nk-project-group-count">{count}</span>
+            <StatusCounts counts={counts} />
+          </button>
+        </li>
+        {hiddenOpen ? (
+          <li ref={hiddenBodyRef} className="nk-hidden-body">
+            <ul
+              className="nk-session-groups"
+              data-groups={sessionGroups}
+              aria-label="Hidden sessions"
+            >
+              {renderSessionGroups(hiddenSessions)}
             </ul>
           </li>
-        ))}
-      </ul>
+        ) : null}
+      </>
     )
   }
 
@@ -578,16 +753,7 @@ export function LeftNavigation({
     const wslLocation = environment.kind === 'wsl' ? environment : null
     const sshTarget = environment.kind === 'ssh' ? environment.target : null
 
-    const counts = { running: 0, waiting: 0, failed: 0, idle: 0 }
-    for (const chat of chats) {
-      const attentionState = attention[chat.id]
-      const isChatSelected = chat.id === selectedChatId && isSelected
-      const badgeVisible =
-        attentionState !== undefined &&
-        (isChatSelected ? attentionActiveIndicatorEnabled : attentionBadgeEnabled)
-      counts[resolveChatStatus(chat, sessionStatuses, activity, badgeVisible, failedChatIds)]++
-    }
-    const shownCounts = COUNTED_STATUSES.filter((status) => counts[status] > 0)
+    const sessions = allSessions.filter((item) => item.project.id === project.id)
 
     return (
       <li key={project.id} style={{ listStyle: 'none' }}>
@@ -767,21 +933,7 @@ export function LeftNavigation({
               {isExpanded && app ? <ProjectGitLabel app={app} projectId={project.id} /> : null}
 
               {/* 5. Status badges (collapsed only) */}
-              {isExpanded || shownCounts.length === 0 ? null : (
-                <span className="nk-project-counts">
-                  {shownCounts.map((status) => (
-                    <span
-                      key={status}
-                      className="nk-project-count"
-                      title={`${counts[status]} ${SESSION_STATUS_CONFIG[status].label}`}
-                      style={{ color: SESSION_STATUS_CONFIG[status].color }}
-                    >
-                      <SessionStateMark status={status} />
-                      {counts[status]}
-                    </span>
-                  ))}
-                </span>
-              )}
+              {isExpanded ? null : <StatusCounts counts={countStatuses(sessions)} />}
             </button>
 
             {/* Row action 1: New session */}
@@ -882,11 +1034,9 @@ export function LeftNavigation({
               <div className="nk-project-sessions" data-testid={testIdFor.projectChats(project.id)}>
                 {chats.length > 0 ? (
                   <ul className="nk-project-session-list">
-                    {allSessions
-                      .filter((item) => item.project.id === project.id)
-                      .map((item) => (
-                        <li key={item.chat.id}>{renderSession(item)}</li>
-                      ))}
+                    {sessions.map((item) => (
+                      <li key={item.chat.id}>{renderSession(item)}</li>
+                    ))}
                   </ul>
                 ) : null}
                 <button
@@ -957,21 +1107,7 @@ export function LeftNavigation({
               data-testid={testIdFor.projectSection(section)}
               onClick={() => onToggleProjectSection?.(section)}
             >
-              <svg
-                className="nk-project-chevron"
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                style={{ transform: collapsed ? 'rotate(0deg)' : 'rotate(90deg)' }}
-                aria-hidden="true"
-              >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
+              <SectionChevron open={!collapsed} />
               <span>{title}</span>
               <span className="nk-project-group-count">{members.length}</span>
             </button>
@@ -1060,7 +1196,7 @@ export function LeftNavigation({
                 color: 'var(--color-ink-disabled)',
               }}
             >
-              {totalSessionCount}
+              {shownSessions.length}
             </span>
           </button>
         </div>
@@ -1129,6 +1265,7 @@ export function LeftNavigation({
         data-testid={TEST_ID.projectListArea}
         className="min-h-0 flex-1 overflow-y-auto"
         onFocus={(event) => {
+          if (event.target === hiddenHeadingRef.current) setLastUsedStop(HIDDEN_HEADING)
           const wrapper = event.target.closest('.nk-session-wrapper')
           const chatId = wrapper?.querySelector<HTMLElement>('[data-chat-id]')?.dataset.chatId
           if (chatId === undefined) return
@@ -1136,7 +1273,7 @@ export function LeftNavigation({
             chatId,
             onTile: event.target.dataset.chatId !== undefined,
           }
-          if (sidebarView === 'sessions') setLastUsedChatId(chatId)
+          if (sidebarView === 'sessions') setLastUsedStop(chatId)
         }}
         onBlur={() => {
           focusedSessionRef.current = null
@@ -1184,7 +1321,10 @@ export function LeftNavigation({
           </ul>
         ) : (
           // biome-ignore lint/a11y/noStaticElementInteractions: moves focus between the tile buttons inside
-          <div onKeyDown={moveBetweenTiles} style={{ padding: '4px 10px 12px 10px' }}>
+          <div
+            onKeyDown={moveBetweenTiles}
+            style={{ padding: hiddenSessions.length > 0 ? '4px 10px 0' : '4px 10px 12px 10px' }}
+          >
             {allSessions.length === 0 ? (
               <p style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-disabled)' }}>
                 No active sessions
@@ -1193,7 +1333,14 @@ export function LeftNavigation({
               // Keep the source order (spec left-panel Behaviour). Sorting by
               // status moved a tile the moment selecting it cleared its
               // attention badge, so a waiting session dropped to the bottom.
-              renderSessionGroups()
+              <ul className="nk-session-groups" data-groups={sessionGroups}>
+                {shownSessions.length === 0 ? (
+                  <li className="nk-all-hidden">All sessions are hidden</li>
+                ) : (
+                  renderSessionGroups(shownSessions)
+                )}
+                {renderHiddenSessions()}
+              </ul>
             )}
           </div>
         )}
@@ -1294,6 +1441,7 @@ export function LeftNavigation({
         <SessionContextMenu
           state={sessionMenu}
           onRename={onRenameChat === undefined ? undefined : startRename}
+          onSetHidden={onSetChatHidden}
           onCloseChat={onRequestCloseChat}
           onClose={() => setSessionMenu(null)}
         />
@@ -1537,23 +1685,29 @@ function useAgentProfiles(
 function SessionContextMenu({
   state,
   onRename,
+  onSetHidden,
   onCloseChat,
   onClose,
 }: {
   state: SessionMenuState
   onRename?: (chatId: string) => void
+  onSetHidden?: (chatId: string, hidden: boolean) => void
   onCloseChat?: (chatId: string) => void
   onClose: () => void
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null)
   const firstActionRef = useRef<HTMLButtonElement>(null)
-  const position = clampMenuPosition(state.x, state.y, { menuWidth: 200, menuHeight: 70 })
+  const position = clampMenuPosition(state.x, state.y, { menuWidth: 200, menuHeight: 100 })
 
-  useLayoutEffect(() => {
+  // Not a layout effect: React drops focus events while it commits, and the
+  // list must learn that its tile has focus again to move it after hiding.
+  useEffect(() => {
     const opener = document.activeElement
     firstActionRef.current?.focus()
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+      // An action may have moved focus already, for example to a dialog.
+      const free = document.activeElement === document.body
+      if (free && opener instanceof HTMLElement && opener.isConnected) opener.focus()
     }
   }, [])
 
@@ -1614,9 +1768,23 @@ function SessionContextMenu({
             Rename session
           </button>
         ) : null}
-        {onCloseChat !== undefined ? (
+        {onSetHidden !== undefined ? (
           <button
             ref={onRename === undefined ? firstActionRef : undefined}
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              onClose()
+              onSetHidden(state.chatId, !state.hidden)
+            }}
+          >
+            {state.hidden ? 'Show session' : 'Hide session'}
+          </button>
+        ) : null}
+        {onCloseChat !== undefined ? (
+          <button
+            ref={onRename === undefined && onSetHidden === undefined ? firstActionRef : undefined}
             type="button"
             role="menuitem"
             className={itemClass}

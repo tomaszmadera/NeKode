@@ -863,6 +863,21 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       },
       invoke: (args) => services.chats.rename(args[0] as string, args[1] as string | null),
     },
+    {
+      channel: IPC_CHANNEL.chatsSetHidden,
+      parse: (payload) => {
+        requireArgs(payload, 2, IPC_CHANNEL.chatsSetHidden)
+        assertString(payload[0], `${IPC_CHANNEL.chatsSetHidden} arg[0]`)
+        if ((payload[0] as string).length === 0) {
+          fail(IPC_CHANNEL.chatsSetHidden, 'requires a non-empty chatId')
+        }
+        if (typeof payload[1] !== 'boolean') {
+          fail(IPC_CHANNEL.chatsSetHidden, 'arg[1] must be a boolean')
+        }
+        return payload
+      },
+      invoke: (args) => services.chats.setHidden(args[0] as string, args[1] as boolean),
+    },
     serviceChannel(IPC_CHANNEL.chatsContextUsage, [], () => services.chats.contextUsage()),
     serviceChannel(IPC_CHANNEL.stateGet, ['stateKey'], (args) => services.state.get(args[0])),
     serviceChannel(IPC_CHANNEL.stateSet, ['stateKey', 'string'], (args) =>

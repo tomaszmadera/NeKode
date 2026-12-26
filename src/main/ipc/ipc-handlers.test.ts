@@ -115,6 +115,7 @@ function fakeChats(rows: Array<{ id: string; projectId: string; name: string }> 
       name: 'n',
       ...(name ? { customName: name } : {}),
     })),
+    setHidden: vi.fn((chatId: string) => ({ id: chatId, projectId: 'p1', name: 'n' })),
     contextUsage: vi.fn(() => ({})),
   }
 }
@@ -288,6 +289,7 @@ function createHarness(
       name: 'n',
       ...(name ? { customName: name } : {}),
     })),
+    setHidden: vi.fn((chatId: string) => ({ id: chatId, projectId: 'p1', name: 'n' })),
     contextUsage: vi.fn(() => ({})),
   }
   const terminals: AppServices['terminals'] = overrides.terminals ?? {

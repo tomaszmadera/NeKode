@@ -127,6 +127,7 @@ export function createAppApiStub(): AppApi {
       createWithAgent: vi.fn().mockResolvedValue({ id: 't9', projectId: 'p1', name: 'PowerShell' }),
       remove: vi.fn().mockResolvedValue(undefined),
       rename: vi.fn(),
+      setHidden: vi.fn(),
       contextUsage: vi.fn().mockResolvedValue({}),
     },
     state: {

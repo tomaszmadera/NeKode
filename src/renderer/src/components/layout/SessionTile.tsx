@@ -309,12 +309,16 @@ export function SessionTile({
   const stateText =
     (status === 'waiting' && showAttention && attentionMessage?.trim()) ||
     SESSION_STATUS_CONFIG[status].label
+  // The Sessions view has its own section for hidden sessions, so only a tile
+  // under its project needs the sign.
+  const showHidden = chat.hidden === true && !flat
   const accessibleName = [
     labelWithTask,
     ...(flat ? describePlace(projectName, environment, sshHome) : []),
     app,
     stateText,
     flat ? openFolder(environment, sshHome) : null,
+    showHidden ? 'hidden' : null,
   ]
     .filter(Boolean)
     .join(', ')
@@ -429,6 +433,9 @@ export function SessionTile({
         <span className="nk-session-body">
           <span className="nk-session-line">
             <span className="nk-session-name">{label}</span>
+            {showHidden ? (
+              <Icon.hidden size={12} aria-hidden className="nk-session-hidden-icon" />
+            ) : null}
             <span className="nk-session-spacer" />
             {task !== undefined ? (
               <span

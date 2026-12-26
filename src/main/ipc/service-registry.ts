@@ -251,6 +251,7 @@ export interface AppServices {
     remove(chatId: string): void
     /** Sets or clears the manual session name (spec session-titles). */
     rename(chatId: string, name: string | null): ChatInfo
+    setHidden(chatId: string, hidden: boolean): ChatInfo
     /**
      * Context tokens in use per agent chat, read from the agent's transcript
      * (spec left-panel Behaviour). Chats with no readable transcript are

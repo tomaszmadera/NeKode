@@ -4463,6 +4463,39 @@ describe('chat closing on terminal exit (Stage 4)', () => {
     unmount()
   })
 
+  it('opens a hidden chat after a close only when the project has no other', async () => {
+    const chatThree = { ...chatTwo, id: 't3', name: 'Third' }
+    await renderWithChats([chatOne, { ...chatTwo, hidden: true }, chatThree], 't1')
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo'))
+    const selected = (id: string) =>
+      getByTestIdString(testIdFor.chatRow(id)).getAttribute('data-selected')
+
+    emitExit('t1', 0)
+    await waitFor(() => expect(selected('t3')).toBe('true'))
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t3', 'D:/code/demo'))
+    emitExit('t3', 0)
+    await waitFor(() => expect(selected('t2')).toBe('true'))
+  })
+
+  it('applies only a stored hide and reports a failed one', async () => {
+    await renderWithChats([chatOne, chatTwo], 't1')
+    const hide = (): void => {
+      fireEvent.contextMenu(getByTestIdString(testIdFor.chatRow('t2')))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Hide session' }))
+    }
+    const name = () => getByTestIdString(testIdFor.chatRow('t2')).getAttribute('aria-label')
+
+    vi.mocked(app.chats.setHidden).mockRejectedValueOnce(new Error('disk full'))
+    hide()
+    await screen.findByText(/disk full|Failed to hide the session/)
+    expect(name()).not.toMatch(/, hidden$/)
+
+    vi.mocked(app.chats.setHidden).mockResolvedValueOnce({ ...chatTwo, hidden: true })
+    hide()
+    await waitFor(() => expect(name()).toMatch(/, hidden$/))
+    expect(app.chats.setHidden).toHaveBeenLastCalledWith('t2', true)
+  })
+
   it('Ctrl+D at an empty input line closes the chat like a terminal exit (spec AC9)', async () => {
     await renderWithChats([chatOne, chatTwo], 't1')
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo'))

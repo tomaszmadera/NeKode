@@ -28,5 +28,7 @@ export interface ChatInfo extends ChatLaunchIdentity {
   name: string
   /** User-given session name (spec session-titles); outranks every other label. */
   customName?: string
+  /** Set aside in the Sessions list and skipped by Ctrl+Tab (spec left-panel); absent when visible. */
+  hidden?: true
   status?: SessionStatus
 }

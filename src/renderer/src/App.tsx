@@ -55,7 +55,7 @@ import { ChatWorkspace } from './components/workspace/ChatWorkspace'
 import { useBottomTerminals } from './hooks/app/useBottomTerminals'
 import { useChatChords } from './hooks/app/useChatChords'
 import { useChatClose } from './hooks/app/useChatClose'
-import { useChatRename } from './hooks/app/useChatRename'
+import { useChatHidden, useChatRename } from './hooks/app/useChatRename'
 import { useChatSelection } from './hooks/app/useChatSelection'
 import { useChatTerminals } from './hooks/app/useChatTerminals'
 import { useKanbanHome } from './hooks/app/useKanbanHome'
@@ -203,6 +203,7 @@ function AppContent({
 
   const runtime = useWorkspaceRuntime(app, setNotice)
   const handleRenameChat = useChatRename(app, runtime.applyChatsUpdate)
+  const handleSetChatHidden = useChatHidden(runtime)
   const { actions, actionFiles, refreshActions } = useActionsList(app, setNotice)
   const reloadActions = useCallback((): void => {
     void refreshActions().catch((error: unknown) => {
@@ -545,6 +546,7 @@ function AppContent({
                 onConfigureAgents={projectSettings.openAgentsSettings}
                 onRequestCloseChat={closing.handleRequestCloseChat}
                 onRenameChat={handleRenameChat}
+                onSetChatHidden={handleSetChatHidden}
                 onOpenAppSettings={appSettings.openAppSettings}
                 notice={layout.leftOpen && !treeInLeft && !treeInRight ? notice : null}
               >

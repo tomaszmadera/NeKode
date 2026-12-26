@@ -340,6 +340,16 @@ export const MIGRATIONS: readonly Migration[] = [
       `)
     },
   },
+  {
+    // Hidden sessions (NEKODE-264): a chat set aside in the Sessions list.
+    // Existing chats stay visible.
+    version: 14,
+    up: (db) => {
+      db.exec(`
+        ALTER TABLE chats ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1));
+      `)
+    },
+  },
 ]
 
 export function assertValidMigrations(migrations: readonly Migration[]): void {

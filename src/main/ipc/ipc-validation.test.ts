@@ -80,6 +80,7 @@ function fakeServices(): AppServices {
       createWithAgent: vi.fn(() => ({ id: 't1', projectId: 'p1', name: 'n' })),
       remove: vi.fn(),
       rename: (chatId: string) => ({ id: chatId, projectId: 'p1', name: 'n' }),
+      setHidden: (chatId: string) => ({ id: chatId, projectId: 'p1', name: 'n' }),
       contextUsage: () => ({}),
     },
     state: { get: vi.fn(() => null), set: vi.fn(), delete: vi.fn() },
@@ -206,6 +207,15 @@ describe('ipc payload validation', () => {
       ['t1', 'x', 'extra'],
     ])
       expect(() => rename.parse(bad)).toThrow()
+  })
+
+  it('accepts chats:setHidden with a chat id and a boolean only', () => {
+    const setHidden = channelMap().get(IPC_CHANNEL.chatsSetHidden)
+    if (setHidden === undefined) throw new Error('Missing chats:setHidden')
+    expect(setHidden.parse(['t1', true])).toEqual(['t1', true])
+    expect(setHidden.parse(['t1', false])).toEqual(['t1', false])
+    for (const bad of [['t1'], ['', true], [1, true], ['t1', 'true'], ['t1', 1], ['t1', true, 1]])
+      expect(() => setHidden.parse(bad)).toThrow()
   })
 
   it('strictly validates saved Resume templates, revisions, Test ids and protected storage', () => {

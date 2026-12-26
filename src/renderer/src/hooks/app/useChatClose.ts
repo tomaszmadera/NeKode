@@ -85,7 +85,11 @@ export function useChatClose(
           projectId === selectionRef.current.projectId &&
           chatId === selectionRef.current.chatId
         ) {
-          successorChatId = remaining[Math.min(index, remaining.length - 1)]?.id ?? null
+          // The next chat, or the previous one after the last. A hidden chat
+          // opens only when the project has no other.
+          const candidates = [...remaining.slice(index), ...remaining.slice(0, index).reverse()]
+          const successor = candidates.find((chat) => chat.hidden !== true) ?? candidates[0]
+          successorChatId = successor?.id ?? null
         }
         applyChatsUpdate((previous) => ({
           ...previous,

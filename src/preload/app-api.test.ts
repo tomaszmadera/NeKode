@@ -582,6 +582,7 @@ describe('preload app api', () => {
     await api.chats.contextUsage()
     await api.chats.rename('t1', 'Login bug')
     await api.chats.rename('t1', null)
+    await api.chats.setHidden('t1', true)
     expect(ipc.invocations.map((i) => i.channel)).toEqual([
       IPC_CHANNEL.projectsList,
       IPC_CHANNEL.projectsAdd,
@@ -593,9 +594,11 @@ describe('preload app api', () => {
       IPC_CHANNEL.chatsContextUsage,
       IPC_CHANNEL.chatsRename,
       IPC_CHANNEL.chatsRename,
+      IPC_CHANNEL.chatsSetHidden,
     ])
     expect(ipc.invocations[8].args).toEqual(['t1', 'Login bug'])
     expect(ipc.invocations[9].args).toEqual(['t1', null])
+    expect(ipc.invocations[10].args).toEqual(['t1', true])
     // The create payload is the project id only — no name travels over IPC.
     expect(ipc.invocations[4].args).toEqual(['p1'])
     // The agent launch carries the project and the profile choice only.
