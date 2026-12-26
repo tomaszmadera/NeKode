@@ -84,7 +84,7 @@
   font-family: var(--font-mono);
   font-weight: 500;
   letter-spacing: 0;
-  color: var(--color-ink-disabled);
+  color: var(--color-ink-muted);
 }
 .nk-project-group-list {
   list-style: none;
@@ -436,6 +436,10 @@
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-ink);
 }
+/* Muted ink falls below 4.5:1 on this background. */
+.nk-hidden-heading [data-holds-open="true"] .nk-project-group-count {
+  color: var(--color-ink-secondary);
+}
 /* No gap under the heading: a gap tells that the heading is held at the edge
    (toggleHiddenSection). The scroll margins keep the heading from covering a
    focused tile and keep it in view above its own sessions. */
@@ -451,7 +455,7 @@
 .nk-all-hidden {
   padding: 4px 12px;
   font-size: 12px;
-  color: var(--color-ink-disabled);
+  color: var(--color-ink-muted);
 }
 /* The marks are vertically centered, so each half of the line ends 8px from
    the middle of its tile. 16px is the mark center less half of the line. */

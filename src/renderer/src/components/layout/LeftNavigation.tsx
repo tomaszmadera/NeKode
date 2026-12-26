@@ -1193,7 +1193,11 @@ export function LeftNavigation({
                 fontFamily: 'var(--font-mono)',
                 fontSize: 11,
                 fontWeight: 500,
-                color: 'var(--color-ink-disabled)',
+                // Muted ink falls below 4.5:1 on the selected background.
+                color:
+                  sidebarView === 'sessions'
+                    ? 'var(--color-ink-secondary)'
+                    : 'var(--color-ink-muted)',
               }}
             >
               {shownSessions.length}
@@ -1310,7 +1314,7 @@ export function LeftNavigation({
           >
             {projects.length === 0 ? (
               <p
-                style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-disabled)' }}
+                style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-muted)' }}
                 data-testid={TEST_ID.emptyProjectList}
               >
                 No projects yet. Add a project to start working.
@@ -1326,7 +1330,7 @@ export function LeftNavigation({
             style={{ padding: hiddenSessions.length > 0 ? '4px 10px 0' : '4px 10px 12px 10px' }}
           >
             {allSessions.length === 0 ? (
-              <p style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-disabled)' }}>
+              <p style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-muted)' }}>
                 No active sessions
               </p>
             ) : (
