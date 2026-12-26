@@ -460,8 +460,8 @@ export const TEST_ID = {
   settingsActionBarLayoutReset: 'settings-action-bar-layout-reset',
   settingsActionBarLayoutError: 'settings-action-bar-layout-error',
   settingsActionBarLayoutLegend: 'settings-action-bar-layout-legend',
-  /** App Settings: show project icons toggle. */
-  settingsShowProjectIcons: 'settings-show-project-icons',
+  /** App Settings: how the Sessions view joins sessions of one project. */
+  settingsSessionGroups: 'settings-session-groups',
   settingsTerminalCopyAllNormalBuffer: 'settings-terminal-copy-all-normal-buffer',
   /** Project Settings: project color section. */
   settingsProjectColorSection: 'settings-project-color-section',

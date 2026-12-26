@@ -364,62 +364,28 @@ describe('app settings and themes', () => {
     ])
   })
 
-  it('defaults project names to uppercase and persists the original-case preference', async () => {
+  it('shows project names in their own case and icons, whatever the removed settings stored', async () => {
     const app = createAppApiStub()
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    const view = render(<App app={app} />)
-    const row = await screen.findByTestId(testIdFor.projectSelect('p1'))
-    expect(row.querySelector('span.truncate')?.textContent).toBe('DEMO')
-    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-    const toggle = screen.getByRole('switch', {
-      name: 'Uppercase project names in the tree',
-    })
-    expect(toggle.getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(toggle)
-    expect(row.querySelector('span.truncate')?.textContent).toBe('Demo')
-    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.projectNamesUppercase, '0')
-    view.unmount()
-    vi.mocked(app.state.get).mockImplementation(async (key) =>
-      key === APP_STATE_KEY.projectNamesUppercase ? '0' : null,
-    )
+    const removed: Record<string, string> = {
+      'projects.namesUppercase': '1',
+      'projects.showIcons': '0',
+    }
+    vi.mocked(app.state.get).mockImplementation(async (key) => removed[key] ?? null)
     render(<App app={app} />)
-    await waitFor(() =>
-      expect(
-        screen.getByTestId(testIdFor.projectSelect('p1')).querySelector('span.truncate')
-          ?.textContent,
-      ).toBe('Demo'),
+    const name = await screen.findByTestId(testIdFor.projectSelect('p1'))
+    expect(name.querySelector('span.truncate')?.textContent).toBe('Demo')
+    expect(screen.getByTestId(testIdFor.projectAvatar('p1'))).toBeTruthy()
+    expect(vi.mocked(app.state.get).mock.calls.map(([key]) => key)).not.toContain(
+      'projects.namesUppercase',
+    )
+    expect(vi.mocked(app.state.get).mock.calls.map(([key]) => key)).not.toContain(
+      'projects.showIcons',
     )
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-    fireEvent.click(screen.getByRole('switch', { name: 'Uppercase project names in the tree' }))
-    expect(
-      screen.getByTestId(testIdFor.projectSelect('p1')).querySelector('span.truncate')?.textContent,
-    ).toBe('DEMO')
-    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.projectNamesUppercase, '1')
-  })
-
-  it('defaults project avatar icons to visible and persists the preference', async () => {
-    const app = createAppApiStub()
-    vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    const view = render(<App app={app} />)
-    await screen.findByTestId(testIdFor.projectAvatar('p1'))
-    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-    const toggle = screen.getByRole('switch', {
-      name: 'Project icons',
-    })
-    expect(toggle.getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(toggle)
-    expect(screen.queryByTestId(testIdFor.projectAvatar('p1'))).toBeNull()
-    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.showProjectIcons, '0')
-    view.unmount()
-    vi.mocked(app.state.get).mockImplementation(async (key) =>
-      key === APP_STATE_KEY.showProjectIcons ? '0' : null,
-    )
-    render(<App app={app} />)
-    await waitFor(() => expect(screen.queryByTestId(testIdFor.projectAvatar('p1'))).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
-    fireEvent.click(screen.getByRole('switch', { name: 'Project icons' }))
-    expect(await screen.findByTestId(testIdFor.projectAvatar('p1'))).toBeTruthy()
-    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.showProjectIcons, '1')
+    expect(screen.getByLabelText('Session groups')).toBeTruthy()
+    expect(screen.queryByText('Uppercase project names in the tree')).toBeNull()
+    expect(screen.queryByText('Project icons')).toBeNull()
   })
 
   it('closes the app settings dialog on a backdrop mouse down', () => {
@@ -1642,10 +1608,12 @@ describe('action row and settings', () => {
     expect(mockTerminalInstances[0].paste).toHaveBeenCalledTimes(1)
   })
 
-  it('disables fixed buttons before spawn and after a spawn failure', async () => {
+  it('disables fixed buttons and marks the session failed after a spawn failure', async () => {
     vi.mocked(app.terminals.create).mockRejectedValue(new Error('spawn failed'))
     await renderSelectedChat()
     await screen.findByTestId(TEST_ID.terminalSpawnError)
+    const dot = await screen.findByTestId(testIdFor.chatStatusDot('t1'))
+    expect(dot.getAttribute('data-status')).toBe('failed')
     for (const label of ['Handoff', 'Resume', 'Stop', 'Continue']) {
       expect((screen.getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(true)
     }
@@ -2863,7 +2831,7 @@ describe('project and chat data flow', () => {
 
     render(<App app={app} />)
     const row = await screen.findByTestId(testIdFor.projectRow('p1'))
-    expect(row.textContent).toContain('DEMO')
+    expect(row.textContent).toContain('Demo')
     expect(screen.queryByTestId(TEST_ID.emptyProjectList)).toBeNull()
 
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
@@ -3927,9 +3895,9 @@ describe('project and chat data flow', () => {
     // tab active.
     const row = await screen.findByTestId(testIdFor.chatRow('a7'))
     expect(row.getAttribute('data-selected')).toBe('true')
-    expect(row.getAttribute('aria-label')).toContain('Codex, Codex, Demo, idle')
-    expect(within(row).getByText('Codex')).toBeTruthy()
-    expect(within(row).getByText('codex')).toBeTruthy()
+    expect(row.getAttribute('aria-label')).toContain('Codex, Codex, idle')
+    // The profile name and the app of the second line.
+    expect(within(row).getAllByText('Codex')).toHaveLength(2)
     expect(screen.getByTestId(testIdFor.projectChats('p1'))).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('[PowerShell] Codex')
     expect(screen.getByTestId(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('true')
@@ -3951,7 +3919,7 @@ describe('project and chat data flow', () => {
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     const row = await screen.findByTestId(testIdFor.chatRow('restored'))
     expect(within(row).getByText('NEKODE-42')).toBeTruthy()
-    expect(within(row).getByText('claude')).toBeTruthy()
+    expect(within(row).getByText('Claude')).toBeTruthy()
     expect(row.textContent).not.toContain('Old profile name')
   })
 
@@ -4739,6 +4707,29 @@ describe('chat row close control with confirmation (2026-10-04)', () => {
     fireEvent.click(closeButton)
     expect((await screen.findByTestId(TEST_ID.confirmDialog)).textContent).toContain('First chat')
     expect(app.chats.remove).not.toHaveBeenCalled()
+  })
+
+  it('Delete on a tile returns focus on cancel and moves it to the next tile after closing', async () => {
+    await renderWithChats([chatOne, chatTwo], 't1')
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo'))
+    const row = screen.getByTestId(testIdFor.chatRow('t1'))
+    act(() => row.focus())
+
+    fireEvent.keyDown(row, { key: 'Delete' })
+    fireEvent.click(await screen.findByTestId(TEST_ID.confirmDialogCancel))
+    expect(document.activeElement).toBe(row)
+    expect(app.chats.remove).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(row, { key: 'Delete' })
+    fireEvent.click(await screen.findByTestId(TEST_ID.confirmDialogConfirm))
+    // The terminal of the next session opens and must not take the focus.
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t2', 'D:/code/demo'))
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.chatRow('t2')))
+    // The hold ends with the user's next action.
+    const terminalView = screen.getByTestId('terminal-canvas-t2')
+    fireEvent.pointerDown(terminalView)
+    act(() => terminalView.focus())
+    expect(document.activeElement).toBe(terminalView)
   })
 
   it('cancel keeps the chat and the dialog does not linger', async () => {

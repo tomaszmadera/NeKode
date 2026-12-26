@@ -1,11 +1,12 @@
 // SSH session tile second line (spec ssh-session-tile-format): a user template
-// with placeholders read from the parsed SSH target, the stored path and the
-// working directory the shell reported (spec ssh-session-cwd Invariant 7).
+// with placeholders read from the parsed SSH target, the stored path, the
+// working directory the shell reported (spec ssh-session-cwd Invariant 7), and
+// the project and app names of the session.
 // Pure: no IPC, filesystem or remote access.
 
 import { type SshTarget, sshDestination } from '@shared/ssh-target'
 
-export const DEFAULT_SSH_TILE_TEMPLATE = '{destination}:{cwd} {badge}'
+export const DEFAULT_SSH_TILE_TEMPLATE = '{badge} {project} | {app}'
 export const SSH_TILE_TEMPLATE_MAX_LENGTH = 200
 
 /** Placeholders in legend order, each with its one-line description. */
@@ -21,6 +22,8 @@ export const SSH_TILE_PLACEHOLDERS = [
     description: 'Current shell folder: {folder}, {folder}/sub inside the project, else full path',
   },
   { name: 'cwdpath', description: 'Full current shell path, {path} until the shell reports one' },
+  { name: 'project', description: 'Project name' },
+  { name: 'app', description: 'Short agent name, or Terminal without an agent' },
   { name: 'badge', description: 'The SSH badge' },
 ] as const
 
@@ -30,6 +33,14 @@ const NAMES = new Set<string>(SSH_TILE_PLACEHOLDERS.map((p) => p.name))
 const TOKEN = /\{([^{}]*)\}/gu
 
 export type SshTileSegment = { kind: 'text'; text: string } | { kind: 'badge' }
+
+/** Session values a template can show besides the SSH target. */
+export interface SshTileValues {
+  project: string
+  app: string
+  /** Working directory the shell reported, absent until it reports one. */
+  reportedCwd?: string
+}
 
 export type SshTileTemplateCheck = { ok: true; value: string } | { ok: false; message: string }
 
@@ -100,11 +111,7 @@ function cwdValue(target: SshTarget, reportedCwd: string | undefined): string {
   return cwd
 }
 
-function placeholderValue(
-  name: PlaceholderName,
-  target: SshTarget,
-  reportedCwd: string | undefined,
-): string {
+function placeholderValue(name: PlaceholderName, target: SshTarget, values: SshTileValues): string {
   switch (name) {
     case 'user':
       return target.user ?? ''
@@ -119,9 +126,13 @@ function placeholderValue(
     case 'path':
       return target.path
     case 'cwd':
-      return cwdValue(target, reportedCwd)
+      return cwdValue(target, values.reportedCwd)
     case 'cwdpath':
-      return reportedCwd ?? target.path
+      return values.reportedCwd ?? target.path
+    case 'project':
+      return values.project
+    case 'app':
+      return values.app
     case 'badge':
       return ''
   }
@@ -143,7 +154,7 @@ export function usesReportedCwd(template: string): boolean {
 export function renderSshTileTemplate(
   template: string,
   target: SshTarget,
-  reportedCwd?: string,
+  values: SshTileValues,
 ): SshTileSegment[] {
   const segments: SshTileSegment[] = []
   const pushText = (text: string): void => {
@@ -156,7 +167,7 @@ export function renderSshTileTemplate(
     pushText(template.slice(index, match.index))
     const name = match[1] as PlaceholderName
     if (name === 'badge') segments.push({ kind: 'badge' })
-    else pushText(placeholderValue(name, target, reportedCwd))
+    else pushText(placeholderValue(name, target, values))
     index = match.index + match[0].length
   }
   pushText(template.slice(index))

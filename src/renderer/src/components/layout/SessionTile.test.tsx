@@ -22,9 +22,7 @@ function tile(
       chat={chat}
       label="Build the meter"
       projectName="Demo"
-      folderName="demo"
       projectColor="#8b93f8"
-      initials="DE"
       status="idle"
       active={false}
       contextTokens={contextTokens}
@@ -62,104 +60,110 @@ describe('SessionTile context meter', () => {
   })
 })
 
-describe('SessionTile shell, agent, and environment labels', () => {
+const SSH_APP = projectEnvironment('ssh://tomek@laptop:2222/srv/app')
+const WSL_APP = projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo')
+const row = (): HTMLElement => screen.getByTestId(testIdFor.chatRow(chat.id))
+const parts = (): Array<string | null> =>
+  Array.from(row().querySelectorAll('.nk-session-where > *'), (part) => part.textContent)
+
+describe('SessionTile lines', () => {
   it.each([
-    ['[PS7]', 'ps7'],
-    ['[bash]', 'bash'],
-  ])('renders the real shell label for %s instead of hardcoded pwsh', (name, expected) => {
+    ['local', projectEnvironment('F:/projects/NeKode'), ['permission', 'Claude']],
+    ['WSL', WSL_APP, ['WSL', 'permission', 'Claude']],
+    ['SSH', SSH_APP, ['SSH', 'permission', 'Claude']],
+  ])('shows tag, project and app in Sessions for a %s session', (_kind, environment, expected) => {
+    render(tile(undefined, { projectName: 'permission', flat: true, environment }))
+    expect(parts()).toEqual(expected)
+    expect(row().querySelector('.nk-session-path')).toBeNull()
+  })
+
+  it.each([
+    ['local', projectEnvironment('F:/projects/NeKode')],
+    ['WSL', WSL_APP],
+  ])('ignores a saved SSH template for a %s session', (_kind, environment) => {
+    const props = { projectName: 'permission', flat: true, environment }
+    const { rerender } = render(tile(undefined, props))
+    const builtIn = parts()
+    rerender(tile(undefined, { ...props, sshTileTemplate: '{destination}' }))
+    expect(parts()).toEqual(builtIn)
+  })
+
+  it('shows only the app under a project, and Terminal without an agent', () => {
+    const { rerender } = render(tile(undefined, { environment: SSH_APP }))
+    expect(parts()).toEqual(['Claude'])
+    rerender(tile(undefined, { chat: { id: 'c1', projectId: 'p1', name: '[PS7]' } }))
+    expect(parts()).toEqual(['Terminal'])
+    expect(row().textContent).not.toContain('PS7')
+  })
+
+  it('adds the ~ line only to an SSH project named like its destination', () => {
+    const home = {
+      projectName: 'tomek@laptop',
+      flat: true,
+      environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
+    }
+    const { rerender } = render(tile(undefined, home))
+    expect(row().querySelector('.nk-session-path')?.textContent).toBe('~')
+    expect(row().getAttribute('title')).toBe('Build the meter, SSH tomek@laptop, Claude, idle, ~')
+    rerender(tile(undefined, { ...home, flat: false }))
+    expect(row().querySelector('.nk-session-path')).toBeNull()
+    rerender(tile(undefined, { ...home, sshTileTemplate: '{destination}' }))
+    expect(row().querySelector('.nk-session-path')).toBeNull()
+  })
+})
+
+describe('SessionTile hover text and accessible name', () => {
+  it.each([
+    ['local', projectEnvironment('F:/projects/NeKode'), 'Demo, Claude, idle'],
+    ['SSH', SSH_APP, 'SSH tomek@laptop, Demo, Claude, idle, /srv/app'],
+    ['WSL', WSL_APP, 'WSL, Demo, Claude, idle, /home/user/repo'],
+  ])('names the place, app and state of a %s session in Sessions', (_kind, environment, rest) => {
+    render(tile(undefined, { flat: true, environment }))
+    expect(row().getAttribute('title')).toBe(`Build the meter, ${rest}`)
+    expect(row().getAttribute('aria-label')).toBe(`Build the meter, ${rest}`)
+  })
+
+  it('names the reason to wait, or waiting for input without one', () => {
+    const waiting = { status: 'waiting' as const, attentionVisible: true }
+    const { rerender } = render(tile(undefined, { ...waiting, attentionMessage: 'Allow edit?' }))
+    expect(row().getAttribute('title')).toBe('Build the meter, Claude, Allow edit?')
+    expect(row().querySelector('.nk-session-where')?.textContent).toBe('Claude')
+    rerender(tile(undefined, { ...waiting, attentionMessage: null }))
+    expect(row().getAttribute('title')).toBe('Build the meter, Claude, waiting for input')
+  })
+
+  it('keeps the attention text out of a failed tile', () => {
     render(
       tile(undefined, {
-        chat: { id: 'c-shell', projectId: 'p1', name },
-        label: 'Terminal',
-        environment: projectEnvironment('F:/projects/NeKode'),
+        status: 'failed',
+        attentionVisible: true,
+        attentionMessage: 'Allow edit?',
       }),
     )
-    const row = screen.getByTestId(testIdFor.chatRow('c-shell'))
-    expect(row.querySelector('.nk-session-shell')?.textContent).toBe(expected)
-    expect(row.textContent).not.toContain('pwsh')
+    expect(row().getAttribute('aria-label')).toBe('Build the meter, Claude, did not start')
+    expect(screen.queryByTestId(testIdFor.chatAttentionBadge(chat.id))).toBeNull()
   })
+})
 
-  it('omits the shell label for SSH sessions, WSL environment prefixes, and unprefixed chats', () => {
-    const sshEnv = projectEnvironment('ssh://tomek@minipc/srv/app')
-    const { rerender } = render(
-      tile(undefined, {
-        chat: { id: 'c-ssh', projectId: 'p1', name: '[SSH]' },
-        label: 'Terminal',
-        flat: true,
-        environment: sshEnv,
-      }),
-    )
-    const sshRow = screen.getByTestId(testIdFor.chatRow('c-ssh'))
-    expect(sshRow.querySelector('.nk-session-shell')).toBeNull()
-    expect(sshRow.textContent).not.toContain('pwsh')
-    const sshBadge = sshRow.querySelector('.nk-session-env-badge')
-    expect(sshBadge?.textContent).toBe('SSH')
-    expect(sshBadge?.getAttribute('title')).toBe('SSH: tomek@minipc')
-
-    rerender(
-      tile(undefined, {
-        chat: { id: 'c-wsl', projectId: 'p1', name: '[WSL]' },
-        label: 'Terminal',
-        flat: true,
-        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
-      }),
-    )
-    const wslRow = screen.getByTestId(testIdFor.chatRow('c-wsl'))
-    expect(wslRow.querySelector('.nk-session-shell')).toBeNull()
-    const wslBadge = wslRow.querySelector('.nk-session-env-badge')
-    expect(wslBadge?.textContent).toBe('WSL')
-    expect(wslBadge?.getAttribute('title')).toBe('WSL: Ubuntu')
-
-    rerender(
-      tile(undefined, {
-        chat: { id: 'c-plain', projectId: 'p1', name: 'Custom name' },
-        label: 'Custom name',
-        flat: true,
-        environment: projectEnvironment('F:/projects/NeKode'),
-      }),
-    )
-    const plainRow = screen.getByTestId(testIdFor.chatRow('c-plain'))
-    expect(plainRow.querySelector('.nk-session-shell')).toBeNull()
-    expect(plainRow.querySelector('.nk-session-env-badge')).toBeNull()
-  })
-
-  it('renders the default SSH second line as destination:folder with the badge', () => {
-    render(
-      tile(undefined, {
-        chat: { id: 'c-ssh-default', projectId: 'p1', name: '[SSH]' },
-        label: 'Terminal',
-        folderName: 'tomek',
-        flat: true,
-        environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
-      }),
-    )
-    const meta = screen
-      .getByTestId(testIdFor.chatRow('c-ssh-default'))
-      .querySelector('.nk-session-meta')
-    expect(meta?.textContent).toBe('tomek@laptop:tomek SSH')
-    const badge = meta?.querySelector('.nk-session-env-badge')
-    expect(badge?.textContent).toBe('SSH')
-    expect(badge?.getAttribute('title')).toBe('SSH: tomek@laptop')
-  })
-
+describe('SessionTile saved SSH template', () => {
   it('shows the reported directory with its full path as hover text (ssh-session-cwd)', () => {
     render(
       tile(undefined, {
         chat: { id: 'c-ssh-cwd', projectId: 'p1', name: '[SSH]' },
         label: 'Terminal',
-        folderName: 'tomek',
         flat: true,
         environment: projectEnvironment('ssh://tomek@laptop/home/tomek'),
+        sshTileTemplate: '{destination}:{cwd} {badge}',
         reportedCwd: '/home/tomek/Workspace/NeKode',
       }),
     )
-    const row = screen.getByTestId(testIdFor.chatRow('c-ssh-cwd'))
-    const meta = row.querySelector('.nk-session-meta')
+    const sshRow = screen.getByTestId(testIdFor.chatRow('c-ssh-cwd'))
+    const meta = sshRow.querySelector('.nk-session-meta')
     expect(meta?.textContent).toBe('tomek@laptop:tomek/Workspace/NeKode SSH')
     expect(meta?.querySelector('.nk-session-folder')?.getAttribute('title')).toBe(
       '/home/tomek/Workspace/NeKode',
     )
-    expect(row.getAttribute('aria-label')).not.toContain('Workspace')
+    expect(sshRow.getAttribute('aria-label')).not.toContain('Workspace')
   })
 
   it('keeps a blank SSH second line when the template renders to nothing', () => {
@@ -178,8 +182,8 @@ describe('SessionTile shell, agent, and environment labels', () => {
     expect(meta?.textContent).toBe('\u00a0')
   })
 
-  it('renders a custom SSH template without a badge and leaves WSL and Local unchanged', () => {
-    const { rerender } = render(
+  it('renders a custom SSH template without a badge', () => {
+    render(
       tile(undefined, {
         chat: { id: 'c-ssh-custom', projectId: 'p1', name: '[SSH]' },
         label: 'Terminal',
@@ -193,81 +197,6 @@ describe('SessionTile shell, agent, and environment labels', () => {
       .querySelector('.nk-session-meta')
     expect(meta?.textContent).toBe('tomek@laptop /home/tomek')
     expect(meta?.querySelector('.nk-session-env-badge')).toBeNull()
-
-    rerender(
-      tile(undefined, {
-        chat: { id: 'c-wsl-custom', projectId: 'p1', name: '[WSL]' },
-        label: 'Terminal',
-        folderName: 'repo',
-        flat: true,
-        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
-        sshTileTemplate: '{user}@{host} {path}',
-      }),
-    )
-    const wslMeta = screen
-      .getByTestId(testIdFor.chatRow('c-wsl-custom'))
-      .querySelector('.nk-session-meta')
-    expect(wslMeta?.textContent).toBe('repoWSL')
-
-    rerender(
-      tile(undefined, {
-        chat: { id: 'c-local-custom', projectId: 'p1', name: 'Custom' },
-        label: 'Custom',
-        folderName: 'NeKode',
-        flat: true,
-        environment: projectEnvironment('F:/projects/NeKode'),
-        sshTileTemplate: '{user}@{host} {path}',
-      }),
-    )
-    const localMeta = screen
-      .getByTestId(testIdFor.chatRow('c-local-custom'))
-      .querySelector('.nk-session-meta')
-    expect(localMeta?.textContent).toBe('NeKode')
-  })
-
-  it('keeps an explicit Linux shell label alongside the WSL environment badge', () => {
-    render(
-      tile(undefined, {
-        chat: { id: 'c-wsl-fish', projectId: 'p1', name: '[fish]' },
-        label: 'Terminal',
-        flat: true,
-        environment: projectEnvironment('\\\\wsl$\\Ubuntu\\home\\user\\repo'),
-      }),
-    )
-    const row = screen.getByTestId(testIdFor.chatRow('c-wsl-fish'))
-    expect(row.querySelector('.nk-session-shell')?.textContent).toBe('fish')
-    expect(row.querySelector('.nk-session-env-badge')?.textContent).toBe('WSL')
-  })
-
-  it('hides the environment badge in nested Projects view', () => {
-    render(
-      tile(undefined, {
-        chat: { id: 'c-ssh-nested', projectId: 'p1', name: '[SSH]' },
-        label: 'Terminal',
-        flat: false,
-        environment: projectEnvironment('ssh://tomek@minipc/srv/app'),
-      }),
-    )
-    const row = screen.getByTestId(testIdFor.chatRow('c-ssh-nested'))
-    expect(row.querySelector('.nk-session-env-badge')).toBeNull()
-  })
-
-  it('renders AntiGravity as agy in the agent badge while preserving full accessible name', () => {
-    render(
-      tile(undefined, {
-        chat: {
-          id: 'c-agy',
-          projectId: 'p1',
-          name: '[PS7] AntiGravity',
-          taskRef: 'NEKODE-201',
-          agentName: 'AntiGravity',
-        },
-        label: 'NEKODE-201',
-      }),
-    )
-    const row = screen.getByTestId(testIdFor.chatRow('c-agy'))
-    expect(row.querySelector('.nk-agent-badge')?.textContent).toBe('agy')
-    expect(row.getAttribute('aria-label')).toContain('AntiGravity')
   })
 })
 
@@ -285,6 +214,13 @@ describe('SessionTile rename focus', () => {
       rename: { initialValue: 'Build', error: null, busy, onSubmit, onCancel: vi.fn() },
     }
   }
+
+  it('keeps the open-session look while renaming', () => {
+    const { rerender } = render(tile(undefined, { ...renaming(false), active: true }))
+    expect(row().getAttribute('aria-current')).toBe('true')
+    rerender(tile(undefined, { ...renaming(false), active: false }))
+    expect(row().getAttribute('aria-current')).toBe('false')
+  })
 
   function saveWithEnterThenDropFocus(rerender: (ui: React.ReactElement) => void): void {
     const onSubmit = vi.fn()

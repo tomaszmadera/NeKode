@@ -75,7 +75,7 @@ Usage keeps the quota switch, source list, editor, adapter picker, export save, 
 
 ### Project Settings
 
-The header is 52 pixels: the project avatar, the project name, the note "project settings", the breadcrumb page name, and the close button. The avatar is shown even when sidebar project icons are hidden. Its colour is the project's resolved colour (the saved colour, otherwise the deterministic palette colour). With no project, the title is "Project" and the avatar uses the ordinary button colours. The accessible dialog name stays "Project Settings", including a text node with that string. The close button name stays "Close settings".
+The header is 52 pixels: the project avatar, the project name, the note "project settings", the breadcrumb page name, and the close button. The avatar's colour is the project's resolved colour (the saved colour, otherwise the deterministic palette colour). With no project, the title is "Project" and the avatar uses the ordinary button colours. The accessible dialog name stays "Project Settings", including a text node with that string. The close button name stays "Close settings".
 
 The navigation label is "Actions", not "Actions & Configuration".
 

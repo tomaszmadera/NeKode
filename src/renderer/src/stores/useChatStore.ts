@@ -15,6 +15,8 @@ interface ChatState {
   // Attention and activity last for this renderer run and are never persisted.
   chatAttention: Record<string, ChatAttention>
   chatActivity: ReadonlySet<string>
+  // Chats whose terminal did not start (spawn error or held launch).
+  failedChatIds: ReadonlySet<string>
   // Cleaned OSC 0/2 titles of live chat terminals (spec session-titles
   // Behaviour 3-6): renderer memory only, never persisted.
   chatTerminalTitles: Record<string, string>
@@ -32,6 +34,7 @@ interface ChatActions {
   setLiveChatIds: (update: StoreUpdate<ChatState['liveChatIds']>) => void
   setChatAttention: (update: StoreUpdate<ChatState['chatAttention']>) => void
   setChatActivity: (update: StoreUpdate<ChatState['chatActivity']>) => void
+  setFailedChatIds: (update: StoreUpdate<ChatState['failedChatIds']>) => void
   setTaskSnapshots: (update: StoreUpdate<ChatState['taskSnapshots']>) => void
   /** Stores one chat's cleaned terminal title; an empty title removes it. */
   setChatTerminalTitle: (chatId: string, title: string) => void
@@ -48,6 +51,7 @@ function initialState(): ChatState {
     liveChatIds: new Set(),
     chatAttention: {},
     chatActivity: new Set(),
+    failedChatIds: new Set(),
     chatTerminalTitles: {},
     chatReportedCwds: {},
     taskSnapshots: {},
@@ -113,6 +117,8 @@ export function createChatStore() {
       set((state) => ({ chatAttention: resolveUpdate(update, state.chatAttention) })),
     setChatActivity: (update) =>
       set((state) => ({ chatActivity: resolveUpdate(update, state.chatActivity) })),
+    setFailedChatIds: (update) =>
+      set((state) => ({ failedChatIds: resolveUpdate(update, state.failedChatIds) })),
     setTaskSnapshots: (update) =>
       set((state) => ({ taskSnapshots: resolveUpdate(update, state.taskSnapshots) })),
     // Unchanged titles return the same state, so navigation does not re-render.

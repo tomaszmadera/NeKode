@@ -321,11 +321,14 @@ The hierarchy should remain intentionally shallow.
 
 Left-navigation session labels use the Kanban task's full ref when available;
 otherwise they show the saved session name without its generated shell prefix
-(the profile name for agent sessions, `Terminal` for shell-only names). A separate
-badge identifies the agent chosen at launch. WSL project names carry a `WSL`
+(the profile name for agent sessions, `Terminal` for shell-only names). The
+second line names the app: the agent chosen at launch, or `Terminal`. In the
+Sessions view the project name stands before it. WSL project names carry a `WSL`
 badge with the distribution in its tooltip; local projects have none. The
 [session label contract](features/session-labels/spec.md) owns persistence,
-legacy compatibility, and accessibility (user decision 2026-10-18).
+legacy compatibility, and accessibility (user decision 2026-10-18). The
+[left-panel contract](features/left-panel/spec.md#session-tile-and-groups) owns
+the session tile, its keyboard and the session groups (user decision 2026-12-26).
 
 Do not reproduce a VS Code-style permanent Activity Bar.
 
@@ -351,13 +354,18 @@ Possible context actions:
 Chat row examples:
 
 ```text
-Fix Meta Pixel
-● Fix Meta Pixel
-✓ Fix Meta Pixel
-◌ Fix Meta Pixel
+● Fix Meta Pixel        running
+  Claude
+◆ SEO Cleanup           waiting for input
+  Codex
+○ Hero Redesign         idle
+  Terminal
+✕ Reviews               failed: its terminal did not start
+  Claude
 ```
 
-Use compact status markers only when useful.
+Every row starts with a state mark that differs by shape as well as color. The
+words on the right name the states here; on screen they are in the hover text.
 
 ---
 
@@ -1057,10 +1065,12 @@ Each `AGENTS` section and its `Teach agents` button appear only while that tab's
 
 App Settings uses `Work record sources` for the discovery library, with the `Local work record` preset. Start, Resume, Handoff, and Continue remain in Instructions, and the `Auto-send after Handoff and Resume` switch is in App Settings, Instructions. Project Settings has no Handoff or instructions block. `Task file: .nekode/tasks.json` and `Teach agents` keep their labels. Saved code identifiers and keys keep their compatibility names. The optional `Agent Harness` adapter and preset are integrations, not core product categories.
 
-App Settings -> General includes "Uppercase project names in the tree"
-(NEKODE-10), enabled by default. It changes only project labels in the
-navigation tree; disabling it restores the original folder-name spelling.
-The choice persists as `projects.namesUppercase` (`1` on, `0` off).
+App Settings -> General -> Appearance includes the list "Session groups" with
+`Line` (default) and `Box`: how the Sessions view joins two or more sessions of
+one project. The choice is device-local and applies at once. Project names
+always keep their own case and project icons always show; the settings
+"Uppercase project names in the tree" (NEKODE-10) and "Project icons" were
+removed (user decision 2026-12-26).
 
 Application settings are separate from Project Settings. The App Settings
 opener (gear icon with the label "App Settings") sits at the very bottom of
@@ -1416,22 +1426,15 @@ History
 
 # 43. Chat Context Menu
 
-Recommended:
+The menu of a session tile is the same in the Projects and Sessions views
+(user decision 2026-12-26):
 
 ```text
-Open
-Resume
-Rename
-Change Agent
-Create Handoff
-Open Project Files
-Open Kanban
-Reveal Workspace
-Terminate Terminal
-Delete Chat
+Rename session
+Close chat
 ```
 
-Only show actions relevant to the current state.
+Delete on a focused tile opens the same close dialog as `Close chat`.
 
 ---
 
@@ -1486,7 +1489,7 @@ The chat is created immediately, without a naming form. New names use `[shell] p
 
 These are stored names. Left-navigation presentation follows the
 [session label contract](features/session-labels/spec.md): hide the shell prefix,
-prefer the Kanban ref, and show the launch-time agent identity as a separate badge.
+prefer the Kanban ref, and name the launch-time agent on the second line.
 
 Future from Kanban (post-MVP Task entity):
 

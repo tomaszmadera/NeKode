@@ -26,14 +26,19 @@ import { useSessionTasks } from '../../stores/useSessionTasks'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { NoticeBanner } from './NoticeBanner'
 import { ProjectGitLabel } from './ProjectGitLabel'
-import { SessionTile, type SessionTileRename } from './SessionTile'
+import {
+  hasModifier,
+  SESSION_STATUS_CONFIG,
+  SessionStateMark,
+  SessionTile,
+  type SessionTileRename,
+  type SessionTileStatus,
+} from './SessionTile'
 import './LeftNavigation.css'
 
 export type SidebarView = 'projects' | 'sessions'
 
 export interface LeftNavigationProps {
-  projectNamesUppercase?: boolean
-  showProjectIcons?: boolean
   sessionStatuses?: Record<string, SessionStatus>
   floating?: boolean
   attentionBadgeEnabled?: boolean
@@ -84,11 +89,8 @@ interface NewChatMenuState {
 }
 
 interface SessionMenuState {
-  projectId: string
   chatId: string
   label: string
-  /** Sessions view tiles keep the project actions; project-tree tiles only rename. */
-  flat: boolean
   x: number
   y: number
 }
@@ -104,12 +106,51 @@ interface RenameState {
   saveToken: number | null
 }
 
+/** States a collapsed project row counts, in display order. */
+/** Most important first: a narrow row drops counters from the end. */
+const COUNTED_STATUSES = ['failed', 'waiting', 'running'] as const
+
+function findByData(root: HTMLElement | null, name: 'chatId' | 'projectToggle', id: string) {
+  const selector = name === 'chatId' ? '[data-chat-id]' : '[data-project-toggle]'
+  const elements = Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])
+  return elements.find((element) => element.dataset[name] === id)
+}
+
+/**
+ * Focuses `element` and keeps it focused when the terminal of the session that
+ * is selected next takes focus as it opens. The next key or pointer action of
+ * the user ends the hold. Returns the function that ends it.
+ */
+function focusAndHold(element: HTMLElement): () => void {
+  const onFocusIn = (event: FocusEvent): void => {
+    const inTerminal =
+      event.target instanceof Element && event.target.closest('.nk-terminal-canvas') !== null
+    if (inTerminal && element.isConnected) element.focus()
+  }
+  const release = (): void => {
+    document.removeEventListener('focusin', onFocusIn)
+    for (const type of ['keydown', 'pointerdown', 'click']) {
+      window.removeEventListener(type, release, true)
+    }
+  }
+  document.addEventListener('focusin', onFocusIn)
+  for (const type of ['keydown', 'pointerdown', 'click']) {
+    window.addEventListener(type, release, true)
+  }
+  element.focus()
+  return release
+}
+
 function resolveChatStatus(
   chat: ChatInfo,
   sessionStatuses: Record<string, SessionStatus> | undefined,
   activity: ReadonlySet<string> | undefined,
   badgeVisible: boolean,
-): SessionStatus {
+  failedChatIds: ReadonlySet<string>,
+): SessionTileStatus {
+  if (failedChatIds.has(chat.id)) {
+    return 'failed'
+  }
   if (badgeVisible) {
     return 'waiting'
   }
@@ -126,8 +167,6 @@ function resolveChatStatus(
 }
 
 export function LeftNavigation({
-  projectNamesUppercase = true,
-  showProjectIcons = true,
   sessionStatuses,
   floating = true,
   attentionBadgeEnabled = true,
@@ -175,21 +214,30 @@ export function LeftNavigation({
       collapsedProjectSections: state.collapsedProjectSections,
     })),
   )
-  const { chatsByProject, selectedChatId, attention, activity, terminalTitles, reportedCwds } =
-    useChatStore(
-      useShallow((state) => ({
-        chatsByProject: state.chatsByProject,
-        selectedChatId: state.selectedChatId,
-        attention: state.chatAttention,
-        activity: state.chatActivity,
-        terminalTitles: state.chatTerminalTitles,
-        reportedCwds: state.chatReportedCwds,
-      })),
-    )
+  const {
+    chatsByProject,
+    selectedChatId,
+    attention,
+    activity,
+    failedChatIds,
+    terminalTitles,
+    reportedCwds,
+  } = useChatStore(
+    useShallow((state) => ({
+      chatsByProject: state.chatsByProject,
+      selectedChatId: state.selectedChatId,
+      attention: state.chatAttention,
+      activity: state.chatActivity,
+      failedChatIds: state.failedChatIds,
+      terminalTitles: state.chatTerminalTitles,
+      reportedCwds: state.chatReportedCwds,
+    })),
+  )
   const [renaming, setRenaming] = useState<RenameState | null>(null)
   const renameSaveTokenRef = useRef(0)
   const sessionTasks = useSessionTasks()
   const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
+  const sessionGroups = useSettingsStore((state) => state.sessionGroups)
   const sshTileTemplate = useSettingsStore((state) => state.sshTileTemplate)
   // Keep polling while the count is hidden so main can maintain session claims.
   const contextUsage = useContextUsage(app)
@@ -197,6 +245,12 @@ export function LeftNavigation({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [newChatMenu, setNewChatMenu] = useState<NewChatMenuState | null>(null)
   const [sessionMenu, setSessionMenu] = useState<SessionMenuState | null>(null)
+  const listRef = useRef<HTMLElement>(null)
+  const sessionsViewRef = useRef<HTMLButtonElement>(null)
+  const [lastUsedChatId, setLastUsedChatId] = useState<string | null>(null)
+  /** Session whose tile (or its X) has focus. */
+  const focusedSessionRef = useRef<{ chatId: string; onTile: boolean } | null>(null)
+  const releaseFocusRef = useRef<(() => void) | null>(null)
   // Escape closes any open menu
   useEffect(() => {
     if (contextMenu === null && newChatMenu === null && sessionMenu === null) {
@@ -240,14 +294,12 @@ export function LeftNavigation({
     const list: Array<{
       project: (typeof projects)[number]
       chat: ChatInfo
-      status: SessionStatus
+      status: SessionTileStatus
       task?: SessionTaskProgress
       label: string
       taskHint?: string
       terminalHint?: string
       projectColor: string
-      initials: string
-      folderName: string
       environment: ReturnType<typeof projectEnvironment>
       isChatSelected: boolean
     }> = []
@@ -255,10 +307,7 @@ export function LeftNavigation({
     for (const project of projects) {
       const chats = chatsByProject[project.id] ?? []
       const projectColor = getProjectColor(project, projectColors?.[project.id])
-      const initials = getProjectInitials(project.name)
       const environment = projectEnvironment(project.path)
-      const folderName =
-        project.path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || project.name
 
       for (const chat of chats) {
         const isChatSelected = chat.id === selectedChatId && project.id === selectedProjectId
@@ -268,7 +317,13 @@ export function LeftNavigation({
           (isChatSelected ? attentionActiveIndicatorEnabled : attentionBadgeEnabled)
 
         const task = sessionTasks?.[chat.id]
-        const status = resolveChatStatus(chat, sessionStatuses, activity, badgeVisible)
+        const status = resolveChatStatus(
+          chat,
+          sessionStatuses,
+          activity,
+          badgeVisible,
+          failedChatIds,
+        )
         const { label, taskHint, terminalHint } = resolveChatLabel(chat, terminalTitles[chat.id])
 
         list.push({
@@ -280,8 +335,6 @@ export function LeftNavigation({
           taskHint,
           terminalHint,
           projectColor,
-          initials,
-          folderName,
           environment,
           isChatSelected,
         })
@@ -297,6 +350,7 @@ export function LeftNavigation({
     selectedProjectId,
     attention,
     activity,
+    failedChatIds,
     attentionActiveIndicatorEnabled,
     attentionBadgeEnabled,
     sessionStatuses,
@@ -304,22 +358,77 @@ export function LeftNavigation({
     terminalTitles,
   ])
 
-  function openSessionMenu(
-    item: (typeof allSessions)[number],
-    flat: boolean,
-    x: number,
-    y: number,
-  ): void {
+  const previousSessionsRef = useRef(allSessions)
+
+  function openSessionMenu(item: (typeof allSessions)[number], x: number, y: number): void {
     setContextMenu(null)
     setNewChatMenu(null)
     setSessionMenu({
-      projectId: item.project.id,
       chatId: item.chat.id,
       label: item.label,
-      flat,
       x,
       y,
     })
+  }
+
+  // One Tab stop in the Sessions view: the last used tile, at first the open
+  // session. A tile that is gone passes the stop on.
+  const tabStopId = (
+    allSessions.find((item) => item.chat.id === lastUsedChatId) ??
+    allSessions.find((item) => item.isChatSelected) ??
+    allSessions[0]
+  )?.chat.id
+
+  // React fires no blur for an element it removes, so the ref still names the
+  // tile that had focus when its session left the list.
+  useLayoutEffect(() => {
+    const previous = previousSessionsRef.current
+    previousSessionsRef.current = allSessions
+    const focused = focusedSessionRef.current
+    if (focused === null) return
+    const remaining = new Set(allSessions.map((item) => item.chat.id))
+    if (remaining.has(focused.chatId)) return
+    focusedSessionRef.current = null
+    const closed = previous.find((item) => item.chat.id === focused.chatId)
+    if (closed === undefined) return
+    const list =
+      sidebarView === 'sessions'
+        ? previous
+        : previous.filter((item) => item.project.id === closed.project.id)
+    const index = list.indexOf(closed)
+    const next = [...list.slice(index + 1), ...list.slice(0, index).reverse()].find((item) =>
+      remaining.has(item.chat.id),
+    )
+    const target =
+      next !== undefined
+        ? findByData(listRef.current, 'chatId', next.chat.id)
+        : sidebarView === 'projects'
+          ? findByData(listRef.current, 'projectToggle', closed.project.id)
+          : sessionsViewRef.current
+    if (target === undefined || target === null) return
+    if (focused.onTile) {
+      releaseFocusRef.current?.()
+      releaseFocusRef.current = focusAndHold(target)
+    } else {
+      target.focus()
+    }
+  }, [allSessions, sidebarView])
+  useEffect(() => () => releaseFocusRef.current?.(), [])
+
+  function moveBetweenTiles(event: React.KeyboardEvent<HTMLElement>): void {
+    if (hasModifier(event)) return
+    const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-chat-id]'))
+    const index = tiles.findIndex((tile) => tile.parentElement?.contains(event.target as Node))
+    if (index === -1) return
+    const targets: Record<string, HTMLElement | undefined> = {
+      ArrowUp: tiles[index - 1],
+      ArrowDown: tiles[index + 1],
+      Home: tiles[0],
+      End: tiles.at(-1),
+    }
+    if (!(event.key in targets)) return
+    event.preventDefault()
+    targets[event.key]?.focus()
   }
 
   // Rename editor (spec session-titles Behaviour 8-9): prefilled with the
@@ -403,15 +512,14 @@ export function LeftNavigation({
         terminalHint={item.terminalHint}
         rename={renameEditor(item)}
         projectName={item.project.name}
-        folderName={item.folderName}
         projectColor={item.projectColor}
-        initials={item.initials}
         environment={item.environment}
         sshTileTemplate={sshTileTemplate}
         reportedCwd={reportedCwds[item.chat.id]}
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}
+        rovingTabIndex={flat ? (item.chat.id === tabStopId ? 0 : -1) : undefined}
         task={item.task}
         contextTokens={contextUsageVisible ? contextUsage[item.chat.id] : undefined}
         attentionVisible={attentionVisible}
@@ -420,13 +528,41 @@ export function LeftNavigation({
         onSelect={() => onSelectChat(item.project.id, item.chat.id)}
         onClose={onRequestCloseChat ? () => onRequestCloseChat(item.chat.id) : undefined}
         onOpenContextMenu={
-          flat || onRenameChat !== undefined
-            ? (x, y) => {
-                openSessionMenu(item, flat, x, y)
-              }
+          onRenameChat !== undefined || onRequestCloseChat !== undefined
+            ? (x, y) => openSessionMenu(item, x, y)
             : undefined
         }
       />
+    )
+  }
+
+  /**
+   * Sessions view: the sessions of each project in one group. The list already
+   * keeps them together, so the source order stays (spec left-panel Behaviour).
+   */
+  function renderSessionGroups(): React.JSX.Element {
+    const groups = projects
+      .map((project) => allSessions.filter((item) => item.project.id === project.id))
+      .filter((items) => items.length > 0)
+    return (
+      <ul className="nk-session-groups" data-groups={sessionGroups}>
+        {groups.map((items) => (
+          <li
+            key={items[0].project.id}
+            className="nk-session-group"
+            data-joined={items.length > 1}
+            style={{ '--project-color': items[0].projectColor } as React.CSSProperties}
+          >
+            <ul className="nk-session-group-list">
+              {items.map((item) => (
+                <li key={item.chat.id} className="nk-session-item">
+                  {renderSession(item, true)}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
     )
   }
 
@@ -442,18 +578,16 @@ export function LeftNavigation({
     const wslLocation = environment.kind === 'wsl' ? environment : null
     const sshTarget = environment.kind === 'ssh' ? environment.target : null
 
-    let runningCount = 0
-    let waitingCount = 0
+    const counts = { running: 0, waiting: 0, failed: 0, idle: 0 }
     for (const chat of chats) {
       const attentionState = attention[chat.id]
       const isChatSelected = chat.id === selectedChatId && isSelected
       const badgeVisible =
         attentionState !== undefined &&
         (isChatSelected ? attentionActiveIndicatorEnabled : attentionBadgeEnabled)
-      const st = resolveChatStatus(chat, sessionStatuses, activity, badgeVisible)
-      if (st === 'running') runningCount++
-      if (st === 'waiting') waitingCount++
+      counts[resolveChatStatus(chat, sessionStatuses, activity, badgeVisible, failedChatIds)]++
     }
+    const shownCounts = COUNTED_STATUSES.filter((status) => counts[status] > 0)
 
     return (
       <li key={project.id} style={{ listStyle: 'none' }}>
@@ -496,6 +630,7 @@ export function LeftNavigation({
               aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
               onClick={() => onToggleProject(project.id)}
               data-testid={testIdFor.projectToggle(project.id)}
+              data-project-toggle={project.id}
               style={{
                 flex: '1 1 0%',
                 minWidth: 0,
@@ -534,30 +669,28 @@ export function LeftNavigation({
               </svg>
 
               {/* 2. Avatar */}
-              {showProjectIcons ? (
-                <span
-                  aria-hidden="true"
-                  data-testid={testIdFor.projectAvatar(project.id)}
-                  style={{
-                    width: 22,
-                    height: 22,
-                    minWidth: 22,
-                    borderRadius: floating ? 6 : 0,
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 10,
-                    fontWeight: 700,
-                    color: projectColor,
-                    backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    userSelect: 'none',
-                  }}
-                >
-                  {initials}
-                </span>
-              ) : null}
+              <span
+                aria-hidden="true"
+                data-testid={testIdFor.projectAvatar(project.id)}
+                style={{
+                  width: 22,
+                  height: 22,
+                  minWidth: 22,
+                  borderRadius: floating ? 6 : 0,
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  color: projectColor,
+                  backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  userSelect: 'none',
+                }}
+              >
+                {initials}
+              </span>
 
               {/* 3. Name */}
               {/* biome-ignore lint/a11y/noStaticElementInteractions: the name selects the project and opens its home tab; the surrounding row button owns expansion */}
@@ -575,7 +708,7 @@ export function LeftNavigation({
                 }
                 style={{
                   flex: '1 1 0%',
-                  minWidth: 0,
+                  minWidth: isExpanded ? 0 : 16,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -589,9 +722,7 @@ export function LeftNavigation({
                   alignItems: 'center',
                 }}
               >
-                <span className="truncate">
-                  {projectNamesUppercase ? project.name.toUpperCase() : project.name}
-                </span>
+                <span className="truncate">{project.name}</span>
                 {wslLocation !== null ? (
                   <span
                     style={{
@@ -636,24 +767,21 @@ export function LeftNavigation({
               {isExpanded && app ? <ProjectGitLabel app={app} projectId={project.id} /> : null}
 
               {/* 5. Status badges (collapsed only) */}
-              {!isExpanded && (runningCount > 0 || waitingCount > 0) ? (
-                <span
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: 11,
-                    flexShrink: 0,
-                  }}
-                >
-                  {runningCount > 0 ? (
-                    <span style={{ color: 'var(--color-success)' }}>● {runningCount}</span>
-                  ) : null}
-                  {waitingCount > 0 ? (
-                    <span style={{ color: 'var(--color-warning)' }}>● {waitingCount}</span>
-                  ) : null}
+              {isExpanded || shownCounts.length === 0 ? null : (
+                <span className="nk-project-counts">
+                  {shownCounts.map((status) => (
+                    <span
+                      key={status}
+                      className="nk-project-count"
+                      title={`${counts[status]} ${SESSION_STATUS_CONFIG[status].label}`}
+                      style={{ color: SESSION_STATUS_CONFIG[status].color }}
+                    >
+                      <SessionStateMark status={status} />
+                      {counts[status]}
+                    </span>
+                  ))}
                 </span>
-              ) : null}
+              )}
             </button>
 
             {/* Row action 1: New session */}
@@ -903,6 +1031,7 @@ export function LeftNavigation({
             Projects
           </button>
           <button
+            ref={sessionsViewRef}
             type="button"
             aria-pressed={sidebarView === 'sessions'}
             onClick={() => setSidebarView('sessions')}
@@ -996,8 +1125,22 @@ export function LeftNavigation({
       <section
         aria-label="Projects"
         tabIndex={-1}
+        ref={listRef}
         data-testid={TEST_ID.projectListArea}
         className="min-h-0 flex-1 overflow-y-auto"
+        onFocus={(event) => {
+          const wrapper = event.target.closest('.nk-session-wrapper')
+          const chatId = wrapper?.querySelector<HTMLElement>('[data-chat-id]')?.dataset.chatId
+          if (chatId === undefined) return
+          focusedSessionRef.current = {
+            chatId,
+            onTile: event.target.dataset.chatId !== undefined,
+          }
+          if (sidebarView === 'sessions') setLastUsedChatId(chatId)
+        }}
+        onBlur={() => {
+          focusedSessionRef.current = null
+        }}
         onContextMenu={(event) => {
           if (sidebarView !== 'projects') return
           if (event.target instanceof Element && event.target.closest('li')) return
@@ -1040,14 +1183,8 @@ export function LeftNavigation({
             )}
           </ul>
         ) : (
-          <div
-            style={{
-              padding: '4px 10px 12px 10px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-            }}
-          >
+          // biome-ignore lint/a11y/noStaticElementInteractions: moves focus between the tile buttons inside
+          <div onKeyDown={moveBetweenTiles} style={{ padding: '4px 10px 12px 10px' }}>
             {allSessions.length === 0 ? (
               <p style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-disabled)' }}>
                 No active sessions
@@ -1056,7 +1193,7 @@ export function LeftNavigation({
               // Keep the source order (spec left-panel Behaviour). Sorting by
               // status moved a tile the moment selecting it cleared its
               // attention badge, so a waiting session dropped to the bottom.
-              allSessions.map((item) => <div key={item.chat.id}>{renderSession(item, true)}</div>)
+              renderSessionGroups()
             )}
           </div>
         )}
@@ -1156,11 +1293,8 @@ export function LeftNavigation({
       {sessionMenu !== null ? (
         <SessionContextMenu
           state={sessionMenu}
-          loadProfiles={loadAgentProfiles}
-          onCreateChat={onCreateChat}
-          onCreateAgentChat={onCreateAgentChat}
-          onOpenInFileExplorer={onOpenInFileExplorer}
           onRename={onRenameChat === undefined ? undefined : startRename}
+          onCloseChat={onRequestCloseChat}
           onClose={() => setSessionMenu(null)}
         />
       ) : null}
@@ -1370,15 +1504,14 @@ function ContextMenuOverlay({
 
 type AgentProfilesPhase = 'loading' | 'ready' | 'error'
 
-/** Loads a project's agent profiles for a menu; a null project loads nothing. */
+/** Loads a project's agent profiles for a menu. */
 function useAgentProfiles(
-  projectId: string | null,
+  projectId: string,
   loadProfiles: (projectId: string) => Promise<AgentProfilesDocument>,
 ): { phase: AgentProfilesPhase; profiles: AgentProfile[] } {
-  const [phase, setPhase] = useState<AgentProfilesPhase>(projectId === null ? 'ready' : 'loading')
+  const [phase, setPhase] = useState<AgentProfilesPhase>('loading')
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   useEffect(() => {
-    if (projectId === null) return
     let active = true
     void loadProfiles(projectId)
       .then((document) => {
@@ -1403,26 +1536,18 @@ function useAgentProfiles(
 
 function SessionContextMenu({
   state,
-  loadProfiles,
-  onCreateChat,
-  onCreateAgentChat,
-  onOpenInFileExplorer,
   onRename,
+  onCloseChat,
   onClose,
 }: {
   state: SessionMenuState
-  loadProfiles: (projectId: string) => Promise<AgentProfilesDocument>
-  onCreateChat: (projectId: string) => Promise<boolean>
-  onCreateAgentChat: (projectId: string, profileId: string) => Promise<boolean>
-  onOpenInFileExplorer: (projectId: string) => void
   onRename?: (chatId: string) => void
+  onCloseChat?: (chatId: string) => void
   onClose: () => void
 }): React.JSX.Element {
-  // Project-tree tiles show only Rename, so they load no agent profiles.
-  const { phase, profiles } = useAgentProfiles(state.flat ? state.projectId : null, loadProfiles)
   const menuRef = useRef<HTMLDivElement>(null)
   const firstActionRef = useRef<HTMLButtonElement>(null)
-  const position = clampMenuPosition(state.x, state.y, { menuWidth: 200, menuHeight: 220 })
+  const position = clampMenuPosition(state.x, state.y, { menuWidth: 200, menuHeight: 70 })
 
   useLayoutEffect(() => {
     const opener = document.activeElement
@@ -1433,8 +1558,6 @@ function SessionContextMenu({
   }, [])
 
   useLayoutEffect(() => {
-    void phase
-    void profiles.length
     const menu = menuRef.current
     if (!menu) return
     const rect = menu.getBoundingClientRect()
@@ -1446,7 +1569,7 @@ function SessionContextMenu({
       menu.style.left = `${refined.left}px`
       menu.style.top = `${refined.top}px`
     }
-  }, [state.x, state.y, phase, profiles.length])
+  }, [state.x, state.y])
 
   const itemClass =
     'block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap'
@@ -1491,102 +1614,23 @@ function SessionContextMenu({
             Rename session
           </button>
         ) : null}
-        {state.flat ? (
-          <SessionProjectActions
-            state={state}
-            phase={phase}
-            profiles={profiles}
-            itemClass={itemClass}
-            firstActionRef={onRename === undefined ? firstActionRef : undefined}
-            separatorBefore={onRename !== undefined}
-            onCreateChat={onCreateChat}
-            onCreateAgentChat={onCreateAgentChat}
-            onOpenInFileExplorer={onOpenInFileExplorer}
-            onClose={onClose}
-          />
+        {onCloseChat !== undefined ? (
+          <button
+            ref={onRename === undefined ? firstActionRef : undefined}
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              onClose()
+              onCloseChat(state.chatId)
+            }}
+          >
+            Close chat
+          </button>
         ) : null}
       </div>
     </div>,
     document.body,
-  )
-}
-
-/** Sessions view tile actions on the session's project (left-panel spec). */
-function SessionProjectActions({
-  state,
-  phase,
-  profiles,
-  itemClass,
-  firstActionRef,
-  separatorBefore,
-  onCreateChat,
-  onCreateAgentChat,
-  onOpenInFileExplorer,
-  onClose,
-}: {
-  state: SessionMenuState
-  phase: AgentProfilesPhase
-  profiles: AgentProfile[]
-  itemClass: string
-  firstActionRef?: React.RefObject<HTMLButtonElement | null>
-  separatorBefore: boolean
-  onCreateChat: (projectId: string) => Promise<boolean>
-  onCreateAgentChat: (projectId: string, profileId: string) => Promise<boolean>
-  onOpenInFileExplorer: (projectId: string) => void
-  onClose: () => void
-}): React.JSX.Element {
-  return (
-    <>
-      {separatorBefore ? <hr className="my-1 border-edge" /> : null}
-      <button
-        ref={firstActionRef}
-        type="button"
-        role="menuitem"
-        className={itemClass}
-        onClick={() => {
-          onClose()
-          onOpenInFileExplorer(state.projectId)
-        }}
-      >
-        Open in file explorer
-      </button>
-      <hr className="my-1 border-edge" />
-      <button
-        type="button"
-        role="menuitem"
-        className={itemClass}
-        onClick={() => {
-          onClose()
-          void onCreateChat(state.projectId)
-        }}
-      >
-        Shell
-      </button>
-      {phase === 'loading' ? (
-        <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">Loading…</p>
-      ) : null}
-      {phase === 'error' ? (
-        <p className="px-3 py-1.5 text-xs text-ink-muted whitespace-nowrap">
-          Failed to load agent profiles.
-        </p>
-      ) : null}
-      {phase === 'ready'
-        ? profiles.map((profile) => (
-            <button
-              key={profile.id}
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => {
-                onClose()
-                void onCreateAgentChat(state.projectId, profile.id)
-              }}
-            >
-              {profile.name}
-            </button>
-          ))
-        : null}
-    </>
   )
 }
 

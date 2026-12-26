@@ -141,6 +141,11 @@ interface ChatWorkspaceProps {
   onReportedCwdChange?: (chatId: string, path: string) => void
   onActivityChange?: (active: ReadonlySet<string>) => void
   /**
+   * Reports the chats whose terminal did not start: a spawn error or a held
+   * launch. A retry or an evicted chat leaves the set. Only real changes.
+   */
+  onFailedChatsChange?: (failed: ReadonlySet<string>) => void
+  /**
    * Attention alert settings (attention-alert-settings spec): the chime
    * toggles gate the sound at this signal entry point; the active-indicator
    * toggle gates whether the SELECTED chat's signals set state at all. The
@@ -195,6 +200,7 @@ export function ChatWorkspace({
   terminalTitle,
   onReportedCwdChange,
   onActivityChange,
+  onFailedChatsChange,
   attentionSettings,
   heldLaunches = EMPTY_HELD_LAUNCHES,
   onRetryHeldLaunch,
@@ -229,6 +235,18 @@ export function ChatWorkspace({
       if (session.status === 'error') activity.remove(chatId)
     }
   }, [activity, sessions])
+  const reportedFailedRef = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    const failed = new Set(
+      Object.keys(sessions).filter((chatId) => sessions[chatId].status === 'error'),
+    )
+    const reported = reportedFailedRef.current
+    if (failed.size === reported.size && [...failed].every((chatId) => reported.has(chatId))) {
+      return
+    }
+    reportedFailedRef.current = failed
+    onFailedChatsChange?.(failed)
+  }, [sessions, onFailedChatsChange])
   // Chats whose exit already started the close flow (guards duplicate exits).
   const closingChatIdsRef = useRef<Set<string>>(new Set())
 

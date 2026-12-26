@@ -87,8 +87,6 @@ function seedProjects(db, projectRoot, state, insertState) {
     select.run('selection.projectId', atlasProjectId)
     select.run('selection.chatId', alignmentChatId)
   }
-  insertState.run('projects.showIcons', '1')
-  insertState.run('projects.namesUppercase', '1')
   insertState.run('region.left.width', '320')
 }
 

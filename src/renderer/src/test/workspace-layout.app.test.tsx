@@ -103,12 +103,12 @@ describe('workspace layout modes', () => {
     await selectSessionInDemo()
     fireEvent.click(screen.getByTestId(testIdFor.projectFiles('p2')))
     await screen.findByTestId(TEST_ID.fileTree)
-    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('OTHER')
+    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Other')
 
     fireEvent.click(screen.getByTestId(TEST_ID.statusRightToggle))
     const right = await screen.findByTestId(TEST_ID.rightRegion)
     await waitFor(() => {
-      expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('DEMO')
+      expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('Demo')
     })
     expect(within(screen.getByTestId(TEST_ID.leftNav)).queryByTestId(TEST_ID.fileTree)).toBeNull()
     expect(within(right).queryByRole('button', { name: 'Back to projects' })).toBeNull()
@@ -120,12 +120,12 @@ describe('workspace layout modes', () => {
     expect(chevron.getAttribute('title')).toBe('File tree')
     fireEvent.click(chevron)
     expect(within(screen.getByTestId(TEST_ID.leftNav)).queryByTestId(TEST_ID.fileTree)).toBeNull()
-    expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('DEMO')
+    expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('Demo')
     expect(getByTestIdString(testIdFor.chatRow('t1')).getAttribute('data-selected')).toBe('true')
 
     openProjectHome(screen.getByTestId(testIdFor.projectSelect('p2')))
     await waitFor(() => {
-      expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('OTHER')
+      expect(within(right).getByTestId(TEST_ID.filesProjectName).textContent).toBe('Other')
     })
     expect(getByTestIdString(testIdFor.chatRow('t1')).getAttribute('data-selected')).toBe('false')
 
@@ -140,7 +140,7 @@ describe('workspace layout modes', () => {
     const leftTree = await screen.findByTestId(TEST_ID.fileTree)
     expect(screen.getByTestId(TEST_ID.leftNav).contains(leftTree)).toBe(true)
     expect(screen.queryByTestId(TEST_ID.rightRegion)).toBeNull()
-    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('OTHER')
+    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Other')
     expect(screen.getByRole('button', { name: 'Back to projects' })).toBeTruthy()
   })
 

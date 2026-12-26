@@ -1,0 +1,15 @@
+{
+  "screens": {
+    "/sessions": {
+      "prototype": "nekode",
+      "revision": "a770ffff2d8a5f73e8aa68820336baf820bc8a39",
+      "sections": ["session-tile", "session-groups"],
+      "declined": {
+        "session-tile.calm-line2": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply",
+        "session-tile.calm-line3": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply",
+        "session-tile.calm-project-line2": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply",
+        "session-tile.mark-calm": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply"
+      }
+    }
+  }
+}

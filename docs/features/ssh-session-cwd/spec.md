@@ -5,13 +5,13 @@ Path: `docs/features/ssh-session-cwd/spec.md`.
 
 ## Goal
 
-The second line of an SSH session tile shows the directory the remote shell is in now, not only the project directory. Today `cd` in an SSH shell session leaves the tile at `tomek@laptop:tomek`, so the user cannot tell sessions apart by directory. NeKode makes the remote login shell report its directory with OSC 7 for the life of the session, without changing any file of the user on the remote host. The renderer reads the report and the SSH tile template gains two placeholders.
+The second line of an SSH session tile can show the directory the remote shell is in now, not only the project directory, so the user can tell sessions apart by directory. A template with `{cwd}` or `{cwdpath}` shows it; since 2026-12-26 the default template does not. NeKode makes the remote login shell report its directory with OSC 7 for the life of the session, without changing any file of the user on the remote host. The renderer reads the report and the SSH tile template gains two placeholders.
 
-Related contracts: [SSH projects](../ssh-projects/spec.md) Behaviour 6 (terminal launch), [SSH session tile format](../ssh-session-tile-format/spec.md) (template, placeholders, default), [session titles](../session-titles/spec.md) Behaviour 6 (lifetime of terminal-reported state).
+Related contracts: [SSH projects](../ssh-projects/spec.md) Behaviour 6 (terminal launch), [SSH session tile format](../ssh-session-tile-format/spec.md) (template, placeholders, default), [left panel](../left-panel/spec.md#session-tile-and-groups) (tile layout), [session titles](../session-titles/spec.md) Behaviour 6 (lifetime of terminal-reported state).
 
 Out of scope:
 
-- Local and WSL projects: their tiles keep `folder` plus badge. The renderer accepts OSC 7 from any terminal, but only SSH tiles display it.
+- Local and WSL projects: their tiles have no template. The renderer accepts OSC 7 from any terminal, but only SSH tiles display it.
 - The directory an agent changes to inside its own tool calls. An agent session (launched without a shell) keeps the project directory, because the agent process runs there.
 - Polling the remote host, `/proc` reads, extra SSH connections, and title or prompt parsing.
 - Shells other than bash, zsh and fish: they start exactly as today and report nothing.
@@ -33,7 +33,7 @@ Out of scope:
    - `{cwd}`: the reported directory shown against the project: the project folder (`{folder}`) when it equals the project path; `{folder}/<rest>` when it is inside the project path; the full reported path otherwise. Without a report it equals `{folder}`. A trailing `/` of the report is ignored for the comparison.
    - `{cwdpath}`: the full reported path; without a report, the project path (`{path}`).
    Path comparison is segment-wise, so `/home/tomekx` is not inside `/home/tomek`. The project path is canonical (SSH projects: absolute, never `/`, no trailing slash).
-8. The default template becomes `{destination}:{cwd} {badge}`. With no report it renders exactly as the previous default `{destination}:{folder} {badge}`. Stored custom templates keep rendering as before; `{folder}` and `{path}` keep their meaning.
+8. The default template is `{badge} {project} | {app}` (user decision of 2026-12-26) and shows no directory. The former default `{destination}:{cwd} {badge}` still works as a saved template; with no report it renders as `{destination}:{folder} {badge}`. `{folder}` and `{path}` keep their meaning.
 9. When the template uses `{cwd}` or `{cwdpath}` and a report exists, the tile's text segments carry a hover title with the full reported path. The tile's accessible name is unchanged.
 10. Template rendering stays a pure function of the template, the SSH target, the stored path and the optional reported directory.
 
@@ -54,7 +54,7 @@ Out of scope:
 
 Acceptance criteria:
 
-- AC1: For an SSH project `ssh://tomek@laptop/home/tomek` with no stored template, a new shell session shows `tomek@laptop:tomek`; after `cd Workspace/NeKode` it shows `tomek@laptop:tomek/Workspace/NeKode`; after `cd /srv` it shows `tomek@laptop:/srv`.
+- AC1: For an SSH project `ssh://tomek@laptop/home/tomek` with the saved template `{destination}:{cwd} {badge}`, a new shell session shows `tomek@laptop:tomek`; after `cd Workspace/NeKode` it shows `tomek@laptop:tomek/Workspace/NeKode`; after `cd /srv` it shows `tomek@laptop:/srv`.
 - AC2: The remote launch for bash, zsh and fish sources the same user startup files as a login shell and installs the hook; another `$SHELL` gets today's command.
 - AC3: After the session started, no file under `$HOME` changed and the bash init file and zsh temporary directory no longer exist.
 - AC4: OSC 7 parsing accepts encoded and plain absolute paths and rejects non-`file://`, relative, too long and malformed-percent reports (rule 5).

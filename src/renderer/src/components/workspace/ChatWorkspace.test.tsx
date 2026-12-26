@@ -467,6 +467,44 @@ describe('ChatWorkspace session host', () => {
     expect(firstTerminal.written).not.toContain('after eviction')
   })
 
+  it('reports a chat as failed on a spawn error and clears it on a successful retry', async () => {
+    const bundle = createAppMock()
+    vi.mocked(bundle.app.terminals.create).mockRejectedValueOnce(new Error('failed'))
+    const publish = vi.fn()
+    const props = {
+      ...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 }),
+      onFailedChatsChange: publish,
+    }
+    const view = render(<ChatWorkspace {...props} />)
+    await screen.findByTestId(TEST_ID.terminalSpawnError)
+    expect(publish.mock.calls).toEqual([[new Set(['t1'])]])
+
+    // Opening another session changes no failed state, so nothing is reported.
+    view.rerender(<ChatWorkspace {...props} selectedChatId="t2" selectionNonce={2} />)
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(2))
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    // Selecting the failed chat again retries it.
+    view.rerender(<ChatWorkspace {...props} selectionNonce={3} />)
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(3))
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(publish.mock.lastCall?.[0]).toEqual(new Set())
+  })
+
+  it('drops a removed chat from the failed chats', async () => {
+    const bundle = createAppMock()
+    vi.mocked(bundle.app.terminals.create).mockRejectedValueOnce(new Error('failed'))
+    const publish = vi.fn()
+    const props = {
+      ...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 }),
+      onFailedChatsChange: publish,
+    }
+    const view = render(<ChatWorkspace {...props} />)
+    await screen.findByTestId(TEST_ID.terminalSpawnError)
+    view.rerender(<ChatWorkspace {...props} selectedChatId={null} chatsByProject={{ p1: [] }} />)
+    expect(publish.mock.lastCall?.[0]).toEqual(new Set())
+  })
+
   it('surfaces the spawn-error state with a retry affordance', async () => {
     const bundle = createAppMock()
     vi.mocked(bundle.app.terminals.create)
@@ -477,13 +515,22 @@ describe('ChatWorkspace session host', () => {
       })
       .mockImplementation((chatId: string) => Promise.resolve(chatId))
 
-    render(<ChatWorkspace {...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 })} />)
+    const publish = vi.fn()
+    render(
+      <ChatWorkspace
+        {...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 })}
+        onFailedChatsChange={publish}
+      />,
+    )
     const errorState = await screen.findByTestId(TEST_ID.terminalSpawnError)
     expect(errorState.textContent).toContain('The project directory does not exist.')
+    expect(publish.mock.calls).toEqual([[new Set(['t1'])]])
 
     fireEvent.click(screen.getByTestId(TEST_ID.terminalRetry))
     await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.terminalSpawnError)).toBeNull())
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(publish.mock.lastCall?.[0]).toEqual(new Set())
   })
 
   it('a failed spawn never closes the chat (only terminal exit does)', async () => {
@@ -743,6 +790,7 @@ describe('ChatWorkspace held task launch', () => {
   it('does not spawn the project shell and retries the same attempt', async () => {
     const bundle = createAppMock()
     const retry = vi.fn()
+    const publishFailed = vi.fn()
     const input = {
       projectId: 'p1',
       itemId: 'native-1',
@@ -759,10 +807,12 @@ describe('ChatWorkspace held task launch', () => {
         {...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 })}
         heldLaunches={held}
         onRetryHeldLaunch={retry}
+        onFailedChatsChange={publishFailed}
       />,
     )
     expect(await screen.findByTestId(TEST_ID.terminalSpawnError)).toBeTruthy()
     expect(bundle.app.terminals.create).not.toHaveBeenCalled()
+    expect(publishFailed.mock.calls).toEqual([[new Set(['t1'])]])
     fireEvent.click(screen.getByTestId(TEST_ID.terminalRetry))
     expect(retry).toHaveBeenCalledWith('t1')
     expect(bundle.app.terminals.create).not.toHaveBeenCalled()
@@ -772,11 +822,14 @@ describe('ChatWorkspace held task launch', () => {
         {...workspaceProps(bundle, { chatId: 't1', selectionNonce: 1 })}
         heldLaunches={{}}
         onRetryHeldLaunch={retry}
+        onFailedChatsChange={publishFailed}
       />,
     )
     await waitFor(() => {
       expect(bundle.app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo')
     })
+    expect(publishFailed).toHaveBeenCalledTimes(2)
+    expect(publishFailed.mock.lastCall?.[0]).toEqual(new Set())
   })
 })
 

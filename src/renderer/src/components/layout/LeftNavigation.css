@@ -106,7 +106,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  container-type: inline-size;
 }
 .nk-project-session-list {
   list-style: none;
@@ -147,12 +146,12 @@
 }
 .nk-session-tile {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 8px 10px 8px 12px;
+  padding: 6px 8px;
   border-radius: 8px;
   text-align: left;
   border: 1px solid transparent;
@@ -166,8 +165,11 @@
 .nk-session-rename {
   cursor: default;
 }
+/* Higher than the name it replaces; the margins keep the tile height and the text in place. */
 .nk-session-rename-input {
-  width: 100%;
+  width: calc(100% + 7px);
+  height: 20px;
+  margin: -2px 0 -2px -7px;
   min-width: 0;
   box-sizing: border-box;
   padding: 2px 6px;
@@ -194,6 +196,13 @@
   border-color: var(--color-edge);
   background: var(--color-group);
 }
+.nk-session-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .nk-session-line {
   display: flex;
   align-items: center;
@@ -205,9 +214,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
-  width: 18px;
-  height: 18px;
+  width: 16px;
   flex: none;
 }
 .nk-session-name {
@@ -215,33 +222,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
 }
 .nk-session-tile[aria-current="true"] .nk-session-name {
-  font-weight: 600;
   color: var(--color-switch-knob);
 }
 .nk-session-spacer {
   flex: 1;
-}
-.nk-session-shell {
-  flex: none;
-  font: 11px var(--font-mono);
-  color: var(--color-ink-disabled);
-}
-.nk-agent-badge {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 16px;
-  padding: 0 6px;
-  border-radius: 4px;
-  font: 700 10px var(--font-mono);
-  letter-spacing: 0.04em;
-  color: var(--agent-color);
-  background: color-mix(in srgb, var(--agent-color) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--agent-color) 35%, transparent);
 }
 .nk-session-progress {
   flex: none;
@@ -264,8 +253,6 @@
 }
 .nk-session-meta {
   gap: 6px;
-  padding-left: 26px;
-  box-sizing: border-box;
 }
 .nk-session-folder {
   min-width: 0;
@@ -274,6 +261,41 @@
   white-space: nowrap;
   font: 11px var(--font-mono);
   color: var(--color-ink-muted);
+}
+/* Second line: tag, project, vertical rule, app. The app shortens first. A
+   project name gives way only above half of the line, and only to an app that
+   does not fit beside it; the app width is estimated from its length. */
+.nk-session-where {
+  --session-tag-space: 0px;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-ink-secondary);
+}
+.nk-session-where:has(.nk-session-env-badge) {
+  --session-tag-space: 36px;
+}
+.nk-session-project,
+.nk-session-app,
+.nk-session-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nk-session-project {
+  flex: none;
+  max-width: max(50%, 100% - (var(--session-app-chars) + 1) * 1ch - 9px - var(--session-tag-space));
+}
+.nk-session-project + .nk-session-app {
+  padding-left: 5px;
+  background:
+    linear-gradient(var(--color-ink-muted), var(--color-ink-muted)) left center / 1px 12px no-repeat;
+}
+.nk-session-path {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-ink-secondary);
 }
 .nk-session-env-badge {
   flex: none;
@@ -284,17 +306,7 @@
   font: 10px / 1 var(--font-mono);
   color: var(--color-ink-muted);
 }
-.nk-session-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  font: 700 9px var(--font-mono);
-  color: var(--project-color);
-  background: color-mix(in srgb, var(--project-color) 18%, transparent);
-}
+/* State marks differ by shape and color: dot, diamond, ring, cross. */
 .nk-session-status {
   width: 8px;
   height: 8px;
@@ -304,26 +316,58 @@
 }
 .nk-session-status[data-status="idle"] {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--session-status-color);
+  box-shadow: inset 0 0 0 2px var(--session-status-color);
 }
 .nk-session-status[data-status="waiting"] {
-  animation: nk-attn 1.8s ease-out infinite;
+  border-radius: 0;
+  transform: rotate(45deg) scale(0.8);
 }
-.nk-session-status-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 7px;
-  height: 7px;
-  outline: 2px solid var(--session-ring);
+.nk-session-status[data-status="failed"] {
+  border-radius: 0;
+  clip-path: polygon(
+    0 22%,
+    22% 0,
+    50% 28%,
+    78% 0,
+    100% 22%,
+    72% 50%,
+    100% 78%,
+    78% 100%,
+    50% 72%,
+    22% 100%,
+    0 78%,
+    28% 50%
+  );
 }
-.nk-session-status-badge[data-status="idle"] {
-  background: var(--session-ring);
+@media (prefers-reduced-motion: no-preference) {
+  .nk-session-leading .nk-session-status[data-status="waiting"] {
+    animation: nk-attn 1.8s ease-out 2;
+  }
+}
+/* Counters stay on one row. Without room they wrap out of sight one by one,
+   running first: the markup starts with failed and the row is reversed. */
+.nk-project-counts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-flow: row-reverse wrap;
+  gap: 8px;
+  height: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+.nk-project-count {
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font: 11px var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .nk-chat-close {
   position: absolute;
-  right: 8px;
-  top: 8px;
+  right: 6px;
+  top: 4px;
   width: 20px;
   height: 20px;
   display: flex;
@@ -346,31 +390,91 @@
   padding-right: 24px;
   box-sizing: border-box;
 }
+/* Sessions view: tiles of one project stand close, projects further apart.
+   Two or more sessions are joined by a line through their state marks, or by
+   a shared background with edge-to-edge rows (spec left-panel Behaviour). */
+.nk-session-groups,
+.nk-session-group-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nk-session-groups {
+  gap: 12px;
+}
+.nk-session-group-list {
+  gap: 4px;
+}
+.nk-session-item {
+  position: relative;
+  min-width: 0;
+}
+/* The marks are vertically centered, so each half of the line ends 8px from
+   the middle of its tile. 16px is the mark center less half of the line. */
+[data-groups="line"] .nk-session-item + .nk-session-item::before,
+[data-groups="line"] .nk-session-item:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 16px;
+  width: 2px;
+  background: color-mix(in srgb, var(--project-color) 45%, transparent);
+  pointer-events: none;
+}
+[data-groups="line"] .nk-session-item + .nk-session-item::before {
+  top: 0;
+  bottom: calc(50% + 8px);
+}
+[data-groups="line"] .nk-session-item:not(:last-child)::after {
+  top: calc(50% + 8px);
+  bottom: -4px;
+}
+[data-groups="box"] .nk-session-group[data-joined="true"] {
+  --session-box: color-mix(in srgb, var(--color-selected) 55%, var(--color-panel));
+  border-radius: 8px;
+  background: var(--session-box);
+}
+[data-groups="box"] [data-joined="true"] .nk-session-group-list {
+  gap: 0;
+}
+[data-groups="box"] [data-joined="true"] .nk-session-item:not(:first-child) .nk-session-tile {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+[data-groups="box"] [data-joined="true"] .nk-session-item:not(:last-child) .nk-session-tile {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+[data-groups="box"] [data-joined="true"] .nk-session-wrapper {
+  --session-ring: var(--session-box);
+}
+/* On the box the usual tile backgrounds hardly differ from it. */
+[data-groups="box"] [data-joined="true"] .nk-session-tile:hover:not([aria-current="true"]) {
+  background: var(--color-selected);
+}
+[data-groups="box"] [data-joined="true"] .nk-session-wrapper:has(.nk-session-tile:hover),
+[data-groups="box"] .nk-session-wrapper:has([aria-current="true"]) {
+  --session-ring: var(--color-selected);
+}
+/* The open session has a bar on the left instead of the frame. */
+[data-groups="box"] .nk-session-tile[aria-current="true"] {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) left / 2px 100% no-repeat border-box
+    var(--color-selected);
+}
 .nk-project-sessions .nk-session-tile {
   min-height: 46px;
-  padding: 12px 10px 12px var(--project-session-padding);
-  justify-content: center;
-}
-.nk-project-sessions .nk-session-line {
-  gap: 8px;
+  padding: 6px 10px 6px var(--project-session-padding);
+  gap: var(--project-session-gap);
 }
 .nk-project-sessions .nk-session-leading {
-  margin-right: 4px;
+  width: var(--project-session-leading);
 }
-.nk-project-sessions .nk-session-spacer {
-  display: none;
-}
-.nk-project-sessions .nk-agent-badge,
-.nk-project-sessions .nk-session-shell {
-  margin-right: auto;
-}
-@container (max-width: 220px) {
-  .nk-project-sessions .nk-session-line {
-    gap: 4px;
-  }
-  .nk-project-sessions .nk-session-leading {
-    margin-right: 8px;
-  }
+.nk-project-sessions .nk-session-body {
+  gap: 0;
 }
 .nk-projects-pane button:focus-visible,
 .nk-panel-footer button:focus-visible {
@@ -398,9 +502,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nk-projects-pane .nk-session-status[data-status="waiting"] {
-    animation: none;
-  }
   .nk-projects-pane .nk-project-chevron,
   .nk-projects-pane .nk-session-tile,
   .nk-projects-pane .nk-collapse-all,

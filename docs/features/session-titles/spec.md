@@ -11,7 +11,7 @@ Let a session tile in the left navigation show a meaningful title instead of a s
 
 - Kanban card NEKODE-215.
 - User decisions of 2026-12-07: the manual name outranks the Kanban ref; the manual name persists in SQLite; Rename is available in the Sessions view and in the project tree; the OSC title lives only in renderer memory.
-- [Session labels and agent badges](../session-labels/spec.md) owns the Kanban-ref label, the `[shell]` prefix rule, and agent badges. This feature amends its Behaviour 1-2 with the priority order below and lifts its "Chat renaming controls" non-goal.
+- [Session labels and app names](../session-labels/spec.md) owns the Kanban-ref label, the `[shell]` prefix rule, and app names. This feature amends its Behaviour 1-2 with the priority order below and lifts its "Chat renaming controls" non-goal.
 - [Left panel](../left-panel/spec.md) owns tile layout; [Chat terminal activity](../chat-terminal-activity/spec.md) and [Chat attention badge](../chat-attention-badge/spec.md) own the other passive stream signals.
 
 ## Scope
@@ -43,9 +43,7 @@ Title resolution for left-navigation session tiles (project tree and Sessions vi
    An empty cleaned title clears the OSC title of that session, so the label falls back per Behaviour 1.
 5. Update rate. The renderer stores a session's OSC title only when the cleaned value changes, so spinner animation does not re-render navigation.
 6. OSC lifetime. The OSC title belongs to the running terminal view. It is cleared when the chat closes or its terminal is replaced by a retry, and it is not persisted. After restart the label uses Behaviour 1 without an OSC title until the program reports one again.
-7. Rename entry points. Every session tile has a context menu (right click, Shift+F10, ContextMenu key):
-   - in the Sessions view, `Rename session` is added to the existing session menu;
-   - in the project tree, a session tile opens a new session menu containing `Rename session`.
+7. Rename entry points. Every session tile has a context menu (right click, Shift+F10, ContextMenu key) with `Rename session` and `Close chat`, the same in the Sessions view and in the project tree ([left panel](../left-panel/spec.md#session-tile-and-groups) rule 10).
    Rename is available for every session, including Kanban sessions.
 8. Rename flow. `Rename session` opens an inline editor in the tile (a text field prefilled with the current manual name, or with the current label when none is set, fully selected). Enter or blur saves; Escape cancels without a write. Saving trims the value; an empty value clears the manual name. Saving an unchanged value performs no write; clearing the field of a session without a manual name is unchanged too. Focus returns to the tile after save or cancel, and to the field after a failed save, only while focus is on nothing or inside that tile; when the user moved focus elsewhere (for example a blur-save into the terminal), focus stays there. A save result applies only to the editor that started it: a result arriving after that editor was cancelled, reopened, or replaced by another tile's editor changes no editor.
 9. Clearing. A cleared manual name returns the label to the next source in Behaviour 1 (Kanban ref, then OSC title, then session name).

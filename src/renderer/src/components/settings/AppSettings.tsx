@@ -112,10 +112,6 @@ export function AppSettings({
     quickThemeSwitch,
     onQuickThemeSwitchChange,
     chatSwitch,
-    projectNamesUppercase,
-    onProjectNamesUppercaseChange,
-    showProjectIcons,
-    onShowProjectIconsChange,
     error,
     onThemeChange,
     onChatSwitchChange,
@@ -133,6 +129,8 @@ export function AppSettings({
     onTerminalActionsVisibleChange,
     contextUsageVisible,
     onContextUsageVisibleChange,
+    sessionGroups,
+    onSessionGroupsChange,
     autoSendHandoff,
     setAutoSendHandoff,
     handoffInstruction,
@@ -167,10 +165,6 @@ export function AppSettings({
       quickThemeSwitch: state.quickThemeSwitch,
       onQuickThemeSwitchChange: state.setQuickThemeSwitch,
       chatSwitch: state.chatSwitchEnabled,
-      projectNamesUppercase: state.projectNamesUppercase,
-      onProjectNamesUppercaseChange: state.setProjectNamesUppercase,
-      showProjectIcons: state.showProjectIcons,
-      onShowProjectIconsChange: state.setShowProjectIcons,
       error: settingsError(state),
       onThemeChange: state.setTheme,
       onChatSwitchChange: state.setChatSwitchEnabled,
@@ -188,6 +182,8 @@ export function AppSettings({
       onTerminalActionsVisibleChange: state.setTerminalActionsVisible,
       contextUsageVisible: state.contextUsageVisible,
       onContextUsageVisibleChange: state.setContextUsageVisible,
+      sessionGroups: state.sessionGroups,
+      onSessionGroupsChange: state.setSessionGroups,
       autoSendHandoff: state.autoSendHandoff,
       setAutoSendHandoff: state.setAutoSendHandoff,
       handoffInstruction: state.handoffInstruction,
@@ -299,21 +295,22 @@ export function AppSettings({
                 testId={TEST_ID.settingsQuickThemeSwitch}
                 onChange={onQuickThemeSwitchChange}
               />
-              <SettingsSwitch
-                id="app-project-names-uppercase"
-                label="Uppercase project names in the tree"
-                checked={projectNamesUppercase}
+              <FieldRow
+                label="Session groups"
+                htmlFor="app-session-groups"
+                description="How the Sessions view joins sessions of one project."
                 divided
-                onChange={onProjectNamesUppercaseChange}
-              />
-              <SettingsSwitch
-                id="app-show-project-icons"
-                label="Project icons"
-                checked={showProjectIcons}
-                divided
-                testId={TEST_ID.settingsShowProjectIcons}
-                onChange={onShowProjectIconsChange}
-              />
+              >
+                <SettingsSelect
+                  id="app-session-groups"
+                  value={sessionGroups}
+                  testId={TEST_ID.settingsSessionGroups}
+                  onChange={(value) => onSessionGroupsChange(value === 'box' ? 'box' : 'line')}
+                >
+                  <option value="line">Line</option>
+                  <option value="box">Box</option>
+                </SettingsSelect>
+              </FieldRow>
               <SettingsSwitch
                 id="app-context-usage-visible"
                 label="Session context usage (beta)"

@@ -144,7 +144,7 @@ describe('project files — entry points (spec Behaviour 1–3)', () => {
     backButton.focus()
     expect(document.activeElement).toBe(backButton)
     expect(screen.getByTestId(TEST_ID.fileTree)).toBeTruthy()
-    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('DEMO')
+    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Demo')
     // The center keeps the tab strip (tab model): no "Files" view label and no
     // preview empty state — clicking a file opens its tab.
     const strip = getByTestIdString(TEST_ID.tabStrip)

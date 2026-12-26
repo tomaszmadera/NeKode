@@ -124,7 +124,7 @@ describe('tab strip — order and labels (spec Behaviour 1–3, AC1)', () => {
     // Unbound project: the home tab leads the strip, then the chat tab
     // (project-home spec Behaviour 1).
     const homeTab = screen.getByTestId(TEST_ID.kanbanTab)
-    expect(homeTab.textContent).toBe('DEMO')
+    expect(homeTab.textContent).toBe('Demo')
     expect(homeTab.tagName).toBe('BUTTON')
     expect(strip.firstElementChild).toBe(homeTab)
     expect(homeTab.nextElementSibling).toBe(terminalTab)

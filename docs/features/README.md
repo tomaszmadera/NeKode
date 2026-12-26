@@ -58,7 +58,7 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [public-documentation-contract](public-documentation-contract/spec.md) | Public documentation contract independent of the local harness | Delivered |
 | [quick-notes](quick-notes/spec.md) | Quick notes | Delivered (multiple notes and in-app dictation) |
 | [renderer-interaction-correctness](renderer-interaction-correctness/spec.md) | Renderer interaction correctness | Not delivered |
-| [session-labels](session-labels/spec.md) | Session labels and agent badges | Delivered |
+| [session-labels](session-labels/spec.md) | Session labels and app names | Delivered |
 | [session-titles](session-titles/spec.md) | Session titles: terminal title and manual rename | Delivered (NEKODE-215) |
 | [ssh-session-tile-format](ssh-session-tile-format/spec.md) | SSH session tile format: configurable second line | Delivered (NEKODE-221) |
 | [ssh-session-cwd](ssh-session-cwd/spec.md) | SSH session working directory on the tile (OSC 7 shell hook) | Draft |

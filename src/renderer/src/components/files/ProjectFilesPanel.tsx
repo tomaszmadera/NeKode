@@ -12,8 +12,6 @@ import type { ProjectFilesSession } from './files-types'
 interface ProjectFilesPanelProps {
   project: ProjectInfo
   session: ProjectFilesSession
-  projectNamesUppercase?: boolean
-  showProjectIcons?: boolean
   projectColor?: string
   /** Home directory and host platform (AppApi); the subheader shows home as `~`. */
   homeDir?: string
@@ -41,8 +39,6 @@ interface ProjectFilesPanelProps {
 export function ProjectFilesPanel({
   project,
   session,
-  projectNamesUppercase = true,
-  showProjectIcons = true,
   projectColor,
   homeDir,
   platform,
@@ -103,25 +99,23 @@ export function ProjectFilesPanel({
       ) : null}
       {/* Project row: avatar and name in active style, refresh button */}
       <div className="flex h-control shrink-0 items-center px-3 py-1.5">
-        {showProjectIcons ? (
-          <span
-            aria-hidden="true"
-            data-testid={testIdFor.projectAvatar(project.id)}
-            className="mr-2 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded font-mono text-[10px] font-bold leading-none"
-            style={{
-              color: color,
-              backgroundColor: `${color}2e`,
-            }}
-          >
-            {initials}
-          </span>
-        ) : null}
+        <span
+          aria-hidden="true"
+          data-testid={testIdFor.projectAvatar(project.id)}
+          className="mr-2 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded font-mono text-[10px] font-bold leading-none"
+          style={{
+            color: color,
+            backgroundColor: `${color}2e`,
+          }}
+        >
+          {initials}
+        </span>
         <span
           className="min-w-0 flex-1 truncate text-sm font-semibold text-project-title"
           data-testid={TEST_ID.filesProjectName}
           title={project.path}
         >
-          {projectNamesUppercase ? project.name.toUpperCase() : project.name}
+          {project.name}
         </span>
         <button
           type="button"

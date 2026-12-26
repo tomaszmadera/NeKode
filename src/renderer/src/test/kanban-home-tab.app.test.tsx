@@ -113,11 +113,11 @@ describe('kanban top-strip tab (spec Behaviour 14, AC14)', () => {
     expect(homeTab.nextElementSibling).toBe(chatTab)
     // Non-closable: no close control inside the tab.
     expect(within(homeTab).queryByRole('button', { name: /Close/ })).toBeNull()
-    // Icon plus the project name (cased per the default uppercase setting);
+    // Icon plus the project name in its own case;
     // full name in the tooltip, which is also part of the accessible name.
-    expect(homeTab.textContent).toBe('DEMO')
-    expect(homeTab.getAttribute('title')).toBe('Tasks: DEMO')
-    expect(screen.getByRole('button', { name: 'Tasks: DEMO' })).toBe(homeTab)
+    expect(homeTab.textContent).toBe('Demo')
+    expect(homeTab.getAttribute('title')).toBe('Tasks: Demo')
+    expect(screen.getByRole('button', { name: 'Tasks: Demo' })).toBe(homeTab)
     // Bound: the home tab shows the task list.
     await screen.findByTestId(TEST_ID.kanbanList)
 
@@ -127,8 +127,8 @@ describe('kanban top-strip tab (spec Behaviour 14, AC14)', () => {
     const otherTab = screen.getByTestId(TEST_ID.kanbanTab)
     expect(screen.getByTestId(TEST_ID.tabStrip).firstElementChild).toBe(otherTab)
     expect(otherTab.nextElementSibling).toBe(screen.getByTestId(TEST_ID.tabTerminal))
-    expect(otherTab.textContent).toBe('OTHER')
-    expect(otherTab.getAttribute('title')).toBe('Tasks: OTHER')
+    expect(otherTab.textContent).toBe('Other')
+    expect(otherTab.getAttribute('title')).toBe('Tasks: Other')
     expect(otherTab.getAttribute('data-selected')).toBe('true')
   })
 
@@ -141,8 +141,8 @@ describe('kanban top-strip tab (spec Behaviour 14, AC14)', () => {
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p2')))
     const homeTab = await screen.findByTestId(TEST_ID.kanbanTab)
-    expect(homeTab.textContent).toBe('VERY LONG…')
-    expect(homeTab.getAttribute('title')).toBe('Tasks: VERY LONG PROJECT NAME')
+    expect(homeTab.textContent).toBe('Very long…')
+    expect(homeTab.getAttribute('title')).toBe('Tasks: Very long project name')
   })
 
   it('renders no home tab without a project', async () => {
@@ -583,7 +583,7 @@ describe('project home tab without a task source (project-home spec Behaviour 2-
       ),
     )
     expect(isSelected(TEST_ID.kanbanTab)).toBe(true)
-    expect(screen.getByTestId(TEST_ID.kanbanTab).textContent).toBe('OTHER')
+    expect(screen.getByTestId(TEST_ID.kanbanTab).textContent).toBe('Other')
     expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.selectedProjectId, 'p2')
     expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.selectedChatId, '')
     expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('Chat')

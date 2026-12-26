@@ -99,7 +99,6 @@ function renderCenterTabs(options: HarnessOptions = {}): Rendered {
     app,
     floating: false,
     project: projectA,
-    projectNamesUppercase: true,
     chatName: 'First chat',
     session,
     homeTabState: 'none',
@@ -145,10 +144,9 @@ afterEach(() => {
 })
 
 describe('tab strip - order and labels (spec Behaviour 1-3, AC1)', () => {
-  it('keeps the project name casing when uppercase names are off and shortens a long name', () => {
+  it('keeps the project name casing and shortens a long name', () => {
     renderCenterTabs({
       project: { ...projectA, name: 'Very long project name' },
-      projectNamesUppercase: false,
     })
     const homeTab = screen.getByTestId(TEST_ID.kanbanTab)
     expect(homeTab.textContent).toBe('Very long…')

@@ -22,6 +22,7 @@ import {
   CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
   createSettingsStore,
   MASCOT_VISIBLE_STORAGE_KEY,
+  SESSION_GROUPS_STORAGE_KEY,
   settingsError,
   TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
 } from './useSettingsStore'
@@ -72,6 +73,7 @@ describe('settings store: device-local settings', () => {
         TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY,
         TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
         CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
+        SESSION_GROUPS_STORAGE_KEY,
       ].sort(),
     )
     expect(state).toMatchObject({
@@ -85,8 +87,7 @@ describe('settings store: device-local settings', () => {
       mascotVisible: true,
       autoSendHandoff: false,
       chatSwitchEnabled: true,
-      projectNamesUppercase: true,
-      showProjectIcons: true,
+      sessionGroups: 'line',
       attentionSettings: DEFAULT_ATTENTION_SETTINGS,
     })
     expect(settingsError(state)).toBeNull()
@@ -182,6 +183,40 @@ describe('settings store: device-local settings', () => {
     expect(localStorage.getItem(TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY)).toBe('1')
   })
 
+  it.each([
+    [null, 'line'],
+    ['line', 'line'],
+    ['box', 'box'],
+    ['grid', 'line'],
+  ])('reads the stored session groups value %s as %s', (stored, expected) => {
+    if (stored !== null) localStorage.setItem(SESSION_GROUPS_STORAGE_KEY, stored)
+    const state = createSettingsStore({ app: fakeApp(), reportError: vi.fn() }).getState()
+    expect(state.sessionGroups).toBe(expected)
+    expect(settingsError(state)).toBeNull()
+  })
+
+  it('uses Line when session groups cannot be read, and applies a choice it cannot save', () => {
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => {
+      if (key === SESSION_GROUPS_STORAGE_KEY) throw new Error('denied')
+      return null
+    })
+    const store = createSettingsStore({ app: fakeApp(), reportError: vi.fn() })
+    read.mockRestore()
+    expect(store.getState().sessionGroups).toBe('line')
+    expect(settingsError(store.getState())).toBe('Failed to load the session groups setting.')
+
+    const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    store.getState().setSessionGroups('box')
+    expect(store.getState().sessionGroups).toBe('box')
+    expect(settingsError(store.getState())).toBe('Failed to save the session groups setting.')
+    save.mockRestore()
+    store.getState().setSessionGroups('box')
+    expect(settingsError(store.getState())).toBeNull()
+    expect(localStorage.getItem(SESSION_GROUPS_STORAGE_KEY)).toBe('box')
+  })
+
   it('reports a failed save; theme, quick switch, fonts keep their value, paste and mascot apply', () => {
     const store = createSettingsStore({ app: fakeApp(), reportError: vi.fn() })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -225,8 +260,6 @@ describe('settings store: app_state settings', () => {
     const app = fakeApp({
       [APP_STATE_KEY.autoSendHandoffResume]: '1',
       [APP_STATE_KEY.chatSwitchEnabled]: '0',
-      [APP_STATE_KEY.projectNamesUppercase]: '0',
-      [APP_STATE_KEY.showProjectIcons]: null,
       [APP_STATE_KEY.attentionBadgeEnabled]: '0',
       [APP_STATE_KEY.attentionChimeEnabled]: '1',
       [APP_STATE_KEY.attentionActiveChimeEnabled]: null,
@@ -241,8 +274,6 @@ describe('settings store: app_state settings', () => {
       [
         APP_STATE_KEY.autoSendHandoffResume,
         APP_STATE_KEY.chatSwitchEnabled,
-        APP_STATE_KEY.projectNamesUppercase,
-        APP_STATE_KEY.showProjectIcons,
         APP_STATE_KEY.attentionBadgeEnabled,
         APP_STATE_KEY.attentionChimeEnabled,
         APP_STATE_KEY.attentionActiveChimeEnabled,
@@ -260,8 +291,6 @@ describe('settings store: app_state settings', () => {
     expect(store.getState()).toMatchObject({
       autoSendHandoff: true,
       chatSwitchEnabled: false,
-      projectNamesUppercase: false,
-      showProjectIcons: true,
       attentionSettings: { badge: false, chime: true, activeChime: true, activeIndicator: false },
       handoffInstruction: 'Record {state}\nand stop',
       handoffInstructionError: null,
@@ -275,48 +304,35 @@ describe('settings store: app_state settings', () => {
     const reportError = vi.fn()
     const store = createSettingsStore({ app, reportError })
     const actions = store.getState()
+    app.state.set.mockRejectedValueOnce(new Error('disk'))
     actions.setAutoSendHandoff(true)
     actions.setChatSwitchEnabled(false)
-    actions.setProjectNamesUppercase(false)
     actions.setAttentionSetting('chime', false)
-    app.state.set.mockRejectedValueOnce(new Error('disk'))
-    actions.setShowProjectIcons(false)
     // State and the write happen in the same call, before any await.
     expect(app.state.set.mock.calls).toEqual([
       [APP_STATE_KEY.autoSendHandoffResume, '1'],
       [APP_STATE_KEY.chatSwitchEnabled, '0'],
-      [APP_STATE_KEY.projectNamesUppercase, '0'],
       [APP_STATE_KEY.attentionChimeEnabled, '0'],
-      [APP_STATE_KEY.showProjectIcons, '0'],
     ])
     expect(store.getState()).toMatchObject({
       autoSendHandoff: true,
       chatSwitchEnabled: false,
-      projectNamesUppercase: false,
-      showProjectIcons: false,
       attentionSettings: { ...DEFAULT_ATTENTION_SETTINGS, chime: false },
     })
     await flush()
-    expect(reportError).toHaveBeenCalledWith('Failed to save show project icons setting.')
+    expect(reportError).toHaveBeenCalledWith('Failed to save the setting.')
   })
 
-  it('lets a change made before hydration win and drops results after cancel', async () => {
-    const uppercase = deferred<string | null>()
+  it('drops hydration results after cancel', async () => {
     const autoSend = deferred<string | null>()
     const app = fakeApp()
     app.state.get.mockImplementation(async (key: string) => {
-      if (key === APP_STATE_KEY.projectNamesUppercase) return uppercase.promise
       if (key === APP_STATE_KEY.autoSendHandoffResume) return autoSend.promise
       return null
     })
     const reportError = vi.fn()
     const store = createSettingsStore({ app, reportError })
     const cancel = store.getState().hydrate()
-    store.getState().setProjectNamesUppercase(false)
-    uppercase.resolve('1')
-    await flush()
-    expect(store.getState().projectNamesUppercase).toBe(false)
-
     cancel()
     autoSend.reject(new Error('late'))
     await flush()
@@ -569,10 +585,10 @@ describe('settings store: app_state settings', () => {
     expect(reportError).toHaveBeenCalledWith('Failed to save the action bar layout.')
   })
 
-  it('reports a failed load, except the silent show-icons read', async () => {
+  it('reports a failed load', async () => {
     const app = fakeApp()
     app.state.get.mockImplementation(async (key: string) => {
-      if (key === APP_STATE_KEY.showProjectIcons || key === APP_STATE_KEY.chatSwitchEnabled) {
+      if (key === APP_STATE_KEY.chatSwitchEnabled) {
         throw new Error('read failed')
       }
       return null
@@ -583,6 +599,5 @@ describe('settings store: app_state settings', () => {
     await flush()
     expect(reportError.mock.calls).toEqual([['Failed to load settings.']])
     expect(store.getState().chatSwitchEnabled).toBe(true)
-    expect(store.getState().showProjectIcons).toBe(true)
   })
 })

@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { ChatStoreContext, createChatStore } from '../../stores/useChatStore'
 import { createProjectStore, ProjectStoreContext } from '../../stores/useProjectStore'
-import { createSettingsStore, SettingsStoreContext } from '../../stores/useSettingsStore'
+import {
+  createSettingsStore,
+  SESSION_GROUPS_STORAGE_KEY,
+  SettingsStoreContext,
+} from '../../stores/useSettingsStore'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { LeftNavigation } from './LeftNavigation'
 
@@ -120,8 +124,6 @@ function defaultProps() {
   ]
   return {
     projects,
-    projectNamesUppercase: true,
-    showProjectIcons: true,
     projectColors: {},
     chatsByProject: {},
     expandedProjectIds: new Set(['p1']),
@@ -183,7 +185,7 @@ describe('LeftNavigation session status indicators', () => {
     expect(screen.queryByTestId(testIdFor.projectSelect('p1'))).toBeNull()
   })
 
-  it('shows the Kanban ref with an agent badge and uses its identity for selection and closing', () => {
+  it('shows the Kanban ref with its app and uses its identity for selection and closing', () => {
     const props = defaultProps()
     const chat: ChatInfo = {
       id: 'task',
@@ -195,10 +197,10 @@ describe('LeftNavigation session status indicators', () => {
     render(navigation({ ...props, chatsByProject: { p1: [chat] } }))
     const row = screen.getByTestId(testIdFor.chatRow(chat.id))
     expect(within(row).getByText('NEKODE-42')).toBeTruthy()
-    expect(within(row).getByText('codex')).toBeTruthy()
+    expect(within(row).getByText('Codex')).toBeTruthy()
     expect(row.textContent).not.toContain('[PS7]')
     expect(row.textContent).not.toContain('Analysis')
-    expect(row.getAttribute('aria-label')).toBe('NEKODE-42, Codex, NEKODE, idle')
+    expect(row.getAttribute('aria-label')).toBe('NEKODE-42, Codex, idle')
     expect(row.getAttribute('title')).toContain('NEKODE-42')
     fireEvent.click(row)
     expect(props.onSelectChat).toHaveBeenCalledWith('p1', 'task')
@@ -217,10 +219,11 @@ describe('LeftNavigation session status indicators', () => {
     render(navigation({ ...defaultProps(), chatsByProject: { p1: chats } }))
     const agent = screen.getByTestId(testIdFor.chatRow('agent'))
     expect(within(agent).getByText('Code analysis')).toBeTruthy()
-    expect(within(agent).getByText('claude')).toBeTruthy()
+    expect(within(agent).getByText('Claude')).toBeTruthy()
+    // The label and the app name without an agent are both Terminal.
     expect(
-      within(screen.getByTestId(testIdFor.chatRow('shell'))).getByText('Terminal'),
-    ).toBeTruthy()
+      within(screen.getByTestId(testIdFor.chatRow('shell'))).getAllByText('Terminal'),
+    ).toHaveLength(2)
     const legacy = screen.getByTestId(testIdFor.chatRow('legacy'))
     expect(within(legacy).getByText('Old profile')).toBeTruthy()
     expect(legacy.textContent).not.toContain('WSL')
@@ -261,7 +264,7 @@ describe('LeftNavigation session status indicators', () => {
     expect(within(screen.getByTestId(testIdFor.projectSelect('p2'))).queryByText('SSH')).toBeNull()
   })
 
-  it('renders every session status and includes project identity in its accessible name', () => {
+  it('renders every session status and names it with the app', () => {
     render(
       navigation({
         ...defaultProps(),
@@ -282,7 +285,7 @@ describe('LeftNavigation session status indicators', () => {
     ]) {
       expect(screen.getByTestId(testIdFor.chatStatusDot(id)).getAttribute('data-status')).toBe(id)
       expect(screen.getByTestId(testIdFor.chatRow(id)).getAttribute('aria-label')).toBe(
-        `${label}, NEKODE, ${status}`,
+        `${label}, Terminal, ${status}`,
       )
       expect(screen.getByTestId(testIdFor.chatRow(id)).getAttribute('aria-current')).toBe(
         id === 'running' ? 'true' : 'false',
@@ -381,7 +384,7 @@ describe('LeftNavigation session status indicators', () => {
     expect(meter.textContent).toBe('170k')
     expect(meter.getAttribute('data-level')).toBe('warning')
     expect(screen.getByTestId(testIdFor.chatRow('t1')).getAttribute('aria-label')).toBe(
-      'Agent, Claude, NEKODE, idle',
+      'Agent, Claude, idle',
     )
     expect(meter.getAttribute('aria-label')).toBe('Agent, Claude, context 170,500 tokens in use')
 
@@ -433,15 +436,6 @@ describe('LeftNavigation project avatar and initials', () => {
     const avatar1 = screen.getByTestId(testIdFor.projectAvatar('p1'))
     expect(avatar1.style.color).toBe('rgb(244, 114, 182)') // #F472B6
     expect(avatar1.style.backgroundColor).toContain('244, 114, 182')
-  })
-
-  it('does not render avatars in DOM when showProjectIcons is false', () => {
-    const props = defaultProps()
-    props.showProjectIcons = false
-    render(navigation({ ...props }))
-
-    expect(screen.queryByTestId(testIdFor.projectAvatar('p1'))).toBeNull()
-    expect(screen.queryByTestId(testIdFor.projectAvatar('p2'))).toBeNull()
   })
 
   it('selects and opens the project home from its name while the row button toggles expansion', () => {
@@ -560,6 +554,64 @@ describe('LeftNavigation project avatar and initials', () => {
     )
   })
 
+  it('shows failed before every other state and clears it with the store', () => {
+    const chatStore = createChatStore()
+    chatStore.getState().setFailedChatIds(new Set(['c1']))
+    render(
+      navigation(
+        {
+          ...defaultProps(),
+          chatsByProject: { p1: [{ id: 'c1', projectId: 'p1', name: 'Chat 1' }] },
+          expandedProjectIds: new Set(['p1']),
+          sessionStatuses: { c1: 'running' as const },
+          attention: { c1: { message: 'Input required' } },
+        },
+        undefined,
+        chatStore,
+      ),
+    )
+    const status = () =>
+      screen.getByTestId(testIdFor.chatStatusDot('c1')).getAttribute('data-status')
+    expect(status()).toBe('failed')
+    expect(screen.getByTestId(testIdFor.chatRow('c1')).getAttribute('aria-label')).toBe(
+      'Chat 1, Terminal, did not start',
+    )
+    act(() => chatStore.getState().setFailedChatIds(new Set()))
+    expect(status()).toBe('waiting')
+  })
+
+  it('counts running, waiting and failed sessions with the tile marks on a collapsed project', () => {
+    const chatStore = createChatStore()
+    chatStore.getState().setFailedChatIds(new Set(['c3', 'c4']))
+    const props = {
+      ...defaultProps(),
+      chatsByProject: {
+        p1: ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => ({ id, projectId: 'p1', name: id })),
+      },
+      sessionStatuses: { c1: 'running' as const, c3: 'running' as const },
+      attention: { c2: { message: null }, c4: { message: null } },
+    }
+    const counters = () =>
+      Array.from(
+        screen.getByTestId(testIdFor.projectToggle('p1')).querySelectorAll('.nk-project-count'),
+        (counter) => [
+          counter.querySelector('.nk-session-status')?.getAttribute('data-status'),
+          counter.textContent,
+        ],
+      )
+    const view = render(
+      navigation({ ...props, expandedProjectIds: new Set() }, undefined, chatStore),
+    )
+    expect(counters()).toEqual([
+      ['failed', '2'],
+      ['waiting', '1'],
+      ['running', '1'],
+    ])
+    view.unmount()
+    render(navigation(props, undefined, chatStore))
+    expect(counters()).toEqual([])
+  })
+
   it('switches between Projects and Sessions view via segmented control (spec §3 & §5)', () => {
     const props = {
       ...defaultProps(),
@@ -605,7 +657,6 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(flatRows[1].textContent).toContain('Chat 2')
     expect(flatRows[2].textContent).toContain('Chat 3')
 
-    // Flat list of sessions renders status dots in the bottom-right corner of project initials icon
     const dot1 = screen.getByTestId(testIdFor.chatStatusDot('c1'))
     const dot2 = screen.getByTestId(testIdFor.chatStatusDot('c2'))
     const dot3 = screen.getByTestId(testIdFor.chatStatusDot('c3'))
@@ -760,7 +811,7 @@ describe('LeftNavigation approved design', () => {
       'chat-row-wait',
     ])
     expect(rows.every((row) => row.className === projectTile.className)).toBe(true)
-    expect(within(rows[0]).getByText('NeKode')).toBeTruthy()
+    expect(within(rows[0]).getByText('NEKODE')).toBeTruthy()
     fireEvent.click(rows[0])
     expect(props.onSelectChat).toHaveBeenCalledWith('p1', 'idle')
   })
@@ -793,34 +844,31 @@ describe('LeftNavigation session tile context menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Add Project' })).toBeNull()
   })
 
-  it('opens the project root and session starters from a session tile', async () => {
-    const props = sessionsNavigation()
-    const row = screen.getByTestId(testIdFor.chatRow('c1'))
-
-    fireEvent.contextMenu(row, { clientX: 40, clientY: 60 })
-    const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
-    await within(menu).findByRole('menuitem', { name: 'Hermes Coder' })
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Open in file explorer', 'Shell', 'Hermes Coder'])
-    expect(within(menu).getAllByRole('separator')).toHaveLength(1)
-
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open in file explorer' }))
-    expect(props.onOpenInFileExplorer).toHaveBeenCalledWith('p1')
-    expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
-
-    fireEvent.contextMenu(row)
-    const shellMenu = await screen.findByTestId(TEST_ID.sessionContextMenu)
-    fireEvent.click(within(shellMenu).getByRole('menuitem', { name: 'Shell' }))
-    expect(props.onCreateChat).toHaveBeenCalledWith('p1')
-
-    fireEvent.contextMenu(row)
-    const agentMenu = await screen.findByTestId(TEST_ID.sessionContextMenu)
-    fireEvent.click(await within(agentMenu).findByRole('menuitem', { name: 'Hermes Coder' }))
-    expect(props.onCreateAgentChat).toHaveBeenCalledWith('p1', 'p-1')
-  })
+  it.each(['Projects', 'Sessions'])(
+    'offers only Rename session and Close chat in %s and closes from the menu',
+    async (viewName) => {
+      const props = {
+        ...defaultProps(),
+        chatsByProject: { p1: [{ id: 'c1', projectId: 'p1', name: 'Chat 1' }] },
+        onRenameChat: vi.fn().mockResolvedValue(undefined),
+      }
+      render(navigation(props))
+      if (viewName === 'Sessions')
+        fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+      fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
+      const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Rename session', 'Close chat'])
+      expect(document.activeElement?.textContent).toBe('Rename session')
+      expect(props.loadAgentProfiles).not.toHaveBeenCalled()
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Close chat' }))
+      expect(props.onRequestCloseChat).toHaveBeenCalledWith('c1')
+      expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
+    },
+  )
 
   it('opens with the keyboard menu gesture and closes on Escape', async () => {
     sessionsNavigation()
@@ -830,45 +878,161 @@ describe('LeftNavigation session tile context menu', () => {
     fireEvent.keyDown(menu, { key: 'Escape' })
     expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
   })
+})
 
-  it('does not attach the session menu to the Projects view tiles', () => {
+describe('LeftNavigation session groups', () => {
+  it('groups the tiles by project in source order, joins only two or more, and follows the setting', () => {
+    const settingsStore = createSettingsStore({ app: createAppApiStub(), reportError: vi.fn() })
     const props = {
       ...defaultProps(),
+      projects: [
+        ...defaultProps().projects,
+        { id: 'p3', name: 'empty', path: 'F:/projects/empty', runtimeLabel: null },
+      ],
+      projectColors: { p1: '#123456' },
       chatsByProject: {
-        p1: [{ id: 'c1', projectId: 'p1', name: 'Chat 1' }],
+        p1: [
+          { id: 'a1', projectId: 'p1', name: 'a1' },
+          { id: 'a2', projectId: 'p1', name: 'a2', status: 'waiting' as const },
+        ],
+        p2: [{ id: 'b1', projectId: 'p2', name: 'b1' }],
       },
     }
-    render(navigation(props))
-    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
-    expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
+    const { container } = render(navigation(props, undefined, undefined, settingsStore))
+    expect(container.querySelector('[data-groups]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+
+    const list = container.querySelector<HTMLElement>('.nk-session-groups')
+    const layout = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('.nk-session-group'), (group) => [
+        group.dataset.joined,
+        ...Array.from(
+          group.querySelectorAll<HTMLElement>('.nk-session-item [data-chat-id]'),
+          (tile) => tile.dataset.chatId,
+        ),
+      ])
+    const expected = [
+      ['true', 'a1', 'a2'],
+      ['false', 'b1'],
+    ]
+    expect(list?.dataset.groups).toBe('line')
+    expect(layout()).toEqual(expected)
+    expect(
+      container
+        .querySelector<HTMLElement>('.nk-session-group')
+        ?.style.getPropertyValue('--project-color'),
+    ).toBe('#123456')
+
+    act(() => settingsStore.getState().setSessionGroups('box'))
+    expect(list?.dataset.groups).toBe('box')
+    expect(layout()).toEqual(expected)
+    localStorage.removeItem(SESSION_GROUPS_STORAGE_KEY)
+  })
+})
+
+describe('LeftNavigation session keyboard', () => {
+  const chats = {
+    p1: ['a1', 'a2', 'a3'].map((id) => ({ id, projectId: 'p1', name: id })),
+    p2: [{ id: 'b1', projectId: 'p2', name: 'b1' }],
+  }
+  function keyboardNavigation(view: 'Projects' | 'Sessions', chatsByProject = chats) {
+    const props = {
+      ...defaultProps(),
+      chatsByProject,
+      expandedProjectIds: new Set(['p1', 'p2']),
+      selectedChatId: 'a2',
+    }
+    const chatStore = createChatStore()
+    const result = render(navigation(props, createProjectStore(), chatStore))
+    if (view === 'Sessions') fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    const close = (id: string) =>
+      act(() =>
+        chatStore.setState((state) => ({
+          chatsByProject: Object.fromEntries(
+            Object.entries(state.chatsByProject).map(([projectId, list]) => [
+              projectId,
+              list.filter((chat) => chat.id !== id),
+            ]),
+          ),
+        })),
+      )
+    return { props, close, ...result }
+  }
+  const tileOf = (id: string) => screen.getByTestId(testIdFor.chatRow(id))
+  const tabStops = () =>
+    screen
+      .getAllByTestId(/^chat-(row|close)-/)
+      .filter((element) => element.tabIndex === 0)
+      .map((element) => element.dataset.testid)
+
+  it.each(['Projects', 'Sessions'] as const)('requests the close with Delete in %s', (view) => {
+    const { props } = keyboardNavigation(view)
+    fireEvent.keyDown(tileOf('a1'), { key: 'Delete', ctrlKey: true })
+    expect(props.onRequestCloseChat).not.toHaveBeenCalled()
+    fireEvent.keyDown(tileOf('a1'), { key: 'Delete' })
+    expect(props.onRequestCloseChat).toHaveBeenCalledWith('a1')
   })
 
-  it('shows SSH environment badge without pwsh in Sessions view', () => {
-    const props = defaultProps()
-    props.projects[1] = {
-      id: 'p2',
-      name: 'tomek',
-      path: 'ssh://tomek@minipc/home/tomek',
-      runtimeLabel: null,
-    }
-    render(
-      navigation({
-        ...props,
-        chatsByProject: {
-          p1: [{ id: 'c-local', projectId: 'p1', name: '[PS7]' }],
-          p2: [{ id: 'c-ssh', projectId: 'p2', name: '[SSH]' }],
-        },
-      }),
-    )
-    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
-    const localRow = screen.getByTestId(testIdFor.chatRow('c-local'))
-    expect(within(localRow).getByText('ps7')).toBeTruthy()
-    expect(localRow.querySelector('.nk-session-env-badge')).toBeNull()
+  it('moves focus to the next tile and after the last one to the previous across Sessions', () => {
+    const { close } = keyboardNavigation('Sessions')
+    act(() => tileOf('a3').focus())
+    close('a3')
+    expect(document.activeElement).toBe(tileOf('b1'))
+    close('b1')
+    expect(document.activeElement).toBe(tileOf('a2'))
+  })
 
-    const sshRow = screen.getByTestId(testIdFor.chatRow('c-ssh'))
-    expect(sshRow.textContent).not.toContain('pwsh')
-    const sshBadge = within(sshRow).getByText('SSH')
-    expect(sshBadge.getAttribute('title')).toBe('SSH: tomek@minipc')
+  it('stays inside the project in Projects and ends on its row', () => {
+    const { close } = keyboardNavigation('Projects')
+    act(() => tileOf('a3').focus())
+    close('a3')
+    expect(document.activeElement).toBe(tileOf('a2'))
+    close('a2')
+    close('a1')
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.projectToggle('p1')))
+  })
+
+  it('leaves focus elsewhere when a session without focus closes', () => {
+    const { close } = keyboardNavigation('Sessions')
+    act(() => tileOf('a1').focus())
+    close('a2')
+    expect(document.activeElement).toBe(tileOf('a1'))
+    act(() => tileOf('a1').blur())
+    close('a1')
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('makes Sessions one Tab stop moved by the arrows, Home and End', () => {
+    const { close } = keyboardNavigation('Sessions')
+    expect(tabStops()).toEqual(['chat-row-a2'])
+    act(() => tileOf('a2').focus())
+    for (const [key, id] of [
+      ['ArrowDown', 'a3'],
+      ['ArrowDown', 'b1'],
+      ['ArrowDown', 'b1'],
+      ['Home', 'a1'],
+      ['ArrowUp', 'a1'],
+      ['End', 'b1'],
+      ['ArrowUp', 'a3'],
+    ]) {
+      fireEvent.keyDown(document.activeElement as Element, { key })
+      expect(document.activeElement).toBe(tileOf(id))
+      expect(tabStops()).toEqual([`chat-row-${id}`])
+    }
+    // A stop that disappears without focus returns to the open session.
+    act(() => tileOf('a3').blur())
+    close('a3')
+    expect(tabStops()).toEqual(['chat-row-a2'])
+    close('a2')
+    expect(tabStops()).toEqual(['chat-row-a1'])
+  })
+
+  it('keeps the Tab order and arrow keys of Projects', () => {
+    keyboardNavigation('Projects')
+    expect(tabStops()).toHaveLength(8)
+    act(() => tileOf('a1').focus())
+    fireEvent.keyDown(tileOf('a1'), { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(tileOf('a1'))
   })
 })
 
@@ -923,48 +1087,30 @@ describe('LeftNavigation session titles', () => {
     )
     const row = screen.getByTestId(testIdFor.chatRow('task'))
     expect(within(row).getByText('Login work')).toBeTruthy()
-    expect(row.getAttribute('aria-label')).toBe('Login work, Task NEKODE-42, Claude, NEKODE, idle')
+    expect(row.getAttribute('aria-label')).toBe('Login work, Task NEKODE-42, Claude, idle')
     expect(row.getAttribute('title')).toBe(
-      'Login work, Task NEKODE-42, Claude, NEKODE, idle. Terminal title: Fix login bug',
+      'Login work, Task NEKODE-42, Claude, idle. Terminal title: Fix login bug',
     )
   })
 
-  it('opens a Rename-only menu on project-tree tiles and saves a trimmed name', async () => {
+  it('renames from the project-tree menu and saves a trimmed name', async () => {
     const { props } = titled([
       { id: 'task', projectId: 'p1', name: '[bash] Claude', taskRef: 'NEKODE-42' },
     ])
     fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('task')))
     const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent),
-    ).toEqual(['Rename session'])
-    expect(props.loadAgentProfiles).not.toHaveBeenCalled()
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename session' }))
 
     const input = screen.getByTestId(testIdFor.chatRenameInput('task')) as HTMLInputElement
     expect(input.value).toBe('NEKODE-42')
     expect(document.activeElement).toBe(input)
+    // Delete edits the text here; on a tile it asks to close the session.
+    expect(fireEvent.keyDown(input, { key: 'Delete' })).toBe(true)
     fireEvent.change(input, { target: { value: '  Login work  ' } })
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(props.onRenameChat).toHaveBeenCalledWith('task', 'Login work')
+    expect(props.onRequestCloseChat).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByTestId(testIdFor.chatRenameInput('task'))).toBeNull())
-  })
-
-  it('adds Rename above the project actions in the Sessions view', async () => {
-    titled([{ id: 'c1', projectId: 'p1', name: '[bash]' }])
-    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
-    fireEvent.contextMenu(screen.getByTestId(testIdFor.chatRow('c1')))
-    const menu = await screen.findByTestId(TEST_ID.sessionContextMenu)
-    await waitFor(() =>
-      expect(
-        within(menu)
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent),
-      ).toEqual(['Rename session', 'Open in file explorer', 'Shell']),
-    )
-    expect(document.activeElement?.textContent).toBe('Rename session')
   })
 
   it('clears with an empty value, writes nothing when unchanged, and cancels on Escape', () => {

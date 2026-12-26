@@ -129,8 +129,6 @@ function AppContent({
       mascotVisible: state.mascotVisible,
       mascotError: state.mascotError,
       toggleMascot: state.toggleMascot,
-      projectNamesUppercase: state.projectNamesUppercase,
-      showProjectIcons: state.showProjectIcons,
       attentionSettings: state.attentionSettings,
       terminalFontSize: state.terminalFontSize,
       terminalFontFamilies: state.terminalFontFamilies,
@@ -189,6 +187,7 @@ function AppContent({
       chatAttention: state.chatAttention,
       setChatAttention: state.setChatAttention,
       setChatActivity: state.setChatActivity,
+      setFailedChatIds: state.setFailedChatIds,
       setChatTerminalTitle: state.setChatTerminalTitle,
       setChatReportedCwd: state.setChatReportedCwd,
     })),
@@ -448,8 +447,6 @@ function AppContent({
     return (
       <ProjectFilesPanel
         project={project}
-        projectNamesUppercase={settings.projectNamesUppercase}
-        showProjectIcons={settings.showProjectIcons}
         projectColor={projectColors?.[project.id]}
         homeDir={app.homeDir}
         platform={app.platform}
@@ -525,8 +522,6 @@ function AppContent({
                 terminalTabActive={activeTab.kind === 'terminal'}
                 app={app}
                 floating={floatingTheme}
-                projectNamesUppercase={settings.projectNamesUppercase}
-                showProjectIcons={settings.showProjectIcons}
                 attentionBadgeEnabled={settings.attentionSettings.badge}
                 attentionActiveIndicatorEnabled={settings.attentionSettings.activeIndicator}
                 onSelectProject={selection.handleOpenProjectKanban}
@@ -563,7 +558,6 @@ function AppContent({
           app={app}
           floating={floatingTheme}
           project={tabProject}
-          projectNamesUppercase={settings.projectNamesUppercase}
           chatName={activeChat?.name ?? null}
           session={tabsSession}
           homeTabState={homeTabState}
@@ -652,6 +646,7 @@ function AppContent({
               selectionNonce={chat.selectionNonce}
               attention={chat.chatAttention}
               onActivityChange={chat.setChatActivity}
+              onFailedChatsChange={chat.setFailedChatIds}
               onAttentionChange={chat.setChatAttention}
               onTerminalTitleChange={chat.setChatTerminalTitle}
               terminalTitle={(chatId) => chatStoreApi.getState().chatTerminalTitles[chatId]}

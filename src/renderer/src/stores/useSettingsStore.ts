@@ -56,6 +56,10 @@ import {
 export const MASCOT_VISIBLE_STORAGE_KEY = 'nekode.mascot-visible.v1'
 export const TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY = 'nekode.terminal-actions-visible.v1'
 export const CONTEXT_USAGE_VISIBLE_STORAGE_KEY = 'nekode.context-usage-visible.v1'
+export const SESSION_GROUPS_STORAGE_KEY = 'nekode.session-groups.v1'
+
+/** How the Sessions view joins the sessions of one project (spec left-panel). */
+export type SessionGroups = 'line' | 'box'
 
 interface SettingsState {
   // Device-local settings in localStorage: read once when the store is
@@ -77,6 +81,8 @@ interface SettingsState {
   terminalActionsError: string | null
   contextUsageVisible: boolean
   contextUsageError: string | null
+  sessionGroups: SessionGroups
+  sessionGroupsError: string | null
   mascotVisible: boolean
   mascotError: string | null
   // App-global settings in app_state: defaults until hydrate() resolves,
@@ -103,8 +109,6 @@ interface SettingsState {
   resumeMigrationNotice: ResumeMigrationNotice | null
   /** Ctrl+Tab chat switching (NEKODE-2): enabled unless explicitly turned off. */
   chatSwitchEnabled: boolean
-  projectNamesUppercase: boolean
-  showProjectIcons: boolean
   /** Attention alert settings (attention-alert-settings spec): all four default on. */
   attentionSettings: AttentionSettings
   /** Effective SSH session tile second line (spec ssh-session-tile-format). */
@@ -126,6 +130,7 @@ interface SettingsActions {
   setTerminalCopyAllNormalBuffer: (enabled: boolean) => void
   setTerminalActionsVisible: (visible: boolean) => void
   setContextUsageVisible: (visible: boolean) => void
+  setSessionGroups: (groups: SessionGroups) => void
   toggleMascot: () => void
   setAutoSendHandoff: (next: boolean) => void
   /** Returns a validation message and writes nothing, or null after saving. */
@@ -139,8 +144,6 @@ interface SettingsActions {
   resetResumeInstruction: () => void
   dismissResumeMigrationNotice: () => void
   setChatSwitchEnabled: (next: boolean) => void
-  setProjectNamesUppercase: (next: boolean) => void
-  setShowProjectIcons: (next: boolean) => void
   setAttentionSetting: (key: keyof AttentionSettings, next: boolean) => void
   /** Returns a validation message and writes nothing, or null after saving. */
   setSshTileTemplate: (next: string) => string | null
@@ -173,8 +176,6 @@ function readLocalSettings(): Omit<
   | 'resumeInstructionError'
   | 'resumeMigrationNotice'
   | 'chatSwitchEnabled'
-  | 'projectNamesUppercase'
-  | 'showProjectIcons'
   | 'attentionSettings'
   | 'sshTileTemplate'
   | 'sshTileTemplateError'
@@ -246,6 +247,13 @@ function readLocalSettings(): Omit<
   } catch {
     contextUsageError = 'Failed to load the session context usage setting.'
   }
+  let sessionGroups: SessionGroups = 'line'
+  let sessionGroupsError: string | null = null
+  try {
+    if (localStorage.getItem(SESSION_GROUPS_STORAGE_KEY) === 'box') sessionGroups = 'box'
+  } catch {
+    sessionGroupsError = 'Failed to load the session groups setting.'
+  }
   return {
     theme,
     themeError,
@@ -263,6 +271,8 @@ function readLocalSettings(): Omit<
     terminalActionsError,
     contextUsageVisible,
     contextUsageError,
+    sessionGroups,
+    sessionGroupsError,
     mascotVisible,
     mascotError,
   }
@@ -277,16 +287,13 @@ export function settingsError(state: SettingsState): string | null {
     state.terminalCopyAllError ??
     state.terminalActionsError ??
     state.contextUsageError ??
+    state.sessionGroupsError ??
     state.terminalFontError ??
     state.terminalFontSizeError
   )
 }
 
 export function createSettingsStore({ app, reportError }: SettingsPersistence) {
-  // A change made before hydration resolves wins over the stored value.
-  let projectNamesUppercaseTouched = false
-  let showProjectIconsTouched = false
-
   function save(key: string, next: boolean, failure: string): void {
     void app.state.set(key, next ? '1' : '0').catch((error: unknown) => {
       reportError(errorMessage(error, failure))
@@ -347,8 +354,6 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     resumeInstructionError: null,
     resumeMigrationNotice: null,
     chatSwitchEnabled: true,
-    projectNamesUppercase: true,
-    showProjectIcons: true,
     attentionSettings: DEFAULT_ATTENTION_SETTINGS,
     sshTileTemplate: DEFAULT_SSH_TILE_TEMPLATE,
     sshTileTemplateError: null,
@@ -430,6 +435,17 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
         set({
           contextUsageVisible: visible,
           contextUsageError: 'Failed to save the session context usage setting.',
+        })
+      }
+    },
+    setSessionGroups: (groups) => {
+      try {
+        localStorage.setItem(SESSION_GROUPS_STORAGE_KEY, groups)
+        set({ sessionGroups: groups, sessionGroupsError: null })
+      } catch {
+        set({
+          sessionGroups: groups,
+          sessionGroupsError: 'Failed to save the session groups setting.',
         })
       }
     },
@@ -537,16 +553,6 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     setChatSwitchEnabled: (next) => {
       set({ chatSwitchEnabled: next })
       save(APP_STATE_KEY.chatSwitchEnabled, next, 'Failed to save the setting.')
-    },
-    setProjectNamesUppercase: (next) => {
-      projectNamesUppercaseTouched = true
-      set({ projectNamesUppercase: next })
-      save(APP_STATE_KEY.projectNamesUppercase, next, 'Failed to save the setting.')
-    },
-    setShowProjectIcons: (next) => {
-      showProjectIconsTouched = true
-      set({ showProjectIcons: next })
-      save(APP_STATE_KEY.showProjectIcons, next, 'Failed to save show project icons setting.')
     },
     setAttentionSetting: (key, next) => {
       set((state) => ({ attentionSettings: { ...state.attentionSettings, [key]: next } }))
@@ -675,18 +681,6 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
           if (alive) set({ chatSwitchEnabled: value !== '0' })
         })
         .catch(loadFailed)
-      void app.state
-        .get(APP_STATE_KEY.projectNamesUppercase)
-        .then((value) => {
-          if (alive && !projectNamesUppercaseTouched) set({ projectNamesUppercase: value !== '0' })
-        })
-        .catch(loadFailed)
-      void app.state
-        .get(APP_STATE_KEY.showProjectIcons)
-        .then((value) => {
-          if (alive && !showProjectIconsTouched) set({ showProjectIcons: value !== '0' })
-        })
-        .catch(() => undefined)
       void app.state
         .get(APP_STATE_KEY.sshSessionTileTemplate)
         .then((value) => {

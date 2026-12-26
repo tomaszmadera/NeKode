@@ -59,7 +59,6 @@ export interface CenterTabsProps {
   floating: boolean
   /** The tab-strip project; null renders no home tab and no file views. */
   project: ProjectInfo | null
-  projectNamesUppercase: boolean
   /** Active chat's display name for the terminal-chat tab; null shows "Chat". */
   chatName: string | null
   /** The tab-strip project's tab session (open files in order, active tab). */
@@ -93,7 +92,6 @@ export function CenterTabs({
   app,
   floating,
   project,
-  projectNamesUppercase,
   chatName,
   session,
   homeTabState,
@@ -132,13 +130,7 @@ export function CenterTabs({
       <TabStrip
         floating={floating}
         chatName={chatName}
-        projectName={
-          project === null
-            ? null
-            : projectNamesUppercase
-              ? project.name.toUpperCase()
-              : project.name
-        }
+        projectName={project?.name ?? null}
         openFiles={session.openFiles}
         projectRoot={project?.path ?? null}
         active={activeTab}

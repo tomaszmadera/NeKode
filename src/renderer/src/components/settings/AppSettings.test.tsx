@@ -9,6 +9,7 @@ import { TEST_ID } from '../../lib/test-ids'
 import {
   CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
   createSettingsStore,
+  SESSION_GROUPS_STORAGE_KEY,
   SettingsStoreContext,
   settingsError,
 } from '../../stores/useSettingsStore'
@@ -45,8 +46,6 @@ function renderSettings(initialTab: 'general' | 'dictation' | 'update') {
     theme: 'nekode-midnight',
     quickThemeSwitch: false,
     chatSwitchEnabled: false,
-    projectNamesUppercase: false,
-    showProjectIcons: false,
     attentionSettings: DEFAULT_ATTENTION_SETTINGS,
     terminalFontFamilies: DEFAULT_TERMINAL_FONT_FAMILIES,
     terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
@@ -84,6 +83,20 @@ it('keeps session context usage off by default and restores the beta setting on 
 
   renderSettings('general')
   expect(screen.getByRole('switch', label).getAttribute('aria-checked')).toBe('false')
+})
+
+it('offers Line and Box for session groups and restores the choice on remount', () => {
+  const firstView = renderSettings('general')
+  const list = screen.getByLabelText('Session groups') as HTMLSelectElement
+  expect(Array.from(list.options, (option) => option.text)).toEqual(['Line', 'Box'])
+  expect(list.value).toBe('line')
+  fireEvent.change(list, { target: { value: 'box' } })
+  expect(list.value).toBe('box')
+  firstView.unmount()
+
+  renderSettings('general')
+  expect((screen.getByLabelText('Session groups') as HTMLSelectElement).value).toBe('box')
+  localStorage.removeItem(SESSION_GROUPS_STORAGE_KEY)
 })
 
 describe('AppSettings SSH session tile format', () => {

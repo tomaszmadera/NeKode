@@ -6,6 +6,7 @@ import {
   renderSshTileTemplate,
   resolveSshTileTemplate,
   SSH_TILE_PLACEHOLDERS,
+  type SshTileSegment,
   usesReportedCwd,
   validateSshTileTemplate,
 } from './ssh-tile-template'
@@ -17,6 +18,14 @@ function target(location: string): SshTarget {
 }
 
 const tomek = target('ssh://tomek@laptop/home/tomek')
+
+function renderLine(template: string, location: SshTarget, reportedCwd?: string): SshTileSegment[] {
+  return renderSshTileTemplate(template, location, {
+    project: 'permission',
+    app: 'Claude',
+    reportedCwd,
+  })
+}
 
 describe('validateSshTileTemplate', () => {
   it('accepts the default and every placeholder, trimming the value', () => {
@@ -67,41 +76,42 @@ describe('resolveSshTileTemplate', () => {
 })
 
 describe('renderSshTileTemplate', () => {
-  it('renders the default as destination:folder followed by the badge', () => {
-    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek)).toEqual([
-      { kind: 'text', text: 'tomek@laptop:tomek ' },
+  it('renders the default as the badge, the project and the app', () => {
+    expect(DEFAULT_SSH_TILE_TEMPLATE).toBe('{badge} {project} | {app}')
+    expect(renderLine(DEFAULT_SSH_TILE_TEMPLATE, tomek, '/srv')).toEqual([
       { kind: 'badge' },
+      { kind: 'text', text: ' permission | Claude' },
     ])
   })
 
   it('renders every placeholder value', () => {
     const t = target('ssh://dev@box:2222/srv/app')
-    expect(renderSshTileTemplate('{user}|{host}|{port}|{destination}|{folder}|{path}', t)).toEqual([
+    expect(renderLine('{user}|{host}|{port}|{destination}|{folder}|{path}', t)).toEqual([
       { kind: 'text', text: 'dev|box|2222|dev@box|app|/srv/app' },
     ])
   })
 
   it('shows port 22 and omits the user from destination when absent', () => {
     const t = target('ssh://laptop/home/tomek')
-    expect(renderSshTileTemplate('{destination} {port} {user}@{host}', t)).toEqual([
+    expect(renderLine('{destination} {port} {user}@{host}', t)).toEqual([
       { kind: 'text', text: 'laptop 22 @laptop' },
     ])
   })
 
   it('brackets an IPv6 host', () => {
     const t = target('ssh://root@[::1]/srv')
-    expect(renderSshTileTemplate('{host} {destination}', t)).toEqual([
+    expect(renderLine('{host} {destination}', t)).toEqual([
       { kind: 'text', text: '[::1] root@[::1]' },
     ])
   })
 
   it('places badges anywhere, repeated or absent, and trims the outer whitespace', () => {
-    expect(renderSshTileTemplate('{badge} {host} {badge}', tomek)).toEqual([
+    expect(renderLine('{badge} {host} {badge}', tomek)).toEqual([
       { kind: 'badge' },
       { kind: 'text', text: ' laptop ' },
       { kind: 'badge' },
     ])
-    expect(renderSshTileTemplate('{user}@{host} {path}', tomek)).toEqual([
+    expect(renderLine('{user}@{host} {path}', tomek)).toEqual([
       { kind: 'text', text: 'tomek@laptop /home/tomek' },
     ])
   })
@@ -109,7 +119,7 @@ describe('renderSshTileTemplate', () => {
   // Spec ssh-session-cwd Invariants 7-8 and AC1, AC5.
   it('renders {cwd} and {cwdpath} against the project path', () => {
     const cwd = (location: SshTarget, reported?: string) =>
-      renderSshTileTemplate('{cwd}|{cwdpath}', location, reported)
+      renderLine('{cwd}|{cwdpath}', location, reported)
     expect(cwd(tomek)).toEqual([{ kind: 'text', text: 'tomek|/home/tomek' }])
     expect(cwd(tomek, '/home/tomek')).toEqual([{ kind: 'text', text: 'tomek|/home/tomek' }])
     expect(cwd(tomek, '/home/tomek/')).toEqual([{ kind: 'text', text: 'tomek|/home/tomek/' }])
@@ -123,12 +133,14 @@ describe('renderSshTileTemplate', () => {
     expect(cwd(tomek, '/')).toEqual([{ kind: 'text', text: '/|/' }])
   })
 
-  it('keeps the previous default output until the shell reports a directory', () => {
-    expect(DEFAULT_SSH_TILE_TEMPLATE).toBe('{destination}:{cwd} {badge}')
-    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek)).toEqual(
-      renderSshTileTemplate('{destination}:{folder} {badge}', tomek),
-    )
-    expect(renderSshTileTemplate(DEFAULT_SSH_TILE_TEMPLATE, tomek, '/srv')).toEqual([
+  it('keeps a saved copy of the previous default as a custom template', () => {
+    const saved = resolveSshTileTemplate('{destination}:{cwd} {badge}')
+    expect(saved).toBe('{destination}:{cwd} {badge}')
+    expect(renderLine(saved, tomek)).toEqual([
+      { kind: 'text', text: 'tomek@laptop:tomek ' },
+      { kind: 'badge' },
+    ])
+    expect(renderLine(saved, tomek, '/srv')).toEqual([
       { kind: 'text', text: 'tomek@laptop:/srv ' },
       { kind: 'badge' },
     ])
@@ -142,6 +154,6 @@ describe('renderSshTileTemplate', () => {
 
   it('returns no segments for a line that renders to whitespace', () => {
     const t = target('ssh://laptop/home/tomek')
-    expect(renderSshTileTemplate(' {user} ', t)).toEqual([])
+    expect(renderLine(' {user} ', t)).toEqual([])
   })
 })
