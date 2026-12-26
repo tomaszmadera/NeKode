@@ -622,6 +622,7 @@ describe('preload app api', () => {
     await api.terminals.pasteImage('t1', png)
     await api.git.getStatus('proj-1')
     await api.git.fileStatuses('proj-1')
+    await api.git.branches('proj-1')
     expect(ipc.invocations.map((i) => i.channel)).toEqual([
       IPC_CHANNEL.stateGet,
       IPC_CHANNEL.stateSet,
@@ -636,6 +637,7 @@ describe('preload app api', () => {
       IPC_CHANNEL.terminalsPasteImage,
       IPC_CHANNEL.gitStatus,
       IPC_CHANNEL.gitFileStatuses,
+      IPC_CHANNEL.gitBranches,
     ])
     expect(ipc.invocations[5]?.args).toEqual(['p1'])
     expect(ipc.invocations[8]?.args).toEqual(['D:/tools/nu.exe'])
@@ -643,6 +645,7 @@ describe('preload app api', () => {
     expect(ipc.invocations[10]?.args).toEqual(['t1', png])
     expect(ipc.invocations[11]?.args).toEqual(['proj-1'])
     expect(ipc.invocations[12]?.args).toEqual(['proj-1'])
+    expect(ipc.invocations[13]?.args).toEqual(['proj-1'])
   })
 
   it('delivers terminal data events only for the matching chat', () => {

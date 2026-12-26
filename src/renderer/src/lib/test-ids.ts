@@ -452,6 +452,9 @@ export const TEST_ID = {
   /** App Settings: terminal font size select. */
   settingsTerminalFontSize: 'settings-terminal-font-size',
   /** App Settings: SSH session tile template field (spec ssh-session-tile-format). */
+  settingsMainBranches: 'settings-main-branches',
+  settingsMainBranchesSave: 'settings-main-branches-save',
+  settingsMainBranchesReset: 'settings-main-branches-reset',
   settingsSshTileTemplate: 'settings-ssh-tile-template',
   settingsSshTileTemplateSave: 'settings-ssh-tile-template-save',
   settingsSshTileTemplateReset: 'settings-ssh-tile-template-reset',
@@ -492,6 +495,7 @@ export const testIdFor = {
   projectAvatar: (projectId: string): string => `project-avatar-${projectId}`,
   /** Environment badge of a project row (spec project-environment-clarity 7). */
   projectEnvironmentBadge: (projectId: string): string => `project-environment-badge-${projectId}`,
+  projectBranch: (projectId: string): string => `project-branch-${projectId}`,
   projectToggle: (projectId: string): string => `project-toggle-${projectId}`,
   projectChats: (projectId: string): string => `project-chats-${projectId}`,
   projectFiles: (projectId: string): string => `project-files-${projectId}`,

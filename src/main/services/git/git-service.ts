@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
 import {
   emptyGitWorktree,
+  type GitBranches,
   type GitFileStatuses,
   type GitFileStatusKind,
   type GitStatus,
+  type GitWorktree,
   type GitWorktreeStatus,
 } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
@@ -47,6 +49,16 @@ const STATUS_ARGS = ['status', '--porcelain=v2', '--branch']
 
 /** The per-path status read behind the file-tree decoration (NEKODE-31). */
 const FILE_STATUS_ARGS = ['status', '--porcelain=v2', '--ignored=traditional']
+
+/** The two reads behind the branch line of a project row (spec left-panel, Project row). */
+const WORKTREE_ARGS = ['worktree', 'list', '--porcelain']
+const PROJECT_FOLDER_ARGS = [
+  'rev-parse',
+  '--show-toplevel',
+  '--show-prefix',
+  '--symbolic-full-name',
+  'HEAD',
+]
 
 const LF = String.fromCharCode(10)
 const CR = String.fromCharCode(13)
@@ -268,6 +280,60 @@ export function parseGitFileStatuses(output: string): GitFileStatuses {
   return statuses
 }
 
+function outputLines(output: string): string[] {
+  return output.split(LF).map((line) => (line.endsWith(CR) ? line.slice(0, -1) : line))
+}
+
+/** Short name of a full ref, or null for anything but a branch (a detached HEAD). */
+function branchOfRef(ref: string | undefined): string | null {
+  const prefix = 'refs/heads/'
+  return ref?.startsWith(prefix) ? ref.slice(prefix.length) : null
+}
+
+/**
+ * Parses `git worktree list --porcelain`: blocks separated by empty lines. A
+ * bare repository has no files and a prunable worktree no folder, so no
+ * session can work in them. A detached worktree stays: it can lie inside
+ * another one, whose branch it must not take.
+ */
+export function parseGitWorktrees(output: string): GitWorktree[] {
+  const worktrees: GitWorktree[] = []
+  let block: string[] = []
+  // The added empty line ends the last block.
+  for (const line of [...outputLines(output), '']) {
+    if (line.length > 0) {
+      block.push(line)
+      continue
+    }
+    const value = (label: string): string | undefined =>
+      block.find((entry) => entry.startsWith(`${label} `))?.slice(label.length + 1)
+    const path = value('worktree')
+    const unusable = block.some((entry) => entry === 'bare' || /^prunable( |$)/.test(entry))
+    if (path !== undefined && !unusable) {
+      worktrees.push({ path, branch: branchOfRef(value('branch')) })
+    }
+    block = []
+  }
+  return worktrees
+}
+
+/** Combines the worktree list with the `git rev-parse` output of the project folder. */
+function gitBranchesOf(worktrees: GitWorktree[], projectFolder: string): GitBranches {
+  const [topLevel = '', prefix = '', ref] = outputLines(projectFolder)
+  // A bare repository has no top level, but its linked worktrees count.
+  if (topLevel.length === 0) return { folder: null, worktrees }
+  const folder =
+    prefix.length === 0
+      ? topLevel
+      : `${withoutTrailingSlash(topLevel)}/${withoutTrailingSlash(prefix)}`
+  // For a submodule Git lists its Git directory instead of its work folder.
+  const listed = worktrees.some((worktree) => worktree.path === topLevel)
+  return {
+    folder,
+    worktrees: listed ? worktrees : [...worktrees, { path: topLevel, branch: branchOfRef(ref) }],
+  }
+}
+
 export const GIT_TIMEOUT_MS = 15000
 export const GIT_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 
@@ -374,6 +440,29 @@ export class GitService {
     } catch (error) {
       console.warn(`[git] git:fileStatuses failed for "${projectPath}":`, error)
       return {}
+    }
+  }
+
+  /**
+   * Worktrees of the project repository and the real path of the project
+   * folder. Any failure degrades to no worktrees, so the row shows no branch.
+   */
+  async getBranches(projectId: string): Promise<GitBranches> {
+    const projectPath = this.#resolveProjectPath(projectId, 'git:branches')
+    const environment = projectEnvironment(projectPath)
+    const read = (args: string[]): Promise<GitStatusRunResult | null> =>
+      environment.kind === 'ssh'
+        ? this.#remoteRead(environment.target, args)
+        : this.#run(args, projectPath)
+    try {
+      const list = await read(WORKTREE_ARGS)
+      if (list === null || list.exitCode !== 0) return { folder: null, worktrees: [] }
+      // Without a first commit this read exits with 128 after it printed the folder.
+      const folder = await read(PROJECT_FOLDER_ARGS)
+      return gitBranchesOf(parseGitWorktrees(list.stdout), folder?.stdout ?? '')
+    } catch (error) {
+      console.warn(`[git] git:branches failed for "${projectPath}":`, error)
+      return { folder: null, worktrees: [] }
     }
   }
 

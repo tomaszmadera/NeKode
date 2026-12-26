@@ -14,6 +14,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { errorMessage } from '../../lib/app-error-message'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore, useProjectStoreApi } from '../../stores/useProjectStore'
+import { useSettingsStore } from '../../stores/useSettingsStore'
 import type { AppApi, SetNotice } from './useWorkspaceRuntime'
 
 /**
@@ -239,6 +240,13 @@ export function useProjectColors(app: AppApi) {
     },
     [setProjectColors],
   )
+}
+
+/** Lists of main branches of the single projects (spec left-panel rule 34). */
+export function useProjectMainBranches(): void {
+  const projects = useProjectStore((state) => state.projects)
+  const load = useSettingsStore((state) => state.loadProjectMainBranches)
+  useEffect(() => load(projects.map((project) => project.id)), [projects, load])
 }
 
 const PROJECT_LIST_SECTIONS: readonly ProjectListSection[] = ['favorites', 'other']

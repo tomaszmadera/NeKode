@@ -350,6 +350,7 @@ function createHarness(
         Promise.resolve({ branch: 'main', dirty: false, worktree: emptyGitWorktree() }),
       ),
       fileStatuses: vi.fn(() => Promise.resolve({})),
+      branches: vi.fn(() => Promise.resolve({ folder: null, worktrees: [] })),
       sync: vi.fn(() => Promise.resolve()),
     },
     files: {
@@ -790,6 +791,9 @@ describe('registered ipc handlers', () => {
 
     await invoke(IPC_CHANNEL.gitFileStatuses, ['proj-1'])
     expect(services.git.fileStatuses).toHaveBeenCalledWith('proj-1')
+
+    await invoke(IPC_CHANNEL.gitBranches, ['proj-1'])
+    expect(services.git.branches).toHaveBeenCalledWith('proj-1')
   })
 
   it('rejects invalid payloads with a typed serialized error', () => {
@@ -945,10 +949,11 @@ describe('registered ipc handlers', () => {
     expect(harness.services.state.set).toHaveBeenCalledWith('projects.lastDirectory', 'D:/x')
   })
 
-  it('projects:remove deletes the removed project handoff-directory setting', () => {
+  it('projects:remove deletes the removed project handoff-directory and main-branches settings', () => {
     const harness = createHarness()
     harness.invoke(IPC_CHANNEL.projectsRemove, ['p1'])
     expect(harness.services.state.delete).toHaveBeenCalledWith('project.handoffDir:p1')
+    expect(harness.services.state.delete).toHaveBeenCalledWith('project.mainBranches:p1')
   })
 
   it('projects:remove deletes the AI overrides before a later cleanup can fail', () => {

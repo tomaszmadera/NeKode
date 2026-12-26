@@ -82,6 +82,11 @@ export const APP_STATE_KEY = {
    */
   actionBarLayout: 'actionBar.layout',
   /**
+   * Comma separated branches the Projects list does not show (spec left-panel,
+   * Project row). Missing or blank means `main, master, develop`.
+   */
+  mainBranches: 'git.mainBranches',
+  /**
    * JSON array of absolute executable paths the user added as custom shells
    * (spec project-shell-selection). App-level, shared across projects;
    * re-validated (dead paths pruned) on every shell detection run.
@@ -167,6 +172,11 @@ export function dictationProviderConfigKey(providerId: string): string {
  */
 export function projectColorKey(projectId: string): string {
   return `project.color:${projectId}`
+}
+
+/** Per-project list of main branches. Missing or blank means the App Settings list. */
+export function projectMainBranchesKey(projectId: string): string {
+  return `project.mainBranches:${projectId}`
 }
 
 /**

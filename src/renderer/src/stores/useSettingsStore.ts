@@ -10,8 +10,9 @@ import {
   resolveInstruction,
   validateInstruction,
 } from '@shared/contracts/action-instructions-contract'
+import { DEFAULT_MAIN_BRANCHES, mainBranchesError, parseMainBranches } from '@shared/git-branches'
 import type { AppApi } from '@shared/ipc-contract'
-import { APP_STATE_KEY } from '@shared/ipc-contract'
+import { APP_STATE_KEY, projectMainBranchesKey } from '@shared/ipc-contract'
 import { createContext, useContext } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
@@ -60,6 +61,9 @@ export const SESSION_GROUPS_STORAGE_KEY = 'nekode.session-groups.v1'
 
 /** How the Sessions view joins the sessions of one project (spec left-panel). */
 export type SessionGroups = 'line' | 'box'
+
+/** Result of saving a list of main branches; the message stands under its field. */
+export type MainBranchesSave = { ok: true } | { ok: false; invalid: boolean; message: string }
 
 interface SettingsState {
   // Device-local settings in localStorage: read once when the store is
@@ -119,6 +123,14 @@ interface SettingsState {
   actionBarLayout: string
   /** Visible warning when the stored action bar layout is invalid and the default is used. */
   actionBarLayoutError: string | null
+  /** Main branches of the app (spec left-panel, Project row), separated with commas. */
+  mainBranches: string
+  /** Visible warning when the stored list could not be used and the default is. */
+  mainBranchesError: string | null
+  /** Lists of single projects; missing or empty means the app list. */
+  projectMainBranches: Readonly<Record<string, string>>
+  /** Visible warnings for stored project lists that could not be used. */
+  projectMainBranchesErrors: Readonly<Record<string, string>>
 }
 
 interface SettingsActions {
@@ -151,6 +163,13 @@ interface SettingsActions {
   /** Returns a validation message and writes nothing, or null after saving. */
   setActionBarLayout: (next: string) => string | null
   resetActionBarLayout: () => void
+  /**
+   * Stores the list of a project, or of the app for null; an empty text removes
+   * it. The Projects list changes only after a successful write.
+   */
+  saveMainBranches: (projectId: string | null, text: string) => Promise<MainBranchesSave>
+  /** Loads the lists of the projects that have none loaded yet. */
+  loadProjectMainBranches: (projectIds: string[]) => void
   /** Loads the app_state settings once; the returned function drops late results. */
   hydrate: () => () => void
 }
@@ -181,6 +200,10 @@ function readLocalSettings(): Omit<
   | 'sshTileTemplateError'
   | 'actionBarLayout'
   | 'actionBarLayoutError'
+  | 'mainBranches'
+  | 'mainBranchesError'
+  | 'projectMainBranches'
+  | 'projectMainBranchesErrors'
 > {
   let mascotVisible = true
   let mascotError: string | null = null
@@ -293,6 +316,31 @@ export function settingsError(state: SettingsState): string | null {
   )
 }
 
+function nextListText(projectId: string | null): string {
+  return projectId === null
+    ? 'The default list is used until you save a valid one.'
+    : 'The App Settings list is used until you save a valid one.'
+}
+
+function mainBranchesUpdate(
+  state: SettingsState,
+  projectId: string | null,
+  list: string,
+  error: string | null,
+): Partial<SettingsState> {
+  if (projectId === null) {
+    return {
+      mainBranches: list.trim().length === 0 ? DEFAULT_MAIN_BRANCHES : list,
+      mainBranchesError: error,
+    }
+  }
+  const { [projectId]: _previous, ...errors } = state.projectMainBranchesErrors
+  return {
+    projectMainBranches: { ...state.projectMainBranches, [projectId]: list },
+    projectMainBranchesErrors: error === null ? errors : { ...errors, [projectId]: error },
+  }
+}
+
 export function createSettingsStore({ app, reportError }: SettingsPersistence) {
   function save(key: string, next: boolean, failure: string): void {
     void app.state.set(key, next ? '1' : '0').catch((error: unknown) => {
@@ -341,6 +389,37 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     return null
   }
 
+  // A load that ends after a save must not bring the replaced list back.
+  const savedMainBranches = new Set<string>()
+  const requestedProjects = new Set<string>()
+
+  function mainBranchesKey(projectId: string | null): string {
+    return projectId === null ? APP_STATE_KEY.mainBranches : projectMainBranchesKey(projectId)
+  }
+
+  // A list that cannot be read or used counts as empty, which means the next
+  // list, and its settings page says so.
+  async function loadMainBranches(
+    projectId: string | null,
+    accept: (list: string, error: string | null) => void,
+  ): Promise<void> {
+    const key = mainBranchesKey(projectId)
+    let list = ''
+    let error: string | null = null
+    try {
+      list = (await app.state.get(key)) ?? ''
+      if (mainBranchesError(list) !== null) {
+        list = ''
+        error = `The saved list is invalid. ${nextListText(projectId)}`
+      }
+    } catch (cause) {
+      error = `${errorMessage(cause, 'Failed to load the main branches.')} ${nextListText(projectId)}`
+      // The next change of the project list tries again.
+      if (projectId !== null) requestedProjects.delete(projectId)
+    }
+    if (!savedMainBranches.has(key)) accept(list, error)
+  }
+
   return createStore<SettingsStore>()((set, get) => ({
     ...readLocalSettings(),
     autoSendHandoff: false,
@@ -359,6 +438,10 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     sshTileTemplateError: null,
     actionBarLayout: DEFAULT_ACTION_BAR_LAYOUT,
     actionBarLayoutError: null,
+    mainBranches: DEFAULT_MAIN_BRANCHES,
+    mainBranchesError: null,
+    projectMainBranches: {},
+    projectMainBranchesErrors: {},
 
     setTheme: (theme) => {
       try {
@@ -617,6 +700,34 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
       )
     },
 
+    saveMainBranches: async (projectId, text) => {
+      const message = mainBranchesError(text)
+      if (message !== null) return { ok: false, invalid: true, message }
+      const list = parseMainBranches(text).join(', ')
+      const key = mainBranchesKey(projectId)
+      try {
+        await app.state.set(key, list)
+      } catch (error) {
+        return {
+          ok: false,
+          invalid: false,
+          message: errorMessage(error, 'Failed to save the main branches.'),
+        }
+      }
+      savedMainBranches.add(key)
+      set(mainBranchesUpdate(get(), projectId, list, null))
+      return { ok: true }
+    },
+    loadProjectMainBranches: (projectIds) => {
+      for (const projectId of projectIds) {
+        if (requestedProjects.has(projectId)) continue
+        requestedProjects.add(projectId)
+        void loadMainBranches(projectId, (list, error) =>
+          set(mainBranchesUpdate(get(), projectId, list, error)),
+        )
+      }
+    },
+
     hydrate: () => {
       let alive = true
       const loadFailed = (error: unknown): void => {
@@ -701,6 +812,9 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
           })
         })
         .catch(loadFailed)
+      void loadMainBranches(null, (list, error) => {
+        if (alive) set(mainBranchesUpdate(get(), null, list, error))
+      })
       // The four attention off-switches ('0' = off, missing or anything else
       // = on). A failed read keeps the defaults (all on).
       const keys = ATTENTION_SETTING_KEYS

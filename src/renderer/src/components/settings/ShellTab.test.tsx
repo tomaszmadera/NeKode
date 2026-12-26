@@ -1,7 +1,8 @@
 import type { AppApi } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
+import { renderWithSettings } from '../../test/render-with-settings'
 import { ShellTab } from './ShellTab'
 
 afterEach(cleanup)
@@ -40,7 +41,7 @@ describe('ShellTab', () => {
       { id: 'custom:/bin/bash', label: 'bash' },
     ])
     const addCustom = vi.fn().mockResolvedValue({ id: 'custom:/bin/fish', label: 'fish' })
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({ detect, addCustom, get: vi.fn().mockResolvedValue('powershell') })}
         projectId="wsl"
@@ -70,7 +71,7 @@ describe('ShellTab', () => {
     const list = vi
       .fn()
       .mockResolvedValue([{ id: 'default', label: 'Default (remote login shell)' }])
-    render(<ShellTab app={appMock({ detect, list })} projectId="p-ssh" />)
+    renderWithSettings(<ShellTab app={appMock({ detect, list })} projectId="p-ssh" />)
     await waitFor(() => expect(screen.getByTestId(TEST_ID.settingsShellSelect)).toBeTruthy())
     expect(detect).toHaveBeenCalledWith('p-ssh')
     expect(list).toHaveBeenCalledWith('p-ssh')
@@ -89,7 +90,7 @@ describe('ShellTab', () => {
           resolveDetect = resolve
         }),
     )
-    render(<ShellTab app={appMock({ detect })} projectId="p1" />)
+    renderWithSettings(<ShellTab app={appMock({ detect })} projectId="p1" />)
     expect(detect).toHaveBeenCalledTimes(1)
     expect(detect).toHaveBeenCalledWith('p1')
     // Visible pending state, no select yet (nothing detected).
@@ -111,7 +112,7 @@ describe('ShellTab', () => {
 
   it('shows Git Bash for a project that already uses it until a different shell is saved', async () => {
     const set = vi.fn().mockResolvedValue(undefined)
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([
@@ -138,7 +139,7 @@ describe('ShellTab', () => {
 
   it('saves a non-default choice under the project shell key', async () => {
     const set = vi.fn().mockResolvedValue(undefined)
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([
@@ -162,7 +163,7 @@ describe('ShellTab', () => {
   it('stores an empty value when Default is chosen (missing means default)', async () => {
     const set = vi.fn().mockResolvedValue(undefined)
     const get = vi.fn().mockResolvedValue('cmd')
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([
@@ -186,7 +187,7 @@ describe('ShellTab', () => {
 
   it('adds a custom path via main and merges the entry into the list', async () => {
     const addCustom = vi.fn().mockResolvedValue({ id: 'custom:D:\\tools\\nu.exe', label: 'nu.exe' })
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
@@ -215,7 +216,7 @@ describe('ShellTab', () => {
       code: 'validation',
       message: 'The shell path does not point to an executable file.',
     })
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
@@ -242,7 +243,7 @@ describe('ShellTab', () => {
       { id: 'default', label: 'PowerShell' },
       { id: 'cmd', label: 'Command Prompt' },
     ])
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect,
@@ -286,7 +287,7 @@ describe('ShellTab', () => {
           resolveAdd = resolve
         }),
     )
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
@@ -331,7 +332,7 @@ describe('ShellTab', () => {
           resolveSet = resolve
         }),
     )
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([
@@ -403,7 +404,7 @@ describe('ShellTab', () => {
   it('allows picking a project color from palette and resetting with Auto', async () => {
     const set = vi.fn().mockResolvedValue(undefined)
     const onProjectColorChange = vi.fn()
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({ set, get: vi.fn().mockResolvedValue(null) })}
         projectId="p1"
@@ -437,7 +438,7 @@ describe('ShellTab', () => {
       code: 'internal',
       message: 'Failed to save project color.',
     })
-    render(
+    renderWithSettings(
       <ShellTab
         app={appMock({
           detect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
@@ -463,7 +464,7 @@ describe('ShellTab', () => {
     ]
 
     it('states a Local project on a host shell', async () => {
-      render(<ShellTab app={appMock()} projectId="p1" projectPath={'C:\\code\\app'} />)
+      renderWithSettings(<ShellTab app={appMock()} projectId="p1" projectPath={'C:\\code\\app'} />)
       await screen.findByTestId(TEST_ID.settingsShellSelect)
       const group = screen.getByTestId(TEST_ID.settingsShellEnvironment)
       expect(group.textContent).toContain('Local folder on this computer')
@@ -471,7 +472,7 @@ describe('ShellTab', () => {
     })
 
     it('states a Local project whose shell choice runs in WSL', async () => {
-      render(
+      renderWithSettings(
         <ShellTab
           app={appMock({
             detect: vi.fn().mockResolvedValue(localDetection),
@@ -488,7 +489,7 @@ describe('ShellTab', () => {
     })
 
     it('reads a stale wsl: choice that detection no longer lists as a host shell', async () => {
-      render(
+      renderWithSettings(
         <ShellTab
           app={appMock({ get: vi.fn().mockResolvedValue('wsl:Removed') })}
           projectId="p1"
@@ -505,7 +506,7 @@ describe('ShellTab', () => {
       const detect = vi
         .fn()
         .mockResolvedValue([{ id: 'default', label: 'Default (WSL: Ubuntu-24.04)' }])
-      render(
+      renderWithSettings(
         <ShellTab
           app={appMock({ detect })}
           projectId="p-wsl"
@@ -520,7 +521,7 @@ describe('ShellTab', () => {
 
     it('states an SSH project, lists what is unavailable and hides the custom path input', async () => {
       const detect = vi.fn()
-      render(
+      renderWithSettings(
         <ShellTab
           app={appMock({
             detect,
@@ -546,7 +547,9 @@ describe('ShellTab', () => {
 
     it('keeps the location line while detection is still running', () => {
       const detect = vi.fn().mockImplementation(() => new Promise(() => {}))
-      render(<ShellTab app={appMock({ detect })} projectId="p1" projectPath={'C:\\code\\app'} />)
+      renderWithSettings(
+        <ShellTab app={appMock({ detect })} projectId="p1" projectPath={'C:\\code\\app'} />,
+      )
       expect(screen.getByTestId(TEST_ID.settingsShellDetecting)).toBeTruthy()
       const group = screen.getByTestId(TEST_ID.settingsShellEnvironment)
       expect(group.textContent).toContain('Local folder on this computer')
@@ -554,9 +557,71 @@ describe('ShellTab', () => {
     })
 
     it('renders no group without a project path', async () => {
-      render(<ShellTab app={appMock()} projectId="p1" />)
+      renderWithSettings(<ShellTab app={appMock()} projectId="p1" />)
       await screen.findByTestId(TEST_ID.settingsShellSelect)
       expect(screen.queryByTestId(TEST_ID.settingsShellEnvironment)).toBeNull()
     })
+  })
+})
+
+// Spec left-panel rules 34 and 35.
+describe('ShellTab Git branches', () => {
+  const KEY = 'project.mainBranches:p1'
+  async function renderBranches(options: Parameters<typeof appMock>[0] = {}) {
+    const app = appMock(options)
+    const { settingsStore } = renderWithSettings(<ShellTab app={app} projectId="p1" />, { app })
+    settingsStore.setState({ mainBranches: 'trunk, stable' })
+    const field = (await screen.findByLabelText(
+      'Main branches of this project',
+    )) as HTMLInputElement
+    return { app, settingsStore, field }
+  }
+  const save = () => fireEvent.click(screen.getByTestId(TEST_ID.settingsMainBranchesSave))
+  const list = (store: { getState: () => { projectMainBranches: Record<string, string> } }) =>
+    store.getState().projectMainBranches.p1
+
+  it('saves a project list and returns to the app list, which its description names', async () => {
+    const { app, settingsStore, field } = await renderBranches()
+    const description = document.getElementById(field.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toContain(
+      'Leave empty to use the App Settings list: trunk, stable.',
+    )
+    expect(field.value).toBe('')
+    fireEvent.change(field, { target: { value: ' release/1 ,release/1, Main' } })
+    expect(list(settingsStore)).toBeUndefined()
+    save()
+    await screen.findByText('Saved')
+    expect(app.state.set).toHaveBeenLastCalledWith(KEY, 'release/1, Main')
+    expect(field.value).toBe('release/1, Main')
+    expect(list(settingsStore)).toBe('release/1, Main')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use App Settings list' }))
+    await screen.findByText('Saved. This project uses the App Settings list.')
+    expect(app.state.set).toHaveBeenLastCalledWith(KEY, '')
+    expect(field.value).toBe('')
+    expect(list(settingsStore)).toBe('')
+  })
+
+  it('keeps the previous list after a failed write and says so under the field', async () => {
+    const { settingsStore, field } = await renderBranches({
+      set: vi.fn().mockRejectedValue(new Error('disk full')),
+    })
+    act(() => settingsStore.setState({ projectMainBranches: { p1: 'old' } }))
+    expect(field.value).toBe('old')
+    fireEvent.change(field, { target: { value: 'new' } })
+    save()
+    expect((await screen.findByRole('alert')).textContent).toBe('Failed to save the main branches.')
+    expect(field.getAttribute('aria-describedby')).toContain(screen.getByRole('alert').id)
+    expect(list(settingsStore)).toBe('old')
+    expect(field.value).toBe('new')
+  })
+
+  it('shows the error of a stored list that could not be used', async () => {
+    const { settingsStore } = await renderBranches({
+      get: vi.fn(async (key: string) => (key === KEY ? 'release/*' : null)),
+    })
+    act(() => settingsStore.getState().loadProjectMainBranches(['p1']))
+    expect((await screen.findByRole('alert')).textContent).toContain('App Settings list is used')
+    expect(list(settingsStore)).toBe('')
   })
 })

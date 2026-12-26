@@ -4354,6 +4354,23 @@ describe('chat workspace (Stage 3)', () => {
     )
     expect(screen.getByTestId(TEST_ID.statusGitStatus)).toBeTruthy()
   })
+
+  it('loads the stored main branches of the app and of each project for the Projects list', async () => {
+    const projects = ['p1', 'p2'].map((id) => ({ ...projectA, id, name: id }))
+    const stored: Record<string, string> = {
+      'git.mainBranches': 'trunk',
+      'project.mainBranches:p2': 'stable',
+    }
+    vi.mocked(app.projects.list).mockResolvedValue(projects)
+    vi.mocked(app.state.get).mockImplementation(async (key) => stored[key] ?? null)
+    vi.mocked(app.git.branches).mockResolvedValue({
+      folder: '/app',
+      worktrees: [{ path: '/app', branch: 'trunk' }],
+    })
+    render(<App app={app} />)
+    expect((await screen.findByTestId(testIdFor.projectBranch('p2'))).textContent).toBe('trunk')
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.projectBranch('p1'))).toBeNull())
+  })
 })
 
 describe('resize persistence refinements (Stage 3 carry-over)', () => {

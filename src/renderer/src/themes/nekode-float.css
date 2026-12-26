@@ -41,6 +41,8 @@
   --color-warning: rgb(232 163 61);
   --color-error: rgb(255 122 184);
   --color-info: rgb(94 231 255);
+  /* Branch of a project outside its main branches */
+  --color-branch: #74b4d8;
   /* Left-navigation accents: Projects header #C8CCDF, project titles #D9DCEA */
   --color-project-title: rgb(217 220 234);
   --color-project-title-collapsed: rgb(167 173 198);

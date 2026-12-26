@@ -37,6 +37,43 @@ describe('WSL Git status', () => {
     )
   })
 
+  it('reads the worktrees with Linux git in the project folder', async () => {
+    vi.mocked(execFile).mockImplementation((...args: unknown[]) => {
+      const done = args[args.length - 1] as (error: null, stdout: string, stderr: string) => void
+      const listed = (args[1] as string[]).includes('worktree')
+      done(
+        null,
+        listed
+          ? 'worktree /home/user/app\nHEAD 3b1075d9\nbranch refs/heads/feat/a\n\n'
+          : '/home/user/app\n\nrefs/heads/feat/a\n',
+        '',
+      )
+      return {} as ReturnType<typeof execFile>
+    })
+    await expect(
+      new GitService().getBranches('\\\\wsl$\\Ubuntu\\home\\user\\app'),
+    ).resolves.toEqual({
+      folder: '/home/user/app',
+      worktrees: [{ path: '/home/user/app', branch: 'feat/a' }],
+    })
+    expect(execFile).toHaveBeenCalledWith(
+      'wsl.exe',
+      [
+        '--distribution',
+        'Ubuntu',
+        '--cd',
+        '/home/user/app',
+        '--exec',
+        'git',
+        'worktree',
+        'list',
+        '--porcelain',
+      ],
+      expect.anything(),
+      expect.any(Function),
+    )
+  })
+
   it('runs GitService.sync through wsl.exe for WSL project paths', async () => {
     vi.mocked(execFile).mockImplementation((...args: unknown[]) => {
       const done = args[args.length - 1] as (error: null, stdout: string, stderr: string) => void

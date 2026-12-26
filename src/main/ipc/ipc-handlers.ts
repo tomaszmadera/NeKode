@@ -8,6 +8,7 @@ import {
   PROJECT_PLUGINS_KEY_PREFIX,
   projectColorKey,
   projectHandoffDirKey,
+  projectMainBranchesKey,
   projectShellKey,
   projectWslShellsKey,
   type ResumeSourcesChanged,
@@ -190,6 +191,7 @@ export function registerAppIpcHandlers(
     services.state.delete(projectShellKey(projectId))
     services.state.delete(projectWslShellsKey(projectId))
     services.state.delete(projectColorKey(projectId))
+    services.state.delete(projectMainBranchesKey(projectId))
     services.kanban.cleanupProject(projectId)
     services.taskProgress.cleanupProject(projectId)
     services.resumeSources.dropProject(projectId)

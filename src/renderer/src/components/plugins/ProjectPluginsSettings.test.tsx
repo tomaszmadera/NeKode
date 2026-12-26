@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
+import { renderWithSettings } from '../../test/render-with-settings'
 import { ActionSettings } from '../actions/ActionSettings'
 import { pluginsInSlot } from './PluginSlots'
 import { ProjectPluginsSettings } from './ProjectPluginsSettings'
@@ -104,7 +105,7 @@ describe('ProjectPluginsSettings', () => {
 describe('Project settings Plugins tab', () => {
   function renderSettings(plugins: ReturnType<typeof pluginInfo>[]) {
     const app = createAppApiStub() as AppApi
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={[]}

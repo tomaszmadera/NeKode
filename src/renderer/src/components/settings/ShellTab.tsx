@@ -12,6 +12,7 @@ import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
 import { PROJECT_COLOR_PALETTE } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
+import { GitBranchesSettings } from './GitBranchesSettings'
 import {
   FieldRow,
   GroupBox,
@@ -465,6 +466,9 @@ export function ShellTab({
                 </div>
               </GroupBox>
             </SettingsGroup>
+          ) : null}
+          {projectId !== null ? (
+            <GitBranchesSettings key={projectId} projectId={projectId} />
           ) : null}
         </>
       )}

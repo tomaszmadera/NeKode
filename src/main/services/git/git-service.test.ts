@@ -329,6 +329,122 @@ describe('GitService file statuses (injected runner)', () => {
   })
 })
 
+// `git worktree list --porcelain` and `git rev-parse` output of Git 2.53 (spec
+// left-panel, Project row, rule 30).
+describe('GitService branches (injected runner)', () => {
+  const HASH = '3b1075d9a2f1c4d6e8f0a1b2c3d4e5f6a7b8c9d0'
+  const list = (...blocks: string[][]): string =>
+    blocks.map((block) => [...block, '', ''].join(LF)).join('')
+  const MAIN = ['worktree /work/app', `HEAD ${HASH}`, 'branch refs/heads/main']
+
+  function branchesOf(worktrees: string, folder: string, folderExit = 0) {
+    const calls: Array<{ args: string[]; cwd: string }> = []
+    const service = new GitService({
+      run: async (args, cwd) => {
+        calls.push({ args, cwd })
+        return args[0] === 'worktree'
+          ? { stdout: worktrees, stderr: '', exitCode: 0 }
+          : { stdout: folder, stderr: '', exitCode: folderExit }
+      },
+    })
+    return { calls, result: service.getBranches('/link/app') }
+  }
+
+  it('reads linked, detached and locked worktrees and drops bare and prunable ones', async () => {
+    const { calls, result } = branchesOf(
+      list(
+        MAIN,
+        ['worktree /work/with space', `HEAD ${HASH}`, 'branch refs/heads/feat/a', 'locked usb'],
+        ['worktree /work/detached', `HEAD ${HASH}`, 'detached'],
+        [
+          'worktree /work/gone',
+          `HEAD ${HASH}`,
+          'branch refs/heads/old',
+          'prunable gitdir file points to non-existent location',
+        ],
+        ['worktree /work/store.git', 'bare'],
+      ),
+      ['/work/app', '', 'refs/heads/main', ''].join(LF),
+    )
+    await expect(result).resolves.toEqual({
+      folder: '/work/app',
+      worktrees: [
+        { path: '/work/app', branch: 'main' },
+        { path: '/work/with space', branch: 'feat/a' },
+        { path: '/work/detached', branch: null },
+      ],
+    })
+    // Read-only, and only in the project folder.
+    expect(calls).toEqual([
+      { args: ['worktree', 'list', '--porcelain'], cwd: '/link/app' },
+      {
+        args: ['rev-parse', '--show-toplevel', '--show-prefix', '--symbolic-full-name', 'HEAD'],
+        cwd: '/link/app',
+      },
+    ])
+  })
+
+  it('gives the real path of a project folder below the top level', async () => {
+    const { result } = branchesOf(
+      list(MAIN),
+      ['/work/app', 'packages/ui/', 'refs/heads/main', ''].join(LF),
+    )
+    expect((await result).folder).toBe('/work/app/packages/ui')
+  })
+
+  it('reads a branch without a commit, where rev-parse fails after the folder', async () => {
+    const { result } = branchesOf(list(MAIN), ['/work/app', '', 'HEAD', ''].join(LF), 128)
+    await expect(result).resolves.toEqual({
+      folder: '/work/app',
+      worktrees: [{ path: '/work/app', branch: 'main' }],
+    })
+  })
+
+  it('keeps the linked worktrees of a bare repository', async () => {
+    const { result } = branchesOf(
+      list(
+        ['worktree /work/store.git', 'bare'],
+        ['worktree /work/a', `HEAD ${HASH}`, 'branch refs/heads/feat/a'],
+      ),
+      '',
+      128,
+    )
+    await expect(result).resolves.toEqual({
+      folder: null,
+      worktrees: [{ path: '/work/a', branch: 'feat/a' }],
+    })
+  })
+
+  it.each([
+    ['refs/heads/feat/sub', 'feat/sub'],
+    ['HEAD', null],
+  ])('adds the work folder of a submodule on %s', async (ref, branch) => {
+    const { result } = branchesOf(
+      list(['worktree /work/super/.git/modules/sub', `HEAD ${HASH}`, 'branch refs/heads/feat/sub']),
+      ['/work/super/sub', '', ref, ''].join(LF),
+    )
+    const { folder, worktrees } = await result
+    expect(folder).toBe('/work/super/sub')
+    expect(worktrees).toContainEqual({ path: '/work/super/sub', branch })
+  })
+
+  it('gives no worktrees outside a repository, without a second read, or without Git', async () => {
+    const run = vi.fn<GitStatusRunner>(async () => ({
+      stdout: '',
+      stderr: 'fatal: not a git repository',
+      exitCode: 128,
+    }))
+    const none = { folder: null, worktrees: [] }
+    await expect(new GitService({ run }).getBranches('D:/code/demo')).resolves.toEqual(none)
+    expect(run).toHaveBeenCalledTimes(1)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const missing = new GitService({ run: () => Promise.reject(new Error('spawn git ENOENT')) })
+    await expect(missing.getBranches('D:/code/demo')).resolves.toEqual(none)
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    warnSpy.mockRestore()
+  })
+})
+
 describe('GitService project boundary (projectId resolution)', () => {
   const runner = vi.fn(() =>
     Promise.resolve({
@@ -363,6 +479,7 @@ describe('GitService project boundary (projectId resolution)', () => {
     })
     await expect(service.getStatus('proj-unknown')).rejects.toThrow(/Project not found/)
     await expect(service.getFileStatuses('proj-unknown')).rejects.toThrow(/Project not found/)
+    await expect(service.getBranches('proj-unknown')).rejects.toThrow(/Project not found/)
     expect(calls).toHaveLength(0)
   })
 

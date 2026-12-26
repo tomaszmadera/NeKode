@@ -1,8 +1,10 @@
+import { branchOfFolder, resolveMainBranches } from '@shared/git-branches'
 import type {
   AgentProfile,
   AgentProfilesDocument,
   AppApi,
   ChatInfo,
+  ProjectInfo,
   ProjectListSection,
   SessionStatus,
   SessionTaskProgress,
@@ -10,10 +12,11 @@ import type {
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import { projectEnvironment, sshEnvironmentTarget } from '@shared/project-environment'
 import type React from 'react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useContextUsage } from '../../hooks/app/useContextUsage'
+import { useProjectBranches } from '../../hooks/app/useProjectBranches'
 import { errorMessage } from '../../lib/app-error-message'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
@@ -25,7 +28,13 @@ import { useProjectStore } from '../../stores/useProjectStore'
 import { useSessionTasks } from '../../stores/useSessionTasks'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { NoticeBanner } from './NoticeBanner'
-import { ProjectGitLabel } from './ProjectGitLabel'
+import {
+  branchesOutsideMain,
+  countStatuses,
+  describeProjectRow,
+  type ProjectBranch,
+  type StatusCount,
+} from './project-row'
 import {
   hasModifier,
   SESSION_STATUS_CONFIG,
@@ -109,26 +118,16 @@ interface RenameState {
   saveToken: number | null
 }
 
-/** States a collapsed project row counts, in display order. */
-/** Most important first: a narrow row drops counters from the end. */
-const COUNTED_STATUSES = ['failed', 'waiting', 'running'] as const
-
 /** Names the heading of the hidden sessions where a chat id names a tile. */
 const HIDDEN_HEADING = 'hidden-heading'
 
-function countStatuses(
-  items: Array<{ status: SessionTileStatus }>,
-): Array<{ status: SessionTileStatus; count: number }> {
-  return COUNTED_STATUSES.map((status) => ({
-    status,
-    count: items.filter((item) => item.status === status).length,
-  })).filter(({ count }) => count > 0)
-}
-
 function StatusCounts({
   counts,
+  titled = true,
 }: {
-  counts: ReturnType<typeof countStatuses>
+  counts: StatusCount[]
+  /** Off where the parent has its own hover text, which these would cover. */
+  titled?: boolean
 }): React.JSX.Element | null {
   if (counts.length === 0) return null
   return (
@@ -137,13 +136,33 @@ function StatusCounts({
         <span
           key={status}
           className="nk-project-count"
-          title={`${count} ${SESSION_STATUS_CONFIG[status].label}`}
+          title={titled ? `${count} ${SESSION_STATUS_CONFIG[status].label}` : undefined}
           style={{ color: SESSION_STATUS_CONFIG[status].color }}
         >
           <SessionStateMark status={status} />
           {count}
         </span>
       ))}
+    </span>
+  )
+}
+
+/** Second line of a project row: one branch and the number of the others. */
+function ProjectBranchLine({
+  projectId,
+  branches,
+}: {
+  projectId: string
+  branches: ProjectBranch[]
+}): React.JSX.Element | null {
+  if (branches.length === 0) return null
+  return (
+    <span className="nk-project-branch" data-testid={testIdFor.projectBranch(projectId)}>
+      <Icon.git size={12} aria-hidden />
+      <span className="nk-project-branch-name">{branches[0].name}</span>
+      {branches.length > 1 ? (
+        <span className="nk-project-branch-more">+{branches.length - 1}</span>
+      ) : null}
     </span>
   )
 }
@@ -165,6 +184,19 @@ function SectionChevron({ open }: { open: boolean }): React.JSX.Element {
     >
       <path d="M9 6l6 6-6 6" />
     </svg>
+  )
+}
+
+/** Rows of the Projects list that the arrow keys move between. */
+const PROJECT_LIST_ROWS = '[data-project-section], [data-project-toggle], [data-chat-id]'
+
+/** Row that holds a control of the Projects list. */
+function projectListRow(control: Element): HTMLElement | null {
+  const tile = control.closest('.nk-session-wrapper')?.querySelector<HTMLElement>('[data-chat-id]')
+  return (
+    tile ??
+    control.closest('.nk-project-section')?.querySelector<HTMLElement>('[data-project-toggle]') ??
+    control.closest<HTMLElement>('[data-project-section]')
   )
 }
 
@@ -279,6 +311,7 @@ export function LeftNavigation({
     attention,
     activity,
     failedChatIds,
+    liveChatIds,
     terminalTitles,
     reportedCwds,
   } = useChatStore(
@@ -288,6 +321,7 @@ export function LeftNavigation({
       attention: state.chatAttention,
       activity: state.chatActivity,
       failedChatIds: state.failedChatIds,
+      liveChatIds: state.liveChatIds,
       terminalTitles: state.chatTerminalTitles,
       reportedCwds: state.chatReportedCwds,
     })),
@@ -298,6 +332,8 @@ export function LeftNavigation({
   const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
   const sessionGroups = useSettingsStore((state) => state.sessionGroups)
   const sshTileTemplate = useSettingsStore((state) => state.sshTileTemplate)
+  const mainBranches = useSettingsStore((state) => state.mainBranches)
+  const projectMainBranches = useSettingsStore((state) => state.projectMainBranches)
   // Keep polling while the count is hidden so main can maintain session claims.
   const contextUsage = useContextUsage(app)
   const [sidebarView, setSidebarView] = useState<SidebarView>('projects')
@@ -311,6 +347,9 @@ export function LeftNavigation({
   const [hiddenOpen, setHiddenOpen] = useState(false)
   /** Chat id of the last used tile, or `HIDDEN_HEADING`. */
   const [lastUsedStop, setLastUsedStop] = useState<string | null>(null)
+  /** Last used control of the Projects list, such as `project:<id>` or `chat:<id>`. */
+  const [lastUsedProjectStop, setLastUsedProjectStop] = useState<string | null>(null)
+  const projectKeysId = useId()
   /** Session whose tile (or its X) has focus. */
   const focusedSessionRef = useRef<{ chatId: string; onTile: boolean } | null>(null)
   const releaseFocusRef = useRef<(() => void) | null>(null)
@@ -350,6 +389,8 @@ export function LeftNavigation({
       project: (typeof projects)[number]
       chat: ChatInfo
       status: SessionTileStatus
+      /** Message of the visible attention signal. */
+      waitingReason?: string
       task?: SessionTaskProgress
       label: string
       taskHint?: string
@@ -385,6 +426,7 @@ export function LeftNavigation({
           project,
           chat,
           status,
+          waitingReason: badgeVisible ? attentionState.message?.trim() : undefined,
           task,
           label,
           taskHint,
@@ -458,6 +500,96 @@ export function LeftNavigation({
     return first?.chat.id ?? HIDDEN_HEADING
   }
   const tabStop = resolveTabStop()
+
+  // Favorites list first in source order under their own section; without
+  // favorites the list has no section headings (left-panel spec, NEKODE-228).
+  const favoriteProjects = projects.filter((project) => favoriteProjectIds.has(project.id))
+  const allSections: Array<{
+    section: ProjectListSection
+    title: string
+    members: typeof projects
+  }> = [
+    { section: 'favorites', title: 'Favorites', members: favoriteProjects },
+    {
+      section: 'other',
+      title: 'Other projects',
+      members: projects.filter((project) => !favoriteProjectIds.has(project.id)),
+    },
+  ]
+  const projectSections =
+    favoriteProjects.length === 0 ? [] : allSections.filter(({ members }) => members.length > 0)
+
+  function collapsedSectionOf(projectId: string): ProjectListSection | undefined {
+    return projectSections.find(
+      ({ section, members }) =>
+        collapsedProjectSections.has(section) && members.some(({ id }) => id === projectId),
+    )?.section
+  }
+
+  /**
+   * Whether the row of a project gets its Git data. Every read of a WSL project
+   * runs wsl.exe, which starts a stopped distribution, so a collapsed one waits
+   * until it is expanded or a session of it runs (left-panel spec, rule 29).
+   */
+  function readsBranches({ id, path }: ProjectInfo): boolean {
+    if (sidebarView !== 'projects' || collapsedSectionOf(id) !== undefined) return false
+    return (
+      expandedProjectIds.has(id) ||
+      projectEnvironment(path).kind !== 'wsl' ||
+      (chatsByProject[id] ?? []).some((chat) => liveChatIds.has(chat.id))
+    )
+  }
+
+  const projectBranches = useProjectBranches(
+    app,
+    projects.filter(readsBranches).map(({ id }) => id),
+  )
+
+  /** The control itself, or the row that hides it; null when it is gone. */
+  function visibleProjectStop(stop: string): string | null {
+    const separator = stop.indexOf(':')
+    const kind = stop.slice(0, separator)
+    const id = stop.slice(separator + 1)
+    if (kind === 'section') {
+      return projectSections.some(({ section }) => section === id) ? stop : null
+    }
+    const projectId =
+      kind === 'chat' ? allSessions.find((item) => item.chat.id === id)?.project.id : id
+    if (projectId === undefined || !projects.some((project) => project.id === projectId)) {
+      return null
+    }
+    const section = collapsedSectionOf(projectId)
+    if (section !== undefined) return `section:${section}`
+    const onRow =
+      (kind === 'chat' && !expandedProjectIds.has(projectId)) ||
+      (kind === 'files' && !fileTreeEnabled)
+    return onRow ? `project:${projectId}` : stop
+  }
+
+  // One Tab stop in the Projects view: the last used control, at first the open
+  // session. A control that is gone passes the stop on.
+  function resolveProjectStop(): string | null {
+    const open = allSessions.find((item) => item.isChatSelected)
+    const firstRow =
+      projectSections.length > 0
+        ? `section:${projectSections[0].section}`
+        : projects.length > 0
+          ? `project:${projects[0].id}`
+          : null
+    const candidates = [
+      lastUsedProjectStop,
+      open === undefined ? null : `chat:${open.chat.id}`,
+      selectedProjectId === null ? null : `project:${selectedProjectId}`,
+      firstRow,
+    ]
+    for (const candidate of candidates) {
+      const stop = candidate === null ? null : visibleProjectStop(candidate)
+      if (stop !== null) return stop
+    }
+    return null
+  }
+  const projectStop = resolveProjectStop()
+  const projectTabIndex = (stop: string): 0 | -1 => (stop === projectStop ? 0 : -1)
 
   // React fires no blur for an element it removes, so the ref still names the
   // tile that had focus when its session left the list.
@@ -554,6 +686,71 @@ export function LeftNavigation({
     targets[event.key]?.focus()
   }
 
+  function moveInProjects(event: React.KeyboardEvent<HTMLElement>): void {
+    if (hasModifier(event) || !(event.target instanceof Element)) return
+    const control = event.target.closest('button')
+    const row = control === null ? null : projectListRow(control)
+    if (control === null || row === null) return
+    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(PROJECT_LIST_ROWS))
+    const index = rows.indexOf(row)
+    const expanded = row.getAttribute('aria-expanded')
+    // The row, New session and File tree. A disabled File tree is skipped.
+    const cells = Array.from(
+      row.closest('.nk-project-row')?.querySelectorAll<HTMLElement>('button:enabled') ?? [],
+    )
+    // The New session button under the sessions counts as its project row.
+    const cell = Math.max(0, cells.indexOf(control))
+    const targets: Record<string, () => HTMLElement | null | undefined> = {
+      ArrowUp: () => rows[index - 1],
+      ArrowDown: () => rows[index + 1],
+      Home: () => rows[0],
+      End: () => rows.at(-1),
+      ArrowRight: () => {
+        if (cell === 0 && expanded === 'false') {
+          row.click()
+          return row
+        }
+        return row.dataset.projectSection === undefined ? cells[cell + 1] : rows[index + 1]
+      },
+      ArrowLeft: () => {
+        if (cell > 0) return cells[cell - 1]
+        if (expanded === 'true') {
+          // First, because collapsing removes a focused button under the sessions.
+          row.focus()
+          row.click()
+          return null
+        }
+        if (row.dataset.chatId === undefined) {
+          return row
+            .closest('.nk-project-group')
+            ?.querySelector<HTMLElement>('[data-project-section]')
+        }
+        // From the X to its tile, from a tile to its project.
+        return control === row
+          ? row.closest('.nk-project-section')?.querySelector<HTMLElement>('[data-project-toggle]')
+          : row
+      },
+    }
+    const target = targets[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    target()?.focus()
+  }
+
+  /** Remembers the last used control of the current view as its Tab stop. */
+  function rememberStop(element: HTMLElement, chatId: string | undefined): void {
+    if (sidebarView === 'sessions') {
+      if (element === hiddenHeadingRef.current) setLastUsedStop(HIDDEN_HEADING)
+      else if (chatId !== undefined) setLastUsedStop(chatId)
+      return
+    }
+    const stop =
+      chatId === undefined
+        ? element.closest<HTMLElement>('[data-project-stop]')?.dataset.projectStop
+        : `chat:${chatId}`
+    if (stop !== undefined) setLastUsedProjectStop(stop)
+  }
+
   // Rename editor (spec session-titles Behaviour 8-9): prefilled with the
   // manual name, or the current label when none is set.
   function startRename(chatId: string): void {
@@ -642,7 +839,9 @@ export function LeftNavigation({
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}
-        rovingTabIndex={flat ? (item.chat.id === tabStop ? 0 : -1) : undefined}
+        rovingTabIndex={
+          flat ? (item.chat.id === tabStop ? 0 : -1) : projectTabIndex(`chat:${item.chat.id}`)
+        }
         task={item.task}
         contextTokens={contextUsageVisible ? contextUsage[item.chat.id] : undefined}
         attentionVisible={attentionVisible}
@@ -754,16 +953,33 @@ export function LeftNavigation({
     const sshTarget = environment.kind === 'ssh' ? environment.target : null
 
     const sessions = allSessions.filter((item) => item.project.id === project.id)
+    // The last read of a project that is no longer read would go stale.
+    const git = readsBranches(project) ? projectBranches[project.id] : undefined
+    const branches =
+      git === undefined
+        ? []
+        : branchesOutsideMain(
+            sessions.map((item) => ({
+              label: item.label,
+              branch: branchOfFolder(git, project.path, reportedCwds[item.chat.id]),
+              open: item.isChatSelected,
+            })),
+            branchOfFolder(git, project.path),
+            resolveMainBranches(projectMainBranches[project.id], mainBranches),
+          )
+    const details = describeProjectRow(sessions, branches)
+    const action = isExpanded ? 'Collapse' : 'Expand'
 
     return (
       <li key={project.id} style={{ listStyle: 'none' }}>
         <section className="nk-project-section" data-expanded={isExpanded}>
-          {/* Project row: 34px, rounded (8px) inset tint when active */}
+          {/* Project row: 34px, 52px with a branch, rounded (8px) inset tint when active */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: project row wrapper handles context menu and shortcut gestures */}
           <div
             className="nk-project-row"
             data-testid={testIdFor.projectRow(project.id)}
             data-selected={isSelected ? 'true' : 'false'}
+            data-branch={branches.length > 0}
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -778,11 +994,6 @@ export function LeftNavigation({
               }
             }}
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              minHeight: 34,
-              height: 34,
               borderRadius: floating ? 8 : 0,
               backgroundColor: isSelected
                 ? 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
@@ -793,26 +1004,14 @@ export function LeftNavigation({
             <button
               type="button"
               aria-expanded={isExpanded}
-              aria-label={isExpanded ? `Collapse ${project.name}` : `Expand ${project.name}`}
+              aria-label={[`${action} ${project.name}`, details].filter(Boolean).join(', ')}
+              title={details || undefined}
+              tabIndex={projectTabIndex(`project:${project.id}`)}
               onClick={() => onToggleProject(project.id)}
+              className="nk-project-toggle"
               data-testid={testIdFor.projectToggle(project.id)}
               data-project-toggle={project.id}
-              style={{
-                flex: '1 1 0%',
-                minWidth: 0,
-                minHeight: 34,
-                height: 34,
-                padding: '0 4px 0 6px',
-                gap: 8,
-                border: 0,
-                borderRadius: 8,
-                background: 'transparent',
-                display: 'flex',
-                alignItems: 'center',
-                textAlign: 'left',
-                color: 'var(--color-ink-secondary)',
-                cursor: 'pointer',
-              }}
+              data-project-stop={`project:${project.id}`}
             >
               {/* 1. Chevron */}
               <svg
@@ -874,7 +1073,7 @@ export function LeftNavigation({
                 }
                 style={{
                   flex: '1 1 0%',
-                  minWidth: isExpanded ? 0 : 16,
+                  minWidth: 16,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -930,10 +1129,11 @@ export function LeftNavigation({
                 ) : null}
               </span>
 
-              {isExpanded && app ? <ProjectGitLabel app={app} projectId={project.id} /> : null}
+              {/* 4. Status counters */}
+              <StatusCounts counts={countStatuses(sessions)} titled={false} />
 
-              {/* 5. Status badges (collapsed only) */}
-              {isExpanded ? null : <StatusCounts counts={countStatuses(sessions)} />}
+              {/* 5. Second line: branch outside the main ones */}
+              <ProjectBranchLine projectId={project.id} branches={branches} />
             </button>
 
             {/* Row action 1: New session */}
@@ -941,6 +1141,8 @@ export function LeftNavigation({
               type="button"
               aria-label={`New session in ${project.name}`}
               title="New session"
+              tabIndex={projectTabIndex(`new:${project.id}`)}
+              data-project-stop={`new:${project.id}`}
               onClick={() => void onCreateChat(project.id)}
               onContextMenu={(event) => {
                 event.preventDefault()
@@ -991,6 +1193,8 @@ export function LeftNavigation({
                   : `File tree of ${project.name}`
               }
               title="File tree"
+              tabIndex={projectTabIndex(`files:${project.id}`)}
+              data-project-stop={`files:${project.id}`}
               disabled={!fileTreeEnabled}
               onClick={(event) => {
                 event.stopPropagation()
@@ -1042,6 +1246,8 @@ export function LeftNavigation({
                 <button
                   type="button"
                   aria-label={`New session in ${project.name}`}
+                  tabIndex={-1}
+                  data-project-stop={`project:${project.id}`}
                   onClick={() => void onCreateChat(project.id)}
                   onContextMenu={(event) => {
                     event.preventDefault()
@@ -1080,45 +1286,34 @@ export function LeftNavigation({
     )
   }
 
-  // Favorites list first in source order under their own section; without
-  // favorites the list has no section headings (left-panel spec, NEKODE-228).
   function renderProjectList(): React.ReactNode {
-    const favorites = projects.filter((project) => favoriteProjectIds.has(project.id))
-    if (favorites.length === 0) return projects.map(renderProject)
-    const others = projects.filter((project) => !favoriteProjectIds.has(project.id))
-    const sections: Array<{
-      section: ProjectListSection
-      title: string
-      members: typeof projects
-    }> = [
-      { section: 'favorites', title: 'Favorites', members: favorites },
-      { section: 'other', title: 'Other projects', members: others },
-    ]
-    return sections
-      .filter(({ members }) => members.length > 0)
-      .map(({ section, title, members }) => {
-        const collapsed = collapsedProjectSections.has(section)
-        return (
-          <li key={`section-${section}`} className="nk-project-group">
-            <button
-              type="button"
-              className="nk-project-group-heading"
-              aria-expanded={!collapsed}
-              data-testid={testIdFor.projectSection(section)}
-              onClick={() => onToggleProjectSection?.(section)}
-            >
-              <SectionChevron open={!collapsed} />
-              <span>{title}</span>
-              <span className="nk-project-group-count">{members.length}</span>
-            </button>
-            {collapsed ? null : (
-              <ul className="nk-project-group-list" aria-label={title}>
-                {members.map(renderProject)}
-              </ul>
-            )}
-          </li>
-        )
-      })
+    if (projectSections.length === 0) return projects.map(renderProject)
+    return projectSections.map(({ section, title, members }) => {
+      const collapsed = collapsedProjectSections.has(section)
+      return (
+        <li key={`section-${section}`} className="nk-project-group">
+          <button
+            type="button"
+            className="nk-project-group-heading"
+            aria-expanded={!collapsed}
+            tabIndex={projectTabIndex(`section:${section}`)}
+            data-project-section={section}
+            data-project-stop={`section:${section}`}
+            data-testid={testIdFor.projectSection(section)}
+            onClick={() => onToggleProjectSection?.(section)}
+          >
+            <SectionChevron open={!collapsed} />
+            <span>{title}</span>
+            <span className="nk-project-group-count">{members.length}</span>
+          </button>
+          {collapsed ? null : (
+            <ul className="nk-project-group-list" aria-label={title}>
+              {members.map(renderProject)}
+            </ul>
+          )}
+        </li>
+      )
+    })
   }
 
   return (
@@ -1269,15 +1464,14 @@ export function LeftNavigation({
         data-testid={TEST_ID.projectListArea}
         className="min-h-0 flex-1 overflow-y-auto"
         onFocus={(event) => {
-          if (event.target === hiddenHeadingRef.current) setLastUsedStop(HIDDEN_HEADING)
           const wrapper = event.target.closest('.nk-session-wrapper')
           const chatId = wrapper?.querySelector<HTMLElement>('[data-chat-id]')?.dataset.chatId
+          rememberStop(event.target, chatId)
           if (chatId === undefined) return
           focusedSessionRef.current = {
             chatId,
             onTile: event.target.dataset.chatId !== undefined,
           }
-          if (sidebarView === 'sessions') setLastUsedStop(chatId)
         }}
         onBlur={() => {
           focusedSessionRef.current = null
@@ -1302,6 +1496,8 @@ export function LeftNavigation({
         {sidebarView === 'projects' ? (
           /* Projects view (spec §4) */
           <ul
+            aria-describedby={projects.length === 0 ? undefined : projectKeysId}
+            onKeyDown={moveInProjects}
             style={{
               listStyle: 'none',
               margin: 0,
@@ -1349,6 +1545,11 @@ export function LeftNavigation({
           </div>
         )}
       </section>
+
+      <p id={projectKeysId} hidden>
+        Up and Down move between rows. Right expands a project, then reaches its New session and
+        File tree buttons. Left goes back and collapses. Delete closes a session.
+      </p>
 
       {/* Footer (spec §6) */}
       {children ? (

@@ -1,4 +1,4 @@
-import type { ChatInfo, ProjectInfo, TaskProgressSnapshot } from '@shared/ipc-contract'
+import type { ChatInfo, GitBranches, ProjectInfo, TaskProgressSnapshot } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -580,7 +580,7 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(status()).toBe('waiting')
   })
 
-  it('counts running, waiting and failed sessions with the tile marks on a collapsed project', () => {
+  it('counts running, waiting and failed sessions with the tile marks on every project row', () => {
     const chatStore = createChatStore()
     chatStore.getState().setFailedChatIds(new Set(['c3', 'c4']))
     const props = {
@@ -609,7 +609,11 @@ describe('LeftNavigation project avatar and initials', () => {
     ])
     view.unmount()
     render(navigation(props, undefined, chatStore))
-    expect(counters()).toEqual([])
+    expect(counters()).toEqual([
+      ['failed', '2'],
+      ['waiting', '1'],
+      ['running', '1'],
+    ])
   })
 
   it('switches between Projects and Sessions view via segmented control (spec §3 & §5)', () => {
@@ -1026,13 +1030,464 @@ describe('LeftNavigation session keyboard', () => {
     close('a2')
     expect(tabStops()).toEqual(['chat-row-a1'])
   })
+})
 
-  it('keeps the Tab order and arrow keys of Projects', () => {
-    keyboardNavigation('Projects')
-    expect(tabStops()).toHaveLength(8)
-    act(() => tileOf('a1').focus())
-    fireEvent.keyDown(tileOf('a1'), { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(tileOf('a1'))
+// Spec left-panel, Project row, rules 36-38.
+describe('LeftNavigation Projects keyboard', () => {
+  const chat = (id: string, projectId: string): ChatInfo => ({ id, projectId, name: id })
+
+  /** p1 (a1, a2) and p2 (b1), both working with the real expand and collapse state. */
+  function projectsKeyboard({
+    favorites = [],
+    expanded = ['p1'],
+    ...overrides
+  }: { favorites?: string[]; expanded?: string[] } & Partial<NavigationFixture> = {}) {
+    const projectStore = createProjectStore()
+    const chatStore = createChatStore()
+    projectStore.setState({ favoriteProjectIds: new Set(favorites) })
+    const flip = <T,>(set: ReadonlySet<T>, member: T): ReadonlySet<T> => {
+      const next = new Set(set)
+      if (!next.delete(member)) next.add(member)
+      return next
+    }
+    const props: NavigationFixture = {
+      ...defaultProps(),
+      chatsByProject: { p1: [chat('a1', 'p1'), chat('a2', 'p1')], p2: [chat('b1', 'p2')] },
+      expandedProjectIds: new Set(expanded),
+      selectedChatId: 'a2',
+      onRenameChat: vi.fn(),
+      onToggleProject: (id) =>
+        projectStore.setState((state) => ({
+          expandedProjectIds: flip(state.expandedProjectIds, id),
+        })),
+      onToggleProjectSection: (section) =>
+        projectStore.setState((state) => ({
+          collapsedProjectSections: flip(state.collapsedProjectSections, section),
+        })),
+      ...overrides,
+    }
+    const view = render(navigation(props, projectStore, chatStore))
+    const update = (changed: Partial<NavigationFixture>) =>
+      view.rerender(navigation({ ...props, ...changed }, projectStore, chatStore))
+    return { projectStore, chatStore, update }
+  }
+  const at = (testId: string) => screen.getByTestId(testId)
+  const list = () => at(TEST_ID.projectList)
+  const NAMES: Record<string, string> = {
+    'chat-row-a1': 'a1',
+    'chat-row-a2': 'a2',
+    'chat-row-b1': 'b1',
+    'project-toggle-p1': 'p1',
+    'project-toggle-p2': 'p2',
+    'project-files-p1': 'files p1',
+    'project-files-p2': 'files p2',
+    'project-section-favorites': 'favorites',
+    'project-section-other': 'other',
+  }
+  const nameOf = (element: Element | null): string => {
+    const id = element?.getAttribute('data-testid') ?? ''
+    if (id !== TEST_ID.newChatButton) return NAMES[id] ?? id
+    return `new ${nameOf(element?.parentElement?.firstElementChild ?? null)}`
+  }
+  const focused = () => nameOf(document.activeElement)
+  const stops = () =>
+    Array.from(list().querySelectorAll<HTMLElement>('button'))
+      .filter((button) => button.tabIndex === 0)
+      .map(nameOf)
+  const press = (key: string, init = {}) =>
+    fireEvent.keyDown(document.activeElement as Element, { key, ...init })
+  /** Presses keys one by one; every step gives the focused control, which is the only stop. */
+  const walk = (steps: Array<[key: string, control: string]>) => {
+    for (const [key, control] of steps) {
+      press(key)
+      expect([key, focused()]).toEqual([key, control])
+      expect(stops()).toEqual([control])
+    }
+  }
+
+  it('is one Tab stop: the open session, then the last used control', () => {
+    projectsKeyboard({ expanded: ['p1', 'p2'] })
+    expect(stops()).toEqual(['a2'])
+    act(() => at(testIdFor.projectFiles('p2')).focus())
+    expect(stops()).toEqual(['files p2'])
+    // The X counts as its session, the New session button under the sessions as its project.
+    act(() => at(testIdFor.chatClose('a1')).focus())
+    expect(stops()).toEqual(['a1'])
+    const under = within(at(testIdFor.projectChats('p2'))).getByRole('button', {
+      name: 'New session in AGENT-HARNESS',
+    })
+    act(() => under.focus())
+    expect(stops()).toEqual(['p2'])
+  })
+
+  it('gives the stop to the row that hides the open session, else to the first row', () => {
+    const { projectStore, chatStore } = projectsKeyboard({ expanded: [] })
+    expect(stops()).toEqual(['p1'])
+    act(() =>
+      projectStore.setState({
+        favoriteProjectIds: new Set(['p2']),
+        collapsedProjectSections: new Set(['other'] as const),
+      }),
+    )
+    expect(stops()).toEqual(['other'])
+    act(() => {
+      chatStore.setState({ selectedChatId: null })
+      projectStore.setState({ selectedProjectId: null })
+    })
+    expect(stops()).toEqual(['favorites'])
+  })
+
+  it('returns the stop to the open session when the last used control is gone', () => {
+    const { chatStore } = projectsKeyboard({ expanded: ['p1', 'p2'] })
+    act(() => at(testIdFor.chatRow('b1')).focus())
+    act(() => at(testIdFor.chatRow('b1')).blur())
+    act(() => chatStore.setState((state) => ({ chatsByProject: { p1: state.chatsByProject.p1 } })))
+    expect(stops()).toEqual(['a2'])
+  })
+
+  it('moves between the visible rows with the vertical arrows, Home and End', () => {
+    projectsKeyboard({ favorites: ['p2'] })
+    act(() => at(testIdFor.chatRow('a2')).focus())
+    walk([
+      ['ArrowDown', 'a2'],
+      ['ArrowUp', 'a1'],
+      ['ArrowUp', 'p1'],
+      ['ArrowUp', 'other'],
+      ['ArrowUp', 'p2'],
+      ['ArrowUp', 'favorites'],
+      ['ArrowUp', 'favorites'],
+      ['End', 'a2'],
+      ['Home', 'favorites'],
+    ])
+    // From a button of a row the arrows count from that row.
+    act(() => at(testIdFor.projectFiles('p1')).focus())
+    walk([['ArrowDown', 'a1']])
+  })
+
+  it('expands to the right as far as File tree and goes back, collapses and climbs to the left', () => {
+    const { projectStore } = projectsKeyboard({ favorites: ['p2'], expanded: [] })
+    act(() => projectStore.setState({ collapsedProjectSections: new Set(['other'] as const) }))
+    act(() => at(testIdFor.projectSection('other')).focus())
+    walk([
+      ['ArrowRight', 'other'],
+      ['ArrowRight', 'p1'],
+      ['ArrowRight', 'p1'],
+    ])
+    expect(at(testIdFor.projectToggle('p1')).getAttribute('aria-expanded')).toBe('true')
+    walk([
+      ['ArrowRight', 'new p1'],
+      ['ArrowRight', 'files p1'],
+      ['ArrowRight', 'files p1'],
+      ['ArrowLeft', 'new p1'],
+      ['ArrowLeft', 'p1'],
+      ['ArrowDown', 'a1'],
+      ['ArrowRight', 'a1'],
+      ['ArrowLeft', 'p1'],
+      ['ArrowLeft', 'p1'],
+    ])
+    expect(at(testIdFor.projectToggle('p1')).getAttribute('aria-expanded')).toBe('false')
+    walk([
+      ['ArrowLeft', 'other'],
+      ['ArrowLeft', 'other'],
+    ])
+    expect(at(testIdFor.projectSection('other')).getAttribute('aria-expanded')).toBe('false')
+    walk([['ArrowLeft', 'other']])
+  })
+
+  it('skips a disabled File tree', () => {
+    projectsKeyboard({ fileTreeEnabled: false })
+    act(() => at(testIdFor.projectToggle('p1')).focus())
+    walk([
+      ['ArrowRight', 'new p1'],
+      ['ArrowRight', 'new p1'],
+    ])
+  })
+
+  it('gives the stop of a File tree that becomes disabled to its project', () => {
+    const { update } = projectsKeyboard()
+    act(() => at(testIdFor.projectFiles('p1')).focus())
+    expect(stops()).toEqual(['files p1'])
+    update({ fileTreeEnabled: false })
+    expect(stops()).toEqual(['p1'])
+  })
+
+  it('keeps the focus on the project when its New session button disappears', () => {
+    projectsKeyboard()
+    const under = within(at(testIdFor.projectChats('p1'))).getByRole('button', {
+      name: 'New session in NEKODE',
+    })
+    act(() => under.focus())
+    walk([['ArrowLeft', 'p1']])
+    expect(screen.queryByTestId(testIdFor.projectChats('p1'))).toBeNull()
+  })
+
+  it('leaves keys with a modifier and keys in the rename field alone', () => {
+    projectsKeyboard()
+    act(() => at(testIdFor.chatRow('a2')).focus())
+    for (const modifier of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey']) {
+      expect(press('ArrowUp', { [modifier]: true })).toBe(true)
+    }
+    expect(focused()).toBe('a2')
+    fireEvent.contextMenu(at(testIdFor.chatRow('a2')))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename session' }))
+    const field = at(testIdFor.chatRenameInput('a2'))
+    expect(document.activeElement).toBe(field)
+    expect(press('ArrowLeft')).toBe(true)
+    expect(press('Home')).toBe(true)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('takes the stop along to the next session after closing with Delete', () => {
+    const { chatStore } = projectsKeyboard()
+    act(() => at(testIdFor.chatRow('a1')).focus())
+    act(() => chatStore.setState({ chatsByProject: { p1: [chat('a2', 'p1')] } }))
+    expect(focused()).toBe('a2')
+    expect(stops()).toEqual(['a2'])
+  })
+
+  it('describes the keys to screen readers', () => {
+    projectsKeyboard()
+    const description = document.getElementById(list().getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toContain(
+      'Right expands a project, then reaches its New session and File tree buttons.',
+    )
+  })
+})
+
+// Spec left-panel, Project row, rules 27-35.
+describe('LeftNavigation project row', () => {
+  const REPOSITORY = {
+    folder: 'F:/projects/NeKode',
+    worktrees: [
+      { path: 'F:/projects/NeKode', branch: 'main' },
+      { path: 'F:/projects/search', branch: 'feat/search' },
+      { path: 'F:/projects/api', branch: 'docs/api' },
+      { path: 'F:/projects/detached', branch: null },
+    ],
+  }
+  const chats = (...names: string[]): ChatInfo[] =>
+    names.map((name) => ({ id: name, projectId: 'p1', name }))
+
+  /** Renders p1 with sessions in the given folders. */
+  async function row({
+    sessions = [],
+    folders = {},
+    repository = REPOSITORY,
+    settings = {},
+    ...overrides
+  }: {
+    sessions?: ChatInfo[]
+    folders?: Record<string, string>
+    repository?: GitBranches | Error
+    settings?: { mainBranches?: string; projectMainBranches?: Record<string, string> }
+  } & Partial<NavigationFixture> = {}) {
+    const app = createAppApiStub()
+    vi.mocked(app.git.branches).mockImplementation(async (id) => {
+      if (repository instanceof Error) throw repository
+      return id === 'p1' ? repository : { folder: null, worktrees: [] }
+    })
+    const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
+    settingsStore.setState(settings)
+    const chatStore = createChatStore()
+    chatStore.setState({ chatReportedCwds: folders })
+    render(
+      navigation(
+        { ...defaultProps(), app, chatsByProject: { p1: sessions }, ...overrides },
+        undefined,
+        chatStore,
+        settingsStore,
+      ),
+    )
+    await act(async () => undefined)
+    expect(app.git.branches).toHaveBeenCalledWith('p1')
+    return { app, chatStore, settingsStore }
+  }
+  const toggle = () => screen.getByTestId(testIdFor.projectToggle('p1'))
+  const line = () => screen.queryByTestId(testIdFor.projectBranch('p1'))
+  /** Hover text, which also ends the accessible name. */
+  const details = () => {
+    const title = toggle().title
+    expect(toggle().getAttribute('aria-label')).toBe(
+      title === '' ? 'Collapse NEKODE' : `Collapse NEKODE, ${title}`,
+    )
+    return title
+  }
+
+  it('reads a collapsed WSL project only while a session of it runs', async () => {
+    const path = '\\\\wsl.localhost\\Ubuntu\\home\\user\\Project'
+    const wsl = { id: 'p1', name: 'NEKODE', path, runtimeLabel: null }
+    const app = createAppApiStub()
+    vi.mocked(app.git.branches).mockResolvedValue({
+      folder: '/home/user/Project',
+      worktrees: [{ path: '/home/user/Project', branch: 'feat/search' }],
+    })
+    const projectStore = createProjectStore()
+    const chatStore = createChatStore()
+    render(
+      navigation(
+        {
+          ...defaultProps(),
+          app,
+          projects: [wsl, { ...wsl, id: 'p2', path: 'F:/projects/local' }],
+          chatsByProject: { p1: chats('s1') },
+          expandedProjectIds: new Set(),
+        },
+        projectStore,
+        chatStore,
+      ),
+    )
+    const read = () =>
+      vi
+        .mocked(app.git.branches)
+        .mock.calls.splice(0)
+        .map(([id]) => id)
+    const change = (update: () => void) => act(async () => update())
+    const focusWindow = () => change(() => window.dispatchEvent(new Event('focus')))
+    await focusWindow()
+    expect(new Set(read())).toEqual(new Set(['p2']))
+    expect(line()).toBeNull()
+
+    await change(() => chatStore.setState({ liveChatIds: new Set(['s1']) }))
+    expect(read()).toEqual(['p1'])
+    expect(line()?.textContent).toBe('feat/search')
+    await change(() => chatStore.setState({ liveChatIds: new Set() }))
+    expect(line()).toBeNull()
+
+    await change(() => projectStore.setState({ expandedProjectIds: new Set(['p1']) }))
+    expect(read()).toEqual(['p1'])
+    expect(line()?.textContent).toBe('feat/search')
+    await change(() => projectStore.setState({ expandedProjectIds: new Set() }))
+    await focusWindow()
+    expect(read()).toEqual(['p2'])
+    expect(line()).toBeNull()
+  })
+
+  it('names the open sessions and their states with each reason to wait once', async () => {
+    const { chatStore } = await row({
+      sessions: [
+        ...chats('s1', 's2', 's3', 's4', 's5'),
+        { id: 's6', projectId: 'p1', name: 's6', hidden: true },
+      ],
+      sessionStatuses: { s1: 'running', s5: 'waiting' },
+      attention: {
+        s2: { message: ' Needs approval ' },
+        s3: { message: 'Plan ready' },
+        s4: { message: 'Needs approval' },
+        s6: { message: null },
+      },
+    })
+    expect(details()).toBe(
+      '6 open sessions, 5 waiting for input (Needs approval, Plan ready), 1 running',
+    )
+    // A counter with its own hover text would cover the text of the row.
+    expect(toggle().querySelector('.nk-project-count[title]')).toBeNull()
+    act(() => chatStore.setState({ failedChatIds: new Set(['s3']) }))
+    expect(details()).toBe(
+      '6 open sessions, 1 did not start, 4 waiting for input (Needs approval), 1 running',
+    )
+  })
+
+  it('has no parentheses without a visible signal and no text without sessions', async () => {
+    const { chatStore } = await row({
+      sessions: chats('s1'),
+      sessionStatuses: { s1: 'waiting' },
+      attention: { s1: { message: 'Needs approval' } },
+      attentionBadgeEnabled: false,
+    })
+    expect(details()).toBe('1 open session, 1 waiting for input')
+    act(() => chatStore.setState({ chatsByProject: {} }))
+    expect(details()).toBe('')
+    expect(toggle().hasAttribute('title')).toBe(false)
+  })
+
+  it('has no branch line while every session works on a main branch', async () => {
+    await row({ sessions: chats('s1') })
+    expect(line()).toBeNull()
+    expect(details()).toBe('1 open session')
+  })
+
+  it('shows the branch of a session outside the main ones', async () => {
+    const { app } = await row({
+      sessions: chats('s1', 's2'),
+      folders: { s2: '/F:/projects/search/src' },
+    })
+    expect(line()?.textContent).toBe('feat/search')
+    expect(details()).toBe('2 open sessions, branch feat/search')
+    expect(app.git.getStatus).not.toHaveBeenCalled()
+  })
+
+  it('counts the project folder only without sessions', async () => {
+    const repository = {
+      ...REPOSITORY,
+      worktrees: [{ path: 'F:/projects/NeKode', branch: 'feat/a' }, ...REPOSITORY.worktrees],
+    }
+    const { chatStore } = await row({ repository })
+    expect(line()?.textContent).toBe('feat/a')
+    expect(details()).toBe('branch feat/a')
+    act(() =>
+      chatStore.setState({
+        chatsByProject: { p1: chats('s1', 's2') },
+        chatReportedCwds: { s1: '/F:/projects/detached', s2: '/F:/elsewhere' },
+      }),
+    )
+    expect(line()).toBeNull()
+  })
+
+  it('shows one of several branches, the one of the open session first', async () => {
+    const { chatStore } = await row({
+      sessions: chats('Search plan', 'API description', 'Search tests'),
+      folders: {
+        'Search plan': 'F:/projects/search',
+        'API description': 'F:/projects/api',
+        'Search tests': 'F:/projects/search',
+      },
+    })
+    expect(line()?.textContent).toBe('feat/search+1')
+    expect(details()).toBe(
+      '3 open sessions, branches feat/search (Search plan, Search tests), docs/api (API description)',
+    )
+    act(() => chatStore.setState({ selectedChatId: 'API description' }))
+    expect(line()?.textContent).toBe('docs/api+1')
+  })
+
+  it('follows both lists of main branches at once, with case', async () => {
+    const { settingsStore } = await row({
+      sessions: chats('s1'),
+      settings: { mainBranches: 'Main' },
+    })
+    expect(line()?.textContent).toBe('main')
+    act(() => settingsStore.setState({ projectMainBranches: { p1: 'main' } }))
+    expect(line()).toBeNull()
+    act(() => settingsStore.setState({ projectMainBranches: { p1: '' } }))
+    expect(line()?.textContent).toBe('main')
+    act(() => settingsStore.setState({ mainBranches: 'main, master, develop' }))
+    expect(line()).toBeNull()
+  })
+
+  it('works without a branch line when Git fails', async () => {
+    await row({
+      sessions: chats('s1'),
+      folders: { s1: 'F:/projects/search' },
+      repository: new Error('failed'),
+    })
+    expect(line()).toBeNull()
+    expect(details()).toBe('1 open session')
+    expect(screen.queryByText('Git unavailable')).toBeNull()
+  })
+
+  it('reads no branches for a collapsed section or in the Sessions view', async () => {
+    const app = createAppApiStub()
+    const projectStore = createProjectStore()
+    projectStore.setState({
+      favoriteProjectIds: new Set(['p2']),
+      collapsedProjectSections: new Set(['other'] as const),
+    })
+    render(navigation({ ...defaultProps(), app }, projectStore))
+    await act(async () => undefined)
+    expect(vi.mocked(app.git.branches).mock.calls).toEqual([['p2']])
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(app.git.branches).toHaveBeenCalledTimes(1)
   })
 })
 

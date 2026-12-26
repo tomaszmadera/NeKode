@@ -15,6 +15,7 @@ import { AppUpdateBlock } from './AppUpdateBlock'
 import { DictationDictionary } from './DictationDictionary'
 import { DictationSettings } from './DictationSettings'
 import { FontsSettings } from './FontsSettings'
+import { GitBranchesSettings } from './GitBranchesSettings'
 import { GlobalAgentProfilesSettings } from './GlobalAgentProfilesSettings'
 import { InstructionSettings } from './InstructionSettings'
 import { ResumeTemplatesSettings } from './ResumeTemplatesSettings'
@@ -84,6 +85,22 @@ const SHORTCUT_SECTIONS: Array<{ heading: string; rows: Array<[string, string]> 
       ['Ctrl+B', 'Show or hide the left panel'],
       ['Ctrl+Alt+B', 'Show or hide the right panel'],
       ['Escape', 'Close dialogs and menus'],
+    ],
+  },
+  {
+    heading: 'Projects and Sessions lists',
+    rows: [
+      ['Up / Down', 'Move between rows'],
+      ['Home / End', 'Go to the first or last row'],
+      ['Delete', 'Close the selected session, after a question'],
+      [
+        'Right',
+        'In Projects: expand the row, then go to its New session and File tree buttons. In Sessions: expand Hidden',
+      ],
+      [
+        'Left',
+        'In Projects: go back, collapse the row, then go one level up. In Sessions: collapse Hidden',
+      ],
     ],
   },
   {
@@ -321,6 +338,7 @@ export function AppSettings({
               />
             </GroupBox>
           </SettingsGroup>
+          <GitBranchesSettings projectId={null} />
           <SettingsGroup label="Terminal">
             <SectionLabel title="Terminal" />
             <GroupBox>

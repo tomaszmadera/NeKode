@@ -285,6 +285,7 @@ describe('settings store: app_state settings', () => {
         APP_STATE_KEY.resumeMigration,
         APP_STATE_KEY.sshSessionTileTemplate,
         APP_STATE_KEY.actionBarLayout,
+        APP_STATE_KEY.mainBranches,
       ].sort(),
     )
     await flush()
@@ -599,5 +600,81 @@ describe('settings store: app_state settings', () => {
     await flush()
     expect(reportError.mock.calls).toEqual([['Failed to load settings.']])
     expect(store.getState().chatSwitchEnabled).toBe(true)
+  })
+})
+
+// Spec left-panel, Project row: rules 33-35 and the paragraph on failures.
+describe('settings store: main branches', () => {
+  const DEFAULT_LIST = 'main, master, develop'
+  const APP_KEY = 'git.mainBranches'
+  const PROJECT_KEY = 'project.mainBranches:p1'
+
+  it('loads the app list and the lists of projects, each once', async () => {
+    const app = fakeApp({ [APP_KEY]: 'trunk', [PROJECT_KEY]: 'release/1' })
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    expect(store.getState().mainBranches).toBe(DEFAULT_LIST)
+    store.getState().hydrate()
+    store.getState().loadProjectMainBranches(['p1'])
+    store.getState().loadProjectMainBranches(['p1', 'p2'])
+    await flush()
+    expect(store.getState()).toMatchObject({
+      mainBranches: 'trunk',
+      projectMainBranches: { p1: 'release/1', p2: '' },
+      projectMainBranchesErrors: {},
+    })
+    expect(app.state.get.mock.calls.filter(([key]) => key === PROJECT_KEY)).toHaveLength(1)
+  })
+
+  it('uses the next list for an invalid or unreadable one and keeps the error', async () => {
+    const app = fakeApp({ [PROJECT_KEY]: 'a b' })
+    app.state.get.mockImplementationOnce(async () => {
+      throw new Error('locked')
+    })
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    store.getState().loadProjectMainBranches(['p2'])
+    store.getState().loadProjectMainBranches(['p1'])
+    await flush()
+    const { projectMainBranches, projectMainBranchesErrors } = store.getState()
+    expect(projectMainBranches).toEqual({ p1: '', p2: '' })
+    expect(projectMainBranchesErrors.p1).toContain('invalid')
+    expect(projectMainBranchesErrors.p2).toContain('Failed to load')
+
+    // A later change of the project list reads the failed one again.
+    store.getState().loadProjectMainBranches(['p1', 'p2'])
+    await flush()
+    expect(Object.keys(store.getState().projectMainBranchesErrors)).toEqual(['p1'])
+    await store.getState().saveMainBranches('p1', 'trunk')
+    expect(store.getState().projectMainBranchesErrors).toEqual({})
+  })
+
+  it('uses the default for an invalid app list and says so', async () => {
+    const store = createSettingsStore({ app: fakeApp({ [APP_KEY]: 'x/' }), reportError: vi.fn() })
+    store.getState().hydrate()
+    await flush()
+    expect(store.getState().mainBranches).toBe(DEFAULT_LIST)
+    expect(store.getState().mainBranchesError).toContain('default list is used')
+  })
+
+  it('does not bring back an old list from a load that ends after a save', async () => {
+    const app = fakeApp()
+    const old = deferred<string | null>()
+    app.state.get.mockReturnValue(old.promise)
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    store.getState().loadProjectMainBranches(['p1'])
+    await expect(store.getState().saveMainBranches('p1', 'new')).resolves.toEqual({ ok: true })
+    old.resolve('old')
+    await flush()
+    expect(store.getState().projectMainBranches.p1).toBe('new')
+  })
+
+  it('changes the list only after a successful write', async () => {
+    const app = fakeApp()
+    app.state.set.mockRejectedValueOnce(new Error('disk full'))
+    const store = createSettingsStore({ app, reportError: vi.fn() })
+    await expect(store.getState().saveMainBranches(null, 'trunk')).resolves.toMatchObject({
+      ok: false,
+      invalid: false,
+    })
+    expect(store.getState().mainBranches).toBe(DEFAULT_LIST)
   })
 })

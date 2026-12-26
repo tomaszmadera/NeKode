@@ -851,6 +851,7 @@ export function createServices(
     git: {
       getStatus: (projectId) => git.getStatus(projectId),
       fileStatuses: (projectId) => git.getFileStatuses(projectId),
+      branches: (projectId) => git.getBranches(projectId),
       sync: (projectId) => git.sync(projectId),
     },
     files: {

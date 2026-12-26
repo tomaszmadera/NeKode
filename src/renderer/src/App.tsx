@@ -66,6 +66,7 @@ import {
   useActionsList,
   useProjectColors,
   useProjectFavorites,
+  useProjectMainBranches,
   useTaskProgressObservation,
   useUsageQuota,
 } from './hooks/app/useProjectMetadata'
@@ -214,6 +215,7 @@ function AppContent({
   const taskProgress = useTaskProgressObservation(app, setNotice)
   useEffect(() => settingsStore.getState().hydrate(), [settingsStore])
   const handleProjectColorChange = useProjectColors(app)
+  useProjectMainBranches()
   const favorites = useProjectFavorites(app, setNotice)
   const projectSettings = useProjectSettingsDialog(setNotice, kanban.refreshKanbanBindings)
   const terminals = useChatTerminals(runtime)

@@ -1,9 +1,10 @@
 import type { ActionControl, ActionInput, AppApi } from '@shared/ipc-contract'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub, skillPreviewStub } from '../../test/app-api-stub'
+import { renderWithSettings } from '../../test/render-with-settings'
 import { ActionSettings } from './ActionSettings'
 
 afterEach(cleanup)
@@ -44,7 +45,7 @@ describe('PowerShell action option', () => {
       onRefresh: vi.fn().mockResolvedValue(undefined),
       onClose: vi.fn(),
     }
-    const view = render(<ActionSettings {...props} />)
+    const view = renderWithSettings(<ActionSettings {...props} />)
     // The modal opens on the Shell tab; the action form lives on the
     // Actions tab.
     fireEvent.click(screen.getByTestId(TEST_ID.settingsActionsTab))
@@ -101,7 +102,7 @@ describe('PowerShell action option', () => {
       ...shellAppMock(),
       actions: { create, update: vi.fn().mockResolvedValue({}) },
     } as unknown as AppApi
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={[] as ActionControl[]}
@@ -145,7 +146,7 @@ describe('Kanban tab shell', () => {
 
   it('separates Work items and Work record and keeps instructions out of Project Settings', async () => {
     const app = { ...createAppApiStub(), ...kanbanAppMock() } as AppApi
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={[] as ActionControl[]}
@@ -198,7 +199,7 @@ describe('Kanban tab shell', () => {
       agentProfiles: { get: vi.fn().mockResolvedValue({ defaultId: null, profiles: [] }) },
     } as unknown as AppApi
     const onClose = vi.fn()
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={[] as ActionControl[]}
@@ -251,7 +252,7 @@ describe('Kanban tab shell', () => {
       initialTab: 'kanban' as const,
       onClose: vi.fn(),
     }
-    render(<ActionSettings {...props} />)
+    renderWithSettings(<ActionSettings {...props} />)
     // No click: the dialog mounts directly on the Kanban tab.
     expect(screen.getByTestId(TEST_ID.settingsKanbanTab).getAttribute('aria-selected')).toBe('true')
     expect(await screen.findByTestId(TEST_ID.settingsKanbanPanel)).toBeTruthy()
@@ -287,7 +288,7 @@ describe('Kanban tab shell', () => {
       onRefresh: vi.fn().mockResolvedValue(undefined),
       onClose: vi.fn(),
     }
-    render(<ActionSettings {...props} />)
+    renderWithSettings(<ActionSettings {...props} />)
     const agentsTab = screen.getByTestId(TEST_ID.settingsAgentsTab)
     expect(agentsTab.textContent).toBe('AI profiles')
     expect(agentsTab.getAttribute('aria-selected')).toBe('false')
@@ -322,7 +323,7 @@ describe('Kanban tab shell', () => {
         onChanged: vi.fn(() => () => undefined),
       },
     } as unknown as AppApi
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={[]}
@@ -360,7 +361,7 @@ describe('action save error handling and duplicate prevention', () => {
       onRefresh,
       onClose: vi.fn(),
     }
-    render(<ActionSettings {...props} initialTab="actions" />)
+    renderWithSettings(<ActionSettings {...props} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My Action' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo hello' } })
@@ -396,7 +397,7 @@ describe('custom emoji icon selection', () => {
       onRefresh,
       onClose: vi.fn(),
     }
-    const view = render(<ActionSettings {...props} initialTab="actions" />)
+    const view = renderWithSettings(<ActionSettings {...props} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Emoji Action' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo emoji' } })
@@ -468,7 +469,7 @@ describe('custom emoji icon selection', () => {
       onRefresh: vi.fn().mockResolvedValue(undefined),
       onClose: vi.fn(),
     }
-    render(<ActionSettings {...props} initialTab="actions" />)
+    renderWithSettings(<ActionSettings {...props} initialTab="actions" />)
 
     // Case 1: Custom emoji selected but left blank saves icon: null
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
@@ -559,7 +560,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
         }),
     )
     const app = { ...shellAppMock(), actions: { create } } as unknown as AppApi
-    render(<ActionSettings {...guardProps(app)} initialTab="actions" />)
+    renderWithSettings(<ActionSettings {...guardProps(app)} initialTab="actions" />)
     fireEvent.click(screen.getByRole('button', { name: 'Add action' }))
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Guarded Action' } })
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'echo 1' } })
@@ -609,7 +610,9 @@ describe('mutation in-flight guards and duplicate prevention', () => {
       sortOrder: 0,
     }
     const app = { ...shellAppMock(), actions: { delete: del } } as unknown as AppApi
-    render(<ActionSettings {...guardProps(app, null, null, [action])} initialTab="actions" />)
+    renderWithSettings(
+      <ActionSettings {...guardProps(app, null, null, [action])} initialTab="actions" />,
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     const confirmButton = screen.getByTestId(TEST_ID.confirmDialogConfirm) as HTMLButtonElement
     expect(confirmButton.getAttribute('aria-disabled')).toBeNull()
@@ -663,7 +666,7 @@ describe('mutation in-flight guards and duplicate prevention', () => {
       sortOrder: 0,
     }
     const app = { ...shellAppMock(), actions: { delete: del } } as unknown as AppApi
-    render(
+    renderWithSettings(
       <ActionSettings
         {...guardProps(app, null, null, [action])}
         onRefresh={onRefresh}
@@ -736,7 +739,7 @@ describe('Action group field', () => {
   }
 
   function renderSettings(app: AppApi, actions: ActionControl[]) {
-    return render(
+    return renderWithSettings(
       <ActionSettings
         app={app}
         actions={actions}
@@ -855,7 +858,7 @@ describe('project actions file', () => {
     options: { app?: AppApi; actions?: ActionControl[]; onRefresh?: () => Promise<void> } = {},
   ) {
     const onRefresh = options.onRefresh ?? vi.fn().mockResolvedValue(undefined)
-    render(
+    renderWithSettings(
       <ActionSettings
         app={options.app ?? createAppApiStub()}
         actions={options.actions ?? actions}
@@ -1028,7 +1031,7 @@ describe('clone action', () => {
     fileStatus: React.ComponentProps<typeof ActionSettings>['fileStatus'] = null,
   ) {
     const onRefresh = vi.fn().mockResolvedValue(undefined)
-    render(
+    renderWithSettings(
       <ActionSettings
         app={app}
         actions={actions}

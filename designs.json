@@ -3,7 +3,11 @@
     "/sessions": {
       "prototype": "nekode",
       "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
-      "sections": ["session-tile", "session-groups", "hidden-sessions"],
+      "sections": [
+        "session-tile",
+        "session-groups",
+        "hidden-sessions"
+      ],
       "declined": {
         "hidden-sessions.project-open": "User decision 2026-12-26: NeKode keeps showing the project tasks after a project switch",
         "session-tile.calm-line2": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply",
@@ -11,6 +15,13 @@
         "session-tile.calm-project-line2": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply",
         "session-tile.mark-calm": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply"
       }
+    },
+    "/projects": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "project-row"
+      ]
     }
   }
 }

@@ -73,6 +73,27 @@ describe('GitService over SSH', () => {
     expect(calls).toEqual([{ target: target(), cwd: '/srv/app', args: REMOTE_FILE_ARGS }])
   })
 
+  it('reads the worktrees on the remote host in the project directory', async () => {
+    const calls: GitRemoteRequest[] = []
+    const remote: GitRemoteRunner = async (request) => {
+      calls.push(request)
+      const stdout =
+        request.args[0] === 'worktree'
+          ? 'worktree /srv/app\nHEAD 3b1075d9\nbranch refs/heads/feat/a\n\n'
+          : '/srv/app\n\nrefs/heads/feat/a\n'
+      return { stdout, stderr: '', exitCode: 0 }
+    }
+    const service = new GitService({ projects: sshProjectLookup(), remote })
+    await expect(service.getBranches('ssh-1')).resolves.toEqual({
+      folder: '/srv/app',
+      worktrees: [{ path: '/srv/app', branch: 'feat/a' }],
+    })
+    expect(calls.map(({ cwd, args }) => [cwd, args[0]])).toEqual([
+      ['/srv/app', 'worktree'],
+      ['/srv/app', 'rev-parse'],
+    ])
+  })
+
   it('degrades to the no-git state on a failed remote exit, a rejected runner or a missing runner', async () => {
     const degraded = { branch: null, dirty: false, worktree: emptyGitWorktree() }
     const failed = new GitService({
@@ -81,6 +102,7 @@ describe('GitService over SSH', () => {
     })
     await expect(failed.getStatus('ssh-1')).resolves.toEqual(degraded)
     await expect(failed.getFileStatuses('ssh-1')).resolves.toEqual({})
+    await expect(failed.getBranches('ssh-1')).resolves.toEqual({ folder: null, worktrees: [] })
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const rejected = new GitService({
@@ -89,6 +111,7 @@ describe('GitService over SSH', () => {
     })
     await expect(rejected.getStatus('ssh-1')).resolves.toEqual(degraded)
     await expect(rejected.getFileStatuses('ssh-1')).resolves.toEqual({})
+    await expect(rejected.getBranches('ssh-1')).resolves.toEqual({ folder: null, worktrees: [] })
     // GitService never logs a remote path or a command line.
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()

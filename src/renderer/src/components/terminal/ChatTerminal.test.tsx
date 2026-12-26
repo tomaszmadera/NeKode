@@ -117,6 +117,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
         .fn()
         .mockResolvedValue({ branch: null, dirty: false, worktree: emptyGitWorktree() }),
       fileStatuses: vi.fn().mockResolvedValue({}),
+      branches: vi.fn().mockResolvedValue({ folder: null, worktrees: [] }),
       sync: vi.fn().mockResolvedValue(undefined),
     },
     files: {

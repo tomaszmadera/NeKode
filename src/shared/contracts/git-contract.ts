@@ -27,3 +27,19 @@ export type GitFileStatusKind = 'modified' | 'added' | 'untracked' | 'conflict' 
 
 /** Project-root-relative path to decoration kind; empty when git is absent. */
 export type GitFileStatuses = Readonly<Record<string, GitFileStatusKind>>
+
+/** One worktree of the project repository; `branch` is null for a detached HEAD. */
+export interface GitWorktree {
+  path: string
+  branch: string | null
+}
+
+/**
+ * Worktrees behind the branch line of a project row (spec left-panel, Project
+ * row). `folder` is the real path of the project folder, so its branch is the
+ * branch of the worktree that holds it. Null and empty without a repository.
+ */
+export interface GitBranches {
+  folder: string | null
+  worktrees: GitWorktree[]
+}

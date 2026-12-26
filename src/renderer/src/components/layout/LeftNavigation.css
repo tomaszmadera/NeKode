@@ -34,17 +34,71 @@
 .nk-project-chevron {
   transition: transform 0.15s;
 }
-.nk-project-git {
+.nk-project-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  height: 34px;
+}
+.nk-project-toggle {
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 6px;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  color: var(--color-ink-secondary);
+  cursor: pointer;
+}
+.nk-project-row-action {
+  margin-top: 1px;
+}
+/* With a branch the toggle fills the whole row, so its focus frame and click
+   area hold the second line. The two 32px actions stand over its first line:
+   72px is their width with the gaps before and between them. */
+.nk-project-row[data-branch="true"] {
+  height: 52px;
+}
+.nk-project-row[data-branch="true"] .nk-project-toggle {
   flex: none;
-  max-width: 35%;
+  width: 100%;
+  padding-right: 76px;
+  padding-bottom: 18px;
+}
+.nk-project-row[data-branch="true"] .nk-project-toggle + .nk-project-row-action {
+  margin-left: -72px;
+}
+/* 58px is where the project name starts. */
+.nk-project-branch {
+  position: absolute;
+  left: 58px;
+  right: 8px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-branch);
+}
+.nk-project-branch > svg,
+.nk-project-branch-more {
+  flex: none;
+}
+.nk-project-branch-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 11px var(--font-mono);
-  color: var(--color-ink-muted);
 }
-.nk-project-git[data-dirty="true"] {
-  color: var(--color-warning);
+.nk-project-branch-more {
+  color: var(--color-ink-secondary);
 }
 .nk-project-section {
   --project-content-inset: 28px;

@@ -31,6 +31,7 @@ import type {
   DictationStatusSnapshot,
   FileEntry,
   FilePreview,
+  GitBranches,
   GitFileStatuses,
   GitStatus,
   KanbanAdapterInfo,
@@ -311,6 +312,8 @@ export interface AppServices {
      * One read-only call; any failure degrades to the empty map.
      */
     fileStatuses(projectId: string): Promise<GitFileStatuses>
+    /** Read-only worktree list; any failure degrades to no worktrees. */
+    branches(projectId: string): Promise<GitBranches>
     sync(projectId: string): Promise<void>
   }
   files: {

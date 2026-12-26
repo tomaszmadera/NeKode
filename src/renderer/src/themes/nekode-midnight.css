@@ -37,6 +37,8 @@
   --color-warning: #e8a33d;
   --color-error: #ff7ab8;
   --color-info: #5ee7ff;
+  /* Branch of a project outside its main branches */
+  --color-branch: #74b4d8;
   /* Left navigation: names of open projects and sessions stand out */
   --color-project-title: #e7e9f4;
   --color-project-title-collapsed: #9aa0bb;

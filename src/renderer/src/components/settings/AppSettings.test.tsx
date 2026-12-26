@@ -1,5 +1,5 @@
 import { APP_STATE_KEY } from '@shared/ipc-contract'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ACTION_BAR_LAYOUT } from '../../lib/action-bar-layout'
 import { DEFAULT_ATTENTION_SETTINGS } from '../../lib/attention-settings'
@@ -14,6 +14,7 @@ import {
   settingsError,
 } from '../../stores/useSettingsStore'
 import { createAppApiStub } from '../../test/app-api-stub'
+import { renderWithSettings } from '../../test/render-with-settings'
 import { AppSettings } from './AppSettings'
 
 afterEach(() => {
@@ -192,6 +193,84 @@ describe('AppSettings SSH session tile format', () => {
     expect(app.state.set).toHaveBeenLastCalledWith(APP_STATE_KEY.sshSessionTileTemplate, '')
     expect(settingsStore.getState().sshTileTemplate).toBe(DEFAULT_SSH_TILE_TEMPLATE)
   })
+})
+
+// Spec left-panel rules 33 and 35.
+describe('AppSettings Git branches', () => {
+  function renderBranches() {
+    const app = createAppApiStub()
+    const { settingsStore } = renderWithSettings(
+      <AppSettings
+        app={app}
+        dictationApi={app.dictation}
+        desktopDictation={desktopDictation(null)}
+        initialTab="general"
+        onClose={vi.fn()}
+      />,
+      { app },
+    )
+    return { app, settingsStore, field: screen.getByLabelText('Main branches') as HTMLInputElement }
+  }
+  const save = () => fireEvent.click(screen.getByTestId(TEST_ID.settingsMainBranchesSave))
+
+  it('applies the list after Save and restores the first one', async () => {
+    const { app, settingsStore, field } = renderBranches()
+    expect(field.value).toBe('main, master, develop')
+    fireEvent.change(field, { target: { value: 'trunk,Trunk' } })
+    expect(settingsStore.getState().mainBranches).toBe('main, master, develop')
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await screen.findByText('Saved')
+    expect(app.state.set).toHaveBeenLastCalledWith('git.mainBranches', 'trunk, Trunk')
+    expect(settingsStore.getState().mainBranches).toBe('trunk, Trunk')
+
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsMainBranchesReset))
+    await screen.findByText('Default restored')
+    expect(field.value).toBe('main, master, develop')
+
+    fireEvent.change(field, { target: { value: 'trunk' } })
+    save()
+    await screen.findByText('Saved')
+    fireEvent.change(field, { target: { value: ' ' } })
+    save()
+    await waitFor(() => expect(field.value).toBe('main, master, develop'))
+    expect(app.state.set).toHaveBeenLastCalledWith('git.mainBranches', '')
+    expect(settingsStore.getState().mainBranches).toBe('main, master, develop')
+  })
+
+  it('names an invalid branch, returns focus to the field and keeps the list', async () => {
+    const { app, settingsStore, field } = renderBranches()
+    fireEvent.change(field, { target: { value: 'main, feat/' } })
+    const button = screen.getByTestId(TEST_ID.settingsMainBranchesSave)
+    button.focus()
+    fireEvent.click(button)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '"feat/" is not a branch name. Enter full names separated with commas.',
+    )
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe('main, feat/')
+    expect(app.state.set).not.toHaveBeenCalled()
+    expect(settingsStore.getState().mainBranches).toBe('main, master, develop')
+  })
+
+  it('takes over a list loaded later, but not over an edit', () => {
+    const { settingsStore, field } = renderBranches()
+    act(() => settingsStore.setState({ mainBranches: 'trunk' }))
+    expect(field.value).toBe('trunk')
+    fireEvent.change(field, { target: { value: 'my edit' } })
+    act(() => settingsStore.setState({ mainBranches: 'other' }))
+    expect(field.value).toBe('my edit')
+  })
+})
+
+// Spec left-panel rule 38.
+it('lists the keys of the Projects and Sessions lists', () => {
+  renderSettings('general')
+  fireEvent.click(screen.getByTestId(TEST_ID.settingsShortcutsTab))
+  const group = screen.getByRole('region', { name: 'Projects and Sessions lists' })
+  for (const keys of ['Up / Down', 'Home / End', 'Delete', 'Right', 'Left']) {
+    expect(within(group).getAllByText(keys).length).toBeGreaterThan(0)
+  }
+  expect(group.textContent).toContain('New session and File tree buttons')
 })
 
 describe('AppSettings action bar layout (spec action-bar-layout)', () => {

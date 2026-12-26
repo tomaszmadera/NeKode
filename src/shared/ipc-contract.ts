@@ -40,7 +40,7 @@ import type {
   UpdateDictionaryEntryInput,
 } from './contracts/dictation-contract'
 import type { FileEntry, FilePreview } from './contracts/files-contract'
-import type { GitFileStatuses, GitStatus } from './contracts/git-contract'
+import type { GitBranches, GitFileStatuses, GitStatus } from './contracts/git-contract'
 import type {
   KanbanAdapterInfo,
   KanbanBoard,
@@ -199,6 +199,7 @@ export const IPC_CHANNEL = {
   terminalsExit: 'terminals:exit',
   gitStatus: 'git:status',
   gitFileStatuses: 'git:fileStatuses',
+  gitBranches: 'git:branches',
   gitSync: 'git:sync',
   filesList: 'files:list',
   filesRead: 'files:read',
@@ -487,6 +488,11 @@ export interface AppApi {
      * degrades to the empty map; the caller never sees an error state.
      */
     fileStatuses(projectId: string): Promise<GitFileStatuses>
+    /**
+     * Worktrees of the project repository with their branches. Any failure
+     * degrades to no worktrees.
+     */
+    branches(projectId: string): Promise<GitBranches>
     sync(projectId: string): Promise<void>
   }
   files: {

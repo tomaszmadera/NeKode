@@ -106,6 +106,7 @@ function fakeServices(): AppServices {
         Promise.resolve({ branch: null, dirty: false, worktree: emptyGitWorktree() }),
       ),
       fileStatuses: vi.fn(() => Promise.resolve({ 'src/app.ts': 'modified' as const })),
+      branches: vi.fn(() => Promise.resolve({ folder: null, worktrees: [] })),
       sync: vi.fn(() => Promise.resolve()),
     },
     files: {
@@ -914,12 +915,13 @@ describe('ipc payload validation', () => {
     )
   })
 
-  // The three git channels share one rule: exactly one non-empty project id.
+  // The git channels share one rule: exactly one non-empty project id.
   // Channel names stay literal: these rows also pin the wire strings, which a
   // renamed IPC_CHANNEL value would silently carry along.
   it.each([
     ['git:status', null],
     ['git:fileStatuses', null],
+    ['git:branches', 'branches'],
     ['git:sync', 'sync'],
   ] as const)('validates the %s projectId argument', (name, method) => {
     const services = fakeServices()
