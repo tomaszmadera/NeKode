@@ -111,6 +111,12 @@ body {
   background: transparent;
 }
 
+/* The tab strip shows a faded edge instead of a scrollbar. Outside the layers,
+   because the rule for every element above is too. */
+.nk-tab-scroller {
+  scrollbar-width: none;
+}
+
 /* Doubled class raises specificity above xterm.css's own
    `.xterm .xterm-viewport` rule, so the override wins regardless of the
    bundle order of the two stylesheets. */
@@ -271,6 +277,36 @@ button {
   .nk-tab-inactive:hover {
     background-color: var(--color-row-hover);
     color: var(--color-ink);
+  }
+
+  /* Tabs that do not fit scroll sideways without a scrollbar; an edge with more
+     tabs behind it fades out. TAB_FADE in TabStrip.tsx is the same width. */
+  .nk-tab-scroller {
+    --tab-fade: 24px;
+    --tab-fade-left: 0px;
+    --tab-fade-right: 0px;
+    position: relative;
+    z-index: 10;
+    overflow: auto hidden;
+    scroll-padding-inline: var(--tab-fade);
+  }
+
+  .nk-tab-scroller:is([data-more-left="true"], [data-more-right="true"]) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--tab-fade-left),
+      black calc(100% - var(--tab-fade-right)),
+      transparent
+    );
+  }
+
+  .nk-tab-scroller[data-more-left="true"] {
+    --tab-fade-left: var(--tab-fade);
+  }
+
+  .nk-tab-scroller[data-more-right="true"] {
+    --tab-fade-right: var(--tab-fade);
   }
 
   /* Dictation listening meter (design doc 21, NEKODE-200): four bars scaled by

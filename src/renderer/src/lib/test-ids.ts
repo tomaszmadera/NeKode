@@ -9,6 +9,8 @@ export const TEST_ID = {
   previewNotice: 'preview-notice',
   leftNav: 'region-left',
   tabStrip: 'tab-strip',
+  /** Sideways scrolling part of the tab strip: every tab, without Project Settings. */
+  tabScroller: 'tab-scroller',
   tabTerminal: 'tab-terminal',
   /** Non-closable project home tab, first in the strip (spec project-home Behaviour 1). */
   kanbanTab: 'tab-kanban',

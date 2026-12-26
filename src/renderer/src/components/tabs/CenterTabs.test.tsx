@@ -3,10 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type React from 'react'
 import { createRef, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { pluginInfo } from '../plugins/plugin-test-fixtures'
 import { CenterTabs, type CenterTabsProps, type HomeTabState, homeTabStateFor } from './CenterTabs'
+import { TAB_FADE, TabStrip, tabRevealDelta } from './TabStrip'
 import {
   activateTab,
   closeFileTab,
@@ -189,6 +191,139 @@ describe('tab strip - order and labels (spec Behaviour 1-3, AC1)', () => {
     const { props } = renderCenterTabs()
     fireEvent.click(screen.getByTestId(TEST_ID.tabProjectSettings))
     expect(props.onOpenSettings).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('tab strip - tabs that do not fit (spec Behaviour 25-28)', () => {
+  // jsdom has no layout: a 300px strip over tabs of 100px each, positioned
+  // from the live scroll offset the way a browser reports them.
+  const TAB = 100
+  const VIEW = 300
+
+  function layOutTabs(): { scroller: HTMLElement; restore: () => void } {
+    const isScroller = (el: Element): boolean =>
+      el.getAttribute('data-testid') === TEST_ID.tabScroller
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const parent = this.parentElement
+      if (parent !== null && isScroller(parent)) {
+        const left = Array.from(parent.children).indexOf(this) * TAB - parent.scrollLeft
+        return new DOMRect(left, 0, TAB, 32)
+      }
+      return new DOMRect(0, 0, isScroller(this) ? VIEW : 0, 32)
+    })
+    const scrollWidth = vi
+      .spyOn(Element.prototype, 'scrollWidth', 'get')
+      .mockImplementation(function (this: Element) {
+        return isScroller(this) ? this.children.length * TAB : 0
+      })
+    const clientWidth = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockImplementation(function (this: Element) {
+        return isScroller(this) ? VIEW : 0
+      })
+    renderCenterTabs({ session: sessionWith(['a.ts', 'b.ts', 'c.ts', 'd.ts']) })
+    return {
+      scroller: screen.getByTestId(TEST_ID.tabScroller),
+      restore: () => {
+        rect.mockRestore()
+        scrollWidth.mockRestore()
+        clientWidth.mockRestore()
+      },
+    }
+  }
+
+  it('fades only the sides with more tabs (tab-strip.more)', () => {
+    const { scroller, restore } = layOutTabs()
+    try {
+      const fades = (offset: number): Array<string | undefined> => {
+        scroller.scrollLeft = offset
+        fireEvent.scroll(scroller)
+        return [scroller.dataset.moreLeft, scroller.dataset.moreRight]
+      }
+      expect(fades(0)).toEqual(['false', 'true'])
+      expect(fades(150)).toEqual(['true', 'true'])
+      expect(fades(300)).toEqual(['true', 'false'])
+    } finally {
+      restore()
+    }
+  })
+
+  it('scrolls the selected tab clear of the faded edge (tab-strip.current)', () => {
+    const { scroller, restore } = layOutTabs()
+    try {
+      // Tabs: home 0-100, session 100-200, a 200-300, b 300-400, ...
+      scroller.scrollLeft = 0
+      fireEvent.click(screen.getByText('b.ts'))
+      expect(scroller.scrollLeft).toBe(400 - (VIEW - 24))
+      scroller.scrollLeft = 300
+      fireEvent.click(screen.getByText('a.ts'))
+      expect(scroller.scrollLeft).toBe(200 - 24)
+      // A tab already in view does not move the strip.
+      fireEvent.click(screen.getByText('b.ts'))
+      expect(scroller.scrollLeft).toBe(200 - 24)
+    } finally {
+      restore()
+    }
+  })
+
+  it('a render with the same tabs keeps the position the user scrolled to', () => {
+    const { scroller, restore } = layOutTabs()
+    try {
+      const props = {
+        chatName: 'First chat',
+        projectName: 'Demo',
+        projectRoot: '/demo',
+        onSelectTab: vi.fn(),
+        onCloseFile: vi.fn(),
+        onSettings: vi.fn(),
+      }
+      const files = ['a.ts', 'b.ts', 'c.ts', 'd.ts']
+      cleanup()
+      const { rerender } = render(
+        <TabStrip {...props} openFiles={[...files]} active={{ kind: 'kanban' }} />,
+      )
+      const strip = screen.getByTestId(TEST_ID.tabScroller)
+      expect(strip).not.toBe(scroller)
+      strip.scrollLeft = 200
+      rerender(<TabStrip {...props} openFiles={[...files]} active={{ kind: 'kanban' }} />)
+      expect(strip.scrollLeft).toBe(200)
+      rerender(<TabStrip {...props} openFiles={[...files]} active={{ kind: 'terminal' }} />)
+      expect(strip.scrollLeft).toBe(100 - TAB_FADE)
+    } finally {
+      restore()
+    }
+  })
+
+  it('scrolls with a plain mouse wheel (tab-strip.narrow)', () => {
+    const { scroller, restore } = layOutTabs()
+    try {
+      scroller.scrollLeft = 0
+      fireEvent.wheel(scroller, { deltaY: 120 })
+      expect(scroller.scrollLeft).toBe(120)
+    } finally {
+      restore()
+    }
+  })
+
+  it('shows the start of a tab wider than the strip', () => {
+    expect(tabRevealDelta({ left: 0, right: 150 }, { left: 40, right: 240 })).toBe(40 - TAB_FADE)
+    expect(tabRevealDelta({ left: 0, right: 150 }, { left: -10, right: 190 })).toBe(-10 - TAB_FADE)
+  })
+
+  it('keeps Project Settings outside the scrolling tabs', () => {
+    renderCenterTabs({ session: sessionWith(['a.ts']) })
+    const scroller = screen.getByTestId(TEST_ID.tabScroller)
+    expect(scroller.contains(screen.getByTestId(testIdFor.tabFile('a.ts')))).toBe(true)
+    expect(scroller.contains(screen.getByTestId(TEST_ID.tabProjectSettings))).toBe(false)
+  })
+
+  it('a file tab has the file icon before its name (tab-strip.file-icon)', () => {
+    renderCenterTabs({ session: sessionWith(['a.ts']) })
+    const label = within(screen.getByTestId(testIdFor.tabFile('a.ts'))).getByText('a.ts')
+    const { container } = render(<Icon.file />)
+    expect(label.previousElementSibling?.innerHTML).toBe(container.querySelector('svg')?.innerHTML)
   })
 })
 

@@ -117,7 +117,7 @@ describe('tab strip — order and labels (spec Behaviour 1–3, AC1)', () => {
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t1')))
 
-    const strip = screen.getByTestId(TEST_ID.tabStrip)
+    const strip = screen.getByTestId(TEST_ID.tabScroller)
     const terminalTab = screen.getByTestId(TEST_ID.tabTerminal)
     expect(terminalTab.textContent).toBe('First chat')
     expect(terminalTab.getAttribute('data-selected')).toBe('true')
@@ -145,7 +145,9 @@ describe('tab strip — order and labels (spec Behaviour 1–3, AC1)', () => {
     expect(within(terminalTab).queryByRole('button', { name: /Close/ })).toBeNull()
     expect(screen.getByTestId(testIdFor.tabFileClose('README.md'))).toBeTruthy()
     // Project Settings sits at the right end of the strip.
-    expect(strip.lastElementChild?.getAttribute('data-testid')).toBe(TEST_ID.tabProjectSettings)
+    expect(screen.getByTestId(TEST_ID.tabStrip).lastElementChild?.getAttribute('data-testid')).toBe(
+      TEST_ID.tabProjectSettings,
+    )
     // No breadcrumb and no "Files" view label are rendered (tab model).
     expect(screen.queryByText('Select a file to preview')).toBeNull()
     expect(screen.queryByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
@@ -470,7 +472,7 @@ describe('Kanban board vs the Files surfaces (spec kanban-adapter-interface Beha
         fireEvent.click(await screen.findByTestId(TEST_ID.kanbanTab))
         await screen.findByTestId(TEST_ID.kanbanBoard)
         expect(paneDisplay('notes.txt')).toBe('none')
-        const strip = screen.getByTestId(TEST_ID.tabStrip)
+        const strip = screen.getByTestId(TEST_ID.tabScroller)
         expect(strip.firstElementChild).toBe(screen.getByTestId(TEST_ID.kanbanTab))
         expect(screen.getByTestId(TEST_ID.kanbanTab).nextElementSibling).toBe(
           screen.getByTestId(TEST_ID.tabTerminal),

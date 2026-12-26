@@ -175,6 +175,7 @@
   display: block;
 }
 
+[data-theme="nekode-midnight"] .nk-tab-file-icon,
 [data-theme="nekode-midnight"] .nk-tab-terminal svg,
 [data-theme="nekode-midnight"] .nk-tab-kanban svg {
   color: var(--midnight-tab-icon);
