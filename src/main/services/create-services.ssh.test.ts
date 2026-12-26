@@ -193,7 +193,7 @@ describe('SSH project registration', () => {
   it.each([
     [
       { host: '-oProxyCommand=evil', user: null, port: null, path: '/srv/app' },
-      'The host name is invalid.',
+      'The host name is invalid. Use letters, digits, dots, hyphens and underscores, without spaces. An IPv6 address needs square brackets.',
     ],
     [{ host: 'host', user: 'to mek', port: null, path: '/srv/app' }, 'The user name is invalid.'],
     [

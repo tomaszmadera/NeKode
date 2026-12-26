@@ -36,9 +36,13 @@ Let the user start a chat with a configured agent directly from the left panel: 
 2. The menu opens immediately and lists only the global profiles explicitly selected for that button's project, in global library order, one menu item per profile. An empty project selection remains empty even when the global library contains profiles.
 3. Choosing a profile creates exactly one chat in that project and adopts it like a Kanban Start chat: it becomes the selected chat, its project node expands, and the terminal-chat tab activates. The chat name is `[shell] <profile name>` with the shell prefix resolved at creation time (existing naming contract).
 4. The profile's agent process starts in the chat's terminal, spawned by main together with the chat, at the project root. The executable and argv are passed as a process argv, never typed through a shell. When the profile defines `interactiveArgs`, that complete array replaces its task arguments for this launch, including when it is empty. Otherwise, only the single `{prompt}` argv element is removed from `args`, preserving every other element. The agent starts without an initial prompt. NeKode does not infer option ownership or remove neighbouring arguments.
-5. With no profiles configured, the menu shows one item `Configure agents`, which opens Project Settings on `Chat and task profiles` and creates no chat (the accepted Start-modal behavior).
+5. With no profiles selected in the project, the menu shows the inactive row `No AI profiles selected` above `Choose AI profiles…`, which opens Project Settings > `AI profiles` and creates no chat (`new-session-menu.empty`).
 6. While the profile list loads, the menu shows a non-actionable `Loading…` row; a failed load shows a non-actionable `Failed to load agent profiles.` row. Neither state creates a chat.
 7. The menu closes on item activation, an outside click, Escape, or a further context-menu gesture (same overlay behavior as the project-row menu). A gesture while a menu is open closes the old menu first.
+8. Every profile row starts with the mark of its program (`new-session-menu.profiles`). The program is the file name of the profile's executable, without letter case and without `.exe`, `.cmd`, `.bat` or `.com`: `claude`, `codex`, `grok`, `agy` and `hermes` have their own mark, every other program has the robot. The mark is decorative; the accessible name of the row stays the profile name.
+9. When the list is ready, focus moves to the first active row; without profiles that is `Choose AI profiles…`. Closing the menu with Escape returns focus to where it was before the menu opened.
+
+Rules named `new-session-menu` come from the designs prototype `nekode` at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (NEKODE-271).
 
 ## Business rules
 
@@ -85,7 +89,7 @@ Typed `AppError` payloads over the existing error transport; the renderer surfac
 2. ContextMenu / Shift+F10 on the focused button opens the same menu below the button.
 3. Choosing a profile creates exactly one chat named `[shell] <profile name>` in that project, selects it, expands the project, activates the terminal-chat tab, and runs the profile's executable at the project root with `interactiveArgs` when defined, otherwise with only the `{prompt}` argv element removed.
 4. Left-click on `New Chat` still creates a plain `[shell]` chat exactly as before.
-5. With no profiles the menu shows `Configure agents`. Activating it opens Project Settings on `Chat and task profiles` and creates no chat.
+5. With no profiles the menu shows `No AI profiles selected` and focuses `Choose AI profiles…`. Activating it opens Project Settings > `AI profiles` and creates no chat.
 6. A failed launch (missing profile, removed project, spawn failure) creates no chat and surfaces a typed error in the notice banner.
 7. The required tests below pass, and lint and typecheck pass.
 8. Configured Hermes and AGY profiles launch from New Chat without their task-only prompt flags. An explicit empty override produces an empty argv; quoted values and required script paths survive unchanged.
@@ -94,7 +98,7 @@ Typed `AppError` payloads over the existing error transport; the renderer surfac
 
 ## Required tests
 
-- Renderer (vitest): the menu opens on right-click and on keyboard invocation with the profile names; closes on Escape and outside click; selection calls `chats:createWithAgent` and adopts the chat (selected chat + terminal-chat tab); the empty state shows `Configure agents` and opens the Agents settings without creating a chat; loading and load-failure rows; the left-click regression (plain chat) stays green.
+- Renderer (vitest): the menu opens on right-click and on keyboard invocation with the profile names; closes on Escape and outside click; selection calls `chats:createWithAgent` and adopts the chat (selected chat + terminal-chat tab); the empty state shows `No AI profiles selected`, focuses `Choose AI profiles…` and opens the `AI profiles` settings without creating a chat; every row has the mark of its program and Escape returns focus; loading and load-failure rows; the left-click regression (plain chat) stays green.
 - Main: the launch path creates the named chat, uses explicit interactive arguments including `[]`, otherwise removes only `{prompt}`, rolls the chat back on spawn failure, and returns typed errors for a missing project or profile. Cover Hermes `-q`, AGY `-i` followed by another option, positional Codex/Grok prompts, and a Node script path. Prove Kanban Start/Resume ignores the override and preserves prompt substitution.
 - Contract: IPC validation rejects malformed payloads; the preload routes the channel with the typed shape.
 - Configuration: optional-array validation at IPC, service write, and stored-document read; UI enable/disable, empty override, quoting round-trip, edit/copy, and reload. A regression test must fail on the previous launch implementation.

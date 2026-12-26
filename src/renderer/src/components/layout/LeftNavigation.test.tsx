@@ -761,8 +761,8 @@ describe('LeftNavigation project avatar and initials', () => {
       loadAgentProfiles: vi.fn().mockResolvedValue({
         version: 1,
         profiles: [
-          { id: 'p-1', name: 'Hermes Coder' },
-          { id: 'p-2', name: 'Hermes MiMo-v2.6-Pro' },
+          { id: 'p-1', name: 'Hermes Coder', executable: 'hermes', args: [] },
+          { id: 'p-2', name: 'Hermes MiMo-v2.6-Pro', executable: 'hermes', args: [] },
         ],
       }),
     }
@@ -781,6 +781,88 @@ describe('LeftNavigation project avatar and initials', () => {
     // Clamped coordinates should not be 9999
     expect(Number.parseInt(menu.style.left, 10)).toBeLessThan(9999)
     expect(Number.parseInt(menu.style.top, 10)).toBeLessThan(9999)
+  })
+})
+
+describe('new session menu', () => {
+  function openMenu(loadAgentProfiles: () => Promise<unknown>) {
+    const props = { ...defaultProps(), onConfigureAgents: vi.fn(), loadAgentProfiles }
+    render(navigation(props as never))
+    const button = screen.getAllByTestId(TEST_ID.newChatButton)[0]
+    button.focus()
+    fireEvent.keyDown(button, { key: 'ContextMenu' })
+    return { button, props }
+  }
+
+  it('gives every profile the mark of its program and an unknown program the robot', async () => {
+    openMenu(
+      vi.fn().mockResolvedValue({
+        defaultId: null,
+        profiles: [
+          { id: 'a', name: 'Work', executable: 'C:\\Tools\\Claude.EXE', args: [] },
+          { id: 'b', name: 'Other', executable: '/usr/bin/opencode', args: [] },
+        ],
+      }),
+    )
+    const known = await screen.findByTestId(testIdFor.newChatAgentProfile('a'))
+    const unknown = screen.getByTestId(testIdFor.newChatAgentProfile('b'))
+    expect(known.querySelector('[data-program]')?.getAttribute('data-program')).toBe('claude')
+    expect(unknown.querySelector('[data-program]')?.getAttribute('data-program')).toBe('robot')
+    expect(screen.getByRole('menuitem', { name: 'Work' })).toBe(known)
+    expect(document.activeElement).toBe(known)
+  })
+
+  it('without profiles shows an inactive row and focuses Choose AI profiles', async () => {
+    const { button, props } = openMenu(vi.fn().mockResolvedValue({ defaultId: null, profiles: [] }))
+    const choose = await screen.findByRole('menuitem', { name: 'Choose AI profiles…' })
+    const empty = screen.getByRole('menuitem', { name: 'No AI profiles selected' })
+    expect((empty as HTMLButtonElement).disabled).toBe(true)
+    expect(empty.compareDocumentPosition(choose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(document.activeElement).toBe(choose)
+    fireEvent.click(empty)
+    expect(screen.getByTestId(TEST_ID.newChatAgentMenu)).toBeTruthy()
+    expect(props.onConfigureAgents).not.toHaveBeenCalled()
+
+    // Not back on New Chat, where a held Enter would open sessions.
+    fireEvent.click(choose)
+    expect(props.onConfigureAgents).toHaveBeenCalledOnce()
+    expect(document.activeElement).not.toBe(button)
+  })
+
+  it('stays open when the Menu key that opened it goes up, and closes on the next press', async () => {
+    openMenu(vi.fn().mockResolvedValue({ defaultId: null, profiles: [] }))
+    const choose = await screen.findByRole('menuitem', { name: 'Choose AI profiles…' })
+    // Windows: contextmenu comes with the key release, on the focused element.
+    fireEvent.keyDown(choose, { key: 'ContextMenu', repeat: true })
+    fireEvent.keyUp(choose, { key: 'ContextMenu' })
+    fireEvent.contextMenu(choose)
+    expect(screen.getByTestId(TEST_ID.newChatAgentMenu)).toBeTruthy()
+
+    fireEvent.keyDown(choose, { key: 'ContextMenu' })
+    fireEvent.contextMenu(choose)
+    expect(screen.queryByTestId(TEST_ID.newChatAgentMenu)).toBeNull()
+  })
+
+  it('closes on a right click on a row', async () => {
+    openMenu(vi.fn().mockResolvedValue({ defaultId: null, profiles: [] }))
+    const choose = await screen.findByRole('menuitem', { name: 'Choose AI profiles…' })
+    fireEvent.pointerDown(choose, { button: 2 })
+    fireEvent.contextMenu(choose)
+    expect(screen.queryByTestId(TEST_ID.newChatAgentMenu)).toBeNull()
+  })
+
+  it.each([
+    ['ready', () => Promise.resolve({ defaultId: null, profiles: [] })],
+    ['loading', () => new Promise(() => undefined)],
+    ['failed', () => Promise.reject(new Error('read failed'))],
+  ])('Escape in the %s menu returns focus to where it was', async (state, load) => {
+    const { button } = openMenu(load)
+    if (state === 'ready') await screen.findByRole('menuitem', { name: 'Choose AI profiles…' })
+    if (state === 'failed') await screen.findByTestId(TEST_ID.newChatAgentMenuError)
+    expect(document.activeElement).not.toBe(button)
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.newChatAgentMenu)).toBeNull())
+    expect(document.activeElement).toBe(button)
   })
 })
 
@@ -830,7 +912,7 @@ describe('LeftNavigation session tile context menu', () => {
       },
       loadAgentProfiles: vi.fn().mockResolvedValue({
         version: 1,
-        profiles: [{ id: 'p-1', name: 'Hermes Coder' }],
+        profiles: [{ id: 'p-1', name: 'Hermes Coder', executable: 'hermes', args: [] }],
       }),
     }
     render(navigation(props))

@@ -92,6 +92,8 @@ export const TEST_ID = {
   startNewChatButton: 'start-new-chat-button',
   /** Welcome illustration surface: contextual add-project primary action. */
   welcomeAddProjectButton: 'welcome-add-project-button',
+  /** Welcome surface: opens a project that was added but did not open. */
+  welcomeOpenProjectButton: 'welcome-open-project-button',
   projectContextMenu: 'project-context-menu',
   /** Context menu of a session tile in the Sessions view. */
   sessionContextMenu: 'session-context-menu',

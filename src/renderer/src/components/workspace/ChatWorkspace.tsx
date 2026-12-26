@@ -96,6 +96,9 @@ interface ChatWorkspaceProps {
    * existing add-project flow, forwarded so the button never duplicates it.
    */
   onAddProject: () => void
+  /** Added project whose opening failed (spec mvp-core-shell `empty-screen.unopened`). */
+  unopenedProjectName?: string
+  onOpenUnopened?: () => void
   /**
    * Files-mode divergence: no active chat belongs to the tab-strip project,
    * so the terminal surface shows the Behaviour 2 "Start new chat" empty
@@ -183,6 +186,8 @@ export function ChatWorkspace({
   onChatClosed,
   onStartNewChat,
   onAddProject,
+  unopenedProjectName,
+  onOpenUnopened,
   forceStartNewChat = false,
   terminalCwds = {},
   terminalFontFamilies,
@@ -641,6 +646,8 @@ export function ChatWorkspace({
             onAddProject={onAddProject}
             projectName={selectedProject?.name}
             onNewChat={onStartNewChat}
+            unopenedProjectName={unopenedProjectName}
+            onOpenUnopened={onOpenUnopened}
           />
         ) : null}
       </div>

@@ -3357,6 +3357,92 @@ describe('project and chat data flow', () => {
     expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.selectedChatId, '')
   })
 
+  it('add-project: the empty screen offers the last project that was added but not opened', async () => {
+    const failure = () => Promise.reject(new Error('list failed'))
+    vi.mocked(app.projects.list).mockResolvedValueOnce([]).mockImplementation(failure)
+    vi.mocked(app.projects.add)
+      .mockResolvedValueOnce(projectNoRuntime)
+      .mockResolvedValueOnce(projectA)
+    render(<App app={app} />)
+    const welcome = await screen.findByTestId(TEST_ID.welcomeSurface)
+
+    for (const project of [projectNoRuntime, projectA]) {
+      fireEvent.click(screen.getByTestId(TEST_ID.addProjectButton))
+      fireEvent.click(screen.getByRole('button', { name: 'Choose folder...' }))
+      await screen.findByRole('button', { name: 'Retry opening project' })
+      expect(welcome.textContent).not.toContain(`Added, but not open yet: ${project.name}`)
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(welcome.textContent).toContain(`Added, but not open yet: ${project.name}`)
+    }
+
+    // A failure keeps the offer and says so.
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Open project' }))
+    expect((await screen.findByTestId(TEST_ID.actionNotice)).textContent).toContain(
+      'Unable to open the added project.',
+    )
+    expect(welcome.textContent).toContain(`Added, but not open yet: ${projectA.name}`)
+
+    // Success selects the project without registering it again.
+    vi.mocked(app.projects.list).mockResolvedValue([projectA, projectNoRuntime])
+    fireEvent.click(within(welcome).getByRole('button', { name: 'Open project' }))
+    const row = await screen.findByTestId(testIdFor.projectRow('p1'))
+    await waitFor(() => expect(row.getAttribute('data-selected')).toBe('true'))
+    expect(app.projects.add).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/Added, but not open yet/)).toBeNull()
+
+    // The other one is still not open: offered again only when no project is selected.
+    vi.mocked(app.projects.list).mockResolvedValue([projectNoRuntime])
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByTestId(testIdFor.removeProject('p1')))
+    await waitFor(() =>
+      expect(screen.getByTestId(TEST_ID.welcomeSurface).textContent).toContain(
+        `Added, but not open yet: ${projectNoRuntime.name}`,
+      ),
+    )
+
+    // Removing it ends the offer.
+    vi.mocked(app.projects.list).mockResolvedValue([])
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow(projectNoRuntime.id)))
+    fireEvent.click(await screen.findByTestId(testIdFor.removeProject(projectNoRuntime.id)))
+    expect(await screen.findByTestId(TEST_ID.welcomeAddProjectButton)).toBeTruthy()
+    expect(screen.queryByText(/Added, but not open yet/)).toBeNull()
+  })
+
+  it('add-project: opening the project from the list ends its offer for good', async () => {
+    vi.mocked(app.projects.list)
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('list failed'))
+      .mockResolvedValue([projectA, projectNoRuntime])
+    vi.mocked(app.projects.add)
+      .mockResolvedValueOnce(projectNoRuntime)
+      .mockResolvedValueOnce(projectA)
+    render(<App app={app} />)
+    await screen.findByTestId(TEST_ID.welcomeSurface)
+    fireEvent.click(screen.getByTestId(TEST_ID.addProjectButton))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder...' }))
+    await screen.findByRole('button', { name: 'Retry opening project' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    const open = screen.getByRole('button', { name: 'Open project' })
+    // A held Enter does not press the button again.
+    expect(fireEvent.keyDown(open, { key: 'Enter', repeat: true })).toBe(false)
+
+    // The second project opens and brings the first one to the list.
+    fireEvent.click(screen.getByTestId(TEST_ID.addProjectButton))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose folder...' }))
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect(projectNoRuntime.id)))
+    const other = screen.getByTestId(testIdFor.projectRow(projectNoRuntime.id))
+    await waitFor(() => expect(other.getAttribute('data-selected')).toBe('true'))
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    const row = screen.getByTestId(testIdFor.projectRow('p1'))
+    await waitFor(() => expect(row.getAttribute('data-selected')).toBe('true'))
+
+    vi.mocked(app.projects.list).mockResolvedValue([projectNoRuntime])
+    fireEvent.contextMenu(row)
+    fireEvent.click(await screen.findByTestId(testIdFor.removeProject('p1')))
+    expect(await screen.findByTestId(TEST_ID.welcomeAddProjectButton)).toBeTruthy()
+    expect(screen.queryByText(/Added, but not open yet/)).toBeNull()
+  })
+
   it('add-project: cancelling the dialog (null) keeps the default empty state', async () => {
     vi.mocked(app.projects.add).mockResolvedValue(null)
 

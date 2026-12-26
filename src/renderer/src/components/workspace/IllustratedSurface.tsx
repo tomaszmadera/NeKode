@@ -11,12 +11,17 @@ export function IllustratedSurface({
   actionTestId,
   testId,
   projectName,
+  projectLead = 'Start an agent chat in',
+  actionIcon: ActionIcon = Icon.plus,
 }: {
   onPrimaryAction: () => void
   actionLabel: string
   actionTestId: string
   testId: string
   projectName?: string
+  /** Text before the project name. */
+  projectLead?: string
+  actionIcon?: typeof Icon.plus
 }): React.JSX.Element {
   return (
     <section className="artwork-root" data-testid={testId}>
@@ -26,7 +31,7 @@ export function IllustratedSurface({
           <h1>Welcome to NeKode</h1>
           {projectName ? (
             <p className="artwork-welcome-subtitle">
-              Start an agent chat in <span className="artwork-project-badge">{projectName}</span>
+              {projectLead} <span className="artwork-project-badge">{projectName}</span>
             </p>
           ) : null}
           <button
@@ -35,8 +40,13 @@ export function IllustratedSurface({
             data-testid={actionTestId}
             aria-label={actionLabel}
             onClick={onPrimaryAction}
+            // The button stays while its action changes: a held Enter that
+            // opened a project must not start sessions.
+            onKeyDown={(event) => {
+              if (event.repeat && event.key === 'Enter') event.preventDefault()
+            }}
           >
-            <Icon.plus size={16} aria-hidden />
+            <ActionIcon size={16} aria-hidden />
             <span>{actionLabel}</span>
             {actionLabel === 'New Chat' ? <kbd className="artwork-kbd">Ctrl N</kbd> : null}
           </button>

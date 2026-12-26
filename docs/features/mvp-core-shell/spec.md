@@ -46,6 +46,10 @@ Target user: a developer on Windows 11 running coding-agent CLIs (Codex, Claude 
 
 1. On first launch (empty database) the app shows the default state: left shows an empty Projects list with an Add Project affordance, center shows a Welcome/empty state, right and bottom regions hidden (UX-UI §6).
 2. Add Project: user picks a directory via the native dialog; the app stores absolute path and derives the project name from the folder name. Selecting it makes it the active project.
+   - `add-project.buttons`: when the dialog is taller than the window allows, its content scrolls and Cancel and the main button stay visible at the bottom. A focused field is never hidden under them.
+   - `empty-screen.unopened`: when a project was registered but its first opening failed, no project is selected and the dialog is closed, the empty screen shows `Added, but not open yet:` with the project name and `Open project`. With several such projects it offers the last added one. `Open project` repeats only the opening; success selects the project, a failure keeps the screen and shows a notice. The offer lasts until the project opens or NeKode restarts, because after a restart the project is on the normal list.
+   - `empty-screen.project` is declined for the default profile (user decision 2026-12-26, NEKODE-270): New Chat on the empty screen opens a terminal without an agent.
+   - These rules come from the designs prototype `nekode`, sections `add-project` and `empty-screen`, at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (NEKODE-271).
 3. New Chat: created immediately with no naming form; its name is the project's compact shell code in brackets (e.g. "[PS5]" on Windows). It is created under the active project and becomes the selected chat.
 4. Selecting a chat opens the chat workspace in the center surface: context header on top, primary terminal filling the rest (UX-UI §17).
 5. The first terminal render for a chat spawns exactly one PTY process: the user's default shell (PowerShell on Windows), cwd = project path. The renderer may write to it and resize it.

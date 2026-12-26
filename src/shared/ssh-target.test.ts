@@ -11,6 +11,10 @@ import {
   validateSshLocation,
 } from './ssh-target'
 
+/** The text of spec ssh-projects Behaviour 2. */
+const INVALID_HOST =
+  'The host name is invalid. Use letters, digits, dots, hyphens and underscores, without spaces. An IPv6 address needs square brackets.'
+
 // Pure contract of `ssh://` project locations (spec ssh-projects Required
 // tests: parsing, formatting, identity, hostile host/user rejection).
 
@@ -182,9 +186,10 @@ describe('validateSshLocation', () => {
 
   it.each([
     [{ ...valid, host: '' }, 'host', 'Enter a host name.'],
-    [{ ...valid, host: '-oProxyCommand=evil' }, 'host', 'The host name is invalid.'],
-    [{ ...valid, host: 'ho st' }, 'host', 'The host name is invalid.'],
-    [{ ...valid, host: 'ho@st' }, 'host', 'The host name is invalid.'],
+    [{ ...valid, host: '-oProxyCommand=evil' }, 'host', INVALID_HOST],
+    [{ ...valid, host: 'ho st' }, 'host', INVALID_HOST],
+    [{ ...valid, host: ' host ' }, 'host', INVALID_HOST],
+    [{ ...valid, host: 'ho@st' }, 'host', INVALID_HOST],
     [{ ...valid, user: '-oProxyCommand=evil' }, 'user', 'The user name is invalid.'],
     [{ ...valid, user: 'to mek' }, 'user', 'The user name is invalid.'],
     [{ ...valid, user: 'to/mek' }, 'user', 'The user name is invalid.'],

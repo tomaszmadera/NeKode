@@ -192,7 +192,11 @@ export function validateSshLocation(input: SshLocationInput): SshLocationError |
   }
   const host = bareHost(input.host)
   if (host.ipv6 ? !isValidIpv6Host(host.host) : !isValidHost(host.host)) {
-    return { field: 'host', message: 'The host name is invalid.' }
+    return {
+      field: 'host',
+      message:
+        'The host name is invalid. Use letters, digits, dots, hyphens and underscores, without spaces. An IPv6 address needs square brackets.',
+    }
   }
   if (input.user !== null && !isValidSshUser(input.user)) {
     return { field: 'user', message: 'The user name is invalid.' }

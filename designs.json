@@ -56,6 +56,30 @@
       "declined": {
         "teach-agents.more": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply"
       }
+    },
+    "/new-session-menu": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "new-session-menu"
+      ]
+    },
+    "/empty-screen": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "empty-screen"
+      ],
+      "declined": {
+        "empty-screen.project": "User decision 2026-12-26: New Chat opens an empty terminal, not the default AI profile"
+      }
+    },
+    "/add-project": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "add-project"
+      ]
     }
   }
 }

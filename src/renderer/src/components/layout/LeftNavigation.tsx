@@ -28,6 +28,7 @@ import { useProjectStore } from '../../stores/useProjectStore'
 import { useSessionTasks } from '../../stores/useSessionTasks'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { NoticeBanner } from './NoticeBanner'
+import { ProgramMark } from './ProgramMark'
 import {
   branchesOutsideMain,
   countStatuses,
@@ -2022,6 +2023,11 @@ export function NewChatAgentMenu({
 }): React.JSX.Element {
   const { phase, profiles } = useAgentProfiles(state.projectId, loadProfiles)
   const menuRef = useRef<HTMLDivElement>(null)
+  // Read while rendering: an effect that runs twice would see the menu itself.
+  const [opener] = useState(() => document.activeElement)
+  const escaped = useRef(false)
+  /** A press made in the open menu, not the one that opened it. */
+  const pressed = useRef(false)
   const position = clampMenuPosition(state.x, state.y, { menuWidth: 180, menuHeight: 160 })
 
   useLayoutEffect(() => {
@@ -2040,8 +2046,26 @@ export function NewChatAgentMenu({
     }
   }, [state.x, state.y, phase, profiles.length])
 
+  // Without an active row the menu itself has the focus, so Escape reaches it.
+  useEffect(() => {
+    const menu = menuRef.current
+    const first =
+      phase === 'ready'
+        ? menu?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+        : null
+    ;(first ?? menu)?.focus()
+  }, [phase])
+
+  useEffect(
+    () => () => {
+      // Only Escape: after a choice a held Enter would press the opener again.
+      if (escaped.current && opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    },
+    [opener],
+  )
+
   const itemClass =
-    'block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap'
+    'block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:bg-highlight focus-visible:text-ink whitespace-nowrap'
 
   return createPortal(
     <div
@@ -2053,19 +2077,28 @@ export function NewChatAgentMenu({
           onClose()
         }
       }}
+      onPointerDown={() => {
+        pressed.current = true
+      }}
       onKeyDown={(event) => {
+        if (!event.repeat) pressed.current = true
         if (event.key === 'Escape') {
+          escaped.current = true
           onClose()
         }
       }}
       onContextMenu={(event) => {
         event.preventDefault()
+        // Windows sends this event when the Menu key goes up, so the key that
+        // opened the menu would close it through the focused row.
+        if (event.target !== event.currentTarget && !pressed.current) return
         onClose()
       }}
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        tabIndex={-1}
+        className="absolute min-w-40 outline-none rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={position}
         data-testid={TEST_ID.newChatAgentMenu}
       >
@@ -2085,22 +2118,18 @@ export function NewChatAgentMenu({
             Failed to load agent profiles.
           </p>
         ) : null}
-        {phase === 'ready' && profiles.length === 0 ? (
-          <button
-            type="button"
-            role="menuitem"
-            className={itemClass}
-            data-testid={TEST_ID.newChatAgentConfigure}
-            onClick={() => {
-              onClose()
-              onConfigureAgents(state.projectId)
-            }}
-          >
-            Choose AI profiles…
-          </button>
-        ) : null}
-        {phase === 'ready' && profiles.length > 0 ? (
+        {phase === 'ready' ? (
           <>
+            {profiles.length === 0 ? (
+              <button
+                type="button"
+                role="menuitem"
+                disabled
+                className="block w-full px-3 py-1.5 text-left text-xs text-ink-muted whitespace-nowrap"
+              >
+                No AI profiles selected
+              </button>
+            ) : null}
             {profiles.map((profile) => (
               <button
                 key={profile.id}
@@ -2113,7 +2142,10 @@ export function NewChatAgentMenu({
                   void onCreateChat(state.projectId, profile.id)
                 }}
               >
-                {profile.name}
+                <span className="flex items-center gap-2">
+                  <ProgramMark executable={profile.executable} />
+                  {profile.name}
+                </span>
               </button>
             ))}
             <div className="my-1 border-t border-edge" />

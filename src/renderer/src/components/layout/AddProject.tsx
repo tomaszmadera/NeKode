@@ -23,6 +23,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
   const sshPortInput = useRef<HTMLInputElement>(null)
   const sshPathInput = useRef<HTMLInputElement>(null)
   const primaryAction = useRef<HTMLButtonElement>(null)
+  const errorBox = useRef<HTMLDivElement>(null)
   const alive = useRef(true)
   const requestId = useRef(0)
   const busyRef = useRef(false)
@@ -101,6 +102,11 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
     }
   }, [activeDirectory, directoriesOpen])
 
+  // The error stands at the end of the content, which may be scrolled away.
+  useEffect(() => {
+    if (error !== null) errorBox.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
+
   function acceptDirectory(value: string): void {
     acceptedPath.current = value === path ? null : value
     setPath(value)
@@ -153,7 +159,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
   function sshInput(): SshProjectInput {
     const portText = sshPort.trim()
     return {
-      host: sshHost,
+      host: sshHost.trim(),
       user: sshUser.length === 0 ? null : sshUser,
       port: portText.length === 0 ? null : Number(portText),
       path: sshRemotePath,
@@ -251,335 +257,339 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
         event.preventDefault()
         if (!busyRef.current) onClose()
       }}
-      className="m-auto max-h-[90vh] w-[min(28rem,90vw)] overflow-y-auto rounded-lg border border-edge bg-panel p-5 text-ink shadow-xl backdrop:bg-black/70"
+      className="m-auto max-h-[90vh] w-[min(28rem,90vw)] flex-col overflow-hidden rounded-lg border border-edge bg-panel text-ink shadow-xl backdrop:bg-black/70 open:flex"
     >
       <form
+        className="flex min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           void add()
         }}
       >
-        <h2 id="add-project-title" className="text-base font-semibold">
-          Add Project
-        </h2>
-        <p id="add-project-description" className="mt-2 text-sm text-ink-secondary">
-          Choose where your project is stored.
-        </p>
-        <label className="mt-4 block text-sm" htmlFor="project-location">
-          Project location
-        </label>
-        <select
-          ref={locationInput}
-          id="project-location"
-          value={location}
-          disabled={fieldsDisabled}
-          className={controlClass}
-          onChange={(event) => {
-            const next = event.target.value
-            setLocation(next)
-            setError(null)
-            setPathError(null)
-            if (next === 'wsl') void discover()
-            else {
-              requestId.current += 1
-              setDiscovery('idle')
-              setDiscoveryError(null)
-            }
-          }}
-        >
-          <option value="local">Local</option>
-          {/* WSL projects exist only when NeKode runs on Windows (not on Linux, not inside WSL). */}
-          {app.platform === undefined || app.platform === 'win32' ? (
-            <option value="wsl">WSL</option>
-          ) : null}
-          {/* SSH projects work on every platform through the system OpenSSH client. */}
-          <option value="ssh">SSH</option>
-        </select>
-        {wsl ? (
-          <>
-            {discovery === 'loading' ? (
-              <p role="status" className="mt-3 text-sm text-ink-secondary">
-                Loading distributions...
-              </p>
-            ) : null}
-            {discoveryError || (discovery === 'ready' && distributions.length === 0) ? (
-              <div className="mt-3">
-                <p role="alert" className="text-sm text-ink">
-                  {discoveryError ??
-                    'No WSL distributions are installed. Install a distribution, then retry, or choose Local.'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void discover()}
-                  className="mt-2 h-control rounded-md bg-button px-3 text-sm hover:bg-button-hover"
-                >
-                  Retry
-                </button>
-              </div>
-            ) : null}
-            <label className="mt-4 block text-sm" htmlFor="wsl-distribution">
-              Distribution
-            </label>
-            <select
-              id="wsl-distribution"
-              value={distribution}
-              disabled={fieldsDisabled || discovery !== 'ready' || distributions.length === 0}
-              onChange={(event) => {
-                setDistribution(event.target.value)
-                setError(null)
-                setPathError(null)
-              }}
-              className={controlClass}
-            >
-              {distributions.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-            <label className="mt-4 block text-sm" htmlFor="wsl-directory">
-              Linux project directory
-            </label>
-            <input
-              ref={pathInput}
-              id="wsl-directory"
-              placeholder="/home/user/project"
-              value={path}
-              role="combobox"
-              autoComplete="off"
-              aria-autocomplete="list"
-              aria-expanded={directoriesOpen}
-              aria-controls={directoriesOpen ? 'wsl-directories' : undefined}
-              aria-activedescendant={
-                directoriesOpen ? `wsl-directory-option-${activeDirectory}` : undefined
+        {/* Only the content scrolls, so the buttons stay in sight in a low window. */}
+        <div className="min-h-0 overflow-y-auto px-5 pt-5 pb-2">
+          <h2 id="add-project-title" className="text-base font-semibold">
+            Add Project
+          </h2>
+          <p id="add-project-description" className="mt-2 text-sm text-ink-secondary">
+            Choose where your project is stored.
+          </p>
+          <label className="mt-4 block text-sm" htmlFor="project-location">
+            Project location
+          </label>
+          <select
+            ref={locationInput}
+            id="project-location"
+            value={location}
+            disabled={fieldsDisabled}
+            className={controlClass}
+            onChange={(event) => {
+              const next = event.target.value
+              setLocation(next)
+              setError(null)
+              setPathError(null)
+              if (next === 'wsl') void discover()
+              else {
+                requestId.current += 1
+                setDiscovery('idle')
+                setDiscoveryError(null)
               }
-              disabled={fieldsDisabled || discovery !== 'ready' || !distribution}
-              onChange={(event) => {
-                acceptedPath.current = null
-                directoriesDismissed.current = false
-                setPath(event.target.value)
-                setPathError(null)
-                setError(null)
-              }}
-              onFocus={() => {
-                directoryFocused.current = true
-                directoriesDismissed.current = false
-                if (directoryState === 'ready' && directories.length > 0) setDirectoriesOpen(true)
-              }}
-              onBlur={() => {
-                directoryFocused.current = false
-                setDirectoriesOpen(false)
-              }}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing) return
-                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                  if (directories.length === 0) return
-                  event.preventDefault()
-                  directoriesDismissed.current = false
-                  setDirectoriesOpen(true)
-                  setActiveDirectory((previous) =>
-                    !directoriesOpen
-                      ? event.key === 'ArrowDown'
-                        ? 0
-                        : directories.length - 1
-                      : (previous + (event.key === 'ArrowDown' ? 1 : -1) + directories.length) %
-                        directories.length,
-                  )
-                } else if (
-                  directoriesOpen &&
-                  (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))
-                ) {
-                  event.preventDefault()
-                  acceptDirectory(directories[activeDirectory])
-                } else if (directoriesOpen && event.key === 'Escape') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  directoriesDismissed.current = true
-                  setDirectoriesOpen(false)
-                }
-              }}
-              aria-invalid={pathError !== null}
-              aria-describedby={pathError ? 'wsl-path-help wsl-path-error' : 'wsl-path-help'}
-              className={controlClass}
-            />
-            {directoriesOpen ? (
-              <div
-                id="wsl-directories"
-                role="listbox"
-                tabIndex={-1}
-                aria-label="Linux directories"
-                className="mt-1 max-h-40 overflow-y-auto rounded-md border border-edge bg-app text-sm"
-              >
-                {directories.map((directory, index) => (
+            }}
+          >
+            <option value="local">Local</option>
+            {/* WSL projects exist only when NeKode runs on Windows (not on Linux, not inside WSL). */}
+            {app.platform === undefined || app.platform === 'win32' ? (
+              <option value="wsl">WSL</option>
+            ) : null}
+            {/* SSH projects work on every platform through the system OpenSSH client. */}
+            <option value="ssh">SSH</option>
+          </select>
+          {wsl ? (
+            <>
+              {discovery === 'loading' ? (
+                <p role="status" className="mt-3 text-sm text-ink-secondary">
+                  Loading distributions...
+                </p>
+              ) : null}
+              {discoveryError || (discovery === 'ready' && distributions.length === 0) ? (
+                <div className="mt-3">
+                  <p role="alert" className="text-sm text-ink">
+                    {discoveryError ??
+                      'No WSL distributions are installed. Install a distribution, then retry, or choose Local.'}
+                  </p>
                   <button
                     type="button"
-                    tabIndex={-1}
-                    key={directory}
-                    id={`wsl-directory-option-${index}`}
-                    role="option"
-                    aria-selected={index === activeDirectory}
-                    className={`w-full cursor-pointer break-all px-3 py-2 text-left ${index === activeDirectory ? 'bg-highlight text-ink' : 'text-ink-secondary hover:bg-highlight'}`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setActiveDirectory(index)
-                      acceptDirectory(directory)
-                    }}
+                    onClick={() => void discover()}
+                    className="mt-2 h-control rounded-md bg-button px-3 text-sm hover:bg-button-hover"
                   >
-                    {directory}
+                    Retry
                   </button>
+                </div>
+              ) : null}
+              <label className="mt-4 block text-sm" htmlFor="wsl-distribution">
+                Distribution
+              </label>
+              <select
+                id="wsl-distribution"
+                value={distribution}
+                disabled={fieldsDisabled || discovery !== 'ready' || distributions.length === 0}
+                onChange={(event) => {
+                  setDistribution(event.target.value)
+                  setError(null)
+                  setPathError(null)
+                }}
+                className={controlClass}
+              >
+                {distributions.map((name) => (
+                  <option key={name}>{name}</option>
                 ))}
-              </div>
-            ) : null}
-            {directoryState === 'loading' ? (
-              <p role="status" className="mt-2 text-xs text-ink-secondary">
-                Loading directories...
+              </select>
+              <label className="mt-4 block text-sm" htmlFor="wsl-directory">
+                Linux project directory
+              </label>
+              <input
+                ref={pathInput}
+                id="wsl-directory"
+                placeholder="/home/user/project"
+                value={path}
+                role="combobox"
+                autoComplete="off"
+                aria-autocomplete="list"
+                aria-expanded={directoriesOpen}
+                aria-controls={directoriesOpen ? 'wsl-directories' : undefined}
+                aria-activedescendant={
+                  directoriesOpen ? `wsl-directory-option-${activeDirectory}` : undefined
+                }
+                disabled={fieldsDisabled || discovery !== 'ready' || !distribution}
+                onChange={(event) => {
+                  acceptedPath.current = null
+                  directoriesDismissed.current = false
+                  setPath(event.target.value)
+                  setPathError(null)
+                  setError(null)
+                }}
+                onFocus={() => {
+                  directoryFocused.current = true
+                  directoriesDismissed.current = false
+                  if (directoryState === 'ready' && directories.length > 0) setDirectoriesOpen(true)
+                }}
+                onBlur={() => {
+                  directoryFocused.current = false
+                  setDirectoriesOpen(false)
+                }}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    if (directories.length === 0) return
+                    event.preventDefault()
+                    directoriesDismissed.current = false
+                    setDirectoriesOpen(true)
+                    setActiveDirectory((previous) =>
+                      !directoriesOpen
+                        ? event.key === 'ArrowDown'
+                          ? 0
+                          : directories.length - 1
+                        : (previous + (event.key === 'ArrowDown' ? 1 : -1) + directories.length) %
+                          directories.length,
+                    )
+                  } else if (
+                    directoriesOpen &&
+                    (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))
+                  ) {
+                    event.preventDefault()
+                    acceptDirectory(directories[activeDirectory])
+                  } else if (directoriesOpen && event.key === 'Escape') {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    directoriesDismissed.current = true
+                    setDirectoriesOpen(false)
+                  }
+                }}
+                aria-invalid={pathError !== null}
+                aria-describedby={pathError ? 'wsl-path-help wsl-path-error' : 'wsl-path-help'}
+                className={controlClass}
+              />
+              {directoriesOpen ? (
+                <div
+                  id="wsl-directories"
+                  role="listbox"
+                  tabIndex={-1}
+                  aria-label="Linux directories"
+                  className="mt-1 max-h-40 overflow-y-auto rounded-md border border-edge bg-app text-sm"
+                >
+                  {directories.map((directory, index) => (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      key={directory}
+                      id={`wsl-directory-option-${index}`}
+                      role="option"
+                      aria-selected={index === activeDirectory}
+                      className={`w-full cursor-pointer break-all px-3 py-2 text-left ${index === activeDirectory ? 'bg-highlight text-ink' : 'text-ink-secondary hover:bg-highlight'}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setActiveDirectory(index)
+                        acceptDirectory(directory)
+                      }}
+                    >
+                      {directory}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {directoryState === 'loading' ? (
+                <p role="status" className="mt-2 text-xs text-ink-secondary">
+                  Loading directories...
+                </p>
+              ) : null}
+              {directoryState === 'ready' && directories.length === 0 ? (
+                <p role="status" className="mt-2 text-xs text-ink-secondary">
+                  No matching directories.
+                </p>
+              ) : null}
+              {directoryError ? (
+                <p role="alert" className="mt-2 text-sm text-ink">
+                  {directoryError}
+                </p>
+              ) : null}
+              <p id="wsl-path-help" className="mt-2 text-xs text-ink-secondary">
+                Use an absolute Linux path in this distribution.
               </p>
-            ) : null}
-            {directoryState === 'ready' && directories.length === 0 ? (
-              <p role="status" className="mt-2 text-xs text-ink-secondary">
-                No matching directories.
+              {pathError ? (
+                <p id="wsl-path-error" role="alert" className="mt-2 text-sm text-ink">
+                  {pathError}
+                </p>
+              ) : null}
+            </>
+          ) : ssh ? (
+            <>
+              <label className="mt-4 block text-sm" htmlFor="ssh-host">
+                Host
+              </label>
+              <input
+                ref={sshHostInput}
+                id="ssh-host"
+                placeholder="[2001:db8::1]"
+                value={sshHost}
+                autoComplete="off"
+                disabled={fieldsDisabled}
+                aria-invalid={sshFieldErrors.host !== undefined}
+                aria-describedby={sshFieldErrors.host ? 'ssh-host-error' : 'ssh-help'}
+                onChange={(event) => {
+                  setSshHost(event.target.value)
+                  setSshFieldErrors((previous) => ({ ...previous, host: undefined }))
+                  setError(null)
+                }}
+                className={controlClass}
+              />
+              {sshFieldErrors.host ? (
+                <p id="ssh-host-error" role="alert" className="mt-2 text-sm text-ink">
+                  {sshFieldErrors.host}
+                </p>
+              ) : null}
+              <label className="mt-4 block text-sm" htmlFor="ssh-user">
+                User
+              </label>
+              <input
+                ref={sshUserInput}
+                id="ssh-user"
+                placeholder="Optional"
+                value={sshUser}
+                autoComplete="off"
+                disabled={fieldsDisabled}
+                aria-invalid={sshFieldErrors.user !== undefined}
+                aria-describedby={sshFieldErrors.user ? 'ssh-user-error' : 'ssh-help'}
+                onChange={(event) => {
+                  setSshUser(event.target.value)
+                  setSshFieldErrors((previous) => ({ ...previous, user: undefined }))
+                  setError(null)
+                }}
+                className={controlClass}
+              />
+              {sshFieldErrors.user ? (
+                <p id="ssh-user-error" role="alert" className="mt-2 text-sm text-ink">
+                  {sshFieldErrors.user}
+                </p>
+              ) : null}
+              <label className="mt-4 block text-sm" htmlFor="ssh-port">
+                Port
+              </label>
+              <input
+                ref={sshPortInput}
+                id="ssh-port"
+                placeholder="22"
+                inputMode="numeric"
+                value={sshPort}
+                autoComplete="off"
+                disabled={fieldsDisabled}
+                aria-invalid={sshFieldErrors.port !== undefined}
+                aria-describedby={sshFieldErrors.port ? 'ssh-port-error' : 'ssh-help'}
+                onChange={(event) => {
+                  setSshPort(event.target.value)
+                  setSshFieldErrors((previous) => ({ ...previous, port: undefined }))
+                  setError(null)
+                }}
+                className={controlClass}
+              />
+              {sshFieldErrors.port ? (
+                <p id="ssh-port-error" role="alert" className="mt-2 text-sm text-ink">
+                  {sshFieldErrors.port}
+                </p>
+              ) : null}
+              <label className="mt-4 block text-sm" htmlFor="ssh-directory">
+                Remote directory
+              </label>
+              <input
+                ref={sshPathInput}
+                id="ssh-directory"
+                placeholder="/home/user/project"
+                value={sshRemotePath}
+                autoComplete="off"
+                disabled={fieldsDisabled}
+                aria-invalid={sshFieldErrors.path !== undefined}
+                aria-describedby={sshFieldErrors.path ? 'ssh-path-error ssh-help' : 'ssh-help'}
+                onChange={(event) => {
+                  setSshRemotePath(event.target.value)
+                  setSshFieldErrors((previous) => ({ ...previous, path: undefined }))
+                  setError(null)
+                }}
+                className={controlClass}
+              />
+              {sshFieldErrors.path ? (
+                <p id="ssh-path-error" role="alert" className="mt-2 text-sm text-ink">
+                  {sshFieldErrors.path}
+                </p>
+              ) : null}
+              <p id="ssh-help" className="mt-2 text-xs text-ink-secondary">
+                Use an absolute POSIX path on that host, or ~ for the remote home directory. The
+                host must be trusted once outside NeKode (run ssh in a terminal for it) before it
+                can be added.
               </p>
-            ) : null}
-            {directoryError ? (
-              <p role="alert" className="mt-2 text-sm text-ink">
-                {directoryError}
-              </p>
-            ) : null}
-            <p id="wsl-path-help" className="mt-2 text-xs text-ink-secondary">
-              Use an absolute Linux path in this distribution.
+            </>
+          ) : (
+            <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
+              Choose a project folder on this computer. The folder will be added as a project.
             </p>
-            {pathError ? (
-              <p id="wsl-path-error" role="alert" className="mt-2 text-sm text-ink">
-                {pathError}
+          )}
+          {error ? (
+            <div ref={errorBox} className="mt-3 rounded-md border border-error p-3">
+              <p role="alert" className="text-sm text-ink">
+                {error}
               </p>
-            ) : null}
-          </>
-        ) : ssh ? (
-          <>
-            <label className="mt-4 block text-sm" htmlFor="ssh-host">
-              Host
-            </label>
-            <input
-              ref={sshHostInput}
-              id="ssh-host"
-              placeholder="[2001:db8::1]"
-              value={sshHost}
-              autoComplete="off"
-              disabled={fieldsDisabled}
-              aria-invalid={sshFieldErrors.host !== undefined}
-              aria-describedby={sshFieldErrors.host ? 'ssh-host-error' : 'ssh-help'}
-              onChange={(event) => {
-                setSshHost(event.target.value)
-                setSshFieldErrors((previous) => ({ ...previous, host: undefined }))
-                setError(null)
-              }}
-              className={controlClass}
-            />
-            {sshFieldErrors.host ? (
-              <p id="ssh-host-error" role="alert" className="mt-2 text-sm text-ink">
-                {sshFieldErrors.host}
-              </p>
-            ) : null}
-            <label className="mt-4 block text-sm" htmlFor="ssh-user">
-              User
-            </label>
-            <input
-              ref={sshUserInput}
-              id="ssh-user"
-              placeholder="Optional"
-              value={sshUser}
-              autoComplete="off"
-              disabled={fieldsDisabled}
-              aria-invalid={sshFieldErrors.user !== undefined}
-              aria-describedby={sshFieldErrors.user ? 'ssh-user-error' : 'ssh-help'}
-              onChange={(event) => {
-                setSshUser(event.target.value)
-                setSshFieldErrors((previous) => ({ ...previous, user: undefined }))
-                setError(null)
-              }}
-              className={controlClass}
-            />
-            {sshFieldErrors.user ? (
-              <p id="ssh-user-error" role="alert" className="mt-2 text-sm text-ink">
-                {sshFieldErrors.user}
-              </p>
-            ) : null}
-            <label className="mt-4 block text-sm" htmlFor="ssh-port">
-              Port
-            </label>
-            <input
-              ref={sshPortInput}
-              id="ssh-port"
-              placeholder="22"
-              inputMode="numeric"
-              value={sshPort}
-              autoComplete="off"
-              disabled={fieldsDisabled}
-              aria-invalid={sshFieldErrors.port !== undefined}
-              aria-describedby={sshFieldErrors.port ? 'ssh-port-error' : 'ssh-help'}
-              onChange={(event) => {
-                setSshPort(event.target.value)
-                setSshFieldErrors((previous) => ({ ...previous, port: undefined }))
-                setError(null)
-              }}
-              className={controlClass}
-            />
-            {sshFieldErrors.port ? (
-              <p id="ssh-port-error" role="alert" className="mt-2 text-sm text-ink">
-                {sshFieldErrors.port}
-              </p>
-            ) : null}
-            <label className="mt-4 block text-sm" htmlFor="ssh-directory">
-              Remote directory
-            </label>
-            <input
-              ref={sshPathInput}
-              id="ssh-directory"
-              placeholder="/home/user/project"
-              value={sshRemotePath}
-              autoComplete="off"
-              disabled={fieldsDisabled}
-              aria-invalid={sshFieldErrors.path !== undefined}
-              aria-describedby={sshFieldErrors.path ? 'ssh-path-error ssh-help' : 'ssh-help'}
-              onChange={(event) => {
-                setSshRemotePath(event.target.value)
-                setSshFieldErrors((previous) => ({ ...previous, path: undefined }))
-                setError(null)
-              }}
-              className={controlClass}
-            />
-            {sshFieldErrors.path ? (
-              <p id="ssh-path-error" role="alert" className="mt-2 text-sm text-ink">
-                {sshFieldErrors.path}
-              </p>
-            ) : null}
-            <p id="ssh-help" className="mt-2 text-xs text-ink-secondary">
-              Use an absolute POSIX path on that host, or ~ for the remote home directory. The host
-              must be trusted once outside NeKode (run ssh in a terminal for it) before it can be
-              added.
+              {registeredProject ? (
+                <p className="mt-1 text-xs text-ink-secondary">
+                  The project was added. Retry opening it without adding it again.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {busy ? (
+            <p role="status" className="mt-3 text-sm text-ink-secondary">
+              {primaryLabel} Wait for this step to finish.
             </p>
-          </>
-        ) : (
-          <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-            Choose a project folder on this computer. The folder will be added as a project.
-          </p>
-        )}
-        {error ? (
-          <div className="mt-3 rounded-md border border-error p-3">
-            <p role="alert" className="text-sm text-ink">
-              {error}
-            </p>
-            {registeredProject ? (
-              <p className="mt-1 text-xs text-ink-secondary">
-                The project was added. Retry opening it without adding it again.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {busy ? (
-          <p role="status" className="mt-3 text-sm text-ink-secondary">
-            {primaryLabel} Wait for this step to finish.
-          </p>
-        ) : null}
-        <div className="mt-5 flex justify-end gap-2">
+          ) : null}
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 px-5 pt-3 pb-5">
           <button
             type="button"
             disabled={busy}

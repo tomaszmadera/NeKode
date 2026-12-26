@@ -567,6 +567,39 @@ describe('SSH location', () => {
     })
   })
 
+  it('drops spaces around the host before validation and the request', async () => {
+    const { addSsh, onClose } = setup()
+    enterValidLocation()
+    fill('Host', '  minipc ')
+    fireEvent.click(screen.getByRole('button', { name: 'Add Project' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(addSsh).toHaveBeenCalledExactlyOnceWith({
+      host: 'minipc',
+      user: null,
+      port: null,
+      path: '/srv/app',
+    })
+  })
+
+  it('treats a host of only spaces as missing', async () => {
+    const { addSsh } = setup()
+    enterValidLocation()
+    fill('Host', '   ')
+    fireEvent.click(screen.getByRole('button', { name: 'Add Project' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a host name.')
+    expect(addSsh).not.toHaveBeenCalled()
+  })
+
+  it('keeps the buttons outside the scrolling content', () => {
+    setup()
+    selectSsh()
+    const scroller = screen.getByLabelText('Host').closest('.overflow-y-auto')
+    expect(scroller).toBeTruthy()
+    expect(scroller?.contains(screen.getByLabelText('Remote directory'))).toBe(true)
+    for (const name of ['Cancel', 'Add Project'])
+      expect(screen.getByRole('button', { name }).closest('.overflow-y-auto')).toBeNull()
+  })
+
   it('accepts ~ as the remote home directory', async () => {
     const { addSsh, onClose } = setup()
     selectSsh()
@@ -589,7 +622,7 @@ describe('SSH location', () => {
       'host with an option prefix',
       { Host: '-oProxyCommand=evil' },
       'ssh-host-error',
-      'The host name is invalid.',
+      'The host name is invalid. Use letters, digits, dots, hyphens and underscores, without spaces. An IPv6 address needs square brackets.',
     ],
     [
       'user with an option prefix',

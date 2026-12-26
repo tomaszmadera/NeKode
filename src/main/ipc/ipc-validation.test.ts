@@ -784,7 +784,9 @@ describe('ipc payload validation', () => {
       }
       return ''
     })()
-    expect(fieldMessage).toBe('The host name is invalid.')
+    expect(fieldMessage).toBe(
+      'The host name is invalid. Use letters, digits, dots, hyphens and underscores, without spaces. An IPv6 address needs square brackets.',
+    )
   })
   it('validates action inputs and confirmation before service calls', () => {
     const channels = channelMap()

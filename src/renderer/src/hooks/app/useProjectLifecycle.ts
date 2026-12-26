@@ -1,6 +1,6 @@
 import type { ProjectInfo } from '@shared/ipc-contract'
 import type React from 'react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { errorMessage } from '../../lib/app-error-message'
 import { useChatStore } from '../../stores/useChatStore'
@@ -40,14 +40,16 @@ export function useProjectLifecycle(
     bottomTabIdsOf,
     dropProjectBottomTabs,
   } = owners
-  const { projects, setProjects, setExpandedProjectIds, setSelectedProjectId } = useProjectStore(
-    useShallow((state) => ({
-      projects: state.projects,
-      setProjects: state.setProjects,
-      setExpandedProjectIds: state.setExpandedProjectIds,
-      setSelectedProjectId: state.setSelectedProjectId,
-    })),
-  )
+  const { projects, selectedProjectId, setProjects, setExpandedProjectIds, setSelectedProjectId } =
+    useProjectStore(
+      useShallow((state) => ({
+        projects: state.projects,
+        selectedProjectId: state.selectedProjectId,
+        setProjects: state.setProjects,
+        setExpandedProjectIds: state.setExpandedProjectIds,
+        setSelectedProjectId: state.setSelectedProjectId,
+      })),
+    )
   const { setSelectedChatId, setLoadedChatProjectIds } = useChatStore(
     useShallow((state) => ({
       setSelectedChatId: state.setSelectedChatId,
@@ -56,12 +58,37 @@ export function useProjectLifecycle(
   )
   const dropTabsProject = useTabsStore((state) => state.dropProject)
   const [addProjectOpen, setAddProjectOpen] = useState(false)
+  /** Added projects whose opening failed, in the order they were added. */
+  const [unopenedProjects, setUnopenedProjects] = useState<ProjectInfo[]>([])
+  const openingUnopened = useRef(false)
+
+  const dropUnopened = useCallback((projectId: string): void => {
+    setUnopenedProjects((previous) =>
+      previous.some((project) => project.id === projectId)
+        ? previous.filter((project) => project.id !== projectId)
+        : previous,
+    )
+  }, [])
+
+  // Any way of opening the project ends the offer, also a click on the list.
+  useEffect(() => {
+    if (selectedProjectId !== null) dropUnopened(selectedProjectId)
+  }, [selectedProjectId, dropUnopened])
 
   const handleProjectAdded = useCallback(
     async (project: ProjectInfo): Promise<void> => {
       removedProjectIdsRef.current.delete(project.id)
       projectRemovalsRef.current.delete(project.id)
-      setProjects(await app.projects.list())
+      let listed: ProjectInfo[]
+      try {
+        listed = await app.projects.list()
+      } catch (error) {
+        setUnopenedProjects((previous) =>
+          previous.some((item) => item.id === project.id) ? previous : [...previous, project],
+        )
+        throw error
+      }
+      setProjects(listed)
       applyChatsUpdate((previous) => ({ ...previous, [project.id]: [] }))
       setLoadedChatProjectIds((previous) => new Set(previous).add(project.id))
       setExpandedProjectIds((previous) => new Set(previous).add(project.id))
@@ -82,6 +109,23 @@ export function useProjectLifecycle(
       setExpandedProjectIds,
     ],
   )
+
+  // Not while Add Project is open: it has its own retry of the same project.
+  const unopenedProject = addProjectOpen ? undefined : unopenedProjects.at(-1)
+
+  /** Repeats only the opening: the project is registered already. */
+  const handleOpenUnopened = useCallback((): void => {
+    if (unopenedProject === undefined || openingUnopened.current) return
+    openingUnopened.current = true
+    setNotice(null)
+    void handleProjectAdded(unopenedProject)
+      .catch((error: unknown) => {
+        setNotice(errorMessage(error, 'Unable to open the added project.'))
+      })
+      .finally(() => {
+        openingUnopened.current = false
+      })
+  }, [handleProjectAdded, setNotice, unopenedProject])
 
   const handleAddProject = useCallback((): void => {
     setNotice(null)
@@ -161,6 +205,7 @@ export function useProjectLifecycle(
         if (closeFailure) {
           setNotice(errorMessage(closeFailure, 'Failed to close the terminal.'))
         }
+        dropUnopened(projectId)
         // Drop the removed data (the main process cleans stale selection keys
         // on the next read) and fall back to the default empty state only when
         // the removed project is the currently selected one. Pending chat
@@ -231,6 +276,7 @@ export function useProjectLifecycle(
       dropProjectBottomTabs,
       dropProjectLaunches,
       dropTabsProject,
+      dropUnopened,
       pendingTerminalCommandsRef,
       persistSelection,
       projectRemovalsRef,
@@ -251,6 +297,8 @@ export function useProjectLifecycle(
     addProjectOpen,
     closeAddProject: () => setAddProjectOpen(false),
     handleProjectAdded,
+    unopenedProject,
+    handleOpenUnopened,
     handleAddProject,
     handleOpenInFileExplorer,
     handleCopyProjectPath,

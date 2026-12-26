@@ -667,6 +667,8 @@ function AppContent({
               onChatClosed={closing.handleChatClosed}
               onStartNewChat={selection.handleStartNewChat}
               onAddProject={lifecycle.handleAddProject}
+              unopenedProjectName={lifecycle.unopenedProject?.name}
+              onOpenUnopened={lifecycle.handleOpenUnopened}
               promptInjection={terminals.promptInjection}
               onPromptInjected={terminals.handlePromptInjected}
               heldLaunches={launches.heldLaunches}
