@@ -230,14 +230,35 @@
 }
 
 [data-theme="nekode-midnight"] .nk-prompt-submit,
+[data-theme="nekode-midnight"] .nk-primary-button,
+[data-theme="nekode-midnight"] :is(.plugin-panel, .plugin-slot) .plugin-action-primary,
 [data-theme="nekode-midnight"] .artwork-primary-btn,
 [data-theme="nekode-midnight"] .artwork-welcome button {
   background: var(--midnight-primary);
   color: var(--midnight-on-primary);
 }
 
-[data-theme="nekode-midnight"] .nk-prompt-submit:hover:not(:disabled) {
+[data-theme="nekode-midnight"] .nk-prompt-submit:hover:not(:disabled),
+[data-theme="nekode-midnight"] .nk-primary-button:hover:not(:disabled),
+[data-theme="nekode-midnight"]
+  :is(.plugin-panel, .plugin-slot)
+  .plugin-action-primary:hover:not(:disabled) {
   background: var(--midnight-primary-hover);
+}
+
+/* Send has no border and does not fade or brighten on hover */
+[data-theme="nekode-midnight"] .nk-primary-button,
+[data-theme="nekode-midnight"] :is(.plugin-panel, .plugin-slot) .plugin-action-primary {
+  border-color: transparent;
+  background-origin: border-box;
+}
+
+[data-theme="nekode-midnight"] .nk-primary-button:hover:not(:disabled),
+[data-theme="nekode-midnight"]
+  :is(.plugin-panel, .plugin-slot)
+  .plugin-action-primary:hover:not(:disabled) {
+  opacity: 1;
+  filter: none;
 }
 
 /* Terminal card of the workspace. The action dialog provides its own frame. */

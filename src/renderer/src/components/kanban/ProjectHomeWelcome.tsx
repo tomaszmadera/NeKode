@@ -93,7 +93,7 @@ export function ProjectHomeWelcome({
           onUse={onUseLocalTaskList}
           testId={TEST_ID.projectHomeUseLocal}
           errorTestId={TEST_ID.projectHomeUseLocalError}
-          className="h-control rounded-md bg-accent px-4 font-semibold text-app hover:opacity-90 disabled:opacity-50"
+          className="nk-primary-button h-control rounded-md bg-accent px-4 font-semibold text-app hover:opacity-90 disabled:opacity-50"
         />
         <button
           type="button"

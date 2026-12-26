@@ -19,7 +19,7 @@ export const textClass = cn(
 export const monoClass = cn(textClass, 'font-mono text-xs')
 
 export const primaryClass = cn(
-  'inline-flex h-9 items-center justify-center rounded-[8px] border border-accent bg-accent px-[18px] text-[13px] font-semibold text-on-accent disabled:opacity-50',
+  'nk-primary-button inline-flex h-9 items-center justify-center rounded-[8px] border border-accent bg-accent px-[18px] text-[13px] font-semibold text-on-accent disabled:opacity-50',
   focusRing,
 )
 

@@ -594,7 +594,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
             disabled={
               busy || (!registeredProject && wsl && (discovery !== 'ready' || !distribution))
             }
-            className="h-control rounded-md bg-accent px-4 text-sm font-semibold text-app hover:opacity-90 disabled:opacity-50"
+            className="nk-primary-button h-control rounded-md bg-accent px-4 text-sm font-semibold text-app hover:opacity-90 disabled:opacity-50"
           >
             {primaryLabel}
           </button>
