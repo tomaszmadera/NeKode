@@ -89,6 +89,7 @@ function fakeServices(): AppServices {
       write: vi.fn(),
       resize: vi.fn(),
       shellName: vi.fn(() => 'PowerShell'),
+      commandState: vi.fn(async () => 'idle' as const),
       shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
       shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
       shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),
@@ -1383,6 +1384,13 @@ describe('ipc payload validation', () => {
     expect(shellName?.invoke(['p1'])).toBe('PowerShell')
     expect(services.terminals.shellName).toHaveBeenCalledWith('p1')
     expect(() => shellName?.parse([])).toThrow(ValidationError)
+
+    const commandState = channels.get('terminals:commandState')
+    expect(() => commandState?.parse([])).toThrow(ValidationError)
+    expect(() => commandState?.invoke(['chat-1'])).toThrow(ValidationError)
+    expect(services.terminals.commandState).not.toHaveBeenCalled()
+    void commandState?.invoke(['bottom:p1:tab'])
+    expect(services.terminals.commandState).toHaveBeenCalledWith('bottom:p1:tab')
     const shellList = channels.get('terminals:shellList')
     expect(shellList?.parse([])).toEqual([])
     expect(shellList?.invoke([])).toEqual([{ id: 'default', label: 'PowerShell' }])

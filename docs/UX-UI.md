@@ -258,7 +258,7 @@ Recommended states for configurable action buttons:
 
 Hover details show the command, exit code and completion time.
 
-Do not show success toasts.
+A `background` action ends with a notification, for success and for failure. Other actions show no success toasts.
 
 Actions may run:
 

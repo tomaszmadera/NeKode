@@ -9,6 +9,12 @@ export interface BottomTab {
   generation: number
   status: 'running' | 'error'
   errorMessage: string | null
+  /** Action whose command this tab was created for; null for a plain terminal. */
+  actionId: string | null
+  /** The action's command counts as running (spec Behaviour 19). */
+  commandActive: boolean
+  /** Grows with every request to focus this tab's terminal. */
+  focusRequest: number
 }
 
 interface ProjectBottomTabs {
@@ -53,6 +59,44 @@ export function selectBottomTab(
   return {
     byProject: { ...state.byProject, [projectId]: { ...session, activeId: tabId } },
   }
+}
+
+/** Selects a tab and asks its terminal for focus, also when it is already selected. */
+export function revealBottomTab(
+  state: BottomTabsState,
+  projectId: string,
+  tabId: string,
+): BottomTabsState {
+  return mapTab(selectBottomTab(state, projectId, tabId), tabId, (tab) => ({
+    ...tab,
+    focusRequest: tab.focusRequest + 1,
+  }))
+}
+
+/** The action's command ended or was never delivered: the action can run again. */
+export function endBottomTabCommand(state: BottomTabsState, tabId: string): BottomTabsState {
+  return mapTab(state, tabId, (tab) => ({ ...tab, commandActive: false }))
+}
+
+function runsCommand(tab: BottomTab): boolean {
+  return tab.commandActive && tab.status === 'running'
+}
+
+export function isBottomCommandActive(state: BottomTabsState, tabId: string): boolean {
+  return allBottomTabs(state).some((tab) => tab.id === tabId && runsCommand(tab))
+}
+
+/** Tab id by action id, for the actions whose command runs in this project's tabs. */
+export function runningActionTabs(
+  state: BottomTabsState,
+  projectId: string | null,
+): ReadonlyMap<string, string> {
+  const running = new Map<string, string>()
+  if (projectId === null) return running
+  for (const tab of state.byProject[projectId]?.tabs ?? []) {
+    if (tab.actionId !== null && runsCommand(tab)) running.set(tab.actionId, tab.id)
+  }
+  return running
 }
 
 /**

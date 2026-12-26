@@ -683,3 +683,42 @@ describe('grok quit banner', () => {
     expect(grokSessionEnded('press again to quit')).toBe(false)
   })
 })
+
+describe('command state (bottom-auxiliary-terminal Behaviour 19)', () => {
+  function start(file: string, readCommandState: (pid: number) => Promise<'running' | 'idle'>) {
+    const service = new TerminalService({
+      createPty: (options) => new FakePty(41, options),
+      isDirectory: () => true,
+      shell: { file, args: [] },
+      readCommandState,
+    })
+    service.create('bottom:p1:tab', '/code/demo')
+    return service
+  }
+
+  it('asks about the process of the tab and passes the answer on', async () => {
+    const read = vi.fn(async () => 'idle' as const)
+    expect(await start('/bin/bash', read).commandState('bottom:p1:tab')).toBe('idle')
+    expect(read).toHaveBeenCalledWith(41)
+  })
+
+  it('does not guess for a WSL shell or a tab without a session', async () => {
+    const read = vi.fn(async () => 'idle' as const)
+    const service = start('wsl.exe', read)
+    expect(await service.commandState('bottom:p1:tab')).toBe('unknown')
+    expect(await service.commandState('bottom:p1:other')).toBe('unknown')
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('answers a failed check with unknown and logs it once', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const service = start('/bin/bash', () => Promise.reject(new Error('denied')))
+      expect(await service.commandState('bottom:p1:tab')).toBe('unknown')
+      expect(await service.commandState('bottom:p1:tab')).toBe('unknown')
+      expect(log).toHaveBeenCalledOnce()
+    } finally {
+      log.mockRestore()
+    }
+  })
+})

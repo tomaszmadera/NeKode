@@ -106,6 +106,7 @@ function createAppMock(): AppMockBundle {
       write: vi.fn().mockResolvedValue(undefined),
       resize: vi.fn().mockResolvedValue(undefined),
       shellName: vi.fn().mockResolvedValue('PowerShell'),
+      commandState: vi.fn().mockResolvedValue('running'),
       shellList: vi.fn().mockResolvedValue([]),
       shellDetect: vi.fn().mockResolvedValue([{ id: 'default', label: 'PowerShell' }]),
       shellAddCustom: vi.fn().mockResolvedValue({ id: 'default', label: 'PowerShell' }),

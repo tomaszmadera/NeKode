@@ -87,6 +87,13 @@
       "sections": [
         "tab-strip"
       ]
+    },
+    "/action-bar": {
+      "prototype": "nekode",
+      "revision": "cc439bf80a9f2637d3990bb5f75c584478a62dfe",
+      "sections": [
+        "project-actions-bar"
+      ]
     }
   }
 }

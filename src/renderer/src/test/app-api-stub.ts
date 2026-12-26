@@ -140,6 +140,7 @@ export function createAppApiStub(): AppApi {
       write: vi.fn().mockResolvedValue(undefined),
       resize: vi.fn().mockResolvedValue(undefined),
       shellName: vi.fn().mockResolvedValue('PowerShell'),
+      commandState: vi.fn().mockResolvedValue('running'),
       shellList: vi.fn().mockResolvedValue([]),
       // Shell tab detection (spec project-shell-selection): Project Settings
       // opens on the Shell tab and runs one detection on entry.

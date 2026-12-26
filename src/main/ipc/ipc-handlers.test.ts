@@ -128,6 +128,7 @@ function fakeChats(rows: Array<{ id: string; projectId: string; name: string }> 
 function realTerminals(createPty: PtyFactory) {
   return Object.assign(new TerminalService({ createPty, isDirectory: () => true }), {
     shellName: vi.fn(() => 'PowerShell'),
+    commandState: vi.fn(async () => 'idle' as const),
     shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),
@@ -298,6 +299,7 @@ function createHarness(
     write: vi.fn(),
     resize: vi.fn(),
     shellName: vi.fn(() => 'PowerShell'),
+    commandState: vi.fn(async () => 'idle' as const),
     shellList: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellDetect: vi.fn(() => [{ id: 'default' as const, label: 'PowerShell' }]),
     shellAddCustom: vi.fn(() => ({ id: 'custom:D:\\sh.exe' as const, label: 'sh.exe' })),

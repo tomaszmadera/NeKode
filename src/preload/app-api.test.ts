@@ -616,6 +616,7 @@ describe('preload app api', () => {
     await api.terminals.write('t1', 'ls')
     await api.terminals.resize('t1', 80, 24)
     await api.terminals.shellName('p1')
+    await api.terminals.commandState('bottom:p1:tab')
     await api.terminals.shellList()
     await api.terminals.shellDetect()
     await api.terminals.shellAddCustom('D:/tools/nu.exe')
@@ -632,6 +633,7 @@ describe('preload app api', () => {
       IPC_CHANNEL.terminalsWrite,
       IPC_CHANNEL.terminalsResize,
       IPC_CHANNEL.terminalsShellName,
+      IPC_CHANNEL.terminalsCommandState,
       IPC_CHANNEL.terminalsShellList,
       IPC_CHANNEL.terminalsShellDetect,
       IPC_CHANNEL.terminalsShellAddCustom,
@@ -642,12 +644,13 @@ describe('preload app api', () => {
       IPC_CHANNEL.gitBranches,
     ])
     expect(ipc.invocations[5]?.args).toEqual(['p1'])
-    expect(ipc.invocations[8]?.args).toEqual(['D:/tools/nu.exe'])
-    expect(ipc.invocations[9]?.args).toEqual(['bottom:p1:tab-a'])
-    expect(ipc.invocations[10]?.args).toEqual(['t1', png])
-    expect(ipc.invocations[11]?.args).toEqual(['proj-1'])
+    expect(ipc.invocations[6]?.args).toEqual(['bottom:p1:tab'])
+    expect(ipc.invocations[9]?.args).toEqual(['D:/tools/nu.exe'])
+    expect(ipc.invocations[10]?.args).toEqual(['bottom:p1:tab-a'])
+    expect(ipc.invocations[11]?.args).toEqual(['t1', png])
     expect(ipc.invocations[12]?.args).toEqual(['proj-1'])
     expect(ipc.invocations[13]?.args).toEqual(['proj-1'])
+    expect(ipc.invocations[14]?.args).toEqual(['proj-1'])
   })
 
   it('delivers terminal data events only for the matching chat', () => {

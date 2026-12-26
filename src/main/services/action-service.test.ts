@@ -35,6 +35,7 @@ function setup() {
   const createChat = vi.fn(() => ({ id: 't2', projectId: 'p1', name: 'PowerShell' }))
   const createTerminal = vi.fn(() => 't2')
   const createBottomTabId = vi.fn((projectId: string) => `bottom:${projectId}:test-tab`)
+  const notify = vi.fn()
   const service = new ActionService({
     db,
     startBackground,
@@ -42,13 +43,14 @@ function setup() {
     createTerminal,
     createBottomTabId,
     isDirectory: () => true,
+    notify,
   })
-  return { db, service, startBackground, createChat, createTerminal, createBottomTabId }
+  return { db, service, startBackground, createChat, createTerminal, createBottomTabId, notify }
 }
 
 describe('ActionService', () => {
   it('rejects WSL background actions before host spawn, including a host cwd override', () => {
-    const { db, service, startBackground } = setup()
+    const { db, service, startBackground, notify } = setup()
     try {
       db.prepare('UPDATE projects SET path = ? WHERE id = ?').run(
         '\\\\wsl.localhost\\Ubuntu\\home\\user',
@@ -67,9 +69,12 @@ describe('ActionService', () => {
           confirm: false,
           sortOrder: 0,
         })
-        expect(() => service.execute(action.id, 'p1', false)).toThrow(
-          /Background actions are unavailable for WSL/,
-        )
+        expect(service.execute(action.id, 'p1', false).status).toBe('idle')
+        expect(notify).toHaveBeenLastCalledWith({
+          kind: 'error',
+          title: 'Build',
+          message: 'Background actions are unavailable for WSL projects. Use a terminal action.',
+        })
       }
       expect(startBackground).not.toHaveBeenCalled()
     } finally {
@@ -171,7 +176,7 @@ describe('ActionService', () => {
   })
 
   it('requires explicit confirmation and reports background completion', () => {
-    const { db, service, startBackground } = setup()
+    const { db, service, startBackground, notify } = setup()
     try {
       const action = service.create({
         scope: 'project',
@@ -194,6 +199,9 @@ describe('ActionService', () => {
         expect.any(Function),
       )
       expect(service.status(action.id)).toMatchObject({ status: 'success', exitCode: 0 })
+      expect(notify.mock.calls).toEqual([
+        [{ kind: 'success', title: 'Build', message: 'Finished, exit code 0.' }],
+      ])
     } finally {
       db.close()
     }
@@ -223,12 +231,12 @@ describe('ActionService', () => {
   })
 
   it('reports a nonzero background exit and missing working directory as failed', () => {
-    const { db, service, startBackground } = setup()
+    const { db, service, startBackground, notify } = setup()
     try {
       const action = service.create({
         scope: 'project',
         projectId: 'p1',
-        title: 'Build',
+        title: 'B'.repeat(90),
         icon: null,
         group: null,
         command: 'pnpm build',
@@ -243,6 +251,9 @@ describe('ActionService', () => {
       })
       service.execute(action.id, 'p1', false)
       expect(service.status(action.id)).toMatchObject({ status: 'failed', exitCode: 7 })
+      expect(notify.mock.calls).toEqual([
+        [{ kind: 'error', title: `${'B'.repeat(79)}…`, message: 'Failed, exit code 7.' }],
+      ])
       service.update(action.id, { ...action, cwd: hostPath('D:/code/missing') })
       const missing = new ActionService({
         db,
@@ -250,19 +261,57 @@ describe('ActionService', () => {
         createChat: vi.fn(),
         createTerminal: vi.fn(),
         isDirectory: (path) => path !== hostPath('D:/code/missing'),
+        notify,
       })
       expect(missing.execute(action.id, 'p1', false)).toMatchObject({
         status: 'failed',
         exitCode: null,
         error: expect.stringContaining(hostPath('D:/code/missing')),
       })
+      expect(notify).toHaveBeenCalledTimes(2)
+      expect(notify).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: 'error',
+          message: expect.stringContaining(hostPath('D:/code/missing')),
+        }),
+      )
+    } finally {
+      db.close()
+    }
+  })
+
+  it('sends no result for an action that was removed during its run', () => {
+    const { db, service, startBackground, notify } = setup()
+    try {
+      const action = service.create({
+        scope: 'project',
+        projectId: 'p1',
+        title: 'Build',
+        icon: null,
+        group: null,
+        command: 'pnpm build',
+        cwd: null,
+        runMode: 'background',
+        confirm: false,
+        sortOrder: 0,
+      })
+      let finish: ((exitCode: number | null) => void) | undefined
+      startBackground.mockImplementationOnce((_command, _cwd, done) => {
+        finish = done
+        return undefined
+      })
+      service.execute(action.id, 'p1', false)
+      service.delete(action.id)
+      expect(finish).toBeDefined()
+      finish?.(0)
+      expect(notify).not.toHaveBeenCalled()
     } finally {
       db.close()
     }
   })
 
   it('ignores a background completion from an older run', () => {
-    const { db, service, startBackground } = setup()
+    const { db, service, startBackground, notify } = setup()
     try {
       const action = service.create({
         scope: 'project',
@@ -292,6 +341,7 @@ describe('ActionService', () => {
       })
       finishFirst?.(7)
       expect(service.status(action.id)).toMatchObject({ status: 'success', exitCode: 0 })
+      expect(notify).toHaveBeenCalledOnce()
     } finally {
       db.close()
     }

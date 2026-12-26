@@ -56,7 +56,7 @@ export interface WorkspaceRuntime {
   /** Cancels a pending split-write CR so it never reaches a disposed session. */
   cancelPendingSubmit: (id: string) => void
   /** Writes `text` and then one CR as its own chunk (lib/pty-submit.ts). */
-  submitLine: (id: string, text: string, failureMessage: string) => void
+  submitLine: (id: string, text: string, failureMessage: string, onFailure?: () => void) => void
 }
 
 export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): WorkspaceRuntime {
@@ -176,7 +176,7 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
   // an unterminated bracketed paste in prompt_toolkit agent TUIs (Hermes
   // Agent): text lands in the input box, the CR is swallowed, nothing sends.
   const submitLine = useCallback(
-    (id: string, text: string, failureMessage: string): void => {
+    (id: string, text: string, failureMessage: string, onFailure?: () => void): void => {
       cancelPendingSubmit(id)
       pendingSubmitCancelsRef.current[id] = writeSubmitLine((data) => {
         if (data === '\r') {
@@ -184,6 +184,7 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
         }
         void app.terminals.write(id, data).catch((error: unknown) => {
           setNotice(errorMessage(error, failureMessage))
+          onFailure?.()
         })
       }, text)
     },

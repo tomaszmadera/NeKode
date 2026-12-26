@@ -142,6 +142,7 @@ export function BottomPanel({
                 cwd={tab.cwd}
                 visible={visible}
                 focused={visible}
+                focusRequest={tab.focusRequest}
                 terminalFontSize={terminalFontSize}
                 terminalFontFamilies={terminalFontFamilies}
                 terminalCtrlVPaste={terminalCtrlVPaste}

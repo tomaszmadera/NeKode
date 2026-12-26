@@ -67,7 +67,7 @@ import type {
   ResumeSourcesChanged,
   ResumeSourceUsage,
 } from './contracts/resume-sources-contract'
-import type { ShellInfo } from './contracts/shell-contract'
+import type { ShellInfo, TerminalCommandState } from './contracts/shell-contract'
 import type {
   TaskProgressAdapterList,
   TaskProgressBinding,
@@ -192,6 +192,7 @@ export const IPC_CHANNEL = {
   terminalsResize: 'terminals:resize',
   terminalsTerminate: 'terminals:terminate',
   terminalsShellName: 'terminals:shellName',
+  terminalsCommandState: 'terminals:commandState',
   terminalsPasteImage: 'terminals:pasteImage',
   terminalsShellList: 'terminals:shellList',
   terminalsShellDetect: 'terminals:shellDetect',
@@ -452,6 +453,8 @@ export interface AppApi {
      * tabs take their label from this. It does not create a chat.
      */
     shellName(projectId: string): Promise<string>
+    /** Whether a bottom tab's shell runs a command (bottom-auxiliary-terminal Behaviour 19). */
+    commandState(tabId: string): Promise<TerminalCommandState>
     /**
      * Cached shell list (spec project-shell-selection): `default` plus the
      * last detection of this app run plus persisted custom entries. Never

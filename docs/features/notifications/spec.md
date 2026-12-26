@@ -65,6 +65,10 @@ Out of scope:
 
 22. The Quick notes copy result uses the system instead of its local popover message: success shows `success` with title `Quick notes` and message `Note copied`; failure shows `error` with title `Quick notes` and message `Copy failed` or `Copy failed: <reason>`. The local `Copied` / `Copy failed` text in the popover is removed. Every other Quick notes message stays local.
 
+### Background actions
+
+23. The end of a `background` project action sends an `app` notification with the action's title and its result ([center layout](../center-layout-tabs-actions/spec.md) Behaviour 14). A title over 80 characters or a message over 300 is cut with `…`. A click on such an action in a WSL project sends the refusal as `error`.
+
 ## Failure and edge behavior
 
 - A failed `show` IPC call from application code rejects the caller's promise with the typed error. The caller decides how to report it; it never retries silently.

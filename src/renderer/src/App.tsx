@@ -49,7 +49,7 @@ import {
 import { ProjectTaskProgressButton } from './components/task-progress/ProjectTaskProgressButton'
 import { ActionTerminalDialog } from './components/terminal/ActionTerminalDialog'
 import { BottomPanel } from './components/terminal/BottomPanel'
-import { allBottomTabs } from './components/terminal/bottom-tabs'
+import { allBottomTabs, runningActionTabs } from './components/terminal/bottom-tabs'
 import { UsageToolbar } from './components/usage/UsageToolbar'
 import { ChatWorkspace } from './components/workspace/ChatWorkspace'
 import { useBottomTerminals } from './hooks/app/useBottomTerminals'
@@ -614,6 +614,8 @@ function AppContent({
               onConfigureAgents={projectSettings.openAgentsSettings}
               onNewTerminal={selection.handleNewTerminalAction}
               onBottomTerminal={bottom.handleBottomTerminalAction}
+              runningBottomTabs={runningActionTabs(bottom.bottomTabs, tabProjectId)}
+              onShowBottomTab={bottom.revealTab}
               onModalTerminal={(session) => setModalTerminal((current) => current ?? session)}
               onPromptCommand={terminals.handlePromptCommand}
               handoffInstruction={settings.handoffInstruction}

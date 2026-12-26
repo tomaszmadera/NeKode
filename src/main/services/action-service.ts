@@ -4,6 +4,11 @@ import { statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { createBottomTabId } from '@shared/bottom-tab-id'
 import {
+  type AppNotificationInput,
+  NOTIFICATION_MESSAGE_MAX,
+  NOTIFICATION_TITLE_MAX,
+} from '@shared/contracts/notifications-contract'
+import {
   ACTION_FILE_PATH,
   ACTION_UNTRUSTED,
   type ActionControl,
@@ -75,6 +80,8 @@ export interface ActionServiceDeps {
    */
   createBottomTabId?: (projectId: string) => string
   isDirectory?: (path: string) => boolean
+  /** Shows the result of a background run (center-layout spec Behaviour 14). */
+  notify?: (input: AppNotificationInput) => void
   /** Reads `.nekode/actions.json` (project-actions-file spec); injectable for tests. */
   files?: ActionFileStore
   now?: () => Date
@@ -201,6 +208,11 @@ function startBackground(
       killSpawnedShell(child)
     },
   }
+}
+
+function cutText(text: string, max: number): string {
+  const trimmed = text.trim()
+  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed
 }
 
 function isDirectory(path: string): boolean {
@@ -866,11 +878,12 @@ export class ActionService {
     const location = projectPath === null ? null : projectWslLocation(projectPath)
     const cwdLocation = projectWslLocation(cwd)
     if (action.runMode === 'background' && (location !== null || cwdLocation !== null)) {
-      throw new AppError(
-        'validation',
+      this.#notify(
+        action,
+        'error',
         'Background actions are unavailable for WSL projects. Use a terminal action.',
-        'actions:execute',
       )
+      return { status: 'idle', exitCode: null, completedAt: null, error: null }
     }
     if (location !== null && cwdLocation?.distribution !== location.distribution) {
       throw new AppError(
@@ -889,6 +902,7 @@ export class ActionService {
         error: `Working directory does not exist: ${cwd}`,
       }
       this.#status.set(id, failed)
+      if (action.runMode === 'background') this.#notifyResult(action, failed)
       return failed
     }
     if (action.runMode === 'new-terminal') {
@@ -951,12 +965,14 @@ export class ActionService {
           const current = this.#runs.get(id)
           if (current?.epoch === epoch) this.#runs.delete(id)
           if (this.#runEpoch.get(id) !== epoch) return
-          this.#status.set(id, {
+          const result: ActionExecution = {
             status: error || exitCode !== 0 ? 'failed' : 'success',
             exitCode,
             completedAt: new Date().toISOString(),
             error: error ?? null,
-          })
+          }
+          this.#status.set(id, result)
+          this.#notifyResult(action, result)
         },
       )
       if (!settled && handle !== undefined) {
@@ -971,8 +987,26 @@ export class ActionService {
         error: error instanceof Error ? error.message : 'Failed to start command.',
       }
       this.#status.set(id, failed)
+      this.#notifyResult(action, failed)
     }
     return this.#status.get(id) ?? running
+  }
+
+  #notifyResult(action: ActionControl, result: ActionExecution): void {
+    if (result.status === 'success') {
+      this.#notify(action, 'success', `Finished, exit code ${result.exitCode}.`)
+      return
+    }
+    const code = result.exitCode === null ? 'Failed.' : `Failed, exit code ${result.exitCode}.`
+    this.#notify(action, 'error', result.error ?? code)
+  }
+
+  #notify(action: ActionControl, kind: 'success' | 'error', message: string): void {
+    this.#deps.notify?.({
+      kind,
+      title: cutText(action.title, NOTIFICATION_TITLE_MAX),
+      message: cutText(message, NOTIFICATION_MESSAGE_MAX),
+    })
   }
 
   #invalidateRun(id: string): number {

@@ -35,8 +35,15 @@ import { SessionTaskProgressPanel, TaskProgressButton } from '../task-progress/T
 import { useTaskProgressDisclosure } from '../task-progress/useTaskProgressPanel'
 import { ActionContextMenu } from './ActionContextMenu'
 import { ActionGlyph } from './ActionGlyph'
-import { ActionGroupMenu } from './ActionGroupMenu'
+import {
+  ActionGroupMenu,
+  type ActionMenuSection,
+  type ActionMenuTool,
+  NAME_FITS,
+} from './ActionGroupMenu'
+import { ActionMenuTrigger } from './ActionMenuTrigger'
 import { RUN_MODE_LABELS } from './run-mode-labels'
+import { useActionRowFit } from './useActionRowFit'
 
 interface ActionBarProps {
   app: AppApi
@@ -58,7 +65,14 @@ interface ActionBarProps {
   onConfigureAgents?: (projectId: string) => void
   onNewTerminal: (execution: ActionExecution) => void
   /** Bottom-terminal delivery: opens the panel and adds a new bottom tab. */
-  onBottomTerminal: (execution: ActionExecution, projectId: string) => void
+  onBottomTerminal: (execution: ActionExecution, projectId: string, action: ActionControl) => void
+  /**
+   * Bottom tab id by action id, for the actions whose command still runs in the
+   * active project's bottom terminal (bottom-auxiliary-terminal Behaviour 19).
+   */
+  runningBottomTabs?: ReadonlyMap<string, string>
+  /** Shows and focuses the bottom tab of a running action. */
+  onShowBottomTab?: (projectId: string, tabId: string) => void
   onModalTerminal?: (session: ModalTerminalSession) => void
   /**
    * Handoff/Resume delivery (spec handoff-resume-flow Behaviour 3): the host
@@ -113,6 +127,11 @@ const fixed: Array<{ label: string; action: FixedAction; icon: LucideIcon; iconO
   { label: 'Paste', action: 'paste', icon: Icon.paste, iconOnly: true },
 ]
 
+/** Buttons that `More actions` takes over in a narrow row (action-bar-layout Behaviour 9). */
+function isMoreTool(button: ActionBarButton): boolean {
+  return button === 'copy' || button === 'paste'
+}
+
 const fixedByAction = new Map(fixed.map((item) => [item.action, item]))
 
 const NEW_CHAT_LABEL = 'New session'
@@ -137,6 +156,10 @@ function groupName(buttons: ActionBarButton[]): string {
 export const COPY_NOTHING_SELECTED = 'Select text in the terminal to copy.'
 export const COPY_FAILED = 'Failed to copy from the terminal.'
 export const PASTE_FAILED = 'Failed to paste into the terminal.'
+
+const MORE_ACTIONS_LABEL = 'More actions'
+const NO_TERMINAL = 'Open a terminal to run this action.'
+const NO_BOTTOM_TABS: ReadonlyMap<string, string> = new Map()
 
 function message(error: unknown): string {
   return parseAppErrorPayload(error)?.message ?? 'Action failed.'
@@ -185,6 +208,22 @@ function actionEntries(visible: ActionControl[]): ActionEntry[] {
   return entries
 }
 
+/** Menu blocks of `More actions`: every group with its name, the rest without one. */
+function menuSections(entries: ActionEntry[]): ActionMenuSection[] {
+  const sections: ActionMenuSection[] = []
+  for (const entry of entries) {
+    if (entry.kind === 'group' && entry.actions.length > 1) {
+      sections.push({ title: entry.name, actions: entry.actions })
+      continue
+    }
+    const actions = entry.kind === 'group' ? entry.actions : [entry.action]
+    const last = sections.at(-1)
+    if (last !== undefined && last.title === null) last.actions.push(...actions)
+    else sections.push({ title: null, actions: [...actions] })
+  }
+  return sections
+}
+
 export function ActionBar({
   app,
   actions,
@@ -199,6 +238,8 @@ export function ActionBar({
   onConfigureAgents,
   onNewTerminal,
   onBottomTerminal,
+  runningBottomTabs = NO_BOTTOM_TABS,
+  onShowBottomTab,
   onModalTerminal,
   onPromptCommand,
   handoffInstruction,
@@ -236,16 +277,18 @@ export function ActionBar({
     y: number
   } | null>(null)
   /**
-   * Open group menu: the group name, the project it was opened in, and the
-   * trigger anchor (action-groups spec Behaviour 7).
+   * Open menu of actions: the group name, or null for `More actions`; the
+   * project it was opened in, and the trigger anchor (action-groups spec
+   * Behaviour 7, action-bar-layout Behaviour 9).
    */
   const [groupMenu, setGroupMenu] = useState<{
-    name: string
+    name: string | null
     projectId: string | null
     x: number
     y: number
     trigger: HTMLButtonElement
   } | null>(null)
+  const { rowRef, narrow } = useActionRowFit(groupMenu !== null)
   const [confirmation, setConfirmation] = useState<{
     action: ActionControl
     projectId: string | null
@@ -301,22 +344,6 @@ export function ActionBar({
       setContextMenu(null)
     }
   }, [actions, contextMenu])
-
-  // An open group menu closes when its group disappears (project switch,
-  // deletion, or a regroup that leaves fewer than two visible members).
-  useEffect(() => {
-    if (groupMenu === null) return
-    if (groupMenu.projectId !== projectId) {
-      setGroupMenu(null)
-      return
-    }
-    const entry = actionEntries(visibleActions(actions, projectId)).find(
-      (candidate) => candidate.kind === 'group' && candidate.name === groupMenu.name,
-    )
-    if (entry === undefined || entry.kind !== 'group' || entry.actions.length < 2) {
-      setGroupMenu(null)
-    }
-  }, [actions, projectId, groupMenu])
 
   useEffect(() => {
     let alive = true
@@ -444,6 +471,39 @@ export function ActionBar({
   const unavailable = (action: ActionControl): boolean =>
     action.runMode === 'current-terminal' && terminalUnavailable
 
+  // A command that still runs in the bottom terminal: a click shows its tab.
+  const bottomTabOf = (action: ActionControl): string | undefined =>
+    action.runMode === 'bottom-terminal' ? runningBottomTabs.get(action.id) : undefined
+  const statusOf = (action: ActionControl): ActionExecution['status'] =>
+    bottomTabOf(action) !== undefined ? 'running' : (states[action.id]?.status ?? 'idle')
+  const disabledOf = (action: ActionControl): boolean =>
+    bottomTabOf(action) === undefined && (statusOf(action) === 'running' || unavailable(action))
+  /** Hover details: the reason of the state, the full name, the command and the last run. */
+  const detailsOf = (action: ActionControl): string => {
+    // The last run says nothing about the one in progress.
+    const state = statusOf(action) === 'running' ? undefined : states[action.id]
+    const reason =
+      bottomTabOf(action) !== undefined
+        ? `Show the terminal of ${action.title}`
+        : statusOf(action) === 'running'
+          ? `${action.title} is running.`
+          : unavailable(action)
+            ? NO_TERMINAL
+            : null
+    return [
+      reason,
+      action.title.length > NAME_FITS ? action.title : null,
+      action.command,
+      state?.exitCode !== null && state?.exitCode !== undefined
+        ? `Exit code: ${state.exitCode}`
+        : null,
+      state?.error,
+      state?.completedAt ? `Completed: ${state.completedAt}` : null,
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
+
   // An in-app confirmation can outlive its originating project, action or PTY.
   if (
     confirmation !== null &&
@@ -464,6 +524,11 @@ export function ActionBar({
 
   function requestExecution(action: ActionControl): void {
     if (executeLockRef.current.has(action.id)) return
+    const runningTab = bottomTabOf(action)
+    if (runningTab !== undefined && projectId !== null) {
+      onShowBottomTab?.(projectId, runningTab)
+      return
+    }
     // An untrusted file action goes straight to main, whose refusal opens the
     // trust dialog; that dialog replaces the ordinary confirmation.
     // `confirmed` stays false, so a stale list never skips a confirmation.
@@ -480,8 +545,6 @@ export function ActionBar({
 
   async function execute(action: ActionControl, confirmed = action.confirm): Promise<void> {
     if (executeLockRef.current.has(action.id)) return
-    // The menu item unmounts before an auxiliary dialog can restore focus.
-    if (action.runMode === 'modal') groupMenu?.trigger.focus()
     const targetChatId = activeChatId
     executeLockRef.current.add(action.id)
     const epoch = epochOf(runEpochRef.current, action.id) + 1
@@ -492,12 +555,12 @@ export function ActionBar({
       setStates((previous) => ({ ...previous, [action.id]: state }))
       if (state.chat) onNewTerminal(state)
       if (state.bottomTabId !== undefined && projectId !== null) {
-        onBottomTerminal(state, projectId)
+        onBottomTerminal(state, projectId, action)
       }
       if (state.modalTerminal !== undefined) onModalTerminal?.(state.modalTerminal)
       if (state.activeTerminal) {
         if (targetChatId === null || state.terminalCommand === undefined) {
-          onError('Open a terminal to run this action.')
+          onError(NO_TERMINAL)
         } else {
           const cancel = writeSubmitLine((data) => {
             void app.terminals.write(targetChatId, data).catch((error: unknown) => {
@@ -540,27 +603,14 @@ export function ActionBar({
   }
 
   const renderAction = (action: ActionControl): React.JSX.Element => {
-    const state = states[action.id]
-    const status = state?.status ?? 'idle'
+    const status = statusOf(action)
     const isRunning = status === 'running'
-    const isDisabled = isRunning || unavailable(action)
-    // Hover details carry the command, exit code, and completion time.
-    const details = [
-      action.command,
-      state?.exitCode !== null && state?.exitCode !== undefined
-        ? `Exit code: ${state.exitCode}`
-        : null,
-      state?.error,
-      state?.completedAt ? `Completed: ${state.completedAt}` : null,
-    ]
-      .filter(Boolean)
-      .join('\n')
     return (
-      <div key={action.id} className="nk-btn-group shrink-0">
+      <div key={action.id} className="nk-btn-group shrink-0" data-in-more="action">
         <button
           type="button"
-          disabled={isDisabled}
-          title={details}
+          disabled={disabledOf(action)}
+          title={detailsOf(action)}
           data-status={status}
           data-active={isRunning ? 'true' : 'false'}
           data-testid={testIdFor.actionButton(action.id)}
@@ -584,46 +634,36 @@ export function ActionBar({
           }}
         >
           <ActionGlyph action={action} status={status} />
-          {action.title}
+          <span className="nk-action-name">{action.title}</span>
         </button>
       </div>
     )
   }
 
+  const toggleMenu = (name: string | null, trigger: HTMLButtonElement): void => {
+    if (groupMenu !== null && groupMenu.name === name) {
+      setGroupMenu(null)
+      return
+    }
+    const rect = trigger.getBoundingClientRect()
+    setGroupMenu({ name, projectId, x: rect.left, y: rect.bottom, trigger })
+  }
+
   // A group with two or more visible members is one trigger plus a menu; a
   // single member keeps its own button (action-groups spec Behaviour 5-6).
-  const renderGroup = (entry: GroupEntry): React.JSX.Element => {
-    const isRunning = entry.actions.some((action) => states[action.id]?.status === 'running')
-    const open = groupMenu?.name === entry.name
-    return (
-      <div key={`group:${entry.name}`} className="nk-btn-group shrink-0">
-        <button
-          type="button"
-          title={`${entry.name} actions`}
-          data-active={isRunning ? 'true' : 'false'}
-          data-testid={testIdFor.actionGroup(entry.name)}
-          className={cn('nk-tb', isRunning && 'active text-info')}
-          onClick={(event) => {
-            if (open) {
-              setGroupMenu(null)
-              return
-            }
-            const rect = event.currentTarget.getBoundingClientRect()
-            setGroupMenu({
-              name: entry.name,
-              projectId,
-              x: rect.left,
-              y: rect.bottom,
-              trigger: event.currentTarget,
-            })
-          }}
-        >
-          {entry.name}
-          <Icon.chevronDown size={13} aria-hidden className="text-ink-secondary" />
-        </button>
-      </div>
-    )
-  }
+  const renderGroup = (entry: GroupEntry): React.JSX.Element => (
+    <div key={`group:${entry.name}`} className="nk-btn-group shrink-0" data-in-more="action">
+      <ActionMenuTrigger
+        name={entry.name}
+        title={`${entry.name} actions`}
+        testId={testIdFor.actionGroup(entry.name)}
+        actions={entry.actions}
+        statusOf={statusOf}
+        open={groupMenu?.name === entry.name}
+        onToggle={(trigger) => toggleMenu(entry.name, trigger)}
+      />
+    </div>
+  )
 
   const renderEntry = (entry: ActionEntry): React.JSX.Element => {
     if (entry.kind === 'action') return renderAction(entry.action)
@@ -631,13 +671,62 @@ export function ActionBar({
     return renderGroup(entry)
   }
 
-  const openGroup =
-    groupMenu === null
+  const hasActionsEntry = layout.some((entry) => entry.kind === 'actions')
+  // Copy and Paste move into `More actions` only when the template has them.
+  const moreTools: ActionMenuTool[] = isKanban
+    ? []
+    : fixed
+        .filter(
+          ({ action }) =>
+            isMoreTool(action) &&
+            layout.some((entry) => entry.kind === 'buttons' && entry.buttons.includes(action)),
+        )
+        .map(({ label, action, icon }) => ({
+          label,
+          icon,
+          disabled: terminalUnavailable,
+          onSelect: () => {
+            closeMenu()
+            runFixed(action)
+          },
+        }))
+  const moreEntries = isKanban || hasActionsEntry ? entries : []
+  const hasMore = narrow && (moreTools.length > 0 || moreEntries.length > 0)
+
+  /** Closes the menu of actions and gives focus back to its trigger. */
+  function closeMenu(): void {
+    groupMenu?.trigger.focus()
+    setGroupMenu(null)
+  }
+
+  const openGroup = entries.find(
+    (entry): entry is GroupEntry =>
+      entry.kind === 'group' && entry.name === groupMenu?.name && entry.actions.length > 1,
+  )
+  // What the open menu lists now. It has nothing to show after a project
+  // switch, when its group disappears, or when the row changes between buttons
+  // and `More actions`; then it closes.
+  const openMenu =
+    groupMenu === null || groupMenu.projectId !== projectId
       ? null
-      : (entries.find(
-          (entry): entry is GroupEntry =>
-            entry.kind === 'group' && entry.name === groupMenu.name && entry.actions.length > 1,
-        ) ?? null)
+      : groupMenu.name === null
+        ? hasMore
+          ? {
+              label: MORE_ACTIONS_LABEL,
+              testId: TEST_ID.actionMoreMenu,
+              tools: moreTools,
+              sections: menuSections(moreEntries),
+            }
+          : null
+        : openGroup !== undefined && !narrow
+          ? {
+              label: `${openGroup.name} actions`,
+              testId: testIdFor.actionGroupMenu(openGroup.name),
+              tools: [],
+              sections: [{ title: null, actions: openGroup.actions }],
+            }
+          : null
+  if (groupMenu !== null && openMenu === null) setGroupMenu(null)
 
   const newChatButton = (
     <button
@@ -715,10 +804,14 @@ export function ActionBar({
       )
     }
     return (
-      <fieldset key={key} className="nk-btn-group shrink-0">
+      <fieldset key={key} className="nk-btn-group max-w-full shrink-0 flex-wrap">
         <legend className="sr-only">{groupName(buttons)}</legend>
         {buttons.map((button, index) => (
-          <div key={button} className="flex items-center">
+          <div
+            key={button}
+            className="flex items-center"
+            data-in-more={isMoreTool(button) ? 'tool' : undefined}
+          >
             {index > 0 ? (
               // Toolbar separator from design reference (1px x 16px hairline)
               <span aria-hidden="true" className="h-4 w-px bg-edge" />
@@ -744,16 +837,31 @@ export function ActionBar({
         <span className="truncate">{fileStatus.message}</span>
       </span>
     ) : null
+  const moreButton = hasMore ? (
+    <div className="nk-btn-group shrink-0">
+      <ActionMenuTrigger
+        more
+        name={MORE_ACTIONS_LABEL}
+        title={MORE_ACTIONS_LABEL}
+        testId={TEST_ID.actionMore}
+        actions={moreEntries.flatMap((entry) =>
+          entry.kind === 'group' ? entry.actions : [entry.action],
+        )}
+        statusOf={statusOf}
+        open={groupMenu !== null && groupMenu.name === null}
+        onToggle={(trigger) => toggleMenu(null, trigger)}
+      />
+    </div>
+  ) : null
   // Task progress and the actions-file alert travel with the configurable
-  // actions (action-bar-layout Behaviour 6). The non-shrinking wrapper keeps
-  // them unsquashed wherever `{actions}` stands, and an empty cluster renders
-  // nothing so it leaves no gap.
+  // actions (action-bar-layout Behaviour 6). An empty cluster renders nothing,
+  // so it leaves no gap; a full one wraps inside itself (Behaviour 11).
   const actionsCluster =
-    progressNode !== null || fileAlert !== null || entries.length > 0 ? (
-      <div className="flex shrink-0 items-center gap-2">
+    progressNode !== null || fileAlert !== null || moreButton !== null || entries.length > 0 ? (
+      <div className="flex min-w-0 flex-wrap items-center gap-2 [.ml-auto_&]:justify-end">
         {progressNode}
         {fileAlert}
-        {entries.map(renderEntry)}
+        {narrow ? moreButton : entries.map(renderEntry)}
       </div>
     ) : null
   const markdownToggle =
@@ -762,7 +870,10 @@ export function ActionBar({
     ) : null
 
   const renderLayoutEntry = (entry: ActionBarEntry): React.ReactNode => {
-    if (entry.kind === 'buttons') return renderButtonGroup(entry.buttons)
+    if (entry.kind === 'buttons') {
+      const buttons = narrow ? entry.buttons.filter((item) => !isMoreTool(item)) : entry.buttons
+      return buttons.length > 0 ? renderButtonGroup(buttons) : null
+    }
     if (entry.kind === 'actions') return <Fragment key="actions">{actionsCluster}</Fragment>
     return null
   }
@@ -770,13 +881,13 @@ export function ActionBar({
   const spacerIndex = layout.findIndex((entry) => entry.kind === 'spacer')
   const leftEntries = spacerIndex === -1 ? layout : layout.slice(0, spacerIndex)
   const rightEntries = spacerIndex === -1 ? [] : layout.slice(spacerIndex + 1)
-  const hasActionsEntry = layout.some((entry) => entry.kind === 'actions')
 
   const toolbar = (
     <div
+      ref={rowRef}
       role="toolbar"
       aria-label="Agent controls"
-      className="nk-action-row flex shrink-0 items-center gap-2 overflow-x-auto bg-panel border-b border-edge px-3 py-2"
+      className="nk-action-row flex shrink-0 flex-wrap items-center gap-2 bg-panel border-b border-edge px-3 py-2"
       data-testid={TEST_ID.actionRowSlot}
       data-kanban={isKanban ? 'true' : undefined}
     >
@@ -879,7 +990,7 @@ export function ActionBar({
               disabled={kanbanControls?.phase !== 'ready' || kanbanControls?.isReviewing}
             />
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {actionsCluster}
             {markdownToggle}
           </div>
@@ -887,12 +998,13 @@ export function ActionBar({
       ) : (
         <>
           {leftEntries.map(renderLayoutEntry)}
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {rightEntries.map(renderLayoutEntry)}
             {hasActionsEntry ? null : (
               <>
                 {progressNode}
                 {fileAlert}
+                {moreButton}
               </>
             )}
             {markdownToggle}
@@ -916,24 +1028,23 @@ export function ActionBar({
           onClose={() => setContextMenu(null)}
         />
       ) : null}
-      {openGroup !== null ? (
+      {openMenu !== null && groupMenu !== null ? (
         <ActionGroupMenu
-          name={openGroup.name}
-          x={groupMenu?.x ?? 0}
-          y={groupMenu?.y ?? 0}
-          actions={openGroup.actions}
-          statusOf={(id) => states[id]?.status ?? 'idle'}
-          disabledOf={unavailable}
+          {...openMenu}
+          x={groupMenu.x}
+          y={groupMenu.y}
+          statusOf={statusOf}
+          disabledOf={disabledOf}
+          detailsOf={detailsOf}
           onSelect={(action) => {
-            if (action.confirm) groupMenu?.trigger.focus()
-            setGroupMenu(null)
+            closeMenu()
             requestExecution(action)
           }}
           onCopy={(action, x, y) => {
-            setGroupMenu(null)
+            closeMenu()
             setContextMenu({ action, x, y })
           }}
-          onClose={() => setGroupMenu(null)}
+          onClose={closeMenu}
         />
       ) : null}
       {confirmation !== null

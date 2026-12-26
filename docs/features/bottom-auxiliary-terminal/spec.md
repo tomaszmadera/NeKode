@@ -44,7 +44,7 @@ Give the developer a full-width auxiliary terminal panel above the status bar, w
 4. Opening the panel focuses the active bottom tab's terminal for the active project. Hiding the panel does not kill any bottom PTY and does not clear scrollback. Hiding restores focus to the element that had it before the panel was opened, when that element still exists; otherwise focus returns to the center surface.
 5. When the panel is hidden and the active project has no bottom tabs, `Ctrl + `` opens the panel and creates one tab. When that project already has tabs, the chord only shows them. When the panel is open, the chord only hides it.
 6. Bottom tabs belong to the project that was active when they were created. They are not chats and they do not appear in the left tree. Switching projects shows that project's own tabs and active tab. Tabs of other projects stay alive, with scrollback, while hidden. Tabs are not restored after an application restart: the open flag and height are, the tab list is not. A restored open panel with no tabs shows the empty state.
-7. `New terminal` creates a tab immediately, with no naming form. The label is the platform shell display name (for example `PowerShell` on Windows). Duplicate labels in one project are allowed. The identity of a tab is its id. The PTY is the platform shell, cwd is that project's path, and there is at most one PTY per tab.
+7. `New terminal` creates a tab immediately, with no naming form. The label is the platform shell display name (for example `PowerShell` on Windows); a tab created by an action has the action's title instead (Behaviour 16). Duplicate labels in one project are allowed. The identity of a tab is its id. The PTY is the platform shell, cwd is that project's path, and there is at most one PTY per tab.
 8. With no active project, the panel can still open and shows an empty state. `New terminal` creates nothing and shows the notice `Select or add a project before starting a terminal.` `Ctrl + `` in that state only toggles visibility and does not create a tab.
 9. Each tab has a close control. Closing a tab, or the shell exiting, terminates that tab's PTY, disposes its view, and removes the tab. The next tab in creation order becomes active, or the previous one when the closed tab was last. Closing the last tab leaves the panel open on an empty state with `New terminal`, except when the close came from the `Ctrl+D` shortcut: that hides the panel (NEKODE-19), through the same hide flow as the toggle. It does not change the selected chat.
 10. The input contract of a chat terminal applies inside a bottom terminal: `Ctrl+D` at an empty input line outside the alternate buffer closes the tab; on a non-empty line it is `delete-char`; `Ctrl+U` removes the whole input line, including text behind the cursor; both pass through in the alternate buffer. Raw `Ctrl+D` and `Ctrl+U` are not forwarded outside the alternate buffer. There is no "session ended" state.
@@ -53,14 +53,15 @@ Give the developer a full-width auxiliary terminal panel above the status bar, w
 13. The vertical resize handle changes the panel height while it is open and persists the clamped height when the drag ends, using the existing `region.bottom.height` key. A failed write of the open flag or the height surfaces in the notice banner. It does not revert the in-memory size and it does not hide a failure.
 14. `Handoff`, `Resume`, `Stop`, and `Continue` still write only to the active chat terminal, and only under their existing enabled rules.
 15. The action form's Run in control offers `Background`, `New terminal`, `Bottom terminal`, and `Current terminal` (the last owned by `docs/features/center-layout-tabs-actions/spec.md`). Saved actions keep the mode they already have.
-16. `bottom-terminal` execution requires an active project, the same as `new-terminal`. It confirms first when the action asks for confirmation. Cancel does nothing. It opens the panel if hidden, creates a new bottom tab in the active project, does not create or select a chat, focuses that tab, and writes the configured command followed by one CR (0x0D) once that terminal's shell is ready to receive input (the readiness gate of `docs/features/center-layout-tabs-actions/spec.md` Behaviour 23, NEKODE-220). The tab's cwd is the action's working directory, or the project path when the action has none.
+16. `bottom-terminal` execution requires an active project, the same as `new-terminal`. It confirms first when the action asks for confirmation. Cancel does nothing. It opens the panel if hidden, creates a new bottom tab in the active project labeled with the action's title, does not create or select a chat, focuses that tab, and writes the configured command followed by one CR (0x0D) once that terminal's shell is ready to receive input (the readiness gate of `docs/features/center-layout-tabs-actions/spec.md` Behaviour 23, NEKODE-220). The tab's cwd is the action's working directory, or the project path when the action has none.
 17. When that working directory does not exist, execution fails with no new tab and no panel change beyond what was already open. The failure is visible on the action (failed state, the missing-directory error). A failed write of the command leaves the new tab in place and shows a notice.
-18. A `bottom-terminal` action reports delivery success, with a null exit code, once the tab exists and the command has been accepted for write. It does not wait for or report the shell command's later exit. `background` execution is unchanged.
+18. A `bottom-terminal` action reports delivery success, with a null exit code, once the tab exists and the command has been accepted for write. It does not report the shell command's later exit code; whether the command still runs is Behaviour 19.
+19. While an action's command runs in a bottom tab of the active project, executing that action again opens the panel if hidden and focuses that tab; it asks for no confirmation, creates no tab and writes nothing (`project-actions-bar.bottom-terminal`, designs prototype `nekode`, NEKODE-273). The action's button stays enabled, shows the running glyph, and its tooltip starts with `Show the terminal of <action>`. The command counts as running from the click until a check finds that its shell has no running child process, so a finished command can run again in a new tab. The first check comes 5 s after the command is written, because a shell that still reads its startup files looks idle; the next ones follow every 5 s. A shell that still reads its startup files at a check counts as finished. Where NeKode cannot see the process (a WSL shell opened from Windows, or a failed check) the command counts as running until its tab closes or a later check answers. A shell that starts through a wrapper process on Windows, such as Git Bash, also counts as running until its tab closes. Two projects are independent: a global action can run in each.
 
 ## Business rules
 
 - A bottom tab belongs to exactly one project. It is not a row in `chats` and it is not shown as a chat.
-- Tab label comes from the platform shell at creation, is non-empty, and may repeat within a project.
+- Tab label comes from the platform shell or the action's title at creation, is non-empty, and may repeat within a project. A later change of the action does not rename the tab.
 - One live PTY per bottom tab. Application quit kills all of them. A view unmount from hiding the panel or switching tabs does not kill the PTY.
 - `region.bottom.open` stores `1` or `0`. `region.bottom.height` stores the pixel height as a decimal string. Both are `app_state` keys.
 - `run_mode` accepts `background`, `new-terminal`, `bottom-terminal`, and `current-terminal` (the last owned by `docs/features/center-layout-tabs-actions/spec.md`). Existing stored modes stay as they are. Each new mode is added by a forward migration; the applied migration that created `actions` is not edited.
@@ -88,6 +89,7 @@ Typed IPC:
 - `ActionInput.runMode` and validation accept `bottom-terminal` and the modes owned by the center-layout contract (`background`, `new-terminal`, `current-terminal`).
 - `actions:execute` for `bottom-terminal` returns an `ActionExecution` with `status: 'success'`, `exitCode: null`, and the command to write (`terminalCommand`) plus `terminalCwd`, addressed to the new bottom tab rather than a `chat`. The renderer writes the command only after that tab's terminal is subscribed, through the existing `terminals:write`.
 - Bottom tab ids are not chat ids. `terminals:create`, `terminals:write`, `terminals:resize`, `terminals:data`, and `terminals:exit` accept a bottom tab id under the same payload rules as a chat id. Data and exit events for one id never deliver to another.
+- One read-only typed call reports for a bottom tab id whether its shell runs a command: `running`, `idle` or `unknown`. The renderer calls it only for tabs whose action counts as running. A failed check is `unknown`, logged once per tab, and never `idle`.
 - The renderer does not spawn processes or touch the filesystem. Panel open flag and height go through `state.get` / `state.set`.
 
 ## Edge cases
@@ -101,7 +103,8 @@ Typed IPC:
 - Confirmation cancelled: no tab, no write, panel unchanged.
 - Modal open: `Ctrl + `` does not toggle (Behaviour 3).
 - Duplicate shell labels: both tabs remain, distinguished by identity, not by label.
-- Spawn failure on one tab: only that tab shows the error (Behaviour 12).
+- Spawn failure on one tab: only that tab shows the error (Behaviour 12). An action whose tab failed to start or whose command was not written does not count as running.
+- Two quick clicks on one action create one tab (Behaviour 19).
 
 ## Errors
 
@@ -124,12 +127,14 @@ Typed IPC:
 7. With no project, `New terminal` only shows `Select or add a project before starting a terminal.`
 8. `Handoff`, `Resume`, `Stop`, and `Continue` still affect only the active chat terminal.
 9. The action form can save `Bottom terminal`. Executing it opens the panel, adds a new bottom tab, does not change the selected chat, and writes the command plus CR. Cancel, a missing directory, or no project creates no tab. Previously saved actions keep their mode.
-10. A delivered `bottom-terminal` action shows success with a null exit code and does not track the shell command's later exit.
+10. A delivered `bottom-terminal` action reports a null exit code. While its command runs, a click shows its tab; after the command ends, a click runs it in a new tab.
 
 ## Required tests
 
 - Renderer: toggle on `event.code === 'Backquote'` with Ctrl does not call `terminals:write`; Shift+Ctrl+Backquote and an open modal do not toggle; hide keeps session state; open focuses the bottom terminal; empty project notice; create, switch, and close tabs; per-project retention inside one run; no tabs restored from a restarted state fixture; close-last shows `New terminal`; close-last via `Ctrl+D` hides the panel (NEKODE-19), `Ctrl+D` with a sibling tab keeps it; fixed chat buttons still write to the chat id.
 - Renderer or service: `bottom-terminal` execute opens the panel, creates one bottom tab, does not create a chat, and writes the exact command bytes plus 0x0D after ready. Confirmation cancel and a missing directory create no tab. A mutated CR byte fails the command assertion.
+- Renderer: a second execute while running focuses the existing tab and writes nothing; `idle` allows a new run; `unknown` keeps the action running until the tab closes; the tab has the action's title; projects are independent.
+- Main: the process check against a real shell on Linux and on Windows (idle, running, idle again); WSL from Windows and a failed check give `unknown`.
 - Main: migration on an empty database and on a database that already has `background` and `new-terminal` rows accepts `bottom-terminal` and leaves old rows unchanged. IPC validation accepts `bottom-terminal` and still rejects an unknown mode.
 - Terminal service, fake PTY: a bottom tab id can create, write, resize, and exit without affecting a chat id. Project removal and quit terminate only the PTYs they own. Quit does not remove chats.
 

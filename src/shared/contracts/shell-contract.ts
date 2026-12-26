@@ -13,6 +13,12 @@ export type ShellChoice =
   | `wsl:${string}`
   | `custom:${string}`
 
+/**
+ * Whether a bottom tab's shell runs a command. `unknown` means main cannot
+ * tell; callers must not read it as `idle`.
+ */
+export type TerminalCommandState = 'running' | 'idle' | 'unknown'
+
 /** One selectable shell as shown in the Shell settings tab. */
 export interface ShellInfo {
   id: ShellChoice

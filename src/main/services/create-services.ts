@@ -68,6 +68,7 @@ import { PluginService } from './plugins/plugin-service'
 import { ProjectService } from './project-service'
 import { SshClient } from './ssh/ssh-client'
 import { TaskProgressService } from './task-progress/task-progress-service'
+import { readCommandState } from './terminal/command-state'
 import { createNodePty } from './terminal/node-pty-factory'
 import { ShellService } from './terminal/shell-service'
 import { PASTE_IMAGE_UNSUPPORTED, uploadPasteImage } from './terminal/ssh-image-paste'
@@ -354,6 +355,7 @@ export function createServices(
   })
   const terminals = new TerminalService({
     createPty: createNodePty,
+    readCommandState,
     ssh: { client: sshClient, localCwd: options.homeDir ?? homedir() },
   })
   // Read-only Git over SSH: the same porcelain commands on the remote host,
@@ -532,6 +534,7 @@ export function createServices(
     db,
     createChat: (projectId) => chats.create(projectId),
     createTerminal: (chatId, cwd) => terminals.create(chatId, cwd),
+    notify: (input) => notifications.show(input),
   })
   const actionFileListeners = new Set<(event: { projectId: string }) => void>()
   const actionFiles = new ActionFileWatcher({
@@ -751,6 +754,7 @@ export function createServices(
       },
       write: (chatId, data) => terminals.write(chatId, data),
       resize: (chatId, cols, rows) => terminals.resize(chatId, cols, rows),
+      commandState: (tabId) => terminals.commandState(tabId),
       shellName: (projectId) =>
         shells.label(state.get(projectShellKey(projectId)), projects.get(projectId)?.path),
       shellList: (projectId) =>

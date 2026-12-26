@@ -9,15 +9,16 @@ import type {
   DatabaseActionControl,
   TaskProgressSnapshot,
 } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ACTION_BAR_LAYOUT, parseActionBarLayout } from '../../lib/action-bar-layout'
 import { sessionTaskProgress } from '../../lib/task-progress'
 import { registerTerminalClipboard } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
 import { ActionBar, COPY_FAILED, COPY_NOTHING_SELECTED, PASTE_FAILED } from './ActionBar'
+import { pickProgressFit } from './useActionRowFit'
 
 afterEach(() => {
   cleanup()
@@ -1188,7 +1189,7 @@ describe('action groups', () => {
     expect(app.actions.execute).not.toHaveBeenCalled()
   })
 
-  it('marks the trigger active while a member runs and disables only that member', async () => {
+  it('marks the trigger while a member runs and disables only that member', async () => {
     const app = makeAppMock()
     vi.mocked(app.actions.status).mockImplementation(async (id: string) =>
       id === 'a1'
@@ -1201,10 +1202,33 @@ describe('action groups', () => {
     await waitFor(() =>
       expect(screen.getByTestId(testIdFor.actionButton('a1')).hasAttribute('disabled')).toBe(true),
     )
-    expect(screen.getByTestId(testIdFor.actionGroup('Ops')).getAttribute('data-active')).toBe(
-      'true',
-    )
+    const trigger = screen.getByRole('button', { name: 'Ops, Build running' })
+    expect(trigger.getAttribute('data-running')).toBe('true')
+    expect(trigger.getAttribute('data-failed')).toBe('false')
+    const running = screen.getByTestId(testIdFor.actionButton('a1'))
+    expect(running.textContent).toContain('Running')
+    expect(running.title).toBe('Build is running.\nBuild cmd')
     expect(screen.getByTestId(testIdFor.actionButton('a2')).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('moves focus through the menu and gives it back to the trigger', () => {
+    renderBar(makeAppMock(), [
+      groupedAction('a1', 'Build', 'Ops', 0),
+      groupedAction('a2', 'Test', 'Ops', 1),
+    ])
+    const trigger = screen.getByTestId(testIdFor.actionGroup('Ops'))
+    fireEvent.click(trigger)
+    const [first, second] = screen.getAllByRole('menuitem')
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(second)
+    fireEvent.keyDown(second, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(document.activeElement).toBe(second)
+    fireEvent.keyDown(second, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('closes the menu on Escape and on an outside click', () => {
@@ -1265,7 +1289,7 @@ describe('action groups', () => {
     ])
   })
 
-  it('colors a failed member inside the menu and leaves the trigger unmarked', async () => {
+  it('marks a failed member inside the menu and on the trigger', async () => {
     const app = makeAppMock()
     vi.mocked(app.actions.status).mockImplementation(async (id: string) =>
       id === 'a1'
@@ -1282,9 +1306,10 @@ describe('action groups', () => {
       ),
     )
     expect(screen.getByTestId(testIdFor.actionButton('a1')).className).toContain('text-error')
-    expect(screen.getByTestId(testIdFor.actionGroup('Ops')).getAttribute('data-active')).toBe(
-      'false',
-    )
+    expect(screen.getByTestId(testIdFor.actionButton('a1')).textContent).toContain('Failed')
+    const trigger = screen.getByRole('button', { name: 'Ops, Build failed' })
+    expect(trigger.getAttribute('data-failed')).toBe('true')
+    expect(trigger.getAttribute('data-running')).toBe('false')
   })
 
   it('closes the menu when the group disappears or the project changes', () => {
@@ -1738,5 +1763,286 @@ describe('Action bar layout template (spec action-bar-layout)', () => {
     expect(screen.getByTestId(TEST_ID.kanbanBoardRefresh)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(screen.getByTestId(testIdFor.actionButton('action-1'))).toBeTruthy()
+  })
+})
+
+describe('running, long and bottom-terminal actions (project-actions-bar)', () => {
+  function renderActions(
+    actions: ActionControl[],
+    props: Partial<React.ComponentProps<typeof ActionBar>> = {},
+    app = makeAppMock(),
+  ) {
+    return render(
+      <ActionBar
+        app={app}
+        actions={actions}
+        projectId="p1"
+        activeChatId="c1"
+        chatIsLive
+        onNewTerminal={vi.fn()}
+        onBottomTerminal={vi.fn()}
+        onPromptCommand={vi.fn()}
+        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+        onResume={vi.fn()}
+        onError={vi.fn()}
+        markdownView={null}
+        {...props}
+      />,
+    )
+  }
+
+  it('gives the reason of a disabled action before its command', async () => {
+    const app = makeAppMock()
+    vi.mocked(app.actions.status).mockResolvedValue({
+      status: 'running',
+      exitCode: null,
+      completedAt: null,
+      error: null,
+    })
+    renderActions([customAction], {}, app)
+    const button = screen.getByTestId<HTMLButtonElement>(testIdFor.actionButton('action-1'))
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(button.title).toBe('Start is running.\nnpm start')
+    cleanup()
+
+    renderActions([{ ...customAction, runMode: 'current-terminal' }], { chatIsLive: false })
+    expect(screen.getByTestId(testIdFor.actionButton('action-1')).title).toBe(
+      'Open a terminal to run this action.\nnpm start',
+    )
+  })
+
+  it('shows a name over 24 characters in full in the tooltip', () => {
+    const fits = 'a'.repeat(24)
+    const long = 'b'.repeat(25)
+    renderActions([
+      { ...customAction, title: fits },
+      { ...customAction, id: 'action-2', title: long },
+    ])
+    expect(screen.getByRole('button', { name: fits }).title).toBe('npm start')
+    expect(screen.getByRole('button', { name: long }).title).toBe(`${long}\nnpm start`)
+  })
+
+  it('shows the tab of a running bottom-terminal action without a confirmation or a run', () => {
+    const app = makeAppMock()
+    const onShowBottomTab = vi.fn()
+    renderActions(
+      [{ ...customAction, runMode: 'bottom-terminal', confirm: true }],
+      { runningBottomTabs: new Map([['action-1', 'bottom:p1:t']]), onShowBottomTab },
+      app,
+    )
+    const button = screen.getByTestId<HTMLButtonElement>(testIdFor.actionButton('action-1'))
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('data-status')).toBe('running')
+    expect(button.title).toBe('Show the terminal of Start\nnpm start')
+    fireEvent.click(button)
+    expect(onShowBottomTab).toHaveBeenCalledWith('p1', 'bottom:p1:t')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(app.actions.execute).not.toHaveBeenCalled()
+  })
+
+  it('keeps a running bottom-terminal member of a group enabled', () => {
+    const onShowBottomTab = vi.fn()
+    renderActions(
+      [
+        { ...customAction, runMode: 'bottom-terminal', group: 'Dev' },
+        { ...customAction, id: 'action-2', title: 'Test', group: 'Dev' },
+      ],
+      { runningBottomTabs: new Map([['action-1', 'bottom:p1:t']]), onShowBottomTab },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Dev, Start running' }))
+    fireEvent.click(screen.getByTestId(testIdFor.actionButton('action-1')))
+    expect(onShowBottomTab).toHaveBeenCalledWith('p1', 'bottom:p1:t')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('More actions in a narrow row (action-bar-layout Behaviour 9-13)', () => {
+  let width = 0
+  let resize: () => void = () => undefined
+
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    )
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
+      callback()
+      return 0
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function setWidth(next: number): void {
+    width = next
+    act(() => resize())
+  }
+
+  const grouped: ActionControl[] = [
+    customAction,
+    { ...customAction, id: 'action-2', title: 'Build', group: 'Ops' },
+    { ...customAction, id: 'action-3', title: 'Lint', group: 'Ops' },
+  ]
+
+  function renderRow(
+    rowWidth: number,
+    template: string = DEFAULT_ACTION_BAR_LAYOUT,
+    props: Partial<React.ComponentProps<typeof ActionBar>> = {},
+    app = makeAppMock(),
+  ) {
+    width = rowWidth
+    return render(
+      <ActionBar
+        app={app}
+        actions={grouped}
+        projectId="p1"
+        activeChatId="c1"
+        chatIsLive
+        onNewTerminal={vi.fn()}
+        onBottomTerminal={vi.fn()}
+        onPromptCommand={vi.fn()}
+        handoffInstruction={DEFAULT_HANDOFF_INSTRUCTION}
+        continueInstruction={DEFAULT_CONTINUE_INSTRUCTION}
+        onResume={vi.fn()}
+        onError={vi.fn()}
+        markdownView={null}
+        layout={parseActionBarLayout(template)}
+        {...props}
+      />,
+    )
+  }
+
+  const more = (): HTMLElement => screen.getByTestId(TEST_ID.actionMore)
+  const itemNames = (): Array<string | null> =>
+    screen.getAllByRole('menuitem').map((item) => item.textContent)
+
+  it('replaces the actions, Copy and Paste below 576 px (AC8)', () => {
+    renderRow(576)
+    expect(screen.queryByTestId(TEST_ID.actionMore)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
+
+    setWidth(575)
+    for (const name of ['Copy', 'Paste', 'Start', 'Ops']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByRole('button', { name: 'Handoff' })).toBeTruthy()
+    fireEvent.click(more())
+    expect(itemNames()).toEqual(['Copy', 'Paste', 'Start', 'Build', 'Lint'])
+    const group = screen.getByRole('group', { name: 'Ops' })
+    expect(within(group).getAllByRole('menuitem')).toHaveLength(2)
+  })
+
+  it('shows a long group name in full in the tooltip of its heading (Behaviour 12)', () => {
+    const long = 'Checks that run before every release'
+    renderRow(400, DEFAULT_ACTION_BAR_LAYOUT, {
+      actions: grouped.map((action) =>
+        action.group === null ? action : { ...action, group: long },
+      ),
+    })
+    fireEvent.click(more())
+    expect(screen.getByTitle(long).textContent).toBe(long)
+  })
+
+  it('lists only what the template has (AC9)', () => {
+    const view = renderRow(400, '{paste} {actions}')
+    fireEvent.click(more())
+    expect(itemNames()).toEqual(['Paste', 'Start', 'Build', 'Lint'])
+    view.unmount()
+
+    const second = renderRow(400, '{stop} {copy}')
+    fireEvent.click(more())
+    expect(itemNames()).toEqual(['Copy'])
+    expect(more().closest('.ml-auto')).not.toBeNull()
+    second.unmount()
+
+    renderRow(400, '{stop}')
+    expect(screen.queryByTestId(TEST_ID.actionMore)).toBeNull()
+  })
+
+  it('lists only the configurable actions in the Kanban view', () => {
+    renderRow(400, DEFAULT_ACTION_BAR_LAYOUT, { isKanban: true })
+    expect(screen.getByTestId(TEST_ID.kanbanBoardRefresh)).toBeTruthy()
+    fireEvent.click(more())
+    expect(itemNames()).toEqual(['Start', 'Build', 'Lint'])
+  })
+
+  it('carries the marks of every action in its menu', async () => {
+    const app = makeAppMock()
+    vi.mocked(app.actions.status).mockImplementation(async (id) => ({
+      status: id === 'action-1' ? 'running' : id === 'action-3' ? 'failed' : 'idle',
+      exitCode: null,
+      completedAt: null,
+      error: null,
+    }))
+    renderRow(400, DEFAULT_ACTION_BAR_LAYOUT, {}, app)
+    const trigger = await screen.findByRole('button', {
+      name: 'More actions, Start running, Lint failed',
+    })
+    expect(trigger.getAttribute('data-running')).toBe('true')
+    expect(trigger.getAttribute('data-failed')).toBe('true')
+  })
+
+  it('runs an action and copies the selection from the menu', async () => {
+    const app = makeAppMock()
+    const copy = vi.fn().mockResolvedValue(true)
+    const unregister = registerTerminalClipboard('c1', { copy, paste: vi.fn() })
+    renderRow(400, DEFAULT_ACTION_BAR_LAYOUT, {}, app)
+    fireEvent.click(more())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }))
+    expect(copy).toHaveBeenCalledTimes(1)
+    fireEvent.click(more())
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Build' }))
+    await waitFor(() => expect(app.actions.execute).toHaveBeenCalledWith('action-2', 'p1', false))
+    expect(screen.queryByRole('menu')).toBeNull()
+    unregister()
+  })
+
+  it('moves focus with the replaced control and closes an open menu (Behaviour 13)', () => {
+    renderRow(800)
+    screen.getByRole('button', { name: 'Start' }).focus()
+    setWidth(500)
+    expect(document.activeElement).toBe(more())
+    setWidth(800)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start' }))
+
+    fireEvent.click(screen.getByTestId(testIdFor.actionGroup('Ops')))
+    setWidth(500)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(more())
+
+    const handoff = screen.getByRole('button', { name: 'Handoff' })
+    handoff.focus()
+    setWidth(800)
+    expect(document.activeElement).toBe(handoff)
+  })
+
+  it('uses the longest progress version that gives the lowest row (AC10)', () => {
+    expect(pickProgressFit([46, 46, 46])).toBe('full')
+    expect(pickProgressFit([84, 46, 46])).toBe('narrow')
+    expect(pickProgressFit([84, 84, 46])).toBe('none')
+    expect(pickProgressFit([84, 84, 84])).toBe('full')
+
+    const heights: Record<string, number> = { full: 84, narrow: 46, none: 46 }
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return heights[this.dataset.progressFit ?? 'full'] ?? 0
+    })
+    renderRow(800, DEFAULT_ACTION_BAR_LAYOUT, {
+      task: sessionTaskProgress(progressChat, progressSnapshot),
+    })
+    expect(screen.getByTestId(TEST_ID.actionRowSlot).dataset.progressFit).toBe('narrow')
   })
 })

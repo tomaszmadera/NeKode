@@ -223,6 +223,14 @@ button {
     transition-timing-function: var(--ease-standard);
   }
 
+  /* Name of a configurable action or group in the action row. */
+  .nk-action-name {
+    min-width: 0;
+    max-width: 15rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .nk-tb:not(:disabled):hover {
     background-color: var(--color-button-hover);
     color: var(--color-ink);

@@ -1,5 +1,5 @@
 import { createBottomTabId } from '@shared/bottom-tab-id'
-import type { ActionExecution } from '@shared/ipc-contract'
+import type { ActionControl, ActionExecution } from '@shared/ipc-contract'
 import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isBottomPanelChord } from '../../components/terminal/bottom-panel-chord'
@@ -10,12 +10,22 @@ import {
   closeBottomTab,
   dropBottomProject,
   emptyBottomTabs,
+  endBottomTabCommand,
+  isBottomCommandActive,
   markBottomTabError,
   retryBottomTab,
+  revealBottomTab,
   selectBottomTab,
 } from '../../components/terminal/bottom-tabs'
 import { errorMessage } from '../../lib/app-error-message'
 import type { WorkspaceRuntime } from './useWorkspaceRuntime'
+
+/**
+ * Pause before each check of an action's command. The first one waits as long,
+ * because a shell that still reads its startup files looks idle while the
+ * command waits in its input. On Windows every check starts a helper process.
+ */
+const COMMAND_CHECK_INTERVAL_MS = 5000
 
 // True when the element can take focus. `display: none` on an ancestor (a
 // chat switch, or the chat surface under a file tab) leaves the node
@@ -64,6 +74,47 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   const focusBeforeOpenRef = useRef<HTMLElement | null>(null)
   const centerSurfaceRef = useRef<HTMLElement | null>(null)
 
+  // One pending check per delivered action command, keyed by bottom tab id.
+  const commandChecksRef = useRef(new Map<string, number>())
+  useEffect(() => {
+    const checks = commandChecksRef.current
+    return () => {
+      for (const timer of checks.values()) window.clearTimeout(timer)
+      checks.clear()
+    }
+  }, [])
+
+  // Follows a delivered action command until its shell is idle again (spec
+  // Behaviour 19). `unknown` and a failed check keep the action running; a
+  // closed or failed tab ends the checks.
+  const watchCommand = useCallback(
+    (tabId: string): void => {
+      const checks = commandChecksRef.current
+      window.clearTimeout(checks.get(tabId))
+      const timer = window.setTimeout(() => {
+        if (!isBottomCommandActive(bottomTabsRef.current, tabId)) {
+          checks.delete(tabId)
+          return
+        }
+        void app.terminals
+          .commandState(tabId)
+          .catch(() => 'unknown' as const)
+          .then((state) => {
+            // Unmounted, or a newer delivery owns the checks of this tab.
+            if (checks.get(tabId) !== timer) return
+            if (state === 'idle') {
+              checks.delete(tabId)
+              setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
+              return
+            }
+            watchCommand(tabId)
+          })
+      }, COMMAND_CHECK_INTERVAL_MS)
+      checks.set(tabId, timer)
+    },
+    [app],
+  )
+
   const persistBottomOpen = useCallback(
     (open: boolean): void => {
       void app.state
@@ -92,13 +143,19 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
       const command = pendingBottomCommandsRef.current[tabId]
       if (command === undefined) return
       delete pendingBottomCommandsRef.current[tabId]
-      submitLine(tabId, command, 'Failed to write the action command.')
+      submitLine(tabId, command, 'Failed to write the action command.', () =>
+        setBottomTabs((previous) => endBottomTabCommand(previous, tabId)),
+      )
+      watchCommand(tabId)
     },
-    [pendingBottomCommandsRef, submitLine],
+    [pendingBottomCommandsRef, submitLine, watchCommand],
   )
 
   const createBottomTab = useCallback(
-    async (projectId: string, options?: { tabId?: string; cwd?: string }): Promise<void> => {
+    async (
+      projectId: string,
+      options?: { tabId: string; cwd: string; action: ActionControl },
+    ): Promise<void> => {
       const tabId = options?.tabId
       const dropStagedCommand = (): void => {
         // An aborted creation leaves a staged bottom-terminal command that can
@@ -121,10 +178,11 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
       }
       let label: string
       try {
-        // The label resolves the project's stored shell choice (spec
+        // A tab of an action has the action's title (spec Behaviour 16).
+        // Otherwise the label resolves the project's stored shell choice (spec
         // project-shell-selection): e.g. "WSL: Ubuntu-24.04" for a WSL-bound
         // project, the platform default name otherwise.
-        label = (await app.terminals.shellName(projectId)).trim()
+        label = (options?.action.title ?? (await app.terminals.shellName(projectId))).trim()
       } catch (error) {
         if (removedProjectIdsRef.current.has(projectId)) {
           dropStagedCommand()
@@ -151,6 +209,9 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
         generation: 0,
         status: 'running',
         errorMessage: null,
+        actionId: options?.action.id ?? null,
+        commandActive: options !== undefined,
+        focusRequest: 0,
       }
       setBottomTabs((previous) => {
         if (removedProjectIdsRef.current.has(projectId)) {
@@ -329,7 +390,7 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   // never a selection change), and the command plus CR (0x0D) is written once
   // that tab's shell is ready to take input (handleBottomSessionReady).
   const handleBottomTerminalAction = useCallback(
-    (execution: ActionExecution, projectId: string): void => {
+    (execution: ActionExecution, projectId: string, action: ActionControl): void => {
       const tabId = execution.bottomTabId
       const command = execution.terminalCommand
       const cwd = execution.terminalCwd
@@ -338,9 +399,18 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
       if (!bottomOpenRef.current) {
         openBottomPanel()
       }
-      void createBottomTab(projectId, { tabId, cwd })
+      void createBottomTab(projectId, { tabId, cwd, action })
     },
     [createBottomTab, openBottomPanel, pendingBottomCommandsRef],
+  )
+
+  /** Shows the tab of a running action instead of starting it again (spec Behaviour 19). */
+  const revealTab = useCallback(
+    (projectId: string, tabId: string): void => {
+      if (!bottomOpenRef.current) openBottomPanel()
+      setBottomTabs((previous) => revealBottomTab(previous, projectId, tabId))
+    },
+    [openBottomPanel],
   )
 
   const selectTab = useCallback((projectId: string, tabId: string): void => {
@@ -385,6 +455,7 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     handleBottomExit,
     handleToggleBottom,
     handleBottomTerminalAction,
+    revealTab,
     selectTab,
     markSpawnError,
     retryTab,

@@ -40,7 +40,7 @@ export function TaskProgressButton({
     <button
       ref={buttonRef}
       type="button"
-      className="nk-tb inline-flex h-8 items-center gap-3 rounded-lg border border-[#2e364d] bg-[#151823] px-2.5 text-[#c3c7d4] transition-colors hover:bg-[#2d3852]"
+      className="nk-tb task-progress-button inline-flex h-8 shrink-0 items-center gap-3 rounded-lg border border-[#2e364d] bg-[#151823] px-2.5 text-[#c3c7d4] transition-colors hover:bg-[#2d3852]"
       style={{ opacity: task.stale ? 0.5 : undefined }}
       onClick={toggle}
       aria-expanded={isOpen}
@@ -49,15 +49,13 @@ export function TaskProgressButton({
       title={ariaLabel}
       data-testid={TEST_ID.taskProgressButton}
     >
-      <span aria-hidden="true" className="flex items-center gap-1">
+      <span aria-hidden="true" className="task-progress-bars flex items-center gap-1">
         {steps.map((st) => (
           <span
             key={st.label}
             title={st.label}
+            className="task-progress-bar"
             style={{
-              width: '14px',
-              height: '6px',
-              borderRadius: '3px',
               backgroundColor: st.isDone ? '#8b7cf6' : st.isCurrent ? '#7dd3fc' : '#2e364d',
               boxShadow: st.isCurrent ? '0 0 6px rgba(125,211,252,0.55)' : undefined,
             }}

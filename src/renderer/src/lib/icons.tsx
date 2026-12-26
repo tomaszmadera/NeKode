@@ -26,6 +26,7 @@ import {
   Container,
   Copy,
   Database,
+  Ellipsis,
   ExternalLink,
   Eye,
   EyeOff,
@@ -73,6 +74,7 @@ import {
   SquareTerminal,
   TextCursor,
   Trash2,
+  TriangleAlert,
   Type,
   X,
   Zap,
@@ -120,6 +122,7 @@ export const Icon = {
   list: List,
   mascot: Cat,
   minus: Minus,
+  more: Ellipsis,
   panelLeft: PanelLeft,
   panelRight: PanelRight,
   bug: Bug,
@@ -151,6 +154,7 @@ export const Icon = {
   test: FlaskConical,
   theme: Palette,
   timer: Zap,
+  warning: TriangleAlert,
   web: Globe,
 } satisfies Record<string, LucideIcon>
 

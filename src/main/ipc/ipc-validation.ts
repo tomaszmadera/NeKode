@@ -912,6 +912,12 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     serviceChannel(IPC_CHANNEL.terminalsShellName, ['string'], (args) =>
       services.terminals.shellName(args[0]),
     ),
+    serviceChannel(IPC_CHANNEL.terminalsCommandState, ['string'], (args) => {
+      if (!isBottomTabId(args[0])) {
+        throw new ValidationError('terminals:commandState expects a bottom tab id')
+      }
+      return services.terminals.commandState(args[0])
+    }),
     shellContextChannel(IPC_CHANNEL.terminalsShellList, false, (args) =>
       args.length === 0
         ? services.terminals.shellList()

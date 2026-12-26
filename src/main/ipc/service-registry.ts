@@ -62,6 +62,7 @@ import type {
   TaskProgressChangedEvent,
   TaskProgressSnapshot,
   TaskProgressTestResult,
+  TerminalCommandState,
   Unsubscribe,
   UpdateDictionaryEntryInput,
   WorkItem,
@@ -278,6 +279,8 @@ export interface AppServices {
     resize(chatId: string, cols: number, rows: number): void
     /** Display label of the project's resolved shell (fallback: platform default). */
     shellName(projectId: string): string
+    /** Whether a bottom tab's shell runs a command; `unknown` when it cannot tell. */
+    commandState(tabId: string): Promise<TerminalCommandState>
     /** Cached shell list; never probes (spec project-shell-selection). */
     shellList(projectId?: string | null): ShellInfo[]
     /** One explicit detection run; replaces the cache, prunes dead custom paths. */

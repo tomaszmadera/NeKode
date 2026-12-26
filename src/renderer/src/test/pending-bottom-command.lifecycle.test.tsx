@@ -249,4 +249,110 @@ describe('staged bottom-terminal commands do not outlive their tab', () => {
       ['bottom:p1:tab-1', '\r'],
     ])
   })
+
+  describe('a running command (bottom-auxiliary-terminal Behaviour 19)', () => {
+    const tabId = 'bottom:p1:tab-1'
+
+    async function deliver(): Promise<void> {
+      stageActionAndBlockSpawn(app, tabId)
+      vi.mocked(app.terminals.create).mockImplementation((id) => Promise.resolve(id))
+      await renderSelectedChat()
+      fireEvent.click(actionButton())
+      await screen.findByTestId(testIdFor.bottomTab(tabId))
+      await emitShellPrompt(app, tabId)
+      await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith(tabId, 'pnpm test'))
+    }
+
+    const actionButton = (): HTMLElement => screen.getByTestId(testIdFor.actionButton('a1'))
+    const statusOfButton = (): string | null => actionButton().getAttribute('data-status')
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('names the tab after the action and returns to it instead of a second run', async () => {
+      await deliver()
+      expect(screen.getByTestId(testIdFor.bottomTab(tabId)).textContent).toBe('Build')
+      expect(app.terminals.shellName).not.toHaveBeenCalled()
+      expect(statusOfButton()).toBe('running')
+
+      // Another tab is selected and focused; the action brings its own back.
+      fireEvent.click(screen.getByTestId(TEST_ID.bottomNewTerminal))
+      await waitFor(() =>
+        expect(screen.getByTestId(testIdFor.bottomTab(tabId)).dataset.selected).toBe('false'),
+      )
+      fireEvent.click(actionButton())
+      await waitFor(() =>
+        expect(screen.getByTestId(testIdFor.bottomTab(tabId)).dataset.selected).toBe('true'),
+      )
+      expect(document.activeElement?.getAttribute('data-testid')).toBe(`terminal-canvas-${tabId}`)
+
+      // Already selected: only the focus comes back.
+      actionButton().focus()
+      fireEvent.click(actionButton())
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute('data-testid')).toBe(
+          `terminal-canvas-${tabId}`,
+        ),
+      )
+      expect(app.actions.execute).toHaveBeenCalledTimes(1)
+    })
+
+    it('ends when the shell is idle, not on an unknown state or a failed check', async () => {
+      // `running` stays the answer until the test changes it, so the number of
+      // checks a slow machine fits in does not matter.
+      const check = vi
+        .mocked(app.terminals.commandState)
+        .mockResolvedValueOnce('unknown')
+        .mockRejectedValueOnce(new Error('ipc failed'))
+        .mockResolvedValue('running')
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await deliver()
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(check.mock.calls.length).toBeGreaterThanOrEqual(3)
+      expect(statusOfButton()).toBe('running')
+
+      check.mockResolvedValue('idle')
+      await act(() => vi.advanceTimersByTimeAsync(6000))
+      expect(statusOfButton()).toBe('success')
+
+      // No more checks, and the tab stays open.
+      const checks = check.mock.calls.length
+      await act(() => vi.advanceTimersByTimeAsync(20_000))
+      expect(check).toHaveBeenCalledTimes(checks)
+      expect(screen.getByTestId(testIdFor.bottomTab(tabId))).toBeTruthy()
+    })
+
+    it('does not read a shell that is still starting as a finished command', async () => {
+      vi.mocked(app.terminals.commandState).mockResolvedValue('idle')
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      await deliver()
+      await act(() => vi.advanceTimersByTimeAsync(3500))
+      expect(statusOfButton()).toBe('running')
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(statusOfButton()).toBe('success')
+    })
+
+    it('creates one tab for two quick clicks', async () => {
+      stageActionAndBlockSpawn(app, tabId)
+      await renderSelectedChat()
+      fireEvent.click(actionButton())
+      fireEvent.click(actionButton())
+      await screen.findByTestId(testIdFor.bottomTab(tabId))
+      fireEvent.click(actionButton())
+      expect(app.actions.execute).toHaveBeenCalledTimes(1)
+    })
+
+    it('ends with a closed tab and with a failed write', async () => {
+      await deliver()
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await waitFor(() => expect(statusOfButton()).toBe('success'))
+      cleanup()
+
+      app = createAppApiStub()
+      vi.mocked(app.terminals.write).mockRejectedValue(new Error('write failed'))
+      await deliver()
+      await waitFor(() => expect(statusOfButton()).toBe('success'))
+    })
+  })
 })

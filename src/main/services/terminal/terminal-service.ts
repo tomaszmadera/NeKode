@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import { bottomTabProjectId, isBottomTabId } from '@shared/bottom-tab-id'
-import type { Unsubscribe } from '@shared/ipc-contract'
+import type { TerminalCommandState, Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import { SSH_CD_FAILED_EXIT, sshFailure } from '../ssh/ssh-client'
@@ -58,6 +58,8 @@ interface TerminalSession {
    */
   remote: boolean
   grokExitTimer: ReturnType<typeof setTimeout> | null
+  /** A failed command check is logged once per session. */
+  commandCheckFailed: boolean
   subscriptions: Array<{ dispose(): void }>
 }
 
@@ -130,6 +132,8 @@ const MAX_CLOSED_BOTTOM_TABS = 100
 export interface TerminalServiceOptions {
   /** Injected PTY spawner (node-pty in production, a fake in tests). */
   createPty: PtyFactory
+  /** Reads whether a shell process runs a command; absent means `unknown`. */
+  readCommandState?: (shellPid: number) => Promise<TerminalCommandState>
   /** Directory existence check; injectable for tests. */
   isDirectory?: (path: string) => boolean
   /** Shell to spawn; defaults to PowerShell on Windows. */
@@ -175,6 +179,7 @@ function defaultIsDirectory(path: string): boolean {
 
 export class TerminalService {
   readonly #createPty: PtyFactory
+  readonly #readCommandState: TerminalServiceOptions['readCommandState']
   readonly #isDirectory: (path: string) => boolean
   readonly #shell: ShellSpec
   readonly #ssh: SshTerminalDeps | undefined
@@ -194,6 +199,7 @@ export class TerminalService {
 
   constructor(options: TerminalServiceOptions) {
     this.#createPty = options.createPty
+    this.#readCommandState = options.readCommandState
     this.#isDirectory = options.isDirectory ?? defaultIsDirectory
     this.#shell = options.shell ?? defaultShell()
     this.#ssh = options.ssh
@@ -324,6 +330,7 @@ export class TerminalService {
       rawTail: '',
       remote: sshSpec !== null,
       grokExitTimer: null,
+      commandCheckFailed: false,
       subscriptions: [],
     }
     session.subscriptions.push(
@@ -393,6 +400,33 @@ export class TerminalService {
   resize(chatId: string, cols: number, rows: number): void {
     const session = this.#requireRunning(chatId)
     session.pty.resize(cols, rows)
+  }
+
+  /**
+   * Whether the session's shell runs a command. `unknown` when the process is
+   * out of sight (a remote shell, or WSL opened from Windows) or the check
+   * fails; a failure is never reported as `idle`.
+   */
+  async commandState(chatId: string): Promise<TerminalCommandState> {
+    const session = this.#sessions.get(chatId)
+    if (
+      session === undefined ||
+      session.status !== 'running' ||
+      session.remote ||
+      session.commandName === 'wsl' ||
+      this.#readCommandState === undefined
+    ) {
+      return 'unknown'
+    }
+    try {
+      return await this.#readCommandState(session.pty.pid)
+    } catch (error) {
+      if (!session.commandCheckFailed) {
+        session.commandCheckFailed = true
+        console.error('[terminal] failed to check the running command', error)
+      }
+      return 'unknown'
+    }
   }
 
   /** Terminates one session; safe to call repeatedly. */

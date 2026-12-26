@@ -60,6 +60,7 @@ import type {
   TaskProgressBinding,
   TaskProgressSnapshot,
   TaskProgressTestResult,
+  TerminalCommandState,
   Unsubscribe,
   WorkItem,
   WorkRecordSkillPreview,
@@ -320,6 +321,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       // the project's stored choice; list reads the cache, detect runs one
       // explicit detection, addCustom validates the path in main.
       shellName: (projectId) => invoke<string>(IPC_CHANNEL.terminalsShellName, projectId),
+      commandState: (tabId) =>
+        invoke<TerminalCommandState>(IPC_CHANNEL.terminalsCommandState, tabId),
       shellList: (projectId) =>
         projectId == null
           ? invoke<ShellInfo[]>(IPC_CHANNEL.terminalsShellList)

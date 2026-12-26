@@ -77,6 +77,8 @@ interface ChatTerminalProps {
   visible: boolean
   /** Focus the xterm textarea when this terminal becomes selected. */
   focused?: boolean
+  /** A new value focuses the terminal again while `focused` stays true. */
+  focusRequest?: number
   /** PTY exit: the host closes the chat (spec Behaviour 11). */
   onExit: (exitCode: number) => void
   /**
@@ -206,6 +208,7 @@ export function ChatTerminal({
   cwd,
   visible,
   focused = false,
+  focusRequest = 0,
   onExit,
   onClose,
   onSpawnError,
@@ -973,12 +976,13 @@ export function ChatTerminal({
     // when a dead session must be replaced.
   }, [chatId, cwd])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focusRequest is a deliberate trigger for a view that is already focused.
   useEffect(() => {
     if (!focused) {
       return
     }
     terminalRef.current?.focus()
-  }, [focused])
+  }, [focused, focusRequest])
 
   // Load before the first output, then apply family/size changes to this
   // view only. Cleanup rejects stale loads, including after disposal.

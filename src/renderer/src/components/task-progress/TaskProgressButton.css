@@ -1,5 +1,29 @@
-/* Fixed positioning escapes the action row's overflow and keeps the panel
- * next to its trigger in the keyboard tab order. */
+/* Shorter versions of the button for a row without room: useActionRowFit.ts
+ * keeps the longest one that gives the fewest lines. */
+.task-progress-bar {
+  width: 14px;
+  height: 6px;
+  border-radius: 3px;
+}
+
+.nk-action-row[data-progress-fit="narrow"] .task-progress-button {
+  gap: 0.5rem;
+}
+
+.nk-action-row[data-progress-fit="narrow"] .task-progress-bars {
+  gap: 2px;
+}
+
+.nk-action-row[data-progress-fit="narrow"] .task-progress-bar {
+  width: 6px;
+}
+
+.nk-action-row[data-progress-fit="none"] .task-progress-bars {
+  display: none;
+}
+
+/* Fixed positioning keeps the panel next to its trigger in the keyboard tab
+ * order without changing the height of the action row. */
 .task-progress-panel {
   width: min(44rem, calc(100vw - 16px));
   max-height: min(78vh, var(--task-progress-available-height));
