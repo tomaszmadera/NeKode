@@ -1,10 +1,12 @@
-import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ActionExecution, ChatInfo } from '@shared/ipc-contract'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppStoresProvider } from '../../stores/AppStoresProvider'
+import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useChatSelection } from './useChatSelection'
-import type { WorkspaceRuntime } from './useWorkspaceRuntime'
+import { type AppApi, useWorkspaceRuntime, type WorkspaceRuntime } from './useWorkspaceRuntime'
 
 afterEach(() => {
   cleanup()
@@ -37,6 +39,7 @@ function createMockRuntime(loadChats = vi.fn().mockResolvedValue([])): Workspace
     pendingTerminalCommandsRef: { current: {} },
     pendingBottomCommandsRef: { current: {} },
     applyChatsUpdate: vi.fn(),
+    addCreatedChat: vi.fn(),
     persistSelection: vi.fn().mockResolvedValue(undefined),
     loadChats,
   } as unknown as WorkspaceRuntime
@@ -100,5 +103,96 @@ describe('useChatSelection - handleToggleProject', () => {
     expect(result.current.project.expandedProjectIds.has('p1')).toBe(false)
     // loadChats was triggered by the expanding invocation
     expect(loadChats).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useChatSelection - creating a chat in a project whose list was never loaded', () => {
+  const stored: ChatInfo[] = [
+    { id: 'c1', projectId: 'p1', name: 'First' },
+    { id: 'c2', projectId: 'p1', name: 'Second' },
+  ]
+  const created: ChatInfo = { id: 'c3', projectId: 'p1', name: 'Created' }
+
+  function renderSelection() {
+    const setNotice = vi.fn()
+    const chats = {
+      list: vi.fn(async () => [...stored, created]),
+      create: vi.fn(async () => created),
+      createWithAgent: vi.fn(async () => created),
+    }
+    const app = {
+      state: { get: vi.fn(async () => null), set: vi.fn(async () => undefined) },
+      chats,
+    } as unknown as AppApi
+    const { result } = renderHook(
+      () => {
+        const runtime = useWorkspaceRuntime(app, setNotice)
+        return {
+          runtime,
+          selection: useChatSelection(runtime, vi.fn()),
+          chat: useChatStore((state) => state),
+        }
+      },
+      { wrapper: wrapper() },
+    )
+    const ids = () => result.current.chat.chatsByProject.p1?.map((chat) => chat.id)
+    return { result, chats, setNotice, ids }
+  }
+  type Selection = ReturnType<typeof useChatSelection>
+
+  it.each<[string, (selection: Selection) => unknown]>([
+    ['New Chat', (selection) => selection.handleCreateChat('p1')],
+    ['the agent menu', (selection) => selection.handleCreateAgentChat('p1', 'profile')],
+    ['a Kanban launch', (selection) => selection.adoptLaunchedChat('p1', created)],
+    [
+      'a new-terminal action',
+      (selection) =>
+        selection.handleNewTerminalAction({
+          chat: created,
+          terminalCommand: 'ls',
+          terminalCwd: '/p1',
+        } as ActionExecution),
+    ],
+  ])('%s keeps the earlier chats and puts the new one last', async (_name, create) => {
+    const { result, ids } = renderSelection()
+
+    await act(async () => {
+      await create(result.current.selection)
+    })
+
+    await waitFor(() => expect(ids()).toEqual(['c1', 'c2', 'c3']))
+    expect(result.current.chat.selectedChatId).toBe('c3')
+    expect(result.current.chat.loadedChatProjectIds.has('p1')).toBe(true)
+  })
+
+  it('does not revive a chat closed while the list was loading', async () => {
+    const { result, chats, ids } = renderSelection()
+    let resolveList: (list: ChatInfo[]) => void = () => {}
+    chats.list.mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = resolve
+      }),
+    )
+
+    act(() => result.current.selection.adoptLaunchedChat('p1', created))
+    act(() => {
+      result.current.runtime.removedChatIdsRef.current.add('c3')
+      result.current.runtime.applyChatsUpdate(() => ({ p1: [] }))
+    })
+    await act(async () => resolveList([...stored, created]))
+
+    expect(ids()).toEqual(['c1', 'c2'])
+  })
+
+  it('keeps the new chat and reports the error when the list cannot be read', async () => {
+    const { result, chats, setNotice, ids } = renderSelection()
+    chats.list.mockRejectedValue(new Error('database is locked'))
+
+    await act(async () => {
+      await result.current.selection.handleCreateChat('p1')
+    })
+
+    expect(ids()).toEqual(['c3'])
+    expect(setNotice).toHaveBeenLastCalledWith('Failed to load chats.')
   })
 })

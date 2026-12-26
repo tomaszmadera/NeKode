@@ -51,6 +51,8 @@ export interface WorkspaceRuntime {
   ) => void
   persistSelection: (projectId: string | null, chatId: string | null) => void
   loadChats: (projectId: string) => Promise<void>
+  /** Shows a created chat in its project and loads the project's list when it is still missing. */
+  addCreatedChat: (chat: ChatInfo) => void
   /** Cancels a pending split-write CR so it never reaches a disposed session. */
   cancelPendingSubmit: (id: string) => void
   /** Writes `text` and then one CR as its own chunk (lib/pty-submit.ts). */
@@ -64,17 +66,21 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
       selectedProjectId: state.selectedProjectId,
     })),
   )
-  const { selectedChatId, setChatsByProject, setLoadedChatProjectIds } = useChatStore(
-    useShallow((state) => ({
-      selectedChatId: state.selectedChatId,
-      setChatsByProject: state.setChatsByProject,
-      setLoadedChatProjectIds: state.setLoadedChatProjectIds,
-    })),
-  )
+  const { selectedChatId, loadedChatProjectIds, setChatsByProject, setLoadedChatProjectIds } =
+    useChatStore(
+      useShallow((state) => ({
+        selectedChatId: state.selectedChatId,
+        loadedChatProjectIds: state.loadedChatProjectIds,
+        setChatsByProject: state.setChatsByProject,
+        setLoadedChatProjectIds: state.setLoadedChatProjectIds,
+      })),
+    )
   const removedProjectIdsRef = useRef<Set<string>>(new Set())
   const removedChatIdsRef = useRef<Set<string>>(new Set())
   const projectRemovalsRef = useRef(new Map<string, { pending: number; succeeded: boolean }>())
   const chatsByProjectRef = useRef<Record<string, ChatInfo[]>>({})
+  const loadedChatProjectIdsRef = useRef(loadedChatProjectIds)
+  loadedChatProjectIdsRef.current = loadedChatProjectIds
   const selectionRef = useRef({ projectId: selectedProjectId, chatId: selectedChatId })
   selectionRef.current = { projectId: selectedProjectId, chatId: selectedChatId }
   const projectsRef = useRef(projects)
@@ -121,13 +127,41 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
       if (removedProjectIdsRef.current.has(projectId)) {
         return
       }
-      applyChatsUpdate((previous) => ({
-        ...previous,
-        [projectId]: mergeFetchedChats(previous[projectId] ?? [], chats, removedChatIdsRef.current),
-      }))
+      // Before the first load only chats created in this window are known, so
+      // the stored order wins and those chats keep their place after it.
+      const firstLoad = !loadedChatProjectIdsRef.current.has(projectId)
+      applyChatsUpdate((previous) => {
+        const known = previous[projectId] ?? []
+        return {
+          ...previous,
+          [projectId]: firstLoad
+            ? mergeFetchedChats(chats, known, removedChatIdsRef.current)
+            : mergeFetchedChats(known, chats, removedChatIdsRef.current),
+        }
+      })
       setLoadedChatProjectIds((previous) => new Set(previous).add(projectId))
     },
     [app, applyChatsUpdate, setLoadedChatProjectIds],
+  )
+
+  // Shows a created chat as the last one of its project. A project that was
+  // never expanded has no list yet: without loading it, the tree would show
+  // the new chat as the only one.
+  const addCreatedChat = useCallback(
+    (chat: ChatInfo): void => {
+      applyChatsUpdate((previous) => ({
+        ...previous,
+        [chat.projectId]: [
+          ...(previous[chat.projectId] ?? []).filter((item) => item.id !== chat.id),
+          chat,
+        ],
+      }))
+      if (loadedChatProjectIdsRef.current.has(chat.projectId)) return
+      void loadChats(chat.projectId).catch((error: unknown) => {
+        setNotice(errorMessage(error, 'Failed to load chats.'))
+      })
+    },
+    [applyChatsUpdate, loadChats, setNotice],
   )
 
   const cancelPendingSubmit = useCallback((id: string): void => {
@@ -182,6 +216,7 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
       applyChatsUpdate,
       persistSelection,
       loadChats,
+      addCreatedChat,
       cancelPendingSubmit,
       submitLine,
     }),
@@ -191,6 +226,7 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
       applyChatsUpdate,
       persistSelection,
       loadChats,
+      addCreatedChat,
       cancelPendingSubmit,
       submitLine,
     ],

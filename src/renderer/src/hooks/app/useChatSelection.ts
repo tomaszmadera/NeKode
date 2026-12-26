@@ -21,7 +21,7 @@ export function useChatSelection(
     chatsByProjectRef,
     projectsRef,
     pendingTerminalCommandsRef,
-    applyChatsUpdate,
+    addCreatedChat,
     persistSelection,
     loadChats,
   } = runtime
@@ -32,11 +32,10 @@ export function useChatSelection(
       setSelectedProjectId: state.setSelectedProjectId,
     })),
   )
-  const { setSelectedChatId, setSelectionNonce, setLoadedChatProjectIds } = useChatStore(
+  const { setSelectedChatId, setSelectionNonce } = useChatStore(
     useShallow((state) => ({
       setSelectedChatId: state.setSelectedChatId,
       setSelectionNonce: state.setSelectionNonce,
-      setLoadedChatProjectIds: state.setLoadedChatProjectIds,
     })),
   )
   const updateTabsSession = useTabsStore((state) => state.updateTabsSession)
@@ -164,13 +163,7 @@ export function useChatSelection(
       return (async () => {
         try {
           const chat = await app.chats.create(projectId)
-          applyChatsUpdate((previous) => {
-            const existing = previous[projectId] ?? []
-            return {
-              ...previous,
-              [projectId]: [...existing.filter((item) => item.id !== chat.id), chat],
-            }
-          })
+          addCreatedChat(chat)
           setSelectedProjectId(projectId)
           // A created chat must be visible in the tree: re-expand its project
           // node even when the user collapsed it (Start new chat / New Chat,
@@ -191,7 +184,7 @@ export function useChatSelection(
     },
     [
       app,
-      applyChatsUpdate,
+      addCreatedChat,
       persistSelection,
       setNotice,
       updateTabsSession,
@@ -206,13 +199,7 @@ export function useChatSelection(
   // activates the existing terminal-chat surface the same way New Chat does.
   const adoptLaunchedChat = useCallback(
     (projectId: string, chat: ChatInfo): void => {
-      applyChatsUpdate((previous) => {
-        const existing = previous[projectId] ?? []
-        return {
-          ...previous,
-          [projectId]: [...existing.filter((item) => item.id !== chat.id), chat],
-        }
-      })
+      addCreatedChat(chat)
       setSelectedProjectId(projectId)
       setExpandedProjectIds((previous) => new Set(previous).add(projectId))
       setSelectedChatId(chat.id)
@@ -221,7 +208,7 @@ export function useChatSelection(
       updateTabsSession(projectId, (session) => activateTab(session, TERMINAL_TAB))
     },
     [
-      applyChatsUpdate,
+      addCreatedChat,
       persistSelection,
       updateTabsSession,
       setSelectionNonce,
@@ -277,14 +264,7 @@ export function useChatSelection(
     if (!chat || command === undefined || cwd === undefined) return
     pendingTerminalCommandsRef.current[chat.id] = command
     setTerminalCwds((previous) => ({ ...previous, [chat.id]: cwd }))
-    applyChatsUpdate((previous) => ({
-      ...previous,
-      [chat.projectId]: [
-        ...(previous[chat.projectId] ?? []).filter((item) => item.id !== chat.id),
-        chat,
-      ],
-    }))
-    setLoadedChatProjectIds((previous) => new Set(previous).add(chat.projectId))
+    addCreatedChat(chat)
     setExpandedProjectIds((previous) => new Set(previous).add(chat.projectId))
     setSelectedProjectId(chat.projectId)
     setSelectedChatId(chat.id)
