@@ -45,6 +45,7 @@ describe('preload app api', () => {
     await api.put(template)
     await api.duplicate('saved', 1)
     await api.delete('saved', 1)
+    await api.restore('saved')
     await api.test('saved', 'project', 1, 'request')
     await api.cancel('request')
     await api.bind('project', 'saved')
@@ -60,6 +61,7 @@ describe('preload app api', () => {
       { channel: IPC_CHANNEL.resumeSourcesPut, args: [template] },
       { channel: IPC_CHANNEL.resumeSourcesDuplicate, args: ['saved', 1] },
       { channel: IPC_CHANNEL.resumeSourcesDelete, args: ['saved', 1] },
+      { channel: IPC_CHANNEL.resumeSourcesRestore, args: ['saved'] },
       { channel: IPC_CHANNEL.resumeSourcesTest, args: ['saved', 'project', 1, 'request'] },
       { channel: IPC_CHANNEL.resumeSourcesCancel, args: ['request'] },
       { channel: IPC_CHANNEL.resumeSourcesBind, args: ['project', 'saved'] },

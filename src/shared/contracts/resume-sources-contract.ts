@@ -29,6 +29,22 @@ export interface ResumeSourceTemplate {
 export interface ResumeSourceLibrary {
   revision: number
   templates: ResumeSourceTemplate[]
+  /** The last deleted source while `restore` can bring it back; never stored. */
+  restorable?: { id: string; name: string }
+}
+
+/** A nonblank absolute directory, or a relative one that stays within the project. */
+export function isAllowedResumeDirectory(value: string): boolean {
+  if (!value.trim()) return false
+  if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(value)) return true
+  if (/^[A-Za-z]:/.test(value)) return false
+  let depth = 0
+  for (const part of value.split(/[\\/]/)) {
+    if (part === '..') {
+      if (--depth < 0) return false
+    } else if (part !== '' && part !== '.') depth++
+  }
+  return true
 }
 
 export interface ResumeSourcePut {

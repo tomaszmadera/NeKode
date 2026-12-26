@@ -129,6 +129,8 @@ export class ResumeSourcesService {
   readonly #skillFile: AgentSkillFile
   readonly #listeners = new Set<(event: ResumeSourcesChanged) => void>()
   #stopping = false
+  /** The last deleted row and its place, in memory only (NEKODE-269). */
+  #deleted: { row: ResumeSourceTemplate; index: number } | null = null
   readonly #requests = new Map<
     string,
     { controller: AbortController; templateId: string; projectId: string; completed: Promise<void> }
@@ -264,6 +266,13 @@ export class ResumeSourcesService {
   }
 
   list(): ResumeSourceLibrary {
+    const library = this.#library()
+    if (this.#deleted === null) return library
+    const { id, name } = this.#deleted.row
+    return { ...library, restorable: { id, name } }
+  }
+
+  #library(): ResumeSourceLibrary {
     const stored = this.#stored()
     if (stored === null)
       return {
@@ -425,23 +434,38 @@ export class ResumeSourcesService {
   delete(id: string, revision: number): ResumeSourceLibrary {
     const library = this.list()
     this.#template(library, id, revision)
-    const projects = this.#deps.projects.list?.() ?? []
-    const usingProjects = projects
-      .filter((p) => this.#deps.state.get(projectResumeTemplateKey(p.id)) === id)
-      .map((p) => p.name)
-    if (usingProjects.length > 0) {
+    const count = this.usage(id).projects.length
+    if (count > 0) {
       throw new AppError(
         'conflict',
-        `Resume template is used by projects: ${usingProjects.join(', ')}. Remove or change their Resume template selection first.`,
+        `This source is used by ${count === 1 ? '1 project. Choose another source in its' : `${count} projects. Choose another source in their`} Project Settings first.`,
       )
     }
-    return this.#save(
-      {
-        revision: library.revision + 1,
-        templates: this.#storedRows(library).filter((row) => row.id !== id),
-      },
+    const rows = this.#storedRows(library)
+    const index = rows.findIndex((row) => row.id === id)
+    this.#save(
+      { revision: library.revision + 1, templates: rows.filter((row) => row.id !== id) },
       id,
     )
+    this.#deleted = { row: rows[index], index }
+    return this.list()
+  }
+
+  /**
+   * Puts the last deleted source back at its place with a new revision. A
+   * failed save keeps it, so the user can retry (NEKODE-269).
+   */
+  restore(id: string): ResumeSourceLibrary {
+    const deleted = this.#deleted
+    if (deleted === null || deleted.row.id !== id)
+      throw new AppError('not_found', 'This source can no longer be restored.')
+    const library = this.list()
+    const revision = library.revision + 1
+    const templates = [...this.#storedRows(library)]
+    templates.splice(deleted.index, 0, { ...deleted.row, revision })
+    this.#save({ revision, templates }, id)
+    this.#deleted = null
+    return this.list()
   }
 
   /**

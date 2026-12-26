@@ -274,6 +274,9 @@ describe('ipc payload validation', () => {
       for (const bad of [[], ['', 1], ['saved', -1], ['saved', 1.5], ['saved', 1, 'extra']])
         expect(() => parse(name, bad)).toThrow()
     }
+    expect(parse(IPC_CHANNEL.resumeSourcesRestore, ['saved'])).toEqual(['saved'])
+    for (const bad of [[], [''], [1], ['saved', 1], ['../saved']])
+      expect(() => parse(IPC_CHANNEL.resumeSourcesRestore, bad)).toThrow()
     for (const bad of [[], [''], ['request', 'extra'], ['../request']])
       expect(() => parse(IPC_CHANNEL.resumeSourcesCancel, bad)).toThrow()
     expect(parse(IPC_CHANNEL.resumeSourcesBind, ['p1', 'template-1'])).toEqual(['p1', 'template-1'])

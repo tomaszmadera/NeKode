@@ -61,10 +61,73 @@ describe('reusable Resume sources', () => {
     service.bind('two', template.id)
     expect(service.binding('one').templateId).toBe(template.id)
     expect(values.get('project.resumeTemplate:two')).toBeTruthy()
-    expect(() => service.delete(template.id, template.revision)).toThrow(/Project one.*Project two/)
+    expect(() => service.delete(template.id, template.revision)).toThrow(
+      'This source is used by 2 projects. Choose another source in their Project Settings first.',
+    )
     service.bind('one', null)
+    expect(() => service.delete(template.id, template.revision)).toThrow(
+      'This source is used by 1 project. Choose another source in its Project Settings first.',
+    )
+    expect(service.list().templates).toContainEqual(template)
+    expect(service.list().restorable).toBeUndefined()
     service.bind('two', null)
     expect(service.delete(template.id, template.revision).templates).not.toContainEqual(template)
+  })
+
+  describe('restore of the last deleted source (settings-records.restore)', () => {
+    const ids = () => service.list().templates.map((row) => row.id)
+    const remove = (id: string) => {
+      const row = service.list().templates.find((template) => template.id === id)
+      if (row === undefined) throw new Error(`No source ${id}`)
+      return service.delete(id, row.revision)
+    }
+
+    it.each([0, 1, 2])('puts the source back at position %i with a new revision', (index) => {
+      service.put(fileInput())
+      const before = service.list()
+      const row = before.templates[index]
+      expect(remove(row.id).restorable).toEqual({ id: row.id, name: row.name })
+      expect(values.get('resume.sources')).not.toContain('restorable')
+      const after = service.restore(row.id)
+      expect(after.restorable).toBeUndefined()
+      expect(after.revision).toBe(before.revision + 2)
+      expect(after.templates).toEqual(
+        before.templates.map((other) =>
+          other.id === row.id ? { ...row, revision: after.revision } : other,
+        ),
+      )
+      expect(() => service.restore(row.id)).toThrow(/no longer be restored/)
+    })
+
+    it('keeps only the last deleted source and appends it to a shorter list', () => {
+      const saved = service.put(fileInput()).templates[2].id
+      remove('agent-harness')
+      remove(saved)
+      expect(() => service.restore('agent-harness')).toThrow(/no longer be restored/)
+      expect(service.restore(saved).templates.map((row) => row.id)).toEqual([
+        'local-progress',
+        saved,
+      ])
+      remove(saved)
+      // The list gets shorter than the remembered place without another delete here.
+      values.set('resume.sources', JSON.stringify({ revision: 20, templates: [] }))
+      service.restore(saved)
+      expect(ids()).toEqual([saved])
+    })
+
+    it('stays available after a failed save', () => {
+      remove('agent-harness')
+      const stored = values.get('resume.sources')
+      const set = vi.spyOn(values, 'set').mockImplementationOnce(() => {
+        throw new Error('disk full')
+      })
+      expect(() => service.restore('agent-harness')).toThrow('disk full')
+      set.mockRestore()
+      expect(values.get('resume.sources')).toBe(stored)
+      expect(service.list().restorable?.id).toBe('agent-harness')
+      service.restore('agent-harness')
+      expect(ids()).toEqual(['agent-harness', 'local-progress'])
+    })
   })
 
   it('teaches the local work record through its own skill file', async () => {

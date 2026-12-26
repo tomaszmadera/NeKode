@@ -2,6 +2,7 @@ import {
   type AppApi,
   formatResumePrompt,
   HARNESS_RESUME_SOURCE,
+  isAllowedResumeDirectory,
   isLocalProgressResumeSource,
   LOCAL_PROGRESS_RESUME_NAME,
   LOCAL_PROGRESS_RESUME_SOURCE,
@@ -13,7 +14,9 @@ import {
   type ResumeSourceUsage,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { cn } from '../../lib/cn'
 import { TEST_ID } from '../../lib/test-ids'
 import {
   PageIntro,
@@ -40,6 +43,83 @@ function sourceKindValue(source: ResumeSourcePut['source']): string {
   return source.protocol
 }
 
+/** The edited values only, in a fixed order: equal text means nothing to save. */
+function formShape({ name, source }: ResumeSourcePut): string {
+  return JSON.stringify(
+    source.kind === 'files'
+      ? [name, source.directory, source.pattern, source.recursive, source.identity]
+      : [name, source.protocol, source.executable, source.args],
+  )
+}
+
+const FIELDS = ['name', 'directory', 'pattern', 'executable'] as const
+type Field = (typeof FIELDS)[number]
+type FieldErrors = Partial<Record<Field, string>>
+
+function checkForm({ name, source }: ResumeSourcePut): FieldErrors {
+  const errors: FieldErrors = {}
+  if (!name.trim()) errors.name = 'Enter a name for this source.'
+  if (source.kind === 'files') {
+    if (!source.directory.trim())
+      errors.directory = 'Enter a directory. Use . for the project folder.'
+    else if (!isAllowedResumeDirectory(source.directory))
+      errors.directory = 'A relative directory must stay within the project.'
+    if (!source.pattern.trim()) errors.pattern = 'Enter a file name filter, for example *.md.'
+    else if (/[\\/]/.test(source.pattern)) errors.pattern = 'Do not include directory separators.'
+  } else if (source.protocol === 'generic' && !source.executable.trim())
+    errors.executable = 'Enter an executable, for example node.'
+  return errors
+}
+
+function RequiredField({
+  id,
+  label,
+  value,
+  error,
+  help,
+  maxLength,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  error: string | undefined
+  help?: string
+  maxLength?: number
+  onChange: (value: string) => void
+}): React.JSX.Element {
+  const helpId = `${id}-help`
+  const errorId = `${id}-error`
+  const describedBy = [error !== undefined && errorId, help !== undefined && helpId]
+    .filter(Boolean)
+    .join(' ')
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className={cn(textClass, error !== undefined && 'border-error!')}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required
+        maxLength={maxLength}
+        aria-invalid={error !== undefined}
+        aria-describedby={describedBy || undefined}
+      />
+      {error !== undefined ? (
+        <p id={errorId} role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      ) : null}
+      {help !== undefined ? (
+        <p id={helpId} className="text-xs text-ink-secondary">
+          {help}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 export interface ResumeTemplatesSettingsProps {
   app: AppApi
   /** Effective application Resume instruction used by the Test preview (NEKODE-187). */
@@ -59,7 +139,10 @@ export function ResumeTemplatesSettings({
   const [preview, setPreview] = useState<ResumeSourcePreview | null>(null)
   const [usage, setUsage] = useState<ResumeSourceUsage | null>(null)
   const [usageError, setUsageError] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [usageRead, setUsageRead] = useState(0)
+  const [openedShape, setOpenedShape] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [failure, setFailure] = useState<{ message: string; place: 'page' | 'delete' } | null>(null)
   const [testing, setTesting] = useState(false)
   const [saving, setSaving] = useState(false)
   const alive = useRef(false)
@@ -67,6 +150,28 @@ export function ResumeTemplatesSettings({
   const request = useRef<string | null>(null)
   const current = library?.templates.find((row) => row.id === selectedId)
   const currentId = current?.id ?? ''
+  const restorable = library?.restorable
+  const locked = form !== null && formShape(form) !== openedShape
+  const error = failure?.place === 'page' ? failure.message : null
+  const deleteError = failure?.place === 'delete' ? failure.message : null
+  const fieldId = useId()
+  const lockId = `${fieldId}-locked`
+  const savedSelect = useRef<HTMLSelectElement>(null)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const focusAfterSaving = useRef<'saved' | 'delete' | null>(null)
+
+  const setError = useCallback((message: string | null): void => {
+    setFailure(message === null ? null : { message, place: 'page' })
+  }, [])
+
+  // The controls are disabled while saving, so focus returns once it ends.
+  useEffect(() => {
+    if (saving) return
+    const target = focusAfterSaving.current
+    focusAfterSaving.current = null
+    if (target === 'saved') savedSelect.current?.focus()
+    if (target === 'delete') deleteButton.current?.focus()
+  }, [saving])
 
   const accept = useCallback((next: ResumeSourceLibrary): void => {
     setLibrary((previous) =>
@@ -123,8 +228,9 @@ export function ResumeTemplatesSettings({
       request.current = null
       if (id !== null) void app.resumeSources.cancel(id).catch(() => undefined)
     }
-  }, [app, accept])
+  }, [app, accept, setError])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: usageRead repeats the read after a refused delete
   useEffect(() => {
     let alive = true
     if (currentId === '') {
@@ -147,11 +253,13 @@ export function ResumeTemplatesSettings({
     return () => {
       alive = false
     }
-  }, [app, currentId])
+  }, [app, currentId, usageRead])
 
+  /** `select` names the source to select after success. */
   async function mutate(
     operation: () => Promise<ResumeSourceLibrary>,
-    editResult = false,
+    select: (next: ResumeSourceLibrary) => string,
+    onFailure: (cause: unknown) => void = (cause) => setError(errorMessage(cause)),
   ): Promise<void> {
     if (mutating.current) return
     mutating.current = true
@@ -163,14 +271,66 @@ export function ResumeTemplatesSettings({
       if (!alive.current) return
       accept(next)
       setForm(null)
-      if (editResult) setSelectedId(next.templates.at(-1)?.id ?? '')
-      else if (!next.templates.some((row) => row.id === selectedId)) setSelectedId('')
+      setSelectedId(select(next))
     } catch (cause) {
-      if (alive.current) setError(errorMessage(cause))
+      if (alive.current) onFailure(cause)
     } finally {
       mutating.current = false
       if (alive.current) setSaving(false)
     }
+  }
+  const lastSource = (next: ResumeSourceLibrary): string => next.templates.at(-1)?.id ?? ''
+
+  function save(put: ResumeSourcePut): void {
+    const errors = checkForm(put)
+    const first = FIELDS.find((field) => errors[field] !== undefined)
+    if (first === undefined) {
+      void mutate(() => app.resumeSources.put(put), lastSource)
+      return
+    }
+    // The message is in place before focus, so a screen reader reads it with the field.
+    flushSync(() => {
+      setError(null)
+      setFieldErrors(errors)
+    })
+    document.getElementById(`${fieldId}-${first}`)?.focus()
+  }
+
+  function remove(source: ResumeSourceTemplate): void {
+    focusAfterSaving.current = 'saved'
+    void mutate(
+      () => app.resumeSources.delete(source.id, source.revision),
+      () => '',
+      (cause) => {
+        focusAfterSaving.current = 'delete'
+        setFailure({ message: errorMessage(cause), place: 'delete' })
+        setUsageRead((count) => count + 1)
+      },
+    )
+  }
+
+  function restore(id: string): void {
+    focusAfterSaving.current = 'saved'
+    void mutate(
+      () => app.resumeSources.restore(id),
+      () => id,
+    )
+  }
+
+  function changeField(field: Field, next: ResumeSourcePut): void {
+    setForm(next)
+    setFieldErrors((errors) => ({ ...errors, [field]: undefined }))
+  }
+
+  function open(next: ResumeSourcePut): void {
+    discardPreview()
+    setError(null)
+    setFieldErrors({})
+    setForm(next)
+    setOpenedShape(formShape(next))
+    setArgumentKeys(
+      next.source.kind === 'command' ? next.source.args.map(() => crypto.randomUUID()) : [],
+    )
   }
 
   async function test(): Promise<void> {
@@ -193,15 +353,6 @@ export function ResumeTemplatesSettings({
     }
   }
 
-  function edit(template: ResumeSourceTemplate): void {
-    discardPreview()
-    setError(null)
-    setForm(structuredClone(template))
-    setArgumentKeys(
-      template.source.kind === 'command' ? template.source.args.map(() => crypto.randomUUID()) : [],
-    )
-  }
-
   return (
     <div className="flex max-w-[760px] flex-col gap-5">
       <PageIntro
@@ -221,9 +372,11 @@ export function ResumeTemplatesSettings({
             <label className="flex flex-1 flex-col gap-1 text-sm">
               Saved source
               <select
-                className={selectClass}
+                ref={savedSelect}
+                className={cn(selectClass, 'disabled:opacity-50')}
                 value={selectedId}
-                disabled={saving}
+                disabled={saving || locked}
+                aria-describedby={locked ? lockId : undefined}
                 onChange={(event) => {
                   discardPreview()
                   setSelectedId(event.target.value)
@@ -242,16 +395,31 @@ export function ResumeTemplatesSettings({
             <button
               type="button"
               className={secondaryClass}
-              disabled={saving}
-              onClick={() => {
-                discardPreview()
-                setForm(newTemplate())
-                setError(null)
-              }}
+              disabled={saving || locked}
+              aria-describedby={locked ? lockId : undefined}
+              onClick={() => open(newTemplate())}
             >
               New source
             </button>
           </div>
+          {locked ? (
+            <p id={lockId} role="status" className="text-xs text-ink-secondary">
+              Save or cancel your changes to open another source.
+            </p>
+          ) : null}
+          {restorable !== undefined && current === undefined && form === null ? (
+            <button
+              type="button"
+              className={cn(
+                secondaryClass,
+                'h-auto! min-h-9 max-w-full self-start py-1.5 [overflow-wrap:anywhere]',
+              )}
+              disabled={saving}
+              onClick={() => restore(restorable.id)}
+            >
+              Restore {restorable.name}
+            </button>
+          ) : null}
           {current !== undefined && form === null && (
             <>
               <div className="flex gap-2">
@@ -259,7 +427,7 @@ export function ResumeTemplatesSettings({
                   type="button"
                   className={secondaryClass}
                   disabled={saving}
-                  onClick={() => edit(current)}
+                  onClick={() => open(structuredClone(current))}
                 >
                   Edit
                 </button>
@@ -270,19 +438,18 @@ export function ResumeTemplatesSettings({
                   onClick={() =>
                     void mutate(
                       () => app.resumeSources.duplicate(current.id, current.revision),
-                      true,
+                      lastSource,
                     )
                   }
                 >
                   Duplicate
                 </button>
                 <button
+                  ref={deleteButton}
                   type="button"
                   className={quietClass}
                   disabled={saving}
-                  onClick={() =>
-                    void mutate(() => app.resumeSources.delete(current.id, current.revision))
-                  }
+                  onClick={() => remove(current)}
                 >
                   Delete
                 </button>
@@ -298,27 +465,31 @@ export function ResumeTemplatesSettings({
                     : `Used by: ${usage.projects.map((project) => project.name).join(', ')}. Saving the source applies it to these projects.`}
                 </p>
               ) : null}
+              {deleteError !== null ? (
+                <p role="alert" className="text-xs text-error">
+                  {deleteError}
+                </p>
+              ) : null}
             </>
           )}
           {form !== null && (
             <form
+              noValidate
               className="flex flex-col gap-4 rounded border border-edge p-4"
               onSubmit={(event) => {
                 event.preventDefault()
-                void mutate(() => app.resumeSources.put(form), true)
+                save(form)
               }}
             >
               <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4">
-                <label className="flex flex-col gap-1 text-sm">
-                  Name
-                  <input
-                    className={textClass}
-                    value={form.name}
-                    onChange={(event) => setForm({ ...form, name: event.target.value })}
-                    required
-                    maxLength={200}
-                  />
-                </label>
+                <RequiredField
+                  id={`${fieldId}-name`}
+                  label="Name"
+                  value={form.name}
+                  error={fieldErrors.name}
+                  maxLength={200}
+                  onChange={(name) => changeField('name', { ...form, name })}
+                />
                 <label className="flex flex-col gap-1 text-sm">
                   Source
                   <select
@@ -326,6 +497,7 @@ export function ResumeTemplatesSettings({
                     value={sourceKindValue(form.source)}
                     onChange={(event) => {
                       setArgumentKeys([])
+                      setFieldErrors(({ name }) => ({ name }))
                       setForm({
                         ...form,
                         source:
@@ -364,44 +536,31 @@ export function ResumeTemplatesSettings({
                         files and binds no project; save the source and select it in a project.
                       </p>
                     ) : null}
-                    <label className="flex flex-col gap-1 text-sm">
-                      Directory
-                      <input
-                        className={textClass}
-                        value={form.source.directory}
-                        onChange={(event) => {
-                          if (form.source.kind === 'files')
-                            setForm({
-                              ...form,
-                              source: { ...form.source, directory: event.target.value },
-                            })
-                        }}
-                        required
-                      />
-                    </label>
-                    <p className="text-xs text-ink-secondary">
-                      Relative directories stay within each project. An absolute directory
-                      explicitly permits another root. Use Linux paths for WSL projects.
-                    </p>
-                    <label className="flex flex-col gap-1 text-sm">
-                      File name filter
-                      <input
-                        className={textClass}
-                        value={form.source.pattern}
-                        onChange={(event) => {
-                          if (form.source.kind === 'files')
-                            setForm({
-                              ...form,
-                              source: { ...form.source, pattern: event.target.value },
-                            })
-                        }}
-                        required
-                      />
-                    </label>
-                    <p className="text-xs text-ink-secondary">
-                      Use a literal file name or wildcards * and ?. Do not include directory
-                      separators.
-                    </p>
+                    <RequiredField
+                      id={`${fieldId}-directory`}
+                      label="Directory"
+                      value={form.source.directory}
+                      error={fieldErrors.directory}
+                      help="Relative directories stay within each project. An absolute directory explicitly permits another root. Use Linux paths for WSL projects."
+                      onChange={(directory) => {
+                        if (form.source.kind === 'files')
+                          changeField('directory', {
+                            ...form,
+                            source: { ...form.source, directory },
+                          })
+                      }}
+                    />
+                    <RequiredField
+                      id={`${fieldId}-pattern`}
+                      label="File name filter"
+                      value={form.source.pattern}
+                      error={fieldErrors.pattern}
+                      help="Use a literal file name or wildcards * and ?. Do not include directory separators."
+                      onChange={(pattern) => {
+                        if (form.source.kind === 'files')
+                          changeField('pattern', { ...form, source: { ...form.source, pattern } })
+                      }}
+                    />
                     <label className="flex gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -450,21 +609,19 @@ export function ResumeTemplatesSettings({
                       are passed separately without a shell. Output must be a JSON object with
                       success: true and tasks containing id, title and path.
                     </p>
-                    <label className="flex flex-col gap-1 text-sm">
-                      Executable
-                      <input
-                        className={textClass}
-                        value={form.source.executable}
-                        onChange={(event) => {
-                          if (form.source.kind === 'command')
-                            setForm({
-                              ...form,
-                              source: { ...form.source, executable: event.target.value },
-                            })
-                        }}
-                        required
-                      />
-                    </label>
+                    <RequiredField
+                      id={`${fieldId}-executable`}
+                      label="Executable"
+                      value={form.source.executable}
+                      error={fieldErrors.executable}
+                      onChange={(executable) => {
+                        if (form.source.kind === 'command')
+                          changeField('executable', {
+                            ...form,
+                            source: { ...form.source, executable },
+                          })
+                      }}
+                    />
                     {form.source.args.map((argument, index) => (
                       <div className="flex gap-2" key={argumentKeys[index]}>
                         <label className="flex flex-1 flex-col gap-1 text-sm">

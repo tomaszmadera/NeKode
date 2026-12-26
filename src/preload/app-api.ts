@@ -378,6 +378,7 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<ResumeSourceLibrary>(IPC_CHANNEL.resumeSourcesDuplicate, id, revision),
       delete: (id, revision) =>
         invoke<ResumeSourceLibrary>(IPC_CHANNEL.resumeSourcesDelete, id, revision),
+      restore: (id) => invoke<ResumeSourceLibrary>(IPC_CHANNEL.resumeSourcesRestore, id),
       test: (templateId, projectId, revision, requestId) =>
         invoke<ResumeSourcePreview>(
           IPC_CHANNEL.resumeSourcesTest,

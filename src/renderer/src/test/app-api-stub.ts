@@ -51,6 +51,7 @@ export function createAppApiStub(): AppApi {
       put: vi.fn(),
       duplicate: vi.fn(),
       delete: vi.fn(),
+      restore: vi.fn(),
       test: vi.fn(),
       cancel: vi.fn().mockResolvedValue(undefined),
       onChanged: vi.fn(() => () => undefined),

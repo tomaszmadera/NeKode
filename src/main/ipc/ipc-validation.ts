@@ -1027,6 +1027,15 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
       }),
     ),
     {
+      channel: IPC_CHANNEL.resumeSourcesRestore,
+      parse: (args) => {
+        requireArgs(args, 1, IPC_CHANNEL.resumeSourcesRestore)
+        parsePayload(resumeIdSchema, args[0], 'templateId')
+        return args
+      },
+      invoke: (args) => services.resumeSources.restore(args[0] as string),
+    },
+    {
       channel: IPC_CHANNEL.resumeSourcesTest,
       parse: (args) => {
         requireArgs(args, 4, IPC_CHANNEL.resumeSourcesTest)

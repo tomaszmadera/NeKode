@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isAllowedResumeDirectory } from './resume-sources-contract'
 
 export const resumeIdSchema = z
   .string()
@@ -19,18 +20,10 @@ const text = z
 const sourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('files'),
-    directory: text.refine((value) => {
-      if (!value.trim()) return false
-      if (/^(?:[A-Za-z]:[\\/]|[\\/])/.test(value)) return true
-      if (/^[A-Za-z]:/.test(value)) return false
-      let depth = 0
-      for (const part of value.split(/[\\/]/)) {
-        if (part === '..') {
-          if (--depth < 0) return false
-        } else if (part !== '' && part !== '.') depth++
-      }
-      return true
-    }, 'A relative directory must stay within the project.'),
+    directory: text.refine(
+      isAllowedResumeDirectory,
+      'A relative directory must stay within the project.',
+    ),
     pattern: text.refine((value) => !/[\\/]/.test(value)),
     recursive: z.boolean(),
     identity: z.enum(['stem', 'parent']),

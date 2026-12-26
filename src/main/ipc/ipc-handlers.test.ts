@@ -815,17 +815,21 @@ describe('registered ipc handlers', () => {
     expect(services.resumeSources.test).toHaveBeenCalledWith('saved', 'p1', 1, 'request')
     await invoke(IPC_CHANNEL.resumeSourcesCancel, ['request'])
     expect(services.resumeSources.cancel).toHaveBeenCalledWith('request')
+    await invoke(IPC_CHANNEL.resumeSourcesRestore, ['saved'])
+    expect(services.resumeSources.restore).toHaveBeenCalledExactlyOnceWith('saved')
     for (const name of [
       IPC_CHANNEL.resumeSourcesList,
       IPC_CHANNEL.resumeSourcesPut,
       IPC_CHANNEL.resumeSourcesDuplicate,
       IPC_CHANNEL.resumeSourcesDelete,
+      IPC_CHANNEL.resumeSourcesRestore,
       IPC_CHANNEL.resumeSourcesTest,
       IPC_CHANNEL.resumeSourcesCancel,
     ])
       expect(() => invoke(name, [], 'file:///untrusted/index.html')).toThrow(/untrusted/)
     expect(services.resumeSources.put).not.toHaveBeenCalled()
     expect(services.resumeSources.delete).not.toHaveBeenCalled()
+    expect(services.resumeSources.restore).toHaveBeenCalledOnce()
     expect(services.resumeSources.duplicate).not.toHaveBeenCalled()
   })
 

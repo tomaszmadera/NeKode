@@ -336,6 +336,7 @@ export interface AppServices {
     put(input: ResumeSourcePut): ResumeSourceLibrary
     duplicate(id: string, revision: number): ResumeSourceLibrary
     delete(id: string, revision: number): ResumeSourceLibrary
+    restore(id: string): ResumeSourceLibrary
     test(
       templateId: string,
       projectId: string,

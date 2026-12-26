@@ -409,6 +409,19 @@ NeKode only sends text. The agent's instructions own what Start and Resume mean 
 - Ready presets (Agent Harness, Local work record) fill only source values. The Local preset is also seeded once as an ordinary saved source; the `resume.sources.localPresetSeeded` marker makes a later delete durable.
 - Stored ids, bindings (`project.resumeTemplate:<projectId>`), revisions and the `resume.sources` key are unchanged. A stored row may still carry a legacy `prompt`: it is accepted on read, ignored, and dropped on the next save of that row. `resumeSources.put` rejects a `prompt` field.
 
+### Work record sources editor (NEKODE-269)
+
+Rules come from the designs prototype `nekode`, section `settings-records`, at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8`. The identifiers name the prototype rules.
+
+- `settings-records.used-by`, `edit`, `duplicate`, `test`, `test-disabled`: the behavior described above; unchanged.
+- `settings-records.required`: Save source checks every field of the form. Each wrong field shows its own message below it, is marked invalid and is described by that message; focus moves to the first wrong field and nothing is sent. The checks are an empty name, directory, file name filter or executable, a relative directory that leaves the project, and a directory separator in the filter. Editing a field clears its message. Main still validates every save.
+- `settings-records.delete-used`: main refuses to delete a source that a registered project uses. The error gives the number of projects and asks to choose another source in their Project Settings. It stands below `Used by:`, which is read again after the refusal, so the names match the count.
+- `settings-records.delete`: an unused source is deleted without a question. While no source is selected and no form is open, `Restore <name>` stands below the list.
+- `settings-records.restore`: Restore puts the last deleted source back at its previous position, with its id and content and a new revision, and selects it. If the list became shorter, it goes to the end.
+- `settings-records.unsaved`: while the form differs from its opening state, Saved source and New source are disabled and a line asks to save or cancel the changes. Undoing the changes by hand enables them again.
+
+Main keeps only the last deleted source, in memory. It is available after the settings close and reopen, a later delete replaces it, and it is gone when NeKode exits. The stored `resume.sources` document does not contain it. A failed restore keeps it available for a retry.
+
 ### Migration
 
 Runs once in main, before the first Resume composition or Instructions read of a session, when `instructions.resume` is absent:

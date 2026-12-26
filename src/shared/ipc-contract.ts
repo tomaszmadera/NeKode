@@ -225,6 +225,7 @@ export const IPC_CHANNEL = {
   resumeSourcesPut: 'resumeSources:put',
   resumeSourcesDuplicate: 'resumeSources:duplicate',
   resumeSourcesDelete: 'resumeSources:delete',
+  resumeSourcesRestore: 'resumeSources:restore',
   resumeSourcesTest: 'resumeSources:test',
   resumeSourcesCancel: 'resumeSources:cancel',
   resumeSourcesChanged: 'resumeSources:changed',
@@ -578,6 +579,8 @@ export interface AppApi {
     put(input: ResumeSourcePut): Promise<ResumeSourceLibrary>
     duplicate(id: string, revision: number): Promise<ResumeSourceLibrary>
     delete(id: string, revision: number): Promise<ResumeSourceLibrary>
+    /** Puts the last deleted source back at its place (NEKODE-269). */
+    restore(id: string): Promise<ResumeSourceLibrary>
     test(
       templateId: string,
       projectId: string,

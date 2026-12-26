@@ -8,6 +8,7 @@ export function resumeSourcesTestStub(): AppServices['resumeSources'] {
     put: vi.fn(),
     duplicate: vi.fn(),
     delete: vi.fn(),
+    restore: vi.fn(),
     test: vi.fn(),
     cancel: vi.fn(),
     onChanged: vi.fn(() => () => undefined),
