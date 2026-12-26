@@ -245,6 +245,7 @@ export function createAppApiStub(): AppApi {
       delete: vi.fn().mockResolvedValue({ version: 1, profiles: [] }),
       selectionGet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
       selectionSet: vi.fn().mockResolvedValue({ version: 1, selectedIds: [], defaultId: null }),
+      assertRemovable: vi.fn().mockResolvedValue(undefined),
       testHeadless: vi.fn().mockResolvedValue({ text: 'OK' }),
     },
     ai: {

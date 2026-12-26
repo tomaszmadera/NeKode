@@ -3,6 +3,7 @@ import { parseAgentCommand } from '@shared/agent-command'
 import type {
   AgentProfile,
   AgentProfilePut,
+  AgentProfileRemoval,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProjectSelection,
@@ -10,6 +11,7 @@ import type {
 } from '@shared/ipc-contract'
 import {
   AGENT_PROFILES_LIBRARY_KEY,
+  AI_HEADLESS_ERROR,
   agentProfileFieldError,
   projectAgentProfilesKey,
   projectAgentSelectionKey,
@@ -29,16 +31,16 @@ export interface AgentProfilesStateStore {
   transaction<T>(operation: () => T): T
 }
 
-/** Refuses a change while AI profile selections reference the profile (spec ai-profiles rule 18). */
-export interface AiProfileReferenceGuard {
-  assertUnreferenced(profileId: string, action: string, channel: string): void
+/** Names every AI selection that references the profile (spec ai-profiles rule 18). */
+export interface AiProfileReferences {
+  references(profileId: string, channel: string): string[]
 }
 
 export interface AgentProfilesServiceDeps {
   projects: AgentProfilesProjectLookup
   state: AgentProfilesStateStore
   /** AI selections that reference profiles; resolved lazily because they read this library. */
-  aiReferences?: () => AiProfileReferenceGuard
+  aiReferences?: () => AiProfileReferences
 }
 
 const LEGACY_PREFIX = 'project.agentProfiles:'
@@ -205,11 +207,7 @@ export class AgentProfilesService {
     return this.persistence(channel, () =>
       this.#state.transaction(() => {
         if (removesHeadless)
-          this.#aiReferences?.().assertUnreferenced(
-            nextProfile.id,
-            `remove the headless mode of "${library.profiles[index].name}"`,
-            channel,
-          )
+          this.assertUnused(library, library.profiles[index], 'headless', channel)
         this.#state.set(AGENT_PROFILES_LIBRARY_KEY, JSON.stringify(next))
         return next
       }),
@@ -219,28 +217,10 @@ export class AgentProfilesService {
   delete(profileId: string): AgentProfilesLibrary {
     const channel = 'agentProfiles:delete'
     const library = this.libraryGet()
-    if (!library.profiles.some((entry) => entry.id === profileId))
-      throw new AppError('not_found', 'Agent profile not found.', channel)
+    const target = this.requireProfile(library, profileId, channel)
     return this.persistence(channel, () =>
       this.#state.transaction(() => {
-        const users: string[] = []
-        for (const { key } of this.#state.listPrefix(SELECTION_PREFIX)) {
-          const projectId = key.slice(SELECTION_PREFIX.length)
-          const project = this.#projects.get(projectId)
-          if (
-            project !== null &&
-            this.readSelection(projectId, library).selectedIds.includes(profileId)
-          )
-            users.push(project.name ?? projectId)
-        }
-        if (users.length > 0)
-          throw new AppError(
-            'conflict',
-            `Deselect this agent in these projects before deleting it: ${users.join(', ')}.`,
-            channel,
-          )
-        const name = library.profiles.find((entry) => entry.id === profileId)?.name ?? profileId
-        this.#aiReferences?.().assertUnreferenced(profileId, `delete "${name}"`, channel)
+        this.assertUnused(library, target, 'delete', channel)
         const next: AgentProfilesLibrary = {
           version: 1,
           profiles: library.profiles.filter((entry) => entry.id !== profileId),
@@ -248,6 +228,63 @@ export class AgentProfilesService {
         this.#state.set(AGENT_PROFILES_LIBRARY_KEY, JSON.stringify(next))
         return next
       }),
+    )
+  }
+
+  /**
+   * Refuses, exactly as `delete` or a save without `headlessArgs` would, while
+   * the profile is selected anywhere. Changes no profile and no selection of a
+   * registered project (spec global-agent-profiles `settings-profiles.in-use`).
+   */
+  assertRemovable(profileId: string, removal: AgentProfileRemoval): void {
+    const channel = 'agentProfiles:assertRemovable'
+    const library = this.libraryGet()
+    const target = this.requireProfile(library, profileId, channel)
+    this.persistence(channel, () => this.assertUnused(library, target, removal, channel))
+  }
+
+  private requireProfile(
+    library: AgentProfilesLibrary,
+    profileId: string,
+    channel: string,
+  ): AgentProfile {
+    const found = library.profiles.find((entry) => entry.id === profileId)
+    if (found === undefined) throw new AppError('not_found', 'Agent profile not found.', channel)
+    return found
+  }
+
+  /** One refusal naming every place: project chat profiles, headless selections and plugins. */
+  private assertUnused(
+    library: AgentProfilesLibrary,
+    target: AgentProfile,
+    removal: AgentProfileRemoval,
+    channel: string,
+  ): void {
+    const places: string[] = []
+    // Chat and task profiles need no headless mode, so only a delete touches them.
+    if (removal === 'delete') {
+      for (const { key } of this.#state.listPrefix(SELECTION_PREFIX)) {
+        const projectId = key.slice(SELECTION_PREFIX.length)
+        const project = this.#projects.get(projectId)
+        if (
+          project !== null &&
+          this.readSelection(projectId, library).selectedIds.includes(target.id)
+        )
+          places.push(`Project "${project.name ?? projectId}": Chat and task profiles`)
+      }
+    }
+    places.push(...(this.#aiReferences?.().references(target.id, channel) ?? []))
+    if (places.length === 0) return
+    const action =
+      removal === 'delete'
+        ? `delete "${target.name}"`
+        : `remove the headless mode of "${target.name}"`
+    throw new AppError(
+      'conflict',
+      `Cannot ${action} while it is selected in: ${places.join('; ')}. Change these selections first.`,
+      channel,
+      undefined,
+      AI_HEADLESS_ERROR.profileReferenced,
     )
   }
 

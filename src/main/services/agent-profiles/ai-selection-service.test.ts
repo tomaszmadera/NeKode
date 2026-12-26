@@ -224,6 +224,32 @@ describe('AI profile selection by consumers (rules 12-18, 22)', () => {
     expect(profiles.delete(id).profiles).toEqual([])
   })
 
+  it('names project chat profiles, headless selections and plugins in one refusal, before any change', () => {
+    const { selection, profiles, state, add } = harness()
+    const id = add('Shared')
+    const free = add('Free')
+    profiles.selectionSet('p1', { selectedIds: [id], defaultId: null })
+    selection.projectSet('p2', { defaultProfileId: id, consumers: {} })
+    selection.addReferenceSource((profileId) =>
+      profileId === id ? ['Plugin "Example": AI profile'] : [],
+    )
+    const library = state.get(AGENT_PROFILES_LIBRARY_KEY)
+    const refusal = failure(() => profiles.assertRemovable(id, 'delete'))
+    expect(refusal.code).toBe('conflict')
+    expect(refusal.message).toBe(
+      'Cannot delete "Shared" while it is selected in: Project "Project p1": Chat and task profiles; Project "Project p2": Default AI profile; Plugin "Example": AI profile. Change these selections first.',
+    )
+    expect(failure(() => profiles.delete(id)).message).toBe(refusal.message)
+    // A chat profile needs no headless mode, so it does not block removing that mode.
+    const headless = failure(() => profiles.assertRemovable(id, 'headless')).message
+    expect(headless).toContain('remove the headless mode of "Shared"')
+    expect(headless).not.toContain('Chat and task profiles')
+    expect(state.get(AGENT_PROFILES_LIBRARY_KEY)).toBe(library)
+    expect(() => profiles.assertRemovable(free, 'delete')).not.toThrow()
+    expect(() => profiles.assertRemovable(free, 'headless')).not.toThrow()
+    expect(failure(() => profiles.assertRemovable('gone', 'delete')).code).toBe('not_found')
+  })
+
   it('lets a later stage add reference sources such as plugin fields', () => {
     const { selection, profiles, add } = harness()
     const id = add('PluginOnly')

@@ -48,6 +48,23 @@ describe('ConfirmDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
 
+  it('starts with focus on Cancel and moves to the confirm button with Tab', () => {
+    render(
+      <ConfirmDialog
+        title="Title"
+        body="Body"
+        confirmLabel="OK"
+        destructive
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    )
+    const cancel = screen.getByTestId(TEST_ID.confirmDialogCancel)
+    expect(document.activeElement).toBe(cancel)
+    fireEvent.keyDown(cancel, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+  })
+
   it('restores focus to opener on unmount', () => {
     function Harness(): React.JSX.Element {
       const [open, setOpen] = useState(false)
@@ -75,7 +92,7 @@ describe('ConfirmDialog', () => {
     expect(document.activeElement).toBe(opener)
 
     fireEvent.click(opener)
-    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel))
 
     fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
     expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull()

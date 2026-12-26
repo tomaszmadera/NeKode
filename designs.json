@@ -29,6 +29,33 @@
       "sections": [
         "settings-records"
       ]
+    },
+    "/settings/ai-profiles": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-profiles"
+      ]
+    },
+    "/project-settings/ai-profiles": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "project-profiles"
+      ],
+      "declined": {
+        "project-profiles.default": "User decision 2026-12-26: New Chat opens an empty terminal; the default profile is only preselected in Start and Resume"
+      }
+    },
+    "/teach-agents": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "teach-agents"
+      ],
+      "declined": {
+        "teach-agents.more": "User decision 2026-12-26: NeKode has only the Midnight theme, so Calm rules do not apply"
+      }
     }
   }
 }

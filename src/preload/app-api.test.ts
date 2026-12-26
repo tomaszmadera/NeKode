@@ -713,6 +713,7 @@ describe('preload app api', () => {
     await api.agentProfiles.templatesGet()
     await api.agentProfiles.put(input)
     await api.agentProfiles.delete('id-1')
+    await api.agentProfiles.assertRemovable('id-1', 'headless')
     await api.agentProfiles.selectionGet('p1')
     const selection = { selectedIds: ['id-1'], defaultId: null }
     await api.agentProfiles.selectionSet('p1', selection)
@@ -723,6 +724,7 @@ describe('preload app api', () => {
       { channel: IPC_CHANNEL.agentProfilesTemplatesGet, args: [] },
       { channel: IPC_CHANNEL.agentProfilesPut, args: [input] },
       { channel: IPC_CHANNEL.agentProfilesDelete, args: ['id-1'] },
+      { channel: IPC_CHANNEL.agentProfilesAssertRemovable, args: ['id-1', 'headless'] },
       { channel: IPC_CHANNEL.agentProfilesSelectionGet, args: ['p1'] },
       { channel: IPC_CHANNEL.agentProfilesSelectionSet, args: ['p1', selection] },
       { channel: IPC_CHANNEL.agentProfilesTestHeadless, args: ['id-1', 'r1'] },

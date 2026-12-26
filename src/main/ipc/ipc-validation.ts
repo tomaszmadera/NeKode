@@ -1,10 +1,12 @@
 import { isBottomTabId } from '@shared/bottom-tab-id'
 import { type ActionInput, actionInputSchema } from '@shared/contracts/actions-schema'
+import type { AgentProfileRemoval } from '@shared/contracts/agent-profiles-contract'
 import {
   type AgentProfilePut,
   type AgentProjectSelectionInput,
   agentIdSchema,
   agentProfilePutSchema,
+  agentProfileRemovalSchema,
   agentProjectSelectionInputSchema,
 } from '@shared/contracts/agent-profiles-schema'
 import type { AiSelectionInput } from '@shared/contracts/ai-selection-contract'
@@ -1738,6 +1740,18 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
         return payload
       },
       invoke: (args) => services.agentProfiles.delete(args[0] as string),
+    },
+    {
+      channel: IPC_CHANNEL.agentProfilesAssertRemovable,
+      parse: (payload) => {
+        const channel = IPC_CHANNEL.agentProfilesAssertRemovable
+        requireArgs(payload, 2, channel)
+        parsePayload(agentIdSchema, payload[0], `${channel} arg[0]`)
+        parsePayload(agentProfileRemovalSchema, payload[1], `${channel} arg[1]`)
+        return payload
+      },
+      invoke: (args) =>
+        services.agentProfiles.assertRemovable(args[0] as string, args[1] as AgentProfileRemoval),
     },
     {
       channel: IPC_CHANNEL.dialogsPickDirectory,

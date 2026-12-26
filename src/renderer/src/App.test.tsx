@@ -235,7 +235,9 @@ describe('app settings and themes', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Default chat and task profile' }), {
       target: { value: 'a' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Manage AI profiles' }))
+    const manage = screen.getByRole('button', { name: 'Manage AI profiles' })
+    manage.focus()
+    fireEvent.click(manage)
     const global = await screen.findByRole('dialog', { name: 'App Settings' })
     expect(
       within(global).getByRole('tab', { name: 'AI profiles' }).getAttribute('aria-selected'),
@@ -253,6 +255,7 @@ describe('app settings and themes', () => {
       key: 'Escape',
     })
     const project = await screen.findByRole('dialog', { name: 'Project Settings' })
+    expect(document.activeElement).toBe(manage)
     expect(
       (
         (await within(project).findByRole('checkbox', {

@@ -155,6 +155,7 @@ function fakeServices(): AppServices {
       delete: vi.fn(() => ({ version: 1 as const, profiles: [] })),
       selectionGet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
       selectionSet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
+      assertRemovable: vi.fn(),
       testHeadless: vi.fn(async () => ({ text: 'OK' })),
       shutdownHeadless: vi.fn(),
       cleanupProject: vi.fn(),
@@ -1443,6 +1444,14 @@ describe('ipc payload validation', () => {
     const remove = channels.get('agentProfiles:delete')
     remove?.invoke(remove.parse(['id-1']))
     expect(services.agentProfiles.delete).toHaveBeenCalledWith('id-1')
+
+    const removable = channels.get('agentProfiles:assertRemovable')
+    for (const removal of ['delete', 'headless']) {
+      removable?.invoke(removable.parse(['id-1', removal]))
+      expect(services.agentProfiles.assertRemovable).toHaveBeenLastCalledWith('id-1', removal)
+    }
+    for (const payload of [[], ['id-1'], ['', 'delete'], ['id-1', 'chat'], ['id-1', 'delete', 1]])
+      expect(() => removable?.parse(payload)).toThrow()
 
     const invalid: unknown[][] = [
       [],

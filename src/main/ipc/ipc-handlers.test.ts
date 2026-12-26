@@ -83,6 +83,7 @@ function fakeAgentProfiles(): AppServices['agentProfiles'] {
     delete: vi.fn(() => ({ version: 1 as const, profiles: [] })),
     selectionGet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
     selectionSet: vi.fn(() => ({ version: 1 as const, selectedIds: [], defaultId: null })),
+    assertRemovable: vi.fn(),
     testHeadless: vi.fn(async () => ({ text: 'OK' })),
     shutdownHeadless: vi.fn(),
     cleanupProject: vi.fn(),
@@ -1520,6 +1521,7 @@ describe('agentProfiles:* channels', () => {
       [{ id: null, name: 'Agent', command: 'agent "{prompt}"' }],
     ],
     [IPC_CHANNEL.agentProfilesDelete, 'delete', ['a']],
+    [IPC_CHANNEL.agentProfilesAssertRemovable, 'assertRemovable', ['a', 'headless']],
   ] as const)('routes and sender-guards %s', (channel, method, args) => {
     const { services, invoke } = createHarness()
     expect(() => invoke(channel, [...args], 'https://untrusted.example')).toThrow(/untrusted/)

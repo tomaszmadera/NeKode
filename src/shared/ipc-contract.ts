@@ -8,6 +8,7 @@ import type {
 import type {
   AgentHeadlessTestResult,
   AgentProfilePut,
+  AgentProfileRemoval,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProfileTemplate,
@@ -292,6 +293,7 @@ export const IPC_CHANNEL = {
   agentProfilesGet: 'agentProfiles:get',
   agentProfilesPut: 'agentProfiles:put',
   agentProfilesDelete: 'agentProfiles:delete',
+  agentProfilesAssertRemovable: 'agentProfiles:assertRemovable',
   agentProfilesLibraryGet: 'agentProfiles:libraryGet',
   agentProfilesSelectionGet: 'agentProfiles:selectionGet',
   agentProfilesSelectionSet: 'agentProfiles:selectionSet',
@@ -714,6 +716,11 @@ export interface AppApi {
     put(input: AgentProfilePut): Promise<AgentProfilesLibrary>
     /** Refuses a definition still selected in any project. */
     delete(profileId: string): Promise<AgentProfilesLibrary>
+    /**
+     * Rejects with the refusal that `delete`, or a save without headless mode,
+     * would give now, naming every place that selects the profile.
+     */
+    assertRemovable(profileId: string, removal: AgentProfileRemoval): Promise<void>
     selectionGet(projectId: string): Promise<AgentProjectSelection>
     selectionSet(
       projectId: string,

@@ -56,7 +56,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 1. Every new project starts with an empty list of available profiles and `defaultId: null`, even when the global library is already configured. There is no `Use global default` option.
 2. Project Settings shows the library profiles with checkboxes and a default choice among the selected ones only. It has no command editing and no adding of definitions.
 3. Saving stores the set of ids and the default choice together. Cancelling the form changes nothing. The app does not automatically set the first selected profile as the default.
-4. The default profile is optional, as in the previous contract. Without it, Start/Resume requires an explicit choice. Setting a default profile that is not selected in the project is a validation error.
+4. The default profile is optional, as in the previous contract. Without it, Start and Resume preselect the first available profile and the user confirms or changes it. Setting a default profile that is not selected in the project is a validation error.
 5. Clearing the default profile clears the default choice in the same form and save. It does not pick another profile as a replacement.
 6. Adding or copying a global profile never changes the set of any project. The new profile shows as not selected in the configuration.
 7. `Manage AI profiles` opens App Settings on `AI profiles` and preserves the project context. On return, the list refreshes the definitions. The refresh does not overwrite unsaved choices and does not select new profiles.
@@ -90,6 +90,25 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 5. Reading after a restart, editing, copying and the existing profile migration keep the exact argument list when it is present. The optional field fits in the existing version 1 library document; it needs no new table and no SQLite schema migration.
 6. Saving `Command` still requires exactly one `{prompt}` argument for Kanban Start/Resume. Interactive arguments do not change this contract, the profile selection in projects or running sessions. The rule for choosing argv at launch is defined by [New Chat](../new-chat-agent-menu/spec.md#interactive-profile-arguments-nekode-78).
 7. This correction adds no Hermes/AGY templates and does not change the existing templates; NEKODE-176 later adds the `OpenCode` template override (item 4 of the template rules). An existing profile with a prompt flag needs the interactive arguments set explicitly. NeKode does not guess which flag belongs to the prompt.
+
+### Settings pages behavior (NEKODE-270)
+
+Rules come from the designs prototype `nekode`, sections `settings-profiles` and `project-profiles`, at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8`. The identifiers name the prototype rules. Rules of these sections that are not listed already hold.
+
+App Settings > `AI profiles`:
+
+- `settings-profiles.save`: Save AI profile checks Name, Command, New Chat arguments and Headless arguments together. Each wrong field shows its own message below it, is marked invalid and is described by that message; focus moves to the first wrong field and nothing is sent. Editing a field clears its message. After a successful save the list shows `Saved` beside that profile until the next action on the page. A refusal from main stays in the form footer.
+- `settings-profiles.back`: `Back to AI profiles` with a form that differs from its opening state asks `Discard changes?`. Cancel keeps the form and its content. The form's own Cancel button discards without a question.
+- `settings-profiles.headless-again`: turning Headless mode or the New Chat override off and on again in the same open form brings back the arguments from before. Saving while the option is off still removes them.
+- `settings-profiles.delete`: the question names the profile and starts with focus on Cancel.
+- `settings-profiles.in-use`: Delete of a profile that is selected anywhere shows the refusal at once, without a question. The same happens when Headless mode is turned off in a saved profile that a headless selection uses: the switch stays on. The refusal names every place together: project chat profiles, App Settings, project overrides and plugins. Main checks again on the actual delete and save.
+
+Project Settings > `AI profiles`:
+
+- `project-profiles.default`: declined for new sessions (user decision 2026-12-26). New Chat opens an empty terminal whether or not the project has a default profile. The default is only preselected in Start and Resume, and the field description says so.
+- `project-profiles.default-off`: clearing the default profile sets None, and Start and Resume preselect the first profile. Differs from the prototype: there is no message about a session without an agent, because every plain New Chat is one.
+- `project-profiles.manage`: closing App Settings opened with `Manage AI profiles` returns to the same page with the refreshed list and focus on that button.
+- `project-profiles.headless`: the text below the `Headless overrides` heading says that changes apply at once, without Save.
 
 ## Business rules
 

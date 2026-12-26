@@ -16,7 +16,7 @@ Eliminate silent failures, focus trap regressions, and interaction glitches in t
 ## Scope
 
 1. `useResizableRegion.ts`: drag sizing relative to drag start point (`startSize + delta`), correcting the 28 px status bar offset and float theme offsets.
-2. Common hook `useDialogFocusTrap` for modal dialogs and overlay menus; focus trap in `ConfirmDialog`, `HandoffPicker`, context menus, `TaskStartModal`, and `TaskResumeModal`; initial focus on first item in `TerminalContextMenu`.
+2. Common hook `useDialogFocusTrap` for modal dialogs and overlay menus; focus trap in `ConfirmDialog`, `HandoffPicker`, context menus, `TaskStartModal`, and `TaskResumeModal`; initial focus on first item in `TerminalContextMenu`. `ConfirmDialog` starts with focus on Cancel in every use, so Enter right after it opens cancels (NEKODE-270).
 3. Destructive action confirmation dialogs (`ConfirmDialog`) before deleting actions in `ActionSettings` and global agent profiles in `GlobalAgentProfilesSettings`.
 4. Surface silent errors: inline error on failed color save in `ShellTab`, clipboard availability check and notice on copy failure in `TabStrip`, and dedicated `actionError` above the list in `DictationDictionary` without marking `loadFailed`.
 5. `ActionBar`: stable polling effect dependencies avoiding interval restart every tick; single icon glyph selection (custom preset icon OR custom emoji OR status fallback, never double icons).

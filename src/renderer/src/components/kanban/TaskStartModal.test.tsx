@@ -146,6 +146,19 @@ describe('TaskStartModal', () => {
     expect(document.activeElement).toBe(confirmBtn)
   })
 
+  it('preselects the first profile when the project has no default profile', async () => {
+    const app = appMock()
+    const second = { ...profile, id: 'prof-2', name: 'Claude' }
+    vi.mocked(app.agentProfiles.get).mockResolvedValue({
+      defaultId: null,
+      profiles: [profile, second],
+    })
+    render(<Harness app={app} onLaunched={vi.fn()} onConfigureAgents={vi.fn()} />)
+    fireEvent.click(screen.getByTestId('opener'))
+    const first = (await screen.findByRole('radio', { name: 'Codex' })) as HTMLInputElement
+    expect(first.checked).toBe(true)
+  })
+
   it('offers Configure agents and creates no chat when the project has no profiles', async () => {
     const app = appMock()
     vi.mocked(app.agentProfiles.get).mockResolvedValue({ defaultId: null, profiles: [] })

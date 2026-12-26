@@ -924,6 +924,7 @@ export function createServices(
       templatesGet: () => agentProfiles.templatesGet(),
       put: (input) => agentProfiles.put(input),
       delete: (profileId) => agentProfiles.delete(profileId),
+      assertRemovable: (profileId, removal) => agentProfiles.assertRemovable(profileId, removal),
       selectionGet: (projectId) => agentProfiles.selectionGet(projectId),
       selectionSet: (projectId, input) => agentProfiles.selectionSet(projectId, input),
       testHeadless: (profileId, owner) => aiHeadless.test(profileId, owner),

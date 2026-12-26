@@ -25,8 +25,8 @@ interface ConfirmDialogProps {
 
 /**
  * Modal confirmation dialog (App Settings idiom): dimmed backdrop, centered
- * panel, Escape closes, focus moves in on mount and returns to the opener on
- * unmount. Confirm runs the destructive action; Cancel / backdrop / Escape
+ * panel, Escape closes, focus starts on Cancel, so an accidental Enter changes
+ * nothing, and returns to the opener on unmount. Confirm runs the destructive action; Cancel / backdrop / Escape
  * keep the app untouched. Text is English (design doc 11); confirmations are
  * one-off surfaces, so no shortcut or App-level chord targets this dialog.
  */
@@ -42,11 +42,11 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps): React.JSX.Element {
   const dialogRef = useRef<HTMLElement>(null)
-  const confirmRef = useRef<HTMLButtonElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
 
   const { onKeyDown } = useDialogFocusTrap({
     containerRef: dialogRef,
-    initialFocusRef: confirmRef,
+    initialFocusRef: cancelRef,
     onEscape: confirmDisabled ? undefined : onCancel,
   })
 
@@ -88,6 +88,7 @@ export function ConfirmDialog({
           {children}
           <div className="mt-4 flex justify-end gap-2">
             <button
+              ref={cancelRef}
               type="button"
               className="h-control rounded-md px-4 text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info"
               data-testid={TEST_ID.confirmDialogCancel}
@@ -96,7 +97,6 @@ export function ConfirmDialog({
               Cancel
             </button>
             <button
-              ref={confirmRef}
               type="button"
               aria-disabled={confirmDisabled ? true : undefined}
               className={

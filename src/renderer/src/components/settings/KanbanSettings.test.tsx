@@ -953,9 +953,12 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
     fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanTeachAgents))
     const dialog = await screen.findByTestId(TEST_ID.confirmDialog)
     const confirm = screen.getByTestId(TEST_ID.confirmDialogConfirm)
-    // ConfirmDialog focuses Confirm in a passive effect, which can run after
+    // ConfirmDialog focuses Cancel in a passive effect, which can run after
     // findBy resolves.
-    await waitFor(() => expect(document.activeElement).toBe(confirm))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel)),
+    )
+    confirm.focus()
     fireEvent.click(confirm)
     await waitFor(() => expect(confirm.getAttribute('aria-disabled')).toBe('true'))
     // The confirm keeps focus (no `disabled` attribute), so keys stay in the dialog.
@@ -1149,6 +1152,36 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
     fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull())
     expect(writeSkill).toHaveBeenLastCalledWith('p1', '2'.repeat(64))
+  })
+
+  it('a stale preview moves focus to the change list, or to the notice without one', async () => {
+    const skillPreview = vi
+      .fn()
+      .mockResolvedValueOnce(skillPreviewStub({ text: 'first\n', token: '1'.repeat(64) }))
+      .mockResolvedValueOnce(
+        skillPreviewStub({
+          exists: true,
+          current: 'same\nold\n',
+          text: 'same\nnew\n',
+          token: '2'.repeat(64),
+        }),
+      )
+      .mockResolvedValue(
+        skillPreviewStub({ exists: true, current: 'x\n', text: 'x\n', token: '3'.repeat(64) }),
+      )
+    const writeSkill = vi
+      .fn()
+      .mockRejectedValue({ nekodeAppError: true, code: 'conflict', message: 'Changed.' })
+    await openPreview(skillPreviewStub(), { skillPreview, writeSkill })
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.settingsKanbanTeachDiff)),
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.settingsKanbanTeachNotice)),
+    )
   })
 
   it('a failed preview reload after conflict hides the stale text and blocks Confirm', async () => {

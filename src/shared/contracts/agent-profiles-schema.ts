@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { parseAgentCommand } from '../agent-command'
 import {
+  AGENT_PROFILE_REMOVALS,
   agentHeadlessArgsError,
   agentInteractiveArgsError,
   agentProfileFieldError,
@@ -13,6 +14,10 @@ export const agentIdSchema = z
   .refine((id) => id.length > 0 && !id.includes('\u0000'), {
     error: 'must be non-empty without NUL characters',
   })
+
+export const agentProfileRemovalSchema = z.enum(AGENT_PROFILE_REMOVALS, {
+  error: `must be one of ${AGENT_PROFILE_REMOVALS.join(', ')}`,
+})
 
 /**
  * `agentProfiles:put` body. `id: null` creates a global profile. A string

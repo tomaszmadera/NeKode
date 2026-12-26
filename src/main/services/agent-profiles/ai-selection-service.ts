@@ -154,22 +154,6 @@ export class AiSelectionService {
     return this.#referenceSources.flatMap((source) => source(profileId, channel))
   }
 
-  /**
-   * Refuses deleting a profile or removing its headless mode while any
-   * selection references it (rule 18), naming each place.
-   */
-  assertUnreferenced(profileId: string, action: string, channel: string): void {
-    const places = this.references(profileId, channel)
-    if (places.length === 0) return
-    throw new AppError(
-      'conflict',
-      `Cannot ${action} while it is selected in: ${places.join('; ')}. Change these selections first.`,
-      channel,
-      undefined,
-      AI_HEADLESS_ERROR.profileReferenced,
-    )
-  }
-
   /** Deleting a project deletes its AI overrides (rule 18). */
   cleanupProject(projectId: string): void {
     this.#persistence('projects:remove', () => {

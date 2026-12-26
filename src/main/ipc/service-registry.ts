@@ -10,6 +10,7 @@ import type {
   ActionsChangedEvent,
   AgentHeadlessTestResult,
   AgentProfilePut,
+  AgentProfileRemoval,
   AgentProfilesDocument,
   AgentProfilesLibrary,
   AgentProfileTemplate,
@@ -433,6 +434,7 @@ export interface AppServices {
     templatesGet(): AgentProfileTemplate[]
     put(input: AgentProfilePut): AgentProfilesLibrary
     delete(profileId: string): AgentProfilesLibrary
+    assertRemovable(profileId: string, removal: AgentProfileRemoval): void
     selectionGet(projectId: string): AgentProjectSelection
     selectionSet(projectId: string, input: AgentProjectSelectionInput): AgentProjectSelection
     testHeadless(profileId: string, owner: AiRequestOwner): Promise<AgentHeadlessTestResult>

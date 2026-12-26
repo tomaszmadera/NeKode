@@ -232,7 +232,7 @@ export function AgentProfilesSettings({
             <FieldRow
               label="Default chat and task profile"
               htmlFor="settings-agents-default"
-              description="Used for New Chat and Tasks."
+              description="Preselected in Start and Resume. New Chat opens a terminal without an agent."
               divided
             >
               <SettingsSelect

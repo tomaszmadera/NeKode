@@ -8,12 +8,19 @@ import {
 import type {
   AgentProfile,
   AgentProfilePut,
+  AgentProfileRemoval,
   AgentProfilesLibrary,
   AgentProfileTemplate,
   AiSelection,
   AppApi,
 } from '@shared/ipc-contract'
-import { agentProfileFieldError, applyAiSelectionChange } from '@shared/ipc-contract'
+import {
+  AGENT_PROMPT_PLACEHOLDER,
+  agentHeadlessArgsError,
+  agentInteractiveArgsError,
+  agentProfileFieldError,
+  applyAiSelectionChange,
+} from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -44,6 +51,73 @@ import {
 type ProfileForm = Omit<AgentProfilePut, 'interactiveArgs' | 'headlessArgs'> & {
   interactiveArguments?: string
   headlessArguments?: string
+}
+
+type OptionalField = 'interactiveArguments' | 'headlessArguments'
+
+/** Form fields that Save checks, in form order, with the DOM id of their input. */
+const FIELD_ID = {
+  name: 'agent-name',
+  command: 'agent-command',
+  interactiveArguments: 'agent-interactive',
+  headlessArguments: 'agent-headless-args',
+} as const
+type CheckedField = keyof typeof FIELD_ID
+type FieldErrors = Partial<Record<CheckedField, string>>
+
+const EMPTY_FORM: ProfileForm = { id: null, name: '', command: '' }
+
+/** Form content as one comparable value; differs from the opened one while unsaved. */
+function formShape(form: ProfileForm): string {
+  return JSON.stringify([
+    form.name,
+    form.command,
+    form.interactiveArguments ?? null,
+    form.headlessArguments ?? null,
+  ])
+}
+
+/** Message of a check that either throws or returns its error. */
+function messageOf(check: () => string | null): string | null {
+  try {
+    return check()
+  } catch (cause) {
+    return (cause as Error).message
+  }
+}
+
+/** Every wrong field with its own message, by the rules main applies on save. */
+function checkForm(form: ProfileForm): FieldErrors {
+  const { name, command, interactiveArguments, headlessArguments } = form
+  const found: Record<CheckedField, string | null> = {
+    name: agentProfileFieldError({ name, executable: 'x', args: [AGENT_PROMPT_PLACEHOLDER] }),
+    command: messageOf(() => agentProfileFieldError({ name: 'x', ...parseAgentCommand(command) })),
+    interactiveArguments:
+      interactiveArguments === undefined
+        ? null
+        : messageOf(() => agentInteractiveArgsError(parseAgentArguments(interactiveArguments))),
+    headlessArguments:
+      headlessArguments === undefined
+        ? null
+        : messageOf(() => agentHeadlessArgsError(parseAgentArguments(headlessArguments))),
+  }
+  return Object.fromEntries(Object.entries(found).filter(([, message]) => message !== null))
+}
+
+function FieldError({
+  field,
+  errors,
+}: {
+  field: CheckedField
+  errors: FieldErrors
+}): React.JSX.Element | null {
+  const message = errors[field]
+  if (message === undefined) return null
+  return (
+    <p id={`${FIELD_ID[field]}-error`} role="alert" className="text-xs text-error">
+      {message}
+    </p>
+  )
 }
 
 /** Outcome of one `Test headless` run, shown below the headless field. */
@@ -100,6 +174,19 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   const [form, setForm] = useState<ProfileForm | null>(null)
   const [templateId, setTemplateId] = useState('custom')
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [headlessRefusal, setHeadlessRefusal] = useState<string | null>(null)
+  const [openedShape, setOpenedShape] = useState('')
+  const [discarding, setDiscarding] = useState(false)
+  // Arguments from before their switch went off; back when it goes on again.
+  const [switchedOff, setSwitchedOff] = useState<Partial<Record<OptionalField, string>>>({})
+  /** Result shown beside one profile of the list, until the next action. */
+  const [note, setNote] = useState<{ profileId: string; error: string | null } | null>(null)
+  const formRef = useRef(form)
+  formRef.current = form
+  const savedEdit = useRef<HTMLButtonElement>(null)
+  // The latest action on the page; a removal check that is no longer the latest is dropped.
+  const action = useRef(0)
   const [profileToDelete, setProfileToDelete] = useState<AgentProfile | null>(null)
   const [headlessTest, setHeadlessTest] = useState<HeadlessTest | null>(null)
   const [aiSelection, setAiSelection] = useState<AiSelection | null>(null)
@@ -153,9 +240,85 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
     }
   }, [app])
 
-  function edit(profile: AgentProfile, copy: boolean): void {
+  // Save removes the form with the focused button, so focus goes to the saved profile.
+  useEffect(() => {
+    if (!guard.busy && note !== null && note.error === null) savedEdit.current?.focus()
+  }, [note, guard.busy])
+
+  /** Starts a page action: earlier results disappear and a pending check no longer applies. */
+  function begin(): number {
+    action.current += 1
+    setError(null)
+    setNote(null)
+    return action.current
+  }
+
+  function openForm(next: ProfileForm): void {
+    begin()
     setTemplateId('custom')
-    setForm({
+    setForm(next)
+    setOpenedShape(formShape(next))
+    setSwitchedOff({})
+    setFieldErrors({})
+    setHeadlessRefusal(null)
+    setHeadlessTest(null)
+  }
+
+  /** One edited field: its message no longer describes the content. */
+  function changeField(field: CheckedField, value: string): void {
+    setForm((current) => (current === null ? null : { ...current, [field]: value }))
+    setFieldErrors(({ [field]: _cleared, ...rest }) => rest)
+    setError(null)
+  }
+
+  function switchField(field: OptionalField, on: boolean): void {
+    // The headless switch waits for a check in main; the form may change meanwhile.
+    const current = formRef.current
+    if (current === null) return
+    if (!on) setSwitchedOff((previous) => ({ ...previous, [field]: current[field] }))
+    setForm({ ...current, [field]: on ? (switchedOff[field] ?? '') : undefined })
+    setFieldErrors(({ [field]: _cleared, ...rest }) => rest)
+    setError(null)
+  }
+
+  /** Null when the profile may lose `removal` now, otherwise the refusal to show. */
+  async function removalRefusal(
+    profileId: string,
+    removal: AgentProfileRemoval,
+  ): Promise<string | null> {
+    try {
+      await app.agentProfiles.assertRemovable(profileId, removal)
+      return null
+    } catch (cause) {
+      return parseAppErrorPayload(cause)?.message ?? 'Failed to check where the profile is used.'
+    }
+  }
+
+  /** `settings-profiles.in-use`: a selected profile keeps its headless mode, without a question. */
+  async function switchHeadless(on: boolean): Promise<void> {
+    const started = begin()
+    setHeadlessRefusal(null)
+    if (!on && savedProfile?.headlessArgs !== undefined) {
+      const refusal = await removalRefusal(savedProfile.id, 'headless')
+      if (action.current !== started) return
+      if (refusal !== null) {
+        setHeadlessRefusal(refusal)
+        return
+      }
+    }
+    switchField('headlessArguments', on)
+  }
+
+  async function askDelete(profile: AgentProfile): Promise<void> {
+    const started = begin()
+    const refusal = await removalRefusal(profile.id, 'delete')
+    if (action.current !== started) return
+    if (refusal === null) setProfileToDelete(profile)
+    else setNote({ profileId: profile.id, error: refusal })
+  }
+
+  function edit(profile: AgentProfile, copy: boolean): void {
+    openForm({
       id: copy ? null : profile.id,
       name: profile.name,
       command: serializeAgentCommand(profile),
@@ -166,15 +329,20 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
         ? {}
         : { headlessArguments: serializeAgentArguments(profile.headlessArgs) }),
     })
-    setHeadlessTest(null)
-    setError(null)
   }
 
   function closeForm(): void {
     cancelTest()
+    begin()
+    setDiscarding(false)
     setForm(null)
     setHeadlessTest(null)
-    setError(null)
+  }
+
+  /** Back looks like moving around, so it asks before dropping changes; Cancel does not. */
+  function goBack(): void {
+    if (form !== null && formShape(form) !== openedShape) setDiscarding(true)
+    else closeForm()
   }
 
   /** Runs the saved definition, never the unsaved form text (spec ai-profiles rule 4). */
@@ -213,6 +381,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
 
   async function saveDefault(profileId: string | null): Promise<void> {
     if (aiSelection === null) return
+    begin()
     await guard.run(async () => {
       setSelectionError(null)
       try {
@@ -234,38 +403,34 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
 
   async function save(): Promise<void> {
     if (form === null || guard.inFlight()) return
-    let input: AgentProfilePut
-    try {
-      input = {
-        id: form.id,
-        name: form.name,
-        command: form.command,
-        ...(form.interactiveArguments === undefined
-          ? {}
-          : { interactiveArgs: parseAgentArguments(form.interactiveArguments) }),
-        ...(form.headlessArguments === undefined
-          ? {}
-          : { headlessArgs: parseAgentArguments(form.headlessArguments) }),
-      }
-      const fields = parseAgentCommand(form.command)
-      const message = agentProfileFieldError({
-        ...fields,
-        name: form.name,
-        interactiveArgs: input.interactiveArgs,
-        headlessArgs: input.headlessArgs,
-      })
-      if (message !== null) throw new Error(message)
-    } catch (cause) {
-      setError((cause as Error).message)
+    begin()
+    const wrong = checkForm(form)
+    setFieldErrors(wrong)
+    const first = (Object.keys(FIELD_ID) as CheckedField[]).find((key) => wrong[key] !== undefined)
+    if (first !== undefined) {
+      document.getElementById(FIELD_ID[first])?.focus()
       return
     }
+    const input: AgentProfilePut = {
+      id: form.id,
+      name: form.name,
+      command: form.command,
+      ...(form.interactiveArguments === undefined
+        ? {}
+        : { interactiveArgs: parseAgentArguments(form.interactiveArguments) }),
+      ...(form.headlessArguments === undefined
+        ? {}
+        : { headlessArgs: parseAgentArguments(form.headlessArguments) }),
+    }
     await guard.run(async () => {
-      setError(null)
       try {
         const next = await app.agentProfiles.put(input)
+        const known = new Set(library?.profiles.map((profile) => profile.id))
+        const savedId = input.id ?? next.profiles.find((profile) => !known.has(profile.id))?.id
         setLibrary(next)
         setForm(null)
         setHeadlessTest(null)
+        if (savedId !== undefined) setNote({ profileId: savedId, error: null })
       } catch (cause) {
         setError(parseAppErrorPayload(cause)?.message ?? 'Failed to save the AI profile.')
       }
@@ -273,12 +438,15 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   }
 
   async function remove(id: string): Promise<void> {
+    begin()
     await guard.run(async () => {
-      setError(null)
       try {
         setLibrary(await app.agentProfiles.delete(id))
       } catch (cause) {
-        setError(parseAppErrorPayload(cause)?.message ?? 'Failed to delete the AI profile.')
+        setNote({
+          profileId: id,
+          error: parseAppErrorPayload(cause)?.message ?? 'Failed to delete the AI profile.',
+        })
       }
     })
   }
@@ -292,6 +460,16 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
     form?.id === null ? templates.find((entry) => entry.id === templateId) : undefined
   const testing = headlessTest?.state === 'running'
   const busy = guard.busy || testing
+  const fieldProps = (field: CheckedField, helpId?: string) => ({
+    id: FIELD_ID[field],
+    'aria-invalid': fieldErrors[field] !== undefined,
+    'aria-describedby':
+      [fieldErrors[field] !== undefined && `${FIELD_ID[field]}-error`, helpId]
+        .filter(Boolean)
+        .join(' ') || undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      changeField(field, event.target.value),
+  })
   return (
     <div className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
@@ -315,7 +493,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               aria-label="Back to AI profiles"
               className={quietClass}
               disabled={guard.busy}
-              onClick={closeForm}
+              onClick={goBack}
             >
               <Icon.back size={14} aria-hidden />
               {form.id === null ? 'New AI profile' : `Edit ${form.name}`}
@@ -331,7 +509,9 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                   onChange={(value) => {
                     setTemplateId(value)
                     const preset = templates.find((entry) => entry.id === value)
-                    setForm(preset ? templateForm(preset) : { id: null, name: '', command: '' })
+                    setForm(preset ? templateForm(preset) : EMPTY_FORM)
+                    setSwitchedOff({})
+                    setFieldErrors({})
                     setError(null)
                   }}
                 >
@@ -345,29 +525,24 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               </FieldRow>
             ) : null}
             <FieldRow label="Name" htmlFor="agent-name" divided={form.id === null}>
-              <input
-                id="agent-name"
-                className={textClass}
-                value={form.name}
-                disabled={guard.busy}
-                onChange={(event) => {
-                  setForm({ ...form, name: event.target.value })
-                  setError(null)
-                }}
-              />
+              <div className="flex flex-col gap-1">
+                <input
+                  {...fieldProps('name')}
+                  className={cn(textClass, fieldErrors.name !== undefined && 'border-error!')}
+                  value={form.name}
+                  disabled={guard.busy}
+                />
+                <FieldError field="name" errors={fieldErrors} />
+              </div>
             </FieldRow>
             <StackedRow label="Command" htmlFor="agent-command" divided>
               <input
-                id="agent-command"
-                aria-describedby="agent-command-help"
-                className={monoClass}
+                {...fieldProps('command', 'agent-command-help')}
+                className={cn(monoClass, fieldErrors.command !== undefined && 'border-error!')}
                 value={form.command}
                 disabled={guard.busy}
-                onChange={(event) => {
-                  setForm({ ...form, command: event.target.value })
-                  setError(null)
-                }}
               />
+              <FieldError field="command" errors={fieldErrors} />
               <ul className="list-disc pl-4 text-xs text-ink-muted">
                 <li>Task mode: Kanban Start and Resume run this command.</li>
                 <li>Use single or double quotes to group arguments.</li>
@@ -393,27 +568,20 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               checked={overrideOn}
               disabled={guard.busy}
               divided
-              onChange={(next) => {
-                setForm({
-                  ...form,
-                  interactiveArguments: next ? '' : undefined,
-                })
-                setError(null)
-              }}
+              onChange={(next) => switchField('interactiveArguments', next)}
             />
             {form.interactiveArguments !== undefined ? (
               <StackedRow label="New Chat arguments" htmlFor="agent-interactive" divided>
                 <input
-                  id="agent-interactive"
-                  aria-describedby="agent-interactive-help"
-                  className={monoClass}
+                  {...fieldProps('interactiveArguments', 'agent-interactive-help')}
+                  className={cn(
+                    monoClass,
+                    fieldErrors.interactiveArguments !== undefined && 'border-error!',
+                  )}
                   value={form.interactiveArguments}
                   disabled={guard.busy}
-                  onChange={(event) => {
-                    setForm({ ...form, interactiveArguments: event.target.value })
-                    setError(null)
-                  }}
                 />
+                <FieldError field="interactiveArguments" errors={fieldErrors} />
                 <p id="agent-interactive-help">
                   For New Chat only. Replaces all arguments using the same quoting rules as Command,
                   without {'{prompt}'}. Leave empty to pass no arguments. Uses the executable from
@@ -428,11 +596,13 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               checked={headlessOn}
               disabled={busy}
               divided
-              onChange={(next) => {
-                setForm({ ...form, headlessArguments: next ? '' : undefined })
-                setError(null)
-              }}
+              onChange={(next) => void switchHeadless(next)}
             />
+            {headlessRefusal !== null ? (
+              <p role="alert" className="px-4 pb-3 text-xs text-error">
+                {headlessRefusal}
+              </p>
+            ) : null}
             {chosenTemplate !== undefined && chosenTemplate.headlessArgs === undefined ? (
               <p
                 className="px-4 pb-3 text-xs text-ink-muted"
@@ -445,16 +615,15 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
             {form.headlessArguments !== undefined ? (
               <StackedRow label="Headless arguments" htmlFor="agent-headless-args" divided>
                 <input
-                  id="agent-headless-args"
-                  aria-describedby="agent-headless-help"
-                  className={monoClass}
+                  {...fieldProps('headlessArguments', 'agent-headless-help')}
+                  className={cn(
+                    monoClass,
+                    fieldErrors.headlessArguments !== undefined && 'border-error!',
+                  )}
                   value={form.headlessArguments}
                   disabled={busy}
-                  onChange={(event) => {
-                    setForm({ ...form, headlessArguments: event.target.value })
-                    setError(null)
-                  }}
                 />
+                <FieldError field="headlessArguments" errors={fieldErrors} />
                 <p id="agent-headless-help" className="text-xs text-ink-muted">
                   All arguments of a headless run, using the same quoting rules as Command. Include{' '}
                   {'{prompt}'} as one whole argument exactly once. Uses the executable from Command.
@@ -570,12 +739,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                 <button
                   type="button"
                   className={secondaryClass}
-                  onClick={() => {
-                    setTemplateId('custom')
-                    setForm({ id: null, name: '', command: '' })
-                    setHeadlessTest(null)
-                    setError(null)
-                  }}
+                  onClick={() => openForm(EMPTY_FORM)}
                 >
                   <Icon.plus size={14} aria-hidden />
                   Add AI profile
@@ -597,7 +761,11 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                       <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
                         {profile.name}
                       </p>
+                      {note?.profileId === profile.id && note.error === null ? (
+                        <SaveStatus saved />
+                      ) : null}
                       <button
+                        ref={note?.profileId === profile.id ? savedEdit : undefined}
                         type="button"
                         aria-label={`Edit ${profile.name}`}
                         disabled={guard.busy}
@@ -622,12 +790,17 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                         aria-label={`Delete ${profile.name}`}
                         disabled={guard.busy}
                         className={cn(quietClass, 'text-error')}
-                        onClick={() => setProfileToDelete(profile)}
+                        onClick={() => void askDelete(profile)}
                       >
                         <Icon.trash size={13} aria-hidden />
                         Delete
                       </button>
                     </div>
+                    {note?.profileId === profile.id && note.error !== null ? (
+                      <p role="alert" className="px-4 pb-3 text-error">
+                        {note.error}
+                      </p>
+                    ) : null}
                     <div className="border-t border-edge px-4 py-3">
                       <code className="block break-all font-mono text-ink-secondary">
                         {serializeAgentCommand(profile)}
@@ -654,6 +827,16 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
           </SettingsGroup>
         </>
       )}
+      {discarding ? (
+        <ConfirmDialog
+          title="Discard changes?"
+          body="The changes to this AI profile are not saved."
+          confirmLabel="Discard"
+          destructive
+          onConfirm={closeForm}
+          onCancel={() => setDiscarding(false)}
+        />
+      ) : null}
       {profileToDelete ? (
         <ConfirmDialog
           title="Delete AI profile"

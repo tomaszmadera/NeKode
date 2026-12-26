@@ -175,6 +175,7 @@ describe('global agent library editor', () => {
       parseAgentArguments((screen.getByLabelText('Headless arguments') as HTMLInputElement).value),
     ).toEqual(headlessArgs)
     fireEvent.click(screen.getByLabelText('Headless mode'))
+    await waitFor(() => expect(screen.queryByLabelText('Headless arguments')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenLastCalledWith({
@@ -325,7 +326,8 @@ describe('global agent library editor', () => {
         'Cannot delete "Alpha" while it is selected in: App Settings: Default AI profile; Project "Web": Default AI profile. Change these selections first.',
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Alpha' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    // The profile became selected between the check and the confirmation.
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     expect((await screen.findByRole('alert')).textContent).toContain('Project "Web"')
     expect(screen.getByRole('button', { name: 'Edit Alpha' })).toBeTruthy()
   })
@@ -441,7 +443,7 @@ describe('global agent library editor', () => {
       channel: 'agentProfiles:delete',
     })
     fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha' }))
-    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    fireEvent.click(await screen.findByTestId(TEST_ID.confirmDialogConfirm))
     expect(await screen.findByText('Deselect in Project one.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Edit Alpha' })).toBeTruthy()
   })
@@ -452,7 +454,8 @@ describe('global agent library editor', () => {
 
     // Clicking delete opens confirm dialog
     fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha' }))
-    const dialog = screen.getByTestId(TEST_ID.confirmDialog)
+    const dialog = await screen.findByTestId(TEST_ID.confirmDialog)
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel))
     expect(dialog.textContent).toContain('Delete AI profile "Alpha"?')
     expect(app.agentProfiles.delete).not.toHaveBeenCalled()
 
@@ -463,7 +466,7 @@ describe('global agent library editor', () => {
 
     // Confirming deletes the profile
     fireEvent.click(screen.getByRole('button', { name: 'Delete Alpha' }))
-    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    fireEvent.click(await screen.findByTestId(TEST_ID.confirmDialogConfirm))
     await waitFor(() => expect(app.agentProfiles.delete).toHaveBeenCalledWith('a'))
   })
 
@@ -481,6 +484,135 @@ describe('global agent library editor', () => {
       executable: legacy.executable,
       args: legacy.args,
     })
+  })
+})
+
+// Rules of the designs prototype (spec global-agent-profiles, Settings pages behavior).
+describe('settings-profiles rules', () => {
+  const headless = { ...alpha, headlessArgs: ['-p', '{prompt}'] }
+  const refusal = (message: string) => ({ nekodeAppError: true, code: 'conflict', message })
+  const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const type = (label: string, text: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value: text } })
+
+  it('save: describes every wrong field, focuses the first and sends nothing', async () => {
+    const app = harness()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
+    fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
+    type('New Chat arguments', '{prompt}')
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    press('Save AI profile')
+    const labels = ['Name', 'Command', 'New Chat arguments', 'Headless arguments']
+    for (const label of labels) {
+      const input = screen.getByLabelText(label)
+      expect(input.getAttribute('aria-invalid')).toBe('true')
+      const errorId = input.getAttribute('aria-describedby')?.split(' ')[0] ?? ''
+      expect(document.getElementById(errorId)?.textContent).toBeTruthy()
+    }
+    expect(screen.getAllByRole('alert')).toHaveLength(4)
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+    type('Name', 'Fixed')
+    expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('false')
+    expect(screen.getAllByRole('alert')).toHaveLength(3)
+    press('Save AI profile')
+    expect(document.activeElement).toBe(screen.getByLabelText('Command'))
+    expect(app.agentProfiles.put).not.toHaveBeenCalled()
+  })
+
+  it('save: confirms beside the saved profile until the next action', async () => {
+    const app = harness([alpha])
+    const beta = { ...alpha, id: 'b', name: 'Beta' }
+    vi.mocked(app.agentProfiles.put).mockResolvedValue({ version: 1, profiles: [alpha, beta] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Clone Alpha' }))
+    type('Name', 'Beta')
+    press('Save AI profile')
+    const saved = await screen.findByText('Saved')
+    expect(saved.closest('li')?.textContent).toContain('Beta')
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Beta' })),
+    )
+    press('Edit Alpha')
+    press('Cancel')
+    expect(screen.queryByText('Saved')).toBeNull()
+  })
+
+  it('back: asks before dropping changes, with focus on Cancel; Cancel in the form does not ask', async () => {
+    harness([alpha])
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    press('Back to AI profiles')
+    expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull()
+    press('Edit Alpha')
+    type('Name', 'Changed')
+    press('Back to AI profiles')
+    expect(screen.getByRole('dialog', { name: 'Discard changes?' })).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
+    expect(value('Name')).toBe('Changed')
+    press('Back to AI profiles')
+    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+    expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull()
+    press('Edit Alpha')
+    expect(value('Name')).toBe('Alpha')
+    type('Name', 'Changed')
+    press('Cancel')
+    expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit Alpha' })).toBeTruthy()
+  })
+
+  it('headless-again: both switches bring back the arguments from before', async () => {
+    harness([{ ...headless, interactiveArgs: ['--model', 'x'] }])
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    type('New Chat arguments', '--model edited')
+    const override = screen.getByLabelText('Override arguments for New Chat')
+    fireEvent.click(override)
+    expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
+    fireEvent.click(override)
+    expect(value('New Chat arguments')).toBe('--model edited')
+    const before = value('Headless arguments')
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    await waitFor(() => expect(screen.queryByLabelText('Headless arguments')).toBeNull())
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    await waitFor(() => expect(value('Headless arguments')).toBe(before))
+  })
+
+  it('in-use: Delete of a selected profile shows the places without a question', async () => {
+    const app = harness([alpha])
+    vi.mocked(app.agentProfiles.assertRemovable).mockRejectedValue(
+      refusal('Used in Project "Web".'),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Alpha' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Used in Project "Web".')
+    expect(alert.closest('li')?.textContent).toContain('Alpha')
+    expect(app.agentProfiles.assertRemovable).toHaveBeenCalledWith('a', 'delete')
+    expect(screen.queryByTestId(TEST_ID.confirmDialog)).toBeNull()
+    expect(app.agentProfiles.delete).not.toHaveBeenCalled()
+  })
+
+  it('in-use: Headless mode stays on in a selected profile and keeps edits made meanwhile', async () => {
+    const app = harness([headless])
+    let reject: (cause: unknown) => void = () => undefined
+    vi.mocked(app.agentProfiles.assertRemovable).mockImplementation(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail
+        }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    type('Name', 'Typed meanwhile')
+    reject(refusal('Used in Plugin "Docker".'))
+    expect((await screen.findByRole('alert')).textContent).toBe('Used in Plugin "Docker".')
+    expect(app.agentProfiles.assertRemovable).toHaveBeenCalledWith('a', 'headless')
+    expect(screen.getByLabelText('Headless mode').getAttribute('aria-checked')).toBe('true')
+    expect(value('Headless arguments')).not.toBe('')
+    vi.mocked(app.agentProfiles.assertRemovable).mockResolvedValue(undefined)
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    type('Name', 'Typed again')
+    await waitFor(() => expect(screen.queryByLabelText('Headless arguments')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(value('Name')).toBe('Typed again')
   })
 })
 

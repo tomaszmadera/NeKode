@@ -70,6 +70,8 @@ Users: anyone opening a project in NeKode, including a project with no tracker.
     - the boundary note: `Writing this file installs and configures nothing. Agents that do not read project skills ignore it.`
     Confirm writes exactly the text shown. If the binding, the adapter's declared text, or the current file changed since the preview, the write changes nothing, the dialog shows `The skill file or its source changed. Review the new preview.` and loads a new preview that needs its own confirm. Saving another source or clearing the binding while the dialog is open reloads the preview the same way, or closes the dialog when no source remains. Cancel and a failed write leave the previous file unchanged. The work record skill has its own preview and write under the same rules; see [work-items-work-record-separation](../work-items-work-record-separation/spec.md).
 
+    Both Teach agents dialogs follow the designs prototype `nekode`, section `teach-agents`, at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (NEKODE-270). Focus starts on Cancel (`teach-agents.preview`). After a stale preview the change list is scrolled to its first changed line and gets focus; without a change list the review notice gets focus (`teach-agents.stale`). `teach-agents.more` is declined: it belongs to the Calm theme, which NeKode does not have.
+
 ## Business rules
 
 - One bound source per project, as in the adapter spec. `local-file` is that source when selected.

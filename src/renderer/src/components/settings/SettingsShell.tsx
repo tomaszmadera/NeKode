@@ -76,7 +76,8 @@ export function SettingsShell({
   }, [keyboard, onClose, suspended])
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>): void {
-    if (keyboard !== 'dialog') return
+    // A dialog opened from a page is a React child: the keys it handled bubble here.
+    if (keyboard !== 'dialog' || event.defaultPrevented) return
     const { key } = event
     if (key === 'Escape') {
       event.stopPropagation()

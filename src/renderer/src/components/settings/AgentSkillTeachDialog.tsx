@@ -1,6 +1,6 @@
 import type { AgentSkillPreview } from '@shared/ipc-contract'
 import type React from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { diffLines } from '../../lib/line-diff'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
@@ -40,9 +40,11 @@ export interface AgentSkillTeachDialogProps {
 function TeachDiff({
   preview,
   testIds,
+  diffRef,
 }: {
   preview: AgentSkillPreview
   testIds: AgentSkillTeachTestIds
+  diffRef: React.RefObject<HTMLPreElement | null>
 }): React.JSX.Element | null {
   // The diff only depends on the two texts; other dialog state must not redo it.
   const lines = useMemo(
@@ -73,7 +75,10 @@ function TeachDiff({
     <>
       <p className="mt-3">Changes to the current file:</p>
       <pre
-        className="mt-1 max-h-56 overflow-auto rounded-md border border-edge bg-app p-2 font-mono text-[11px] leading-snug"
+        ref={diffRef}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text needs keyboard focus
+        tabIndex={0}
+        className="mt-1 max-h-56 overflow-auto rounded-md border border-edge bg-app p-2 font-mono text-[11px] leading-snug focus-visible:outline-2 focus-visible:outline-info"
         data-testid={testIds.diff}
       >
         {lines.map((line, index) => (
@@ -94,10 +99,12 @@ function TeachPreview({
   preview,
   originLabel,
   testIds,
+  diffRef,
 }: {
   preview: AgentSkillPreview
   originLabel: (preview: AgentSkillPreview) => string
   testIds: AgentSkillTeachTestIds
+  diffRef: React.RefObject<HTMLPreElement | null>
 }): React.JSX.Element {
   return (
     <>
@@ -126,7 +133,7 @@ function TeachPreview({
       >
         {preview.text}
       </pre>
-      <TeachDiff preview={preview} testIds={testIds} />
+      <TeachDiff preview={preview} testIds={testIds} diffRef={diffRef} />
     </>
   )
 }
@@ -149,6 +156,23 @@ export function AgentSkillTeachDialog({
   onConfirm,
   onCancel,
 }: AgentSkillTeachDialogProps): React.JSX.Element | null {
+  const diffRef = useRef<HTMLPreElement>(null)
+  const noticeRef = useRef<HTMLParagraphElement>(null)
+
+  // `teach-agents.stale` (spec project-home Behaviour 13): a reloaded preview
+  // starts at its first change and asks for a review there.
+  useEffect(() => {
+    if (!open || notice === null || preview === null) return
+    const diff = diffRef.current
+    if (diff === null) {
+      noticeRef.current?.focus()
+      return
+    }
+    const first = diff.querySelector<HTMLElement>('[data-diff]:not([data-diff="same"])')
+    if (first !== null) diff.scrollTop = first.offsetTop - diff.offsetTop
+    diff.focus()
+  }, [open, notice, preview])
+
   if (!open) return null
   return createPortal(
     <ConfirmDialog
@@ -164,12 +188,23 @@ export function AgentSkillTeachDialog({
     >
       <div className="mt-3 text-xs text-ink-secondary">
         {notice !== null ? (
-          <p role="status" className="mb-3 text-warning" data-testid={testIds.notice}>
+          <p
+            ref={noticeRef}
+            role="status"
+            tabIndex={-1}
+            className="mb-3 text-warning"
+            data-testid={testIds.notice}
+          >
             {notice}
           </p>
         ) : null}
         {preview === null ? null : (
-          <TeachPreview preview={preview} originLabel={originLabel} testIds={testIds} />
+          <TeachPreview
+            preview={preview}
+            originLabel={originLabel}
+            testIds={testIds}
+            diffRef={diffRef}
+          />
         )}
         <p className="mt-3" data-testid={testIds.boundary}>
           Writing this file installs and configures nothing. Agents that do not read project skills

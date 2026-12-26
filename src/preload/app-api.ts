@@ -469,6 +469,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       put: (input) => invoke<AgentProfilesLibrary>(IPC_CHANNEL.agentProfilesPut, input),
       delete: (profileId) =>
         invoke<AgentProfilesLibrary>(IPC_CHANNEL.agentProfilesDelete, profileId),
+      assertRemovable: (profileId, removal) =>
+        invoke<void>(IPC_CHANNEL.agentProfilesAssertRemovable, profileId, removal),
       selectionGet: (projectId) =>
         invoke<AgentProjectSelection>(IPC_CHANNEL.agentProfilesSelectionGet, projectId),
       selectionSet: (projectId, input) =>

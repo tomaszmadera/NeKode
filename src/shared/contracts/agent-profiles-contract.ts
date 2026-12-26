@@ -26,6 +26,10 @@ export interface AgentProfile {
   originProjectName?: string
 }
 
+/** What a removal check asks about: the whole profile or only its headless mode. */
+export const AGENT_PROFILE_REMOVALS = ['delete', 'headless'] as const
+export type AgentProfileRemoval = (typeof AGENT_PROFILE_REMOVALS)[number]
+
 export interface AgentProfilesLibrary {
   version: 1
   profiles: AgentProfile[]

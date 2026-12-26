@@ -46,6 +46,7 @@ describe('Project Settings headless overrides', () => {
       'Fast',
       'Smart',
     ])
+    expect(screen.getByText('Changes here apply at once, without Save.')).toBeTruthy()
     expect(screen.getByLabelText('Test summary')).toBeTruthy()
     expect(
       [...(screen.getByLabelText('Test summary') as HTMLSelectElement).options][0].textContent,
