@@ -1,6 +1,6 @@
 # Project Files: File Tree and Read-Only Preview
 
-Status: Delivered (file tree and read-only Monaco preview). Behaviours 26 to 31 (user decisions 2026-12-27) extend it.
+Status: Delivered (file tree and read-only Monaco preview). Behaviours 26 to 31 (user decisions 2026-12-27) extend it. Behaviours 32 to 35 (keyboard and focus in the tree, user decisions 2026-12-27) extend it.
 Path: `docs/features/project-files-view/spec.md`.
 
 This file is the behavioral contract for the feature. Agents implement from it. Do not put execution progress, file checklists, or architecture history here.
@@ -45,7 +45,7 @@ Let the user inspect a registered project's files without leaving NeKode: browse
 
 ## Behaviour
 
-1. In the two-panel layout, Projects/Chats navigation shows a File tree control on each project row (always visible, user decision 2026-09-29; title "File tree"). Clicking it enters Project Files mode for that project. The action is independent of the row's expand/collapse click target. The three-panel layout does not use this control to open the tree (`docs/features/workspace-layout/spec.md`).
+1. In the two-panel layout, Projects/Chats navigation shows a File tree control on each project row (always visible, user decision 2026-09-29; title "File tree"). Clicking it enters Project Files mode for that project. The File tree control of a project that is not selected also switches to that project (designs `project-files.open`, user decision 2026-12-27): to its first session that is not hidden, in the order of the project list, and without one to its home tab. The control of the selected project changes neither the session nor the tab. When the session list cannot be read, a notice says so and the home tab opens. The action is independent of the row's expand/collapse click target. The three-panel layout does not use this control to open the tree (`docs/features/workspace-layout/spec.md`).
 2. Clicking a project row itself never enters the two-panel Project Files mode. Its name selects the project and opens its home tab; its chevron and icon toggle the session list, under the 2026-11-08 [left-panel decision](../left-panel/spec.md). `Open project tasks` in the row context menu does the same as the name click. In the three-panel layout the tree follows that selection (`docs/features/workspace-layout/spec.md`).
 3. The project row opens a context menu on right-click (and the keyboard context-menu key). The menu contains "Remove Project", which runs the existing removal flow unchanged. The row-level remove control is removed; no visible row button performs removal.
 4. In the two-panel layout, entering Project Files mode replaces the left panel content with the project file tree (`docs/features/workspace-layout/spec.md` owns the right-panel slot): a back affordance on its own top row (a full-width button with the back icon and the visible label "Back to Projects", centered, user request NEKODE-103), then a row with the project avatar, the project name, and a Refresh control (Behaviour 25), then the tree of the project root (the application brand stays in the window title bar above, user decision 2026-10-01). The center keeps the tab strip and the main surface (`docs/features/center-layout-tabs-actions/spec.md`): the project context lives in the status bar and the `Files` view label is superseded by the tab model. Mode entry per project is idempotent.
@@ -79,6 +79,13 @@ Behaviours 26 to 31 follow section `file-view` of the designs prototype `nekode`
 29. A file tab reads its content and changes again when it becomes the active tab and when the tree's Refresh runs while it is active (rule `file-view.reread`). The shown content, its view and its scroll position stay until the read settles. When the file no longer has changes, the marks and `Changes` disappear and an open `Changes` returns to `Code`. The visible tab does not refresh by itself.
 30. `Wrap` wraps long lines of `Code` and `Changes` to the preview width (rule `file-view.wrap`). The line number stands at the first row of a line, and further rows keep the indent of their line. One choice applies to every file for the app session and starts off. The line at the top of the view stays there when the choice changes. `Wrap` is absent in rendered Markdown and for a file with no text preview.
 31. A failed read shows its reason and `Try again`, which reads the file again (rule `file-view.read-error`). A missing permission is named as such and advises checking it.
+
+Behaviours 32 to 34 and the switch in Behaviour 1 follow section `project-files` of the designs prototype `nekode` at `45c9ba1a74ce1af3f95acd59cf24e9285a55790a`. They apply to the tree in the left and in the right panel.
+
+32. The whole tree is one Tab stop (rule `project-files.tab-stop`). Tab enters at the row that had focus last; when a collapsed folder hides that row, at the nearest visible folder above it. Before any row had focus, Tab enters at the last selected file when its row is visible, otherwise at the first row. The last row is kept per project for the app session.
+33. Up and Down move to the previous and next visible row, Home and End to the first and last one (rule `project-files.arrows`). Right expands a collapsed folder and, on an expanded one, moves to its first entry. Left collapses an expanded folder; on any other row it moves to the parent folder. Movement stops at both ends. Keys with a modifier keep their meaning. Moving does not open a file; Enter and Space activate the row as a click does.
+34. After a successful `Delete` from the menu, focus goes to the row that takes the place of the deleted one, or to the last row when there is none below, or to Refresh when the tree is empty (rule `project-files.delete`). Focus that the user moved elsewhere in the meantime stays there. After a failed `Delete` focus returns to the row. The Delete key does nothing in the tree.
+35. The context menu of an entry takes focus on its first item. Up and Down move through the items and wrap around, Home and End go to the first and last one, Enter and Space run the item. Escape and Tab close the menu and return focus to the row, as does running any item except `Delete` (Behaviour 34).
 
 ## Business rules
 
@@ -168,6 +175,8 @@ New typed IPC channels follow the existing `IPC_CHANNEL` / `AppApi` pattern (`sr
 20. After the change is committed, returning to the tab removes the marks and `Changes`, and an open `Changes` returns to `Code`.
 21. `Wrap` applies to every open file, keeps the top line in place, and is off after an app restart.
 22. A read that fails for lack of permission says so, and `Try again` shows the file after access returns.
+23. Tab enters the tree once and leaves it with the next press; the arrows walk the visible rows and expand and collapse folders. After `Delete` from the menu focus is on the neighbouring row, and the Delete key removes nothing. The menu can be opened, used and closed with the keyboard alone.
+24. The File tree control of another project shows its tree and its first visible session, or its home tab when it has none; for the selected project the center stays as it was.
 
 ## Required tests
 
@@ -186,6 +195,7 @@ New typed IPC channels follow the existing `IPC_CHANNEL` / `AppApi` pattern (`sr
 - Main tests (file-view): the diff parser on modified, added, deleted-line, CRLF, no-newline and C-quoted fixtures; one run against a real temporary repository; containment; SSH through the remote runner; every failure resolves to `none`; a permission failure is a typed error.
 - IPC and preload tests (file-view): argument validation and routing of `git:fileChanges`.
 - Renderer tests (file-view): one test for each of Behaviours 26 to 31, with the expected result taken from the rule, including the stale-hunk case and focus on the fold button.
+- Renderer tests (project-files): one test for each of Behaviours 32 to 35 and the project switch of Behaviour 1, with the expected result taken from the rule, including a focused row hidden by its folder, a failed `Delete`, and deleting the last row.
 
 ## Relevant SDD / ADR
 

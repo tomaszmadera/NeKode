@@ -2,6 +2,7 @@ import { shortenHomePath } from '@shared/home-path'
 import type { ProjectInfo } from '@shared/ipc-contract'
 import type React from 'react'
 import { useEffect, useRef } from 'react'
+import { focusAndHold } from '../../lib/focus-hold'
 import { Icon } from '../../lib/icons'
 import { getProjectColor, getProjectInitials } from '../../lib/project-avatar'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -23,6 +24,9 @@ interface ProjectFilesPanelProps {
   showBack?: boolean
   /** Re-reads the root and every expanded directory (spec Behaviour 25). */
   onRefresh: () => void
+  /** Tree row that had focus last in this project (spec Behaviour 32). */
+  lastRow: string | null
+  onRowFocus: (relativePath: string) => void
   onToggleDirectory: (relativePath: string) => void
   onSelectFile: (relativePath: string) => void
   onShowInFolder: (relativePath: string) => void
@@ -45,6 +49,8 @@ export function ProjectFilesPanel({
   onBack,
   showBack = true,
   onRefresh,
+  lastRow,
+  onRowFocus,
   onToggleDirectory,
   onSelectFile,
   onShowInFolder,
@@ -56,10 +62,13 @@ export function ProjectFilesPanel({
   children,
 }: ProjectFilesPanelProps): React.JSX.Element {
   const backButtonRef = useRef<HTMLButtonElement>(null)
+  const refreshButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    if (showBack) {
-      backButtonRef.current?.focus()
+    // Opening the tree of another project also opens its session, whose
+    // terminal would take focus (spec Behaviour 1).
+    if (showBack && backButtonRef.current !== null) {
+      return focusAndHold(backButtonRef.current)
     }
   }, [showBack])
 
@@ -119,6 +128,7 @@ export function ProjectFilesPanel({
         </span>
         <button
           type="button"
+          ref={refreshButtonRef}
           className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded bg-transparent text-ink-muted hover:bg-[#232C41] hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
           data-testid={TEST_ID.filesRefreshButton}
           aria-label={session.refreshing ? 'Refreshing' : 'Refresh'}
@@ -157,10 +167,14 @@ export function ProjectFilesPanel({
           </p>
         ) : (
           <FileTree
+            key={project.id}
             childrenByPath={session.childrenByPath}
             expandedPaths={session.expandedPaths}
             selectedPath={session.selectedPath}
             statuses={session.gitStatuses}
+            lastRow={lastRow}
+            onRowFocus={onRowFocus}
+            emptyFocusRef={refreshButtonRef}
             onToggleDirectory={onToggleDirectory}
             onSelectFile={onSelectFile}
             onShowInFolder={onShowInFolder}

@@ -3,6 +3,7 @@ import type React from 'react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
+import { focusAndHold } from '../../lib/focus-hold'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -21,6 +22,7 @@ import {
 // Each entry also carries its Git status as a text color plus a letter badge
 // (spec Behaviour 16-18, NEKODE-31), aggregated up to folders whether or not
 // they are expanded.
+// The tree is one Tab stop walked with the arrow keys (spec Behaviour 32-34).
 
 interface FileTreeProps {
   /** Loaded children by directory relative path ('' = project root). */
@@ -29,6 +31,11 @@ interface FileTreeProps {
   selectedPath: string | null
   /** Per-path Git status decoration; empty means no decoration at all. */
   statuses: GitFileStatuses
+  /** Row that had focus last in this project, for the first Tab into the tree. */
+  lastRow: string | null
+  onRowFocus: (relativePath: string) => void
+  /** Takes focus when the last entry is deleted. */
+  emptyFocusRef: React.RefObject<HTMLElement | null>
   onToggleDirectory: (relativePath: string) => void
   onSelectFile: (relativePath: string) => void
   onShowInFolder: (relativePath: string) => void
@@ -46,7 +53,16 @@ interface FileTreeLevelProps {
   statusIndex: TreeStatusIndex
   onToggleDirectory: (relativePath: string) => void
   onSelectFile: (relativePath: string) => void
-  onOpenContextMenu: (entry: FileEntry, x: number, y: number) => void
+  /** Focus, keyboard and context menu of a row. */
+  rowProps: (entry: FileEntry) => FileTreeRowProps
+}
+
+interface FileTreeRowProps {
+  tabIndex: 0 | -1
+  'data-entry': string
+  onFocus: () => void
+  onContextMenu: (event: React.MouseEvent<HTMLElement>) => void
+  onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void
 }
 
 interface FileTreeMenuState {
@@ -55,6 +71,38 @@ interface FileTreeMenuState {
   kind: FileEntry['kind']
   x: number
   y: number
+  /** Opened with the Menu key, whose release still sends a contextmenu event. */
+  byMenuKey: boolean
+}
+
+function parentPathOf(relativePath: string): string {
+  return relativePath.slice(0, Math.max(relativePath.lastIndexOf('/'), 0))
+}
+
+/** Rows on screen from top to bottom. */
+function visibleRows(
+  childrenByPath: Record<string, FileEntry[]>,
+  expandedPaths: ReadonlySet<string>,
+  parentPath = '',
+): string[] {
+  return (childrenByPath[parentPath] ?? []).flatMap(({ relativePath, kind }) =>
+    kind === 'directory' && expandedPaths.has(relativePath)
+      ? [relativePath, ...visibleRows(childrenByPath, expandedPaths, relativePath)]
+      : [relativePath],
+  )
+}
+
+/** The Tab stop: the last row, the nearest folder that hides it, the selected file or the first row. */
+function resolveTabStop(
+  rows: string[],
+  lastRow: string | null,
+  selectedPath: string | null,
+): string | null {
+  const visible = new Set(rows)
+  for (let path = lastRow ?? ''; path !== ''; path = parentPathOf(path)) {
+    if (visible.has(path)) return path
+  }
+  return selectedPath !== null && visible.has(selectedPath) ? selectedPath : (rows[0] ?? null)
 }
 
 export function FileTree({
@@ -62,6 +110,9 @@ export function FileTree({
   expandedPaths,
   selectedPath,
   statuses,
+  lastRow: initialLastRow,
+  onRowFocus,
+  emptyFocusRef,
   onToggleDirectory,
   onSelectFile,
   onShowInFolder,
@@ -74,6 +125,50 @@ export function FileTree({
   // deep or widely expanded tree stays linear to render.
   const statusIndex = useMemo(() => buildStatusIndex(statuses), [statuses])
   const [menu, setMenu] = useState<FileTreeMenuState | null>(null)
+  const treeRef = useRef<HTMLDivElement>(null)
+  const [lastRow, setLastRow] = useState(initialLastRow)
+  const rows = useMemo(
+    () => visibleRows(childrenByPath, expandedPaths),
+    [childrenByPath, expandedPaths],
+  )
+  const tabStop = resolveTabStop(rows, lastRow, selectedPath)
+  const releaseFocusRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => releaseFocusRef.current?.(), [])
+
+  function rowElement(relativePath: string): HTMLElement | undefined {
+    const elements = treeRef.current?.querySelectorAll<HTMLElement>('[data-entry]') ?? []
+    return Array.from(elements).find((element) => element.dataset.entry === relativePath)
+  }
+
+  /** Closing the tab of a deleted file can open a terminal, which takes focus. */
+  function holdFocus(element: HTMLElement | null | undefined): void {
+    releaseFocusRef.current?.()
+    releaseFocusRef.current = element ? focusAndHold(element) : null
+  }
+
+  // The focused row is gone (spec Behaviour 34): React removes it without a
+  // blur, so the document has no focused element unless the user moved on.
+  const previousRowsRef = useRef(rows)
+  useLayoutEffect(() => {
+    const previous = previousRowsRef.current
+    previousRowsRef.current = rows
+    if (previous === rows || lastRow === null || rows.includes(lastRow)) return
+    const index = previous.indexOf(lastRow)
+    if (index === -1 || (document.activeElement ?? document.body) !== document.body) return
+    const remaining = new Set(rows)
+    const next = previous.slice(index).find((path) => remaining.has(path)) ?? rows.at(-1)
+    holdFocus(next === undefined ? emptyFocusRef.current : rowElement(next))
+  })
+
+  function closeMenu(): void {
+    setMenu(null)
+    if (menu === null) return
+    // A Refresh can remove the row while its menu is open.
+    const row = rowElement(menu.relativePath) ?? (tabStop === null ? null : rowElement(tabStop))
+    ;(row ?? emptyFocusRef.current)?.focus()
+  }
+  const closeMenuRef = useRef(closeMenu)
+  closeMenuRef.current = closeMenu
 
   useEffect(() => {
     if (menu === null) {
@@ -82,7 +177,7 @@ export function FileTree({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        setMenu(null)
+        closeMenuRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -91,12 +186,59 @@ export function FileTree({
     }
   }, [menu])
 
-  function openContextMenu(entry: FileEntry, x: number, y: number): void {
-    setMenu({ relativePath: entry.relativePath, name: entry.name, kind: entry.kind, x, y })
+  function openContextMenu(entry: FileEntry, x: number, y: number, byMenuKey = false): void {
+    const { relativePath, name, kind } = entry
+    setMenu({ relativePath, name, kind, x, y, byMenuKey })
   }
 
+  // Arrow keys (spec Behaviour 33). The Delete key is left out on purpose: an
+  // entry is deleted only from its menu.
+  function moveFrom(entry: FileEntry, key: string): boolean {
+    const path = entry.relativePath
+    const index = rows.indexOf(path)
+    const isDirectory = entry.kind === 'directory'
+    const isExpanded = isDirectory && expandedPaths.has(path)
+    let target: string | undefined
+    if (key === 'ArrowDown') target = rows[index + 1]
+    else if (key === 'ArrowUp') target = rows[index - 1]
+    else if (key === 'Home') target = rows[0]
+    else if (key === 'End') target = rows.at(-1)
+    else if (key === 'ArrowRight') {
+      if (isExpanded) target = childrenByPath[path]?.[0]?.relativePath
+      else if (isDirectory) onToggleDirectory(path)
+    } else if (key === 'ArrowLeft') {
+      if (isExpanded) onToggleDirectory(path)
+      else target = parentPathOf(path)
+    } else return false
+    if (target) rowElement(target)?.focus()
+    return true
+  }
+
+  const rowProps = (entry: FileEntry): FileTreeRowProps => ({
+    tabIndex: entry.relativePath === tabStop ? 0 : -1,
+    'data-entry': entry.relativePath,
+    onFocus: () => {
+      setLastRow(entry.relativePath)
+      onRowFocus(entry.relativePath)
+    },
+    onContextMenu: (event) => {
+      event.preventDefault()
+      openContextMenu(entry, event.clientX, event.clientY)
+    },
+    onKeyDown: (event) => {
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault()
+        const rect = event.currentTarget.getBoundingClientRect()
+        openContextMenu(entry, rect.left, rect.bottom, event.key === 'ContextMenu')
+        return
+      }
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+      if (moveFrom(entry, event.key)) event.preventDefault()
+    },
+  })
+
   return (
-    <>
+    <div ref={treeRef}>
       <FileTreeLevel
         parentPath=""
         depth={0}
@@ -106,20 +248,24 @@ export function FileTree({
         statusIndex={statusIndex}
         onToggleDirectory={onToggleDirectory}
         onSelectFile={onSelectFile}
-        onOpenContextMenu={openContextMenu}
+        rowProps={rowProps}
       />
       {menu !== null ? (
         <FileTreeContextMenu
           state={menu}
-          onClose={() => setMenu(null)}
+          onClose={closeMenu}
           onShowInFolder={onShowInFolder}
           onOpenInWindow={onOpenInWindow}
           onCopyPath={onCopyPath}
           onCopyRelativePath={onCopyRelativePath}
-          onTrash={onTrash}
+          onTrash={(relativePath) => {
+            // The row keeps focus until it is gone, also when Delete fails.
+            holdFocus(rowElement(relativePath))
+            onTrash(relativePath)
+          }}
         />
       ) : null}
-    </>
+    </div>
   )
 }
 
@@ -162,7 +308,7 @@ function FileTreeLevel({
   statusIndex,
   onToggleDirectory,
   onSelectFile,
-  onOpenContextMenu,
+  rowProps,
 }: FileTreeLevelProps & { parentPath: string; depth: number }): React.JSX.Element {
   const entries = childrenByPath[parentPath] ?? []
   return (
@@ -183,17 +329,7 @@ function FileTreeLevel({
                 data-git-status={decoration?.word}
                 aria-expanded={isExpanded}
                 onClick={() => onToggleDirectory(entry.relativePath)}
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  onOpenContextMenu(entry, event.clientX, event.clientY)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-                    event.preventDefault()
-                    const rect = event.currentTarget.getBoundingClientRect()
-                    onOpenContextMenu(entry, rect.left, rect.bottom)
-                  }
-                }}
+                {...rowProps(entry)}
               >
                 <span
                   aria-hidden="true"
@@ -222,7 +358,7 @@ function FileTreeLevel({
                   statusIndex={statusIndex}
                   onToggleDirectory={onToggleDirectory}
                   onSelectFile={onSelectFile}
-                  onOpenContextMenu={onOpenContextMenu}
+                  rowProps={rowProps}
                 />
               ) : null}
             </li>
@@ -245,17 +381,7 @@ function FileTreeLevel({
               data-selected={isSelected ? 'true' : 'false'}
               data-git-status={decoration?.word}
               onClick={() => onSelectFile(entry.relativePath)}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                onOpenContextMenu(entry, event.clientX, event.clientY)
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-                  event.preventDefault()
-                  const rect = event.currentTarget.getBoundingClientRect()
-                  onOpenContextMenu(entry, rect.left, rect.bottom)
-                }
-              }}
+              {...rowProps(entry)}
             >
               <span aria-hidden="true" className="w-3 shrink-0" />
               <span aria-hidden="true" className="flex shrink-0 text-ink-muted">
@@ -307,6 +433,34 @@ function FileTreeContextMenu({
     }
   }, [state.x, state.y])
 
+  // Keyboard use of the menu (spec Behaviour 35).
+  const menuKeyDownRef = useRef(state.byMenuKey)
+  const items = (): HTMLElement[] =>
+    Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+  useEffect(() => {
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+  }, [])
+
+  function onMenuKeyDown(event: React.KeyboardEvent): void {
+    if (!event.repeat) menuKeyDownRef.current = false
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      event.preventDefault()
+      onClose()
+      return
+    }
+    const all = items()
+    const index = all.indexOf(document.activeElement as HTMLElement)
+    const target = {
+      ArrowDown: all[(index + 1) % all.length],
+      ArrowUp: all[(Math.max(index, 0) - 1 + all.length) % all.length],
+      Home: all[0],
+      End: all.at(-1),
+    }[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    target.focus()
+  }
+
   function run(action: (relativePath: string) => void): void {
     onClose()
     action(state.relativePath)
@@ -322,14 +476,15 @@ function FileTreeContextMenu({
           onClose()
         }
       }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          onClose()
-        }
+      onKeyDown={onMenuKeyDown}
+      onPointerDown={() => {
+        menuKeyDownRef.current = false
       }}
       onContextMenu={(event) => {
         event.preventDefault()
-        onClose()
+        // Windows sends this event when the Menu key that opened the menu goes up.
+        if (menuKeyDownRef.current) menuKeyDownRef.current = false
+        else onClose()
       }}
     >
       <div
@@ -342,7 +497,7 @@ function FileTreeContextMenu({
           <button
             type="button"
             role="menuitem"
-            className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+            className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:bg-highlight focus-visible:text-ink whitespace-nowrap"
             data-testid={TEST_ID.fileTreeOpenInWindow}
             onClick={() => run(onOpenInWindow)}
           >
@@ -352,7 +507,7 @@ function FileTreeContextMenu({
         <button
           type="button"
           role="menuitem"
-          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:bg-highlight focus-visible:text-ink whitespace-nowrap"
           data-testid={TEST_ID.fileTreeShowInFolder}
           onClick={() => run(onShowInFolder)}
         >
@@ -362,7 +517,7 @@ function FileTreeContextMenu({
         <button
           type="button"
           role="menuitem"
-          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:bg-highlight focus-visible:text-ink whitespace-nowrap"
           data-testid={TEST_ID.fileTreeCopyRelativePath}
           onClick={() => run(onCopyRelativePath)}
         >
@@ -371,7 +526,7 @@ function FileTreeContextMenu({
         <button
           type="button"
           role="menuitem"
-          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
+          className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:bg-highlight focus-visible:text-ink whitespace-nowrap"
           data-testid={TEST_ID.fileTreeCopyAbsolutePath}
           onClick={() => run(onCopyPath)}
         >
@@ -381,7 +536,7 @@ function FileTreeContextMenu({
         <button
           type="button"
           role="menuitem"
-          className="block w-full px-3 py-1.5 text-left text-xs text-error hover:bg-error/10 whitespace-nowrap"
+          className="block w-full px-3 py-1.5 text-left text-xs text-error hover:bg-error/10 focus-visible:bg-error/10 whitespace-nowrap"
           data-testid={TEST_ID.fileTreeTrash}
           onClick={() => run(onTrash)}
         >

@@ -5,7 +5,7 @@ import type {
   GitFileStatuses,
   ProjectInfo,
 } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { TEST_ID, testIdFor } from '../lib/test-ids'
@@ -537,20 +537,21 @@ describe('project files — mode round-trips (spec Behaviour 12, 14–15)', () =
     expect(app.terminals.create).toHaveBeenCalledTimes(1)
   })
 
-  it('the back affordance keeps the Welcome surface when no chat was active', async () => {
+  it('opening the tree selects its project when none was selected; Back keeps the center', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     mockListings(app)
     render(<App app={app} />)
     await screen.findByTestId(TEST_ID.welcomeSurface)
     await enterFilesMode()
-    // Project Files mode never swaps the center surface (tab model): the
-    // welcome surface stays on screen while the mode is open.
-    expect(screen.getByTestId(TEST_ID.welcomeSurface)).toBeTruthy()
-    expect(getByTestIdString(TEST_ID.chatSurfaceHost).style.display).toBe('flex')
+    // Behaviour 1: the project has no session, so its home tab opens.
+    await waitFor(() =>
+      expect(getByTestIdString(TEST_ID.statusProjectName).textContent).toBe('Demo'),
+    )
+    expect(getByTestIdString(TEST_ID.chatSurfaceHost).style.display).toBe('none')
 
     fireEvent.click(getByTestIdString(TEST_ID.filesBackButton))
-    expect(getByTestIdString(TEST_ID.chatSurfaceHost).style.display).toBe('flex')
-    await screen.findByTestId(TEST_ID.welcomeSurface)
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
+    expect(getByTestIdString(TEST_ID.chatSurfaceHost).style.display).toBe('none')
   })
 
   it('retains expansion state and the open tab per project across round-trips (AC9)', async () => {
@@ -581,16 +582,15 @@ describe('project files — mode round-trips (spec Behaviour 12, 14–15)', () =
     await waitFor(() => expect(pane('src/app.ts').style.display).toBe('flex'))
     expect(app.files.list).toHaveBeenCalledTimes(2)
 
-    // Another project shows its own tree in the sidebar while the center stays on p1 until a file is opened.
+    // Another project shows its own tree, and the center switches to it (Behaviour 1).
     fireEvent.click(getByTestIdString(TEST_ID.filesBackButton))
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
     fireEvent.click(await screen.findByTestId(testIdFor.projectFiles('p2')))
     await screen.findByTestId(testIdFor.fileEntry('docs'))
     expect(screen.queryByTestId(testIdFor.fileEntry('src'))).toBeNull()
-    // Center surface still shows p1's open tab until a file from p2 is selected.
-    expect(screen.getByTestId(testIdFor.tabFile('src/app.ts'))).toBeTruthy()
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.tabFile('src/app.ts'))).toBeNull())
 
-    // Selecting a file from p2 activates p2 and displays its tab set.
+    // Selecting a file from p2 opens it in p2's tab set.
     fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('guide.md')))
     await screen.findByTestId(testIdFor.filePreviewPane('guide.md'))
     expect(screen.queryByTestId(testIdFor.tabFile('src/app.ts'))).toBeNull()
@@ -826,6 +826,7 @@ describe('project files: tree context menu (spec Behaviour 20-24, NEKODE-38)', (
 
     fireEvent.keyDown(screen.getByTestId(testIdFor.fileEntry('README.md')), { key: 'ContextMenu' })
     await screen.findByTestId(TEST_ID.fileTreeContextMenu)
+    fireEvent.pointerDown(screen.getByTestId(TEST_ID.fileTreeContextMenu), { button: 2 })
     fireEvent.contextMenu(screen.getByTestId(TEST_ID.fileTreeContextMenu))
     expect(screen.queryByTestId(TEST_ID.fileTreeContextMenu)).toBeNull()
 
@@ -1240,5 +1241,287 @@ describe('project files: Git status decoration (spec Behaviour 16-19, NEKODE-31)
           .className,
       ).not.toContain('text-')
     }
+  })
+})
+
+// Designs prototype nekode, section project-files (spec Behaviours 1 and 32-35).
+describe('project files: keyboard and focus (NEKODE-276)', () => {
+  let app: AppApi
+
+  beforeEach(() => {
+    app = createAppApiStub()
+    resetMockTerminals()
+    resetMockFitAddons()
+    vi.mocked(app.projects.list).mockResolvedValue([projectA, projectB])
+    mockListings(app)
+  })
+  afterEach(() => {
+    cleanup()
+  })
+
+  const row = (path: string): HTMLElement => screen.getByTestId(testIdFor.fileEntry(path))
+  const focusedRow = (): string | undefined =>
+    (document.activeElement as HTMLElement | null)?.dataset.entry
+  const tabStops = (): Array<string | undefined> =>
+    Array.from(getByTestIdString(TEST_ID.fileTree).querySelectorAll<HTMLElement>('[data-entry]'))
+      .filter((element) => element.tabIndex === 0)
+      .map((element) => element.dataset.entry)
+  const press = (key: string, init = {}): boolean =>
+    fireEvent.keyDown(document.activeElement as Element, { key, ...init })
+
+  async function openTree(): Promise<void> {
+    render(<App app={app} />)
+    await enterFilesMode()
+    await screen.findByTestId(testIdFor.fileEntry('README.md'))
+  }
+  async function expandSrc(): Promise<void> {
+    fireEvent.click(row('src'))
+    await screen.findByTestId(testIdFor.fileEntry('src/app.ts'))
+  }
+
+  it('is one Tab stop: the first row, the selected file, then the last row or the folder that hides it', async () => {
+    await openTree()
+    expect(tabStops()).toEqual(['src'])
+    // A click without focus only selects the file.
+    fireEvent.click(row('README.md'))
+    expect(tabStops()).toEqual(['README.md'])
+    await expandSrc()
+    act(() => row('src/app.ts').focus())
+    expect(tabStops()).toEqual(['src/app.ts'])
+
+    // The last row survives leaving the tree.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }))
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
+    await enterFilesMode()
+    expect(tabStops()).toEqual(['src/app.ts'])
+
+    fireEvent.click(row('src'))
+    expect(tabStops()).toEqual(['src'])
+  })
+
+  it('walks the visible rows and expands and collapses folders with the arrows', async () => {
+    await openTree()
+    act(() => row('src').focus())
+    press('ArrowUp')
+    expect(focusedRow()).toBe('src')
+    press('ArrowRight')
+    await screen.findByTestId(testIdFor.fileEntry('src/app.ts'))
+    expect(focusedRow()).toBe('src')
+    for (const [key, target] of [
+      ['ArrowRight', 'src/nested'],
+      ['ArrowDown', 'src/app.ts'],
+      ['ArrowRight', 'src/app.ts'],
+      ['ArrowDown', 'README.md'],
+      ['ArrowDown', 'README.md'],
+      ['ArrowLeft', 'README.md'],
+      ['ArrowUp', 'src/app.ts'],
+      ['ArrowLeft', 'src'],
+      ['End', 'README.md'],
+      ['Home', 'src'],
+    ]) {
+      expect(press(key)).toBe(false)
+      expect([key, focusedRow()]).toEqual([key, target])
+    }
+    expect(press('ArrowDown', { ctrlKey: true })).toBe(true)
+    expect(focusedRow()).toBe('src')
+    press('ArrowLeft')
+    expect(screen.queryByTestId(testIdFor.fileEntry('src/app.ts'))).toBeNull()
+    expect(focusedRow()).toBe('src')
+    expect(screen.queryAllByTestId(/^tab-file-/)).toEqual([])
+  })
+
+  it('works the row menu with the keyboard and returns to the row', async () => {
+    await openTree()
+    act(() => row('README.md').focus())
+    press('F10', { shiftKey: true })
+    const items = screen.getAllByRole('menuitem')
+    expect(document.activeElement).toBe(items[0])
+    press('ArrowUp')
+    expect(document.activeElement).toBe(items.at(-1))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(items[0])
+    press('End')
+    expect(document.activeElement).toBe(items.at(-1))
+    press('Escape')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(focusedRow()).toBe('README.md')
+    expect(screen.getByTestId(TEST_ID.fileTree)).toBeTruthy()
+
+    // Windows sends contextmenu when the Menu key goes up.
+    press('ContextMenu')
+    fireEvent.contextMenu(document.activeElement as Element)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    press('Tab')
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(focusedRow()).toBe('README.md')
+  })
+
+  /** Deletes a row from its menu; the disk then lists `rest` in the root. */
+  async function deleteRow(path: string, rest: FileEntry[]): Promise<void> {
+    vi.mocked(app.files.list).mockImplementation(async (_projectId, relativePath) =>
+      relativePath === null ? rest : srcEntries.filter((entry) => entry.relativePath !== path),
+    )
+    fireEvent.contextMenu(row(path))
+    fireEvent.click(screen.getByTestId(TEST_ID.fileTreeTrash))
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.fileEntry(path))).toBeNull())
+  }
+
+  it('moves focus to the neighbouring row after Delete, and to Refresh when the tree is empty', async () => {
+    await openTree()
+    await expandSrc()
+    await deleteRow('src/nested', rootEntries)
+    expect(focusedRow()).toBe('src/app.ts')
+    // The terminal that opens after the last file tab closes does not take focus.
+    const terminal = document.body.appendChild(document.createElement('div'))
+    terminal.className = 'nk-terminal-canvas'
+    const input = terminal.appendChild(document.createElement('textarea'))
+    act(() => input.focus())
+    expect(focusedRow()).toBe('src/app.ts')
+    terminal.remove()
+
+    await deleteRow('README.md', rootEntries.slice(0, 1))
+    expect(focusedRow()).toBe('src/app.ts')
+    await deleteRow('src', [])
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.filesRefreshButton))
+  })
+
+  it('keeps focus on the row when Delete fails, and leaves focus the user moved', async () => {
+    await openTree()
+    vi.mocked(app.files.trash).mockRejectedValueOnce(new Error('denied'))
+    fireEvent.contextMenu(row('src'))
+    fireEvent.click(screen.getByTestId(TEST_ID.fileTreeTrash))
+    await screen.findByTestId(TEST_ID.actionNotice)
+    expect(focusedRow()).toBe('src')
+
+    let finish = (): void => undefined
+    vi.mocked(app.files.trash).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    vi.mocked(app.files.list).mockResolvedValue(rootEntries.slice(1))
+    fireEvent.contextMenu(row('src'))
+    fireEvent.click(screen.getByTestId(TEST_ID.fileTreeTrash))
+    const back = screen.getByRole('button', { name: 'Back to projects' })
+    act(() => back.focus())
+    await act(async () => finish())
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.fileEntry('src'))).toBeNull())
+    expect(document.activeElement).toBe(back)
+  })
+
+  it('does nothing on the Delete key', async () => {
+    await openTree()
+    act(() => row('README.md').focus())
+    press('Delete')
+    expect(app.files.trash).not.toHaveBeenCalled()
+    expect(row('README.md')).toBeTruthy()
+  })
+
+  const hiddenChat: ChatInfo = { id: 'h2', projectId: 'p2', name: 'Hidden', hidden: true }
+  const otherChat: ChatInfo = { id: 't2', projectId: 'p2', name: 'Other chat' }
+
+  async function openTreeOfOther(chats: () => Promise<ChatInfo[]>): Promise<void> {
+    vi.mocked(app.chats.list).mockImplementation(async (projectId) =>
+      projectId === 'p1' ? [chatOne] : chats(),
+    )
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t1')))
+    fireEvent.click(screen.getByTestId(testIdFor.projectFiles('p2')))
+    await screen.findByTestId(TEST_ID.fileTree)
+    await waitFor(() =>
+      expect(getByTestIdString(TEST_ID.statusProjectName).textContent).toBe('Other'),
+    )
+    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Other')
+  }
+
+  it('switches to the first visible session of another project with its tree', async () => {
+    await openTreeOfOther(async () => [hiddenChat, otherChat])
+    expect(app.state.set).toHaveBeenCalledWith('selection.chatId', 't2')
+    expect(getByTestIdString(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('true')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to projects' }))
+  })
+
+  it('opens the home tab of another project without a visible session', async () => {
+    await openTreeOfOther(async () => [hiddenChat])
+    expect(getByTestIdString(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('false')
+  })
+
+  it('opens the home tab with a notice when the sessions cannot be read', async () => {
+    await openTreeOfOther(() => Promise.reject(new Error('locked')))
+    expect((await screen.findByTestId(TEST_ID.actionNotice)).textContent).toContain(
+      'Failed to load chats.',
+    )
+    expect(getByTestIdString(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('false')
+  })
+
+  /** p1 is open; the session lists of the other projects resolve on demand. */
+  async function openWithPendingLists(): Promise<(projectId: string) => Promise<void>> {
+    const pending: Record<string, (chats: ChatInfo[]) => void> = {}
+    const projectC: ProjectInfo = { ...projectB, id: 'p3', name: 'Third', path: 'D:/code/third' }
+    vi.mocked(app.projects.list).mockResolvedValue([projectA, projectB, projectC])
+    vi.mocked(app.chats.list).mockImplementation((projectId) =>
+      projectId === 'p1'
+        ? Promise.resolve([chatOne])
+        : new Promise((resolve) => {
+            pending[projectId] = resolve
+          }),
+    )
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t1')))
+    fireEvent.click(screen.getByTestId(testIdFor.projectFiles('p2')))
+    await screen.findByTestId(testIdFor.fileEntry('docs'))
+    return (projectId) =>
+      act(async () => pending[projectId]([{ id: `t-${projectId}`, projectId, name: 'Late' }]))
+  }
+
+  it.each([
+    ['p3', 'Third'],
+    ['p1', 'Demo'],
+  ])('follows the last File tree control while session lists load (%s)', async (last, name) => {
+    const resolveList = await openWithPendingLists()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }))
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
+    fireEvent.click(screen.getByTestId(testIdFor.projectFiles(last)))
+    await screen.findByTestId(TEST_ID.fileTree)
+    await resolveList('p2')
+    if (last === 'p3') await resolveList('p3')
+    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe(name)
+    expect(getByTestIdString(TEST_ID.statusProjectName).textContent).toBe(name)
+  })
+
+  it('keeps focus on the tree row when the session of the project opens late', async () => {
+    const resolveList = await openWithPendingLists()
+    press('Tab')
+    act(() => row('docs').focus())
+    await resolveList('p2')
+    await screen.findByTestId('terminal-canvas-t-p2')
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+    expect(getByTestIdString(TEST_ID.statusProjectName).textContent).toBe('Other')
+    expect(focusedRow()).toBe('docs')
+  })
+
+  it('returns focus to the tree when the row of the open menu is gone', async () => {
+    await openTree()
+    act(() => row('README.md').focus())
+    press('F10', { shiftKey: true })
+    vi.mocked(app.files.list).mockResolvedValue(rootEntries.slice(0, 1))
+    fireEvent.click(screen.getByTestId(TEST_ID.filesRefreshButton))
+    await waitFor(() => expect(screen.queryByTestId(testIdFor.fileEntry('README.md'))).toBeNull())
+    press('Escape')
+    expect(focusedRow()).toBe('src')
+  })
+
+  it('keeps the tab when the tree of the selected project opens', async () => {
+    await openTree()
+    fireEvent.click(row('README.md'))
+    await screen.findByTestId(testIdFor.tabFile('README.md'))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }))
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
+    await enterFilesMode()
+    expect(getByTestIdString(testIdFor.tabFile('README.md')).getAttribute('data-selected')).toBe(
+      'true',
+    )
   })
 })

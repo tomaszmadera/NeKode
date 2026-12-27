@@ -101,10 +101,6 @@ describe('workspace layout modes', () => {
 
   it('keeps the three-panel tree on the resolved project and returns it to the left only in two-panel mode', async () => {
     await selectSessionInDemo()
-    fireEvent.click(screen.getByTestId(testIdFor.projectFiles('p2')))
-    await screen.findByTestId(TEST_ID.fileTree)
-    expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Other')
-
     fireEvent.click(screen.getByTestId(TEST_ID.statusRightToggle))
     const right = await screen.findByTestId(TEST_ID.rightRegion)
     await waitFor(() => {
@@ -142,6 +138,17 @@ describe('workspace layout modes', () => {
     expect(screen.queryByTestId(TEST_ID.rightRegion)).toBeNull()
     expect(getByTestIdString(TEST_ID.filesProjectName).textContent).toBe('Other')
     expect(screen.getByRole('button', { name: 'Back to projects' })).toBeTruthy()
+  })
+
+  // Designs project-files.right.
+  it('moves focus from a File tree chevron to its project row when the tree moves right', async () => {
+    render(<App app={app} />)
+    const chevron = await screen.findByTestId(testIdFor.projectFiles('p2'))
+    act(() => chevron.focus())
+    fireEvent.keyDown(chevron, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true })
+    await screen.findByTestId(TEST_ID.rightRegion)
+    expect(chevron.hasAttribute('disabled')).toBe(true)
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.projectToggle('p2')))
   })
 
   it('shows the left slot before sliding its tree in when the slot was hidden', async () => {

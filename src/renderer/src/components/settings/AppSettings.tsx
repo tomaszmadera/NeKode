@@ -104,6 +104,16 @@ const SHORTCUT_SECTIONS: Array<{ heading: string; rows: Array<[string, string]> 
     ],
   },
   {
+    heading: 'File tree',
+    rows: [
+      ['Up / Down', 'Move between rows'],
+      ['Home / End', 'Go to the first or last row'],
+      ['Right', 'Expand the folder, then go to its first entry'],
+      ['Left', 'Collapse the folder, or go to the parent folder'],
+      ['Shift+F10', 'Open the menu of the row'],
+    ],
+  },
+  {
     heading: 'Terminal',
     rows: [
       ['Ctrl+C', 'Copy the selection, or abort the input line'],

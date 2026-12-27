@@ -273,6 +273,15 @@ it('lists the keys of the Projects and Sessions lists', () => {
   expect(group.textContent).toContain('New session and File tree buttons')
 })
 
+it('lists the keys of the file tree', () => {
+  renderSettings('general')
+  fireEvent.click(screen.getByTestId(TEST_ID.settingsShortcutsTab))
+  const group = screen.getByRole('region', { name: 'File tree' })
+  for (const keys of ['Up / Down', 'Home / End', 'Right', 'Left', 'Shift+F10']) {
+    expect(within(group).getAllByText(keys).length).toBeGreaterThan(0)
+  }
+})
+
 describe('AppSettings action bar layout (spec action-bar-layout)', () => {
   function renderGeneral() {
     const app = createAppApiStub()

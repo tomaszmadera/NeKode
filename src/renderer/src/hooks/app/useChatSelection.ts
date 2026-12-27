@@ -1,9 +1,10 @@
 import type { ActionExecution, AgentProfilesDocument, ChatInfo } from '@shared/ipc-contract'
 import type React from 'react'
-import { useCallback } from 'react'
+import { useCallback, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { activateTab, KANBAN_TAB, TERMINAL_TAB } from '../../components/tabs/tabs-session'
 import { errorMessage } from '../../lib/app-error-message'
+import { focusAndHold } from '../../lib/focus-hold'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
 import { useTabsStore } from '../../stores/useTabsStore'
@@ -38,6 +39,7 @@ export function useChatSelection(
       setSelectionNonce: state.setSelectionNonce,
     })),
   )
+  const loadedChatProjectIds = useChatStore((state) => state.loadedChatProjectIds)
   const updateTabsSession = useTabsStore((state) => state.updateTabsSession)
 
   const handleSelectChat = useCallback(
@@ -95,6 +97,60 @@ export function useChatSelection(
       setExpandedProjectIds,
       setSelectedProjectId,
       setSelectedChatId,
+    ],
+  )
+
+  // The File tree control of another project (project-files-view spec
+  // Behaviour 1): its first visible session, or its home tab without one.
+  const switchRequestRef = useRef(0)
+  const handleSwitchToProject = useCallback(
+    (projectId: string): void => {
+      // The last control wins, also when its project is already selected.
+      const request = ++switchRequestRef.current
+      const { projectId: from, chatId: fromChat } = selectionRef.current
+      if (projectId === from) {
+        return
+      }
+      const open = (): void => {
+        const first = chatsByProjectRef.current[projectId]?.find((chat) => chat.hidden !== true)
+        if (first !== undefined) handleSelectChat(projectId, first.id)
+        else handleOpenProjectKanban(projectId)
+      }
+      if (loadedChatProjectIds.has(projectId)) {
+        open()
+        return
+      }
+      const openUnlessMoved = (openTarget: () => void) => (): void => {
+        const { projectId: current, chatId } = selectionRef.current
+        const known = projectsRef.current.some((project) => project.id === projectId)
+        if (!known || request !== switchRequestRef.current) return
+        if (current !== from || chatId !== fromChat) return
+        // The user may already work in the tree: the late terminal must not
+        // take the focus from there.
+        const focused = document.activeElement
+        openTarget()
+        if (
+          focused instanceof HTMLElement &&
+          focused !== document.body &&
+          focused.closest('.nk-terminal-canvas') === null
+        ) {
+          focusAndHold(focused)
+        }
+      }
+      // The home tab reads the list again and reports a failure.
+      void loadChats(projectId).then(
+        openUnlessMoved(open),
+        openUnlessMoved(() => handleOpenProjectKanban(projectId)),
+      )
+    },
+    [
+      chatsByProjectRef,
+      handleOpenProjectKanban,
+      handleSelectChat,
+      loadChats,
+      loadedChatProjectIds,
+      projectsRef,
+      selectionRef,
     ],
   )
 
@@ -278,6 +334,7 @@ export function useChatSelection(
   return {
     handleSelectChat,
     handleOpenProjectKanban,
+    handleSwitchToProject,
     handleSwitchChat,
     handleToggleProject,
     handleCreateChat,

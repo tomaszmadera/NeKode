@@ -627,6 +627,7 @@ The Project Files view supports:
 
 - expanding/collapsing folders,
 - selecting files,
+- one Tab stop with arrow keys, and a context menu that works with the keyboard,
 - read-only file preview,
 - syntax highlighting,
 - line numbers,

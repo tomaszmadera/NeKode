@@ -67,8 +67,8 @@ function closeTabsAtOrUnder(session: ProjectTabsSession, relativePath: string): 
 /**
  * Project Files mode (spec Behaviour 1–2, 6, 12, 14–15, 25): the project
  * whose tree is shown in the left panel, or null for the Projects/Chats
- * navigation. The mode never touches the chat/project selection and does not
- * swap the center surface. Per-project tree state lives for the app session
+ * navigation. This hook never touches the chat/project selection; the File
+ * tree control of another project switches to it in App. Per-project tree state lives for the app session
  * only (Behaviour 14).
  */
 export function useProjectFiles(runtime: WorkspaceRuntime) {
@@ -86,6 +86,9 @@ export function useProjectFiles(runtime: WorkspaceRuntime) {
   const updateTabsSession = useTabsStore((state) => state.updateTabsSession)
   const [filesProjectId, setFilesProjectId] = useState<string | null>(null)
   const [filesSessions, setFilesSessions] = useState<Record<string, ProjectFilesSession>>({})
+  // Tree row that had focus last, per project (spec Behaviour 32). A ref: moving
+  // through the tree must not render the whole shell.
+  const lastTreeRows = useRef<Record<string, string>>({})
   // One Refresh per project (spec Behaviour 25). The generation drops a
   // result that belongs to an older click.
   const filesRefreshInFlight = useRef<Set<string>>(new Set())
@@ -517,9 +520,19 @@ export function useProjectFiles(runtime: WorkspaceRuntime) {
     ],
   )
 
+  const handleFilesRowFocus = useCallback(
+    (relativePath: string): void => {
+      if (filesProjectId !== null) {
+        lastTreeRows.current[filesProjectId] = relativePath
+      }
+    },
+    [filesProjectId],
+  )
+
   // Drop a removed project's file-tree session (Behaviour 14) and leave
   // Project Files mode if its tree is on screen.
   const dropFilesProject = useCallback((projectId: string): void => {
+    delete lastTreeRows.current[projectId]
     setFilesSessions((previous) => {
       if (!(projectId in previous)) {
         return previous
@@ -543,6 +556,8 @@ export function useProjectFiles(runtime: WorkspaceRuntime) {
   return {
     filesProject,
     filesSession,
+    lastTreeRow: filesProjectId === null ? null : (lastTreeRows.current[filesProjectId] ?? null),
+    handleFilesRowFocus,
     handleOpenProjectFiles,
     handleCloseProjectFiles,
     handleRefreshProjectFiles,

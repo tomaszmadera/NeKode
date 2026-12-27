@@ -341,7 +341,7 @@ describe('tab strip — terminal tab, + New chat and session survival (spec Beha
   })
 })
 
-describe('Files mode in left panel acts as an independent sidebar', () => {
+describe('Files mode in the left panel and the center surface', () => {
   let app: AppApi
 
   beforeEach(() => {
@@ -353,7 +353,7 @@ describe('Files mode in left panel acts as an independent sidebar', () => {
     cleanup()
   })
 
-  it('Files mode of an unselected project row keeps the active project and chat in the center surface', async () => {
+  it('Files mode of another project row switches to that project and keeps the earlier session running', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA, projectB])
     vi.mocked(app.chats.list).mockImplementation(async (projectId) =>
       projectId === 'p1' ? [chatOne] : [],
@@ -366,25 +366,22 @@ describe('Files mode in left panel acts as an independent sidebar', () => {
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo'))
     expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('First chat')
 
-    // Files action on the unselected project row:
-    // the left panel shows p2's tree, while the center surface stays on p1's chat.
+    // Designs project-files.open: the tree and the center show the same project.
+    // It has no session, so its home tab opens.
     await enterFilesMode(app, 'p2')
+    await waitFor(() =>
+      expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Other'),
+    )
+    expect(screen.getByTestId(TEST_ID.tabTerminal).getAttribute('data-selected')).toBe('false')
 
-    // The center surface remains on p1's active chat with its live terminal.
-    expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('First chat')
-    expect(screen.getByTestId(testIdFor.terminalView('t1')).style.display).toBe('block')
-    expect(screen.queryByTestId(TEST_ID.startNewChatState)).toBeNull()
-    expect(screen.queryByTestId(TEST_ID.welcomeSurface)).toBeNull()
-    // Status bar remains on p1.
-    expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Demo')
-    expect(screen.getByTestId(TEST_ID.statusProjectPath).textContent).toBe('D:/code/demo')
-
-    // Leaving Files mode: file tree closes, p1 remains active as before.
+    // Leaving Files mode keeps the project; the session of p1 was never ended.
     fireEvent.click(screen.getByTestId(TEST_ID.filesBackButton))
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
-    expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('First chat')
-    expect(screen.getByTestId(testIdFor.terminalView('t1')).style.display).toBe('block')
-    expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Demo')
+    expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Other')
+    fireEvent.click(screen.getByTestId(testIdFor.chatRow('t1')))
+    await waitFor(() =>
+      expect(screen.getByTestId(testIdFor.terminalView('t1')).style.display).toBe('block'),
+    )
     expect(app.terminals.create).toHaveBeenCalledTimes(1)
   })
 
@@ -400,9 +397,11 @@ describe('Files mode in left panel acts as an independent sidebar', () => {
     fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t1')))
     await enterFilesMode(app, 'p2')
 
-    // Center surface is still on p1.
-    expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('First chat')
-    expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Demo')
+    // Ctrl+Tab returns the center to p1 while the tree stays on p2.
+    fireEvent.keyDown(window, { key: 'Tab', code: 'Tab', ctrlKey: true })
+    await waitFor(() =>
+      expect(screen.getByTestId(TEST_ID.statusProjectName).textContent).toBe('Demo'),
+    )
 
     // Selecting a file from p2's tree activates p2 and opens its tab in the center.
     fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('other.md')))

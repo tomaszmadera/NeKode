@@ -306,9 +306,10 @@ function AppContent({
   const openProjectFilesFromLeft = useCallback(
     (projectId: string): void => {
       layout.setLeftOpen(true)
+      selection.handleSwitchToProject(projectId)
       files.handleOpenProjectFiles(projectId)
     },
-    [files.handleOpenProjectFiles, layout.setLeftOpen],
+    [files.handleOpenProjectFiles, layout.setLeftOpen, selection.handleSwitchToProject],
   )
   const lifecycle = useProjectLifecycle(runtime, {
     refreshActions,
@@ -324,9 +325,8 @@ function AppContent({
   })
 
   // The tab strip and the main surface belong to the selected project.
-  // Entering Project Files in the left panel is an independent sidebar
-  // navigation that does not steal or diverge the center surface from the
-  // active project. Opening a file from the tree activates that project.
+  // Entering Project Files of another project switches to that project
+  // (openProjectFilesFromLeft), so the tree and the center show the same one.
   const tabProjectId = selectedProjectId
   const handleSelectTab = useCallback(
     (tab: TabId): void => {
@@ -489,6 +489,8 @@ function AppContent({
         showBack={showBack}
         onBack={showBack ? files.handleCloseProjectFiles : undefined}
         onRefresh={handleRefreshFilesAndGitStatus}
+        lastRow={files.lastTreeRow}
+        onRowFocus={files.handleFilesRowFocus}
         onToggleDirectory={files.handleFilesToggleDirectory}
         onSelectFile={files.handleFilesSelectFile}
         onShowInFolder={files.handleFilesShowInFolder}

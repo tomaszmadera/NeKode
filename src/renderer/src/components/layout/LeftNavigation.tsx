@@ -18,6 +18,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useContextUsage } from '../../hooks/app/useContextUsage'
 import { useProjectBranches } from '../../hooks/app/useProjectBranches'
 import { errorMessage } from '../../lib/app-error-message'
+import { focusAndHold } from '../../lib/focus-hold'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
 import { getProjectColor, getProjectInitials } from '../../lib/project-avatar'
@@ -205,31 +206,6 @@ function findByData(root: HTMLElement | null, name: 'chatId' | 'projectToggle', 
   const selector = name === 'chatId' ? '[data-chat-id]' : '[data-project-toggle]'
   const elements = Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])
   return elements.find((element) => element.dataset[name] === id)
-}
-
-/**
- * Focuses `element` and keeps it focused when the terminal of the session that
- * is selected next takes focus as it opens. The next key or pointer action of
- * the user ends the hold. Returns the function that ends it.
- */
-function focusAndHold(element: HTMLElement): () => void {
-  const onFocusIn = (event: FocusEvent): void => {
-    const inTerminal =
-      event.target instanceof Element && event.target.closest('.nk-terminal-canvas') !== null
-    if (inTerminal && element.isConnected) element.focus()
-  }
-  const release = (): void => {
-    document.removeEventListener('focusin', onFocusIn)
-    for (const type of ['keydown', 'pointerdown', 'click']) {
-      window.removeEventListener(type, release, true)
-    }
-  }
-  document.addEventListener('focusin', onFocusIn)
-  for (const type of ['keydown', 'pointerdown', 'click']) {
-    window.addEventListener(type, release, true)
-  }
-  element.focus()
-  return release
 }
 
 function resolveChatStatus(
@@ -635,6 +611,14 @@ export function LeftNavigation({
     }
   }, [allSessions, listedSessions, sidebarView])
   useEffect(() => () => releaseFocusRef.current?.(), [])
+  // The tree moved to the right panel: its button is disabled now and cannot
+  // keep the focus (spec workspace-layout Behaviour 4).
+  useLayoutEffect(() => {
+    if (fileTreeEnabled) return
+    const stop = (document.activeElement as HTMLElement | null)?.dataset.projectStop
+    if (stop?.startsWith('files:') !== true) return
+    findByData(listRef.current, 'projectToggle', stop.slice('files:'.length))?.focus()
+  }, [fileTreeEnabled])
   // The heading can stand at the lower edge, with its sessions below the view.
   useEffect(() => {
     if (hiddenOpen) hiddenBodyRef.current?.scrollIntoView?.({ block: 'nearest' })
