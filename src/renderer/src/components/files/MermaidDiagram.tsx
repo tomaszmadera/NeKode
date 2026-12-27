@@ -5,6 +5,7 @@ import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { buildMermaidConfig } from './mermaid-config'
+import './file-view.css'
 
 // One Mermaid diagram inside a rendered Markdown document (spec Behaviour 1
 // and 3 to 7). The library is imported on demand here, so a preview that
@@ -57,6 +58,43 @@ const PANZOOM_OPTIONS: PanzoomGlobalOptions = {
 // computes.
 const FIT_SCALE = 1
 const SCALE_EPSILON = 0.001
+
+// A diagram whose text is under the first size at the fit view opens with its
+// text at the second one (spec Behaviour 15).
+const SMALLEST_READABLE_TEXT = 10
+const START_TEXT = 12
+
+/** Size in pixels of the smallest text the diagram shows; null without text. */
+function smallestTextSize(svg: SVGSVGElement, shownWidth: number): number | null {
+  const sizes = [...svg.querySelectorAll('text, tspan, foreignObject *')]
+    .filter((element) =>
+      [...element.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '',
+      ),
+    )
+    .map((element) => Number.parseFloat(getComputedStyle(element).fontSize))
+    .filter((size) => size > 0)
+  const drawnWidth = svg.viewBox?.baseVal?.width ?? 0
+  if (sizes.length === 0 || drawnWidth === 0) return null
+  return Math.min(...sizes) * (shownWidth / drawnWidth)
+}
+
+/**
+ * Magnifies a diagram with too small text and makes its frame taller by the
+ * same factor. The helper scales around the middle of the diagram and applies
+ * its pan before the scale, so this pan brings the left and top edge back.
+ */
+function openReadable(canvas: HTMLElement, svg: SVGSVGElement, panzoom: PanzoomObject): void {
+  const { width, height } = svg.getBoundingClientRect()
+  const text = smallestTextSize(svg, width)
+  if (text === null || text >= SMALLEST_READABLE_TEXT) return
+  const scale = Math.min(PANZOOM_OPTIONS.maxScale ?? 1, START_TEXT / text)
+  canvas.style.height = `${canvas.offsetHeight + height * (scale - 1)}px`
+  panzoom.zoom(scale, { animate: false })
+  const edge = (scale - 1) / (2 * scale)
+  // Forced, because text-selection mode turns panning off.
+  panzoom.pan(width * edge, height * edge, { animate: false, force: true })
+}
 
 type InteractionMode = 'pan' | 'select'
 
@@ -169,7 +207,7 @@ export function MermaidDiagram({
   }, [source])
 
   useEffect(() => {
-    // Every re-render starts at the fit view (spec Behaviour 11 and 13), and
+    // Every re-render starts at its start view (spec Behaviour 11 to 15), and
     // the control bar appears only once the helper is bound (spec Errors).
     setHelperReady(false)
     setScale(FIT_SCALE)
@@ -184,6 +222,8 @@ export function MermaidDiagram({
     }
     let disposed = false
     let panzoom: PanzoomObject | null = null
+    let sizeObserver: ResizeObserver | null = null
+    let startTimer: number | undefined
 
     // Ctrl+wheel zooms around the pointer and consumes the wheel event; a
     // wheel event without Ctrl keeps scrolling the preview and never zooms
@@ -226,11 +266,28 @@ export function MermaidDiagram({
         panzoomRef.current = panzoom
         applyInteractionMode(canvas, svg, panzoom, modeRef.current)
         setHelperReady(true)
+        // A diagram in a hidden tab has no size, so its start view waits until
+        // the tab shows.
+        const start = (): boolean => {
+          if (panzoom === null || svg.getBoundingClientRect().width === 0) return false
+          openReadable(canvas, svg, panzoom)
+          return true
+        }
+        // The helper sets its own start position in a timer; this one runs after it.
+        startTimer = window.setTimeout(() => {
+          if (start() || typeof ResizeObserver === 'undefined') return
+          sizeObserver = new ResizeObserver(() => {
+            if (start()) sizeObserver?.disconnect()
+          })
+          sizeObserver.observe(canvas)
+        })
       })
       .catch(() => undefined)
 
     return () => {
       disposed = true
+      window.clearTimeout(startTimer)
+      sizeObserver?.disconnect()
       container.removeEventListener('wheel', handleWheel)
       svg.removeEventListener('dblclick', handleDoubleClick)
       svg.removeEventListener('panzoomchange', handleChange)
@@ -285,7 +342,7 @@ export function MermaidDiagram({
         />
         {helperReady ? (
           <div
-            className="absolute top-1.5 right-2 z-10 flex items-center gap-0.5 rounded-md border border-edge bg-panel/95 p-0.5 shadow-sm"
+            className="nk-diagram-bar absolute top-1.5 right-2 z-10 flex items-center gap-0.5 rounded-md border border-edge bg-panel/95 p-0.5 shadow-sm"
             data-testid={TEST_ID.fileMarkdownDiagramControls}
           >
             <button

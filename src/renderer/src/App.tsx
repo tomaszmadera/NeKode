@@ -10,6 +10,7 @@ import {
   DEFAULT_MARKDOWN_VIEW,
   isMarkdownPath,
   markdownViewKey,
+  shownFileView,
 } from './components/files/markdown-path'
 import { ProjectFilesPanel } from './components/files/ProjectFilesPanel'
 import { KanbanSessions } from './components/kanban/KanbanSessions'
@@ -193,12 +194,25 @@ function AppContent({
       setChatReportedCwd: state.setChatReportedCwd,
     })),
   )
-  const { tabsByProject, markdownViewByKey, updateTabsSession, setMarkdownView } = useTabsStore(
+  const {
+    tabsByProject,
+    markdownViewByKey,
+    fileTextByKey,
+    wrapFileLines,
+    updateTabsSession,
+    setMarkdownView,
+    setFileText,
+    toggleWrapFileLines,
+  } = useTabsStore(
     useShallow((state) => ({
       tabsByProject: state.tabsByProject,
       markdownViewByKey: state.markdownViewByKey,
+      fileTextByKey: state.fileTextByKey,
+      wrapFileLines: state.wrapFileLines,
       updateTabsSession: state.updateTabsSession,
       setMarkdownView: state.setMarkdownView,
+      setFileText: state.setFileText,
+      toggleWrapFileLines: state.toggleWrapFileLines,
     })),
   )
 
@@ -253,11 +267,16 @@ function AppContent({
   // A manual file-tree refresh also rereads the status bar Git status at once
   // instead of waiting for its next poll.
   const [statusGitRefresh, setStatusGitRefresh] = useState(0)
+  // The tree's Refresh also reads the open file of the same project again
+  // (project-files-view spec Behaviour 29).
+  const [fileRefreshToken, setFileRefreshToken] = useState(0)
   const { handleRefreshProjectFiles } = files
+  const treeShowsTabProject = files.filesProject?.id === selectedProjectId
   const handleRefreshFilesAndGitStatus = useCallback((): void => {
     handleRefreshProjectFiles()
     setStatusGitRefresh((value) => value + 1)
-  }, [handleRefreshProjectFiles])
+    if (treeShowsTabProject) setFileRefreshToken((value) => value + 1)
+  }, [handleRefreshProjectFiles, treeShowsTabProject])
   // Three-panel tree follows the selected session's project, else the selected
   // project. Two-panel keeps the chevron's project until the user leaves it.
   useEffect(() => {
@@ -392,10 +411,23 @@ function AppContent({
   const activeTab = tabsSession.active
   const projectProgressObservation =
     tabProjectId === null ? undefined : taskProgress.observations[tabProjectId]
-  const activeMarkdownFile =
-    tabProject !== null && activeTab.kind === 'file' && isMarkdownPath(activeTab.path)
-      ? markdownViewKey(tabProject.id, activeTab.path)
+  // Controls of the active file tab (project-files-view spec Behaviours 26 and
+  // 30): the view switch when the file has more than Code, and Wrap for code.
+  const activeFile =
+    tabProject !== null && activeTab.kind === 'file'
+      ? { path: activeTab.path, key: markdownViewKey(tabProject.id, activeTab.path) }
       : null
+  const activeFileText = activeFile === null ? undefined : fileTextByKey[activeFile.key]
+  const activeFileChanges = activeFileText?.changes ?? null
+  const activeFileIsMarkdown = activeFile !== null && isMarkdownPath(activeFile.path)
+  const activeFileView =
+    activeFile === null
+      ? 'code'
+      : shownFileView(
+          markdownViewByKey[activeFile.key] ?? DEFAULT_MARKDOWN_VIEW,
+          activeFile.path,
+          activeFileChanges !== null,
+        )
   // Home tab contents (project-home spec Behaviour 2, Edge cases): see
   // homeTabStateFor.
   const homeTabState = homeTabStateFor({
@@ -567,6 +599,10 @@ function AppContent({
           homeTabState={homeTabState}
           bindingsError={kanbanBindingsError}
           markdownViewByKey={markdownViewByKey}
+          wrapFileLines={wrapFileLines}
+          fileRefreshToken={fileRefreshToken}
+          onFileViewChange={setMarkdownView}
+          onFileTextChange={setFileText}
           surfaceRef={bottom.centerSurfaceRef}
           onSelectTab={handleSelectTab}
           onCloseFile={handleCloseFileTab}
@@ -628,12 +664,19 @@ function AppContent({
               }}
               onError={setNotice}
               markdownView={
-                activeMarkdownFile === null
-                  ? null
-                  : {
-                      mode: markdownViewByKey[activeMarkdownFile] ?? DEFAULT_MARKDOWN_VIEW,
-                      onChange: (mode) => setMarkdownView(activeMarkdownFile, mode),
+                activeFile !== null && (activeFileIsMarkdown || activeFileChanges !== null)
+                  ? {
+                      mode: activeFileView,
+                      onChange: (mode) => setMarkdownView(activeFile.key, mode),
+                      preview: activeFileIsMarkdown,
+                      changes: activeFileChanges,
                     }
+                  : null
+              }
+              fileWrap={
+                activeFileText !== undefined && activeFileView !== 'preview'
+                  ? { on: wrapFileLines, onToggle: toggleWrapFileLines }
+                  : null
               }
             />
           }

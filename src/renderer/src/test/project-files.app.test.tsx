@@ -346,6 +346,65 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
     expect(within(pane('README.md')).queryByTestId(TEST_ID.filePreviewMonaco)).toBeNull()
   })
 
+  it('compares a file with the last commit and reads it again on return and Refresh', async () => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    mockListings(app)
+    vi.mocked(app.files.read).mockImplementation(async (_projectId, relativePath) =>
+      relativePath === 'README.md'
+        ? { kind: 'text', content: '# Title', language: 'markdown' }
+        : { kind: 'text', content: 'one\ntwo', language: 'typescript' },
+    )
+    vi.mocked(app.git.fileChanges).mockImplementation(async (_projectId, relativePath) =>
+      relativePath === 'src/app.ts'
+        ? { kind: 'modified', hunks: [{ start: 2, removed: ['2'], added: ['two'] }] }
+        : { kind: 'none' },
+    )
+    render(<App app={app} />)
+    await enterFilesMode()
+    fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('README.md')))
+    await within(pane('README.md')).findByTestId(TEST_ID.fileMarkdownRender)
+    // Rendered Markdown has no lines to wrap, and this file has no changes.
+    expect(screen.queryByTestId(TEST_ID.fileWrap)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.fileViewChanges)).toBeNull()
+
+    fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('src')))
+    fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('src/app.ts')))
+    const changes = await screen.findByRole('button', { name: 'Changes, 1 added, 1 removed' })
+    expect(app.git.fileChanges).toHaveBeenCalledWith('p1', 'src/app.ts')
+    expect(screen.getByTestId(TEST_ID.fileMarkdownCode).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByTestId(TEST_ID.fileMarkdownPreview)).toBeNull()
+    fireEvent.click(changes)
+    const lines = await within(pane('src/app.ts')).findByTestId(TEST_ID.filePreviewMonaco)
+    expect(lines.textContent).toBe('one\n2\ntwo')
+
+    // Wrap is one choice for every file.
+    fireEvent.click(screen.getByTestId(TEST_ID.fileWrap))
+    fireEvent.click(
+      within(screen.getByTestId(testIdFor.tabFile('README.md'))).getByText('README.md'),
+    )
+    expect(screen.queryByTestId(TEST_ID.fileWrap)).toBeNull()
+    fireEvent.click(screen.getByTestId(TEST_ID.fileMarkdownCode))
+    expect(screen.getByTestId(TEST_ID.fileWrap).getAttribute('aria-pressed')).toBe('true')
+
+    // Refresh reads the active file only.
+    const readsOf = (path: string): number =>
+      vi.mocked(app.files.read).mock.calls.filter(([, read]) => read === path).length
+    const before = { readme: readsOf('README.md'), app: readsOf('src/app.ts') }
+    fireEvent.click(screen.getByTestId(TEST_ID.filesRefreshButton))
+    await waitFor(() => expect(readsOf('README.md')).toBe(before.readme + 1))
+    expect(readsOf('src/app.ts')).toBe(before.app)
+
+    // After a commit, the return to the tab ends the comparison.
+    vi.mocked(app.git.fileChanges).mockResolvedValue({ kind: 'none' })
+    fireEvent.click(within(screen.getByTestId(testIdFor.tabFile('src/app.ts'))).getByText('app.ts'))
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileViewChanges)).toBeNull())
+    expect(readsOf('src/app.ts')).toBe(before.app + 1)
+    expect(within(pane('src/app.ts')).getByTestId(TEST_ID.filePreviewMonaco).textContent).toBe(
+      'one\ntwo',
+    )
+    expect(screen.queryByTestId(TEST_ID.fileMarkdownCode)).toBeNull()
+  })
+
   it('shows the too-large and binary fallbacks with Open externally', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     mockListings(app)

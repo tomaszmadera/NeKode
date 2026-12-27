@@ -33,6 +33,7 @@ import type {
   FileEntry,
   FilePreview,
   GitBranches,
+  GitFileChanges,
   GitFileStatuses,
   GitStatus,
   KanbanAdapterInfo,
@@ -316,6 +317,11 @@ export interface AppServices {
      * One read-only call; any failure degrades to the empty map.
      */
     fileStatuses(projectId: string): Promise<GitFileStatuses>
+    /**
+     * Difference between the last commit and one contained working file. Any
+     * Git failure degrades to `none`.
+     */
+    fileChanges(projectId: string, relativePath: string): Promise<GitFileChanges>
     /** Read-only worktree list; any failure degrades to no worktrees. */
     branches(projectId: string): Promise<GitBranches>
     sync(projectId: string): Promise<void>

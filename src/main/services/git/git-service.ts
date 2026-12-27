@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import {
   emptyGitWorktree,
   type GitBranches,
+  type GitFileChanges,
+  type GitFileHunk,
   type GitFileStatuses,
   type GitFileStatusKind,
   type GitStatus,
@@ -49,6 +51,36 @@ const STATUS_ARGS = ['status', '--porcelain=v2', '--branch']
 
 /** The per-path status read behind the file-tree decoration (NEKODE-31). */
 const FILE_STATUS_ARGS = ['status', '--porcelain=v2', '--ignored=traditional']
+
+/** Status of one file; an untracked file is listed even in a new folder. */
+const fileStateArgs = (path: string): string[] => [
+  '--no-optional-locks',
+  '--literal-pathspecs',
+  'status',
+  '--porcelain=v2',
+  '--untracked-files=all',
+  '--',
+  path,
+]
+
+/**
+ * Changed lines of one file since the last commit. The flags pin the output
+ * format against user configuration, so the hunks hold no context lines.
+ */
+const fileDiffArgs = (path: string): string[] => [
+  '--no-optional-locks',
+  '--literal-pathspecs',
+  'diff',
+  'HEAD',
+  '--unified=0',
+  '--inter-hunk-context=0',
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--relative',
+  '--',
+  path,
+]
 
 /** The two reads behind the branch line of a project row (spec left-panel, Project row). */
 const WORKTREE_ARGS = ['worktree', 'list', '--porcelain']
@@ -280,6 +312,66 @@ export function parseGitFileStatuses(output: string): GitFileStatuses {
   return statuses
 }
 
+/**
+ * How Git status describes one file: `added` for an untracked or a newly added
+ * one, `changed` for any other listed state, `none` for an unchanged or an
+ * ignored file. An untracked entry that ends with a slash is a nested
+ * repository around the file, not the file. A file removed from the index
+ * (`D.`) and not listed as untracked is ignored now.
+ */
+export function parseGitFileState(output: string): 'none' | 'added' | 'changed' {
+  const lines = outputLines(output).filter((line) => line.length > 0 && !line.startsWith('#'))
+  const added = lines.some(
+    (line) => (line.startsWith('? ') && !/\/"?$/.test(line)) || /^[12] (A|\.A)/.test(line),
+  )
+  if (added) return 'added'
+  return lines.some((line) => /^[12u] (?!D\. )/.test(line)) ? 'changed' : 'none'
+}
+
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
+
+/**
+ * Parses `git diff --unified=0` of one file. Lines are taken by the counts of
+ * the hunk header, so file content that looks like a diff header stays
+ * content. The CR of a CRLF line and a byte order mark are not part of the
+ * text the preview shows. Output without hunks (binary, mode change) or with
+ * a broken hunk is `none`.
+ */
+export function parseGitFileDiff(output: string): GitFileChanges {
+  const lines = output.split(LF)
+  const hunks: GitFileHunk[] = []
+  let index = 0
+  const take = (sign: string, count: number, firstOfFile: boolean): string[] | null => {
+    const taken: string[] = []
+    while (taken.length < count) {
+      const line = lines[index]
+      index += 1
+      // "\ No newline at end of file" belongs to the line above it.
+      if (line?.startsWith('\\')) continue
+      if (line?.[0] !== sign) return null
+      const text = line.endsWith(CR) ? line.slice(1, -1) : line.slice(1)
+      taken.push(firstOfFile && taken.length === 0 ? text.replace(/^\uFEFF/, '') : text)
+    }
+    return taken
+  }
+  while (index < lines.length) {
+    const line = lines[index] ?? ''
+    index += 1
+    if (hunks.length === 0 && line.startsWith('new file mode ')) return { kind: 'added' }
+    const header = HUNK_HEADER.exec(line)
+    if (header === null) continue
+    const count = (value: string | undefined): number => (value === undefined ? 1 : Number(value))
+    const newStart = Number(header[3])
+    const newCount = count(header[4])
+    const removed = take('-', count(header[2]), header[1] === '1')
+    const added = removed === null ? null : take('+', newCount, newStart === 1)
+    if (removed === null || added === null) return { kind: 'none' }
+    // For a pure removal Git names the line before it.
+    hunks.push({ start: newCount === 0 ? newStart + 1 : newStart, removed, added })
+  }
+  return hunks.length === 0 ? { kind: 'none' } : { kind: 'modified', hunks }
+}
+
 function outputLines(output: string): string[] {
   return output.split(LF).map((line) => (line.endsWith(CR) ? line.slice(0, -1) : line))
 }
@@ -440,6 +532,33 @@ export class GitService {
     } catch (error) {
       console.warn(`[git] git:fileStatuses failed for "${projectPath}":`, error)
       return {}
+    }
+  }
+
+  /**
+   * Changes of one file since the last commit (spec project-files-view
+   * Behaviour 26). `relativePath` is already contained in the project. The
+   * status answers first: it settles an unchanged and an untracked file in one
+   * call and works before the first commit, where no diff exists. Any failure
+   * degrades to `none`, so the file shows without marks.
+   */
+  async getFileChanges(projectId: string, relativePath: string): Promise<GitFileChanges> {
+    const projectPath = this.#resolveProjectPath(projectId, 'git:fileChanges')
+    const environment = projectEnvironment(projectPath)
+    const read = (args: string[]): Promise<GitStatusRunResult | null> =>
+      environment.kind === 'ssh'
+        ? this.#remoteRead(environment.target, args)
+        : this.#run(args, projectPath)
+    try {
+      const status = await read(fileStateArgs(relativePath))
+      if (status === null || status.exitCode !== 0) return { kind: 'none' }
+      const state = parseGitFileState(status.stdout)
+      if (state !== 'changed') return { kind: state }
+      const diff = await read(fileDiffArgs(relativePath))
+      return diff === null || diff.exitCode !== 0 ? { kind: 'none' } : parseGitFileDiff(diff.stdout)
+    } catch (error) {
+      console.warn(`[git] git:fileChanges failed for "${projectPath}":`, error)
+      return { kind: 'none' }
     }
   }
 

@@ -3,11 +3,11 @@ import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { FilePreview, type FilePreviewSource } from '../components/files/FilePreview'
-import { MarkdownViewToggle } from '../components/files/MarkdownViewToggle'
+import { FileViewSwitch } from '../components/files/FileViewSwitch'
 import {
   DEFAULT_MARKDOWN_VIEW,
+  type FileViewMode,
   isMarkdownPath,
-  type MarkdownViewMode,
 } from '../components/files/markdown-path'
 import { TEST_ID } from '../lib/test-ids'
 import { resolveStoredThemeId, THEME_STORAGE_KEY } from '../lib/theme'
@@ -37,7 +37,7 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
   const [refreshToken, setRefreshToken] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   // Code | Preview for Markdown lives only as long as this window (Behaviour 14).
-  const [markdownView, setMarkdownView] = useState<MarkdownViewMode>(DEFAULT_MARKDOWN_VIEW)
+  const [markdownView, setMarkdownView] = useState<FileViewMode>(DEFAULT_MARKDOWN_VIEW)
   const isMarkdown = target !== null && isMarkdownPath(target.relativePath)
 
   // The theme follows the main window (Behaviour 8): both windows share the
@@ -105,7 +105,7 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
               {target.projectName} / {target.relativePath}
             </span>
             {isMarkdown ? (
-              <MarkdownViewToggle
+              <FileViewSwitch
                 className="no-drag ml-auto"
                 mode={markdownView}
                 onChange={setMarkdownView}

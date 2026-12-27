@@ -1,15 +1,22 @@
 import { createContext, useContext } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
-import type { MarkdownViewMode } from '../components/files/markdown-path'
+import type { FileTextInfo } from '../components/files/file-changes'
+import type { FileViewMode } from '../components/files/markdown-path'
 import { emptyTabsSession, type ProjectTabsSession } from '../components/tabs/tabs-session'
 
-// Center tab-strip state for this app session only. Neither the per-project
-// tab sessions (center-layout-tabs-actions spec Behaviour 3–5) nor the
-// markdown Code/Preview choice (user decision 2026-10-06) is ever persisted.
+// Center tab-strip state for this app session only. None of it is ever
+// persisted: the per-project tab sessions (center-layout-tabs-actions spec
+// Behaviour 3-5), the chosen view of a file (user decision 2026-10-06), what
+// its preview reports, and the wrapping of long lines (project-files-view spec
+// Behaviours 26 and 30).
 interface TabsState {
   tabsByProject: Record<string, ProjectTabsSession>
-  markdownViewByKey: Record<string, MarkdownViewMode>
+  markdownViewByKey: Record<string, FileViewMode>
+  /** Open files that show text; a file without a text preview has no entry. */
+  fileTextByKey: Record<string, FileTextInfo>
+  /** One choice for every file (project-files-view spec Behaviour 30). */
+  wrapFileLines: boolean
 }
 
 interface TabsActions {
@@ -20,13 +27,15 @@ interface TabsActions {
   ) => void
   /** Drops a removed project's session; a missing session changes nothing. */
   dropProject: (projectId: string) => void
-  setMarkdownView: (key: string, mode: MarkdownViewMode) => void
+  setMarkdownView: (key: string, mode: FileViewMode) => void
+  setFileText: (key: string, info: FileTextInfo | null) => void
+  toggleWrapFileLines: () => void
 }
 
 export type TabsStore = TabsState & TabsActions
 
 function initialState(): TabsState {
-  return { tabsByProject: {}, markdownViewByKey: {} }
+  return { tabsByProject: {}, markdownViewByKey: {}, fileTextByKey: {}, wrapFileLines: false }
 }
 
 export function createTabsStore() {
@@ -52,6 +61,15 @@ export function createTabsStore() {
           ? state
           : { markdownViewByKey: { ...state.markdownViewByKey, [key]: mode } },
       ),
+    setFileText: (key, info) =>
+      set((state) => {
+        if (info !== null) return { fileTextByKey: { ...state.fileTextByKey, [key]: info } }
+        if (!(key in state.fileTextByKey)) return state
+        const fileTextByKey = { ...state.fileTextByKey }
+        delete fileTextByKey[key]
+        return { fileTextByKey }
+      }),
+    toggleWrapFileLines: () => set((state) => ({ wrapFileLines: !state.wrapFileLines })),
   }))
 }
 

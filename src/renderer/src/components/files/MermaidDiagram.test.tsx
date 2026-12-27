@@ -17,6 +17,8 @@ vi.mock('mermaid', () => ({ default: mermaid }))
 const panzoom = vi.hoisted(() => {
   const instance = {
     zoomWithWheel: vi.fn(),
+    zoom: vi.fn(),
+    pan: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
     reset: vi.fn(),
@@ -59,7 +61,11 @@ describe('MermaidDiagram', () => {
     mermaid.render.mockReset()
     panzoom.Panzoom.mockClear()
     panzoom.instance.zoomWithWheel.mockReset()
+    panzoom.instance.zoom.mockReset()
+    panzoom.instance.pan.mockReset()
     panzoom.instance.zoomIn.mockReset()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     panzoom.instance.zoomOut.mockReset()
     panzoom.instance.reset.mockReset()
     panzoom.instance.setOptions.mockReset()
@@ -296,5 +302,90 @@ describe('MermaidDiagram', () => {
     fireEvent(svg, new MouseEvent('dblclick', { bubbles: true, cancelable: true }))
 
     expect(panzoom.instance.reset).not.toHaveBeenCalled()
+  })
+
+  describe('start view (spec Behaviour 15)', () => {
+    // A drawing 1000 units wide with 16 px labels; jsdom has no layout, so its
+    // shown size is given.
+    const SVG =
+      '<svg viewBox="0 0 1000 400"><text style="font-size: 16px">Title</text>' +
+      '<foreignObject><div style="font-size: 16px"><p>Label</p></div></foreignObject></svg>'
+
+    function showAt(width: () => number): void {
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        () => ({ width: width(), height: width() * 0.4 }) as DOMRect,
+      )
+      Object.defineProperty(SVGElement.prototype, 'viewBox', {
+        configurable: true,
+        get: () => ({ baseVal: { width: 1000 } }),
+      })
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+        () => width() * 0.4 + 24,
+      )
+      mermaid.render.mockResolvedValue({ svg: SVG })
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(SVGElement.prototype, 'viewBox')
+    })
+
+    async function renderShown() {
+      render(diagram('flowchart LR'))
+      await screen.findByTestId(TEST_ID.fileMarkdownDiagramControls)
+      // The start view follows the helper's own start timer.
+      await act(() => new Promise((resolve) => setTimeout(resolve)))
+      const canvas = screen.getByTestId(TEST_ID.fileMarkdownDiagram).firstElementChild
+      return canvas as HTMLElement
+    }
+
+    it('magnifies text under 10 px to 12 px from the left edge, in a taller frame', async () => {
+      // 16 px labels at 500 of 1000 units are 8 px, so the scale is 1.5.
+      showAt(() => 500)
+      const canvas = await renderShown()
+      expect(panzoom.instance.zoom).toHaveBeenCalledWith(1.5, { animate: false })
+      const [x, y, options] = panzoom.instance.pan.mock.calls[0] ?? []
+      // scale(1.5) around the middle after this pan keeps the left and top edge.
+      expect(250 + 1.5 * (0 - 250 + x)).toBeCloseTo(0)
+      expect(100 + 1.5 * (0 - 100 + y)).toBeCloseTo(0)
+      expect(options).toEqual({ animate: false, force: true })
+      expect(canvas.style.height).toBe('324px')
+    })
+
+    it('stops at the ten-times ceiling', async () => {
+      showAt(() => 50)
+      await renderShown()
+      expect(panzoom.instance.zoom).toHaveBeenCalledWith(10, { animate: false })
+    })
+
+    it('keeps the fit view when the text is at least 10 px', async () => {
+      showAt(() => 625)
+      const canvas = await renderShown()
+      expect(panzoom.instance.zoom).not.toHaveBeenCalled()
+      expect(canvas.style.height).toBe('')
+    })
+
+    it('waits for the size of a diagram in a hidden tab', async () => {
+      let width = 0
+      let resize: () => void = () => undefined
+      const disconnect = vi.fn()
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resize = callback
+          }
+          observe(): void {}
+          disconnect = disconnect
+        },
+      )
+      showAt(() => width)
+      await renderShown()
+      resize()
+      expect(panzoom.instance.zoom).not.toHaveBeenCalled()
+      width = 500
+      resize()
+      expect(panzoom.instance.zoom).toHaveBeenCalledTimes(1)
+      expect(disconnect).toHaveBeenCalled()
+    })
   })
 })

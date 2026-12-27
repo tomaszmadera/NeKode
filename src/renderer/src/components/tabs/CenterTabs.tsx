@@ -1,13 +1,11 @@
 import type { PluginInfo } from '@shared/contracts/plugins-contract'
 import type { AppApi, ProjectInfo } from '@shared/ipc-contract'
 import type React from 'react'
+import { useMemo } from 'react'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
-import { FilePreview } from '../files/FilePreview'
-import {
-  DEFAULT_MARKDOWN_VIEW,
-  type MarkdownViewMode,
-  markdownViewKey,
-} from '../files/markdown-path'
+import { FilePreview, type FilePreviewSource } from '../files/FilePreview'
+import type { FileTextInfo } from '../files/file-changes'
+import { DEFAULT_MARKDOWN_VIEW, type FileViewMode, markdownViewKey } from '../files/markdown-path'
 import {
   ProjectHomeError,
   ProjectHomeLoading,
@@ -66,7 +64,13 @@ export interface CenterTabsProps {
   homeTabState: HomeTabState
   /** Binding read error shown on the home tab in the `error` state. */
   bindingsError: string | null
-  markdownViewByKey: Readonly<Record<string, MarkdownViewMode>>
+  markdownViewByKey: Readonly<Record<string, FileViewMode>>
+  /** Wrap long lines in every file (project-files-view spec Behaviour 30). */
+  wrapFileLines: boolean
+  /** Bump to read the active file again (project-files-view spec Behaviour 29). */
+  fileRefreshToken: number
+  onFileViewChange: (key: string, mode: FileViewMode) => void
+  onFileTextChange: (key: string, info: FileTextInfo | null) => void
   /** The focusable main surface (focus fallback when the bottom panel hides). */
   surfaceRef: React.Ref<HTMLElement>
   /** The action row rendered between the strip and the main surface. */
@@ -97,6 +101,10 @@ export function CenterTabs({
   homeTabState,
   bindingsError,
   markdownViewByKey,
+  wrapFileLines,
+  fileRefreshToken,
+  onFileViewChange,
+  onFileTextChange,
   surfaceRef,
   actionRow,
   chatSurface,
@@ -113,6 +121,14 @@ export function CenterTabs({
   onClosePlugin,
 }: CenterTabsProps): React.JSX.Element {
   const activeTab = session.active
+  const fileSource = useMemo<FilePreviewSource>(
+    () => ({
+      read: app.files.read,
+      openExternal: app.files.openExternal,
+      changes: app.git.fileChanges,
+    }),
+    [app],
+  )
   // Plugin tabs belong to the tab-strip project's session; without a project
   // there is no session to open them in.
   const tabPlugins = project === null ? [] : pluginsInSlot(plugins, 'tab')
@@ -170,7 +186,7 @@ export function CenterTabs({
           {project !== null
             ? session.openFiles.map((path) => (
                 <div
-                  key={path}
+                  key={markdownViewKey(project.id, path)}
                   className="flex min-h-0 flex-1 flex-col"
                   style={{
                     display: activeTab.kind === 'file' && activeTab.path === path ? 'flex' : 'none',
@@ -178,12 +194,17 @@ export function CenterTabs({
                   data-testid={testIdFor.filePreviewPane(path)}
                 >
                   <FilePreview
-                    files={app.files}
+                    files={fileSource}
                     projectId={project.id}
                     relativePath={path}
                     markdownView={
                       markdownViewByKey[markdownViewKey(project.id, path)] ?? DEFAULT_MARKDOWN_VIEW
                     }
+                    active={activeTab.kind === 'file' && activeTab.path === path}
+                    refreshToken={fileRefreshToken}
+                    wrap={wrapFileLines}
+                    onViewChange={onFileViewChange}
+                    onTextChange={onFileTextChange}
                     onOpenExternalError={onOpenExternalError}
                   />
                 </div>

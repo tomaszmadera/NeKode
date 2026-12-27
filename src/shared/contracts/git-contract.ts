@@ -28,6 +28,25 @@ export type GitFileStatusKind = 'modified' | 'added' | 'untracked' | 'conflict' 
 /** Project-root-relative path to decoration kind; empty when git is absent. */
 export type GitFileStatuses = Readonly<Record<string, GitFileStatusKind>>
 
+/**
+ * One changed place of a file. `start` is the first new-file line of the hunk,
+ * or the line before which lines were removed when nothing was added.
+ */
+export interface GitFileHunk {
+  start: number
+  removed: string[]
+  added: string[]
+}
+
+/**
+ * Difference between the last commit and the working file (spec
+ * project-files-view Behaviour 26). `added`: every line of the file is new.
+ */
+export type GitFileChanges =
+  | { kind: 'none' }
+  | { kind: 'added' }
+  | { kind: 'modified'; hunks: GitFileHunk[] }
+
 /** One worktree of the project repository; `branch` is null for a detached HEAD. */
 export interface GitWorktree {
   path: string

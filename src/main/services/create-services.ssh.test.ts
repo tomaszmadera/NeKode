@@ -676,6 +676,10 @@ describe('SSH shell, files and git surfaces', () => {
         worktree: emptyGitWorktree(),
       })
       expect(await services.git.fileStatuses(project.id)).toEqual({})
+      expect(await services.git.fileChanges(project.id, 'notes.md')).toEqual({ kind: 'none' })
+      await expect(services.git.fileChanges(project.id, '../secret.md')).rejects.toMatchObject({
+        code: 'not_found',
+      })
       await expect(services.git.sync(project.id)).rejects.toMatchObject({
         code: 'unsupported',
         message: 'This action is not available for SSH projects.',

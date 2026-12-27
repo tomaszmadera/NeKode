@@ -41,7 +41,12 @@ import type {
   UpdateDictionaryEntryInput,
 } from './contracts/dictation-contract'
 import type { FileEntry, FilePreview } from './contracts/files-contract'
-import type { GitBranches, GitFileStatuses, GitStatus } from './contracts/git-contract'
+import type {
+  GitBranches,
+  GitFileChanges,
+  GitFileStatuses,
+  GitStatus,
+} from './contracts/git-contract'
 import type {
   KanbanAdapterInfo,
   KanbanBoard,
@@ -201,6 +206,7 @@ export const IPC_CHANNEL = {
   terminalsExit: 'terminals:exit',
   gitStatus: 'git:status',
   gitFileStatuses: 'git:fileStatuses',
+  gitFileChanges: 'git:fileChanges',
   gitBranches: 'git:branches',
   gitSync: 'git:sync',
   filesList: 'files:list',
@@ -494,6 +500,12 @@ export interface AppApi {
      * degrades to the empty map; the caller never sees an error state.
      */
     fileStatuses(projectId: string): Promise<GitFileStatuses>
+    /**
+     * Difference between the last commit and one working file. The path passes
+     * the containment rules of `files.read`; any Git failure resolves to
+     * `none`, so the file still shows.
+     */
+    fileChanges(projectId: string, relativePath: string): Promise<GitFileChanges>
     /**
      * Worktrees of the project repository with their branches. Any failure
      * degrades to no worktrees.

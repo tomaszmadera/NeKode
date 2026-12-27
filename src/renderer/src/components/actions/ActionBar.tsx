@@ -25,8 +25,8 @@ import { writeSubmitLine } from '../../lib/pty-submit'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { terminalClipboardFor } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
-import { MarkdownViewToggle } from '../files/MarkdownViewToggle'
-import type { MarkdownViewMode } from '../files/markdown-path'
+import { FileViewSwitch } from '../files/FileViewSwitch'
+import type { FileViewMode } from '../files/markdown-path'
 import { KanbanSearch } from '../kanban/KanbanSearch'
 import type { KanbanSortBy, KanbanToolbarControls } from '../kanban/kanban-board-logic'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
@@ -88,13 +88,20 @@ interface ActionBarProps {
   onResume: () => void
   onError: (message: string) => void
   /**
-   * Code / Preview for the active markdown file tab. Null when the active
-   * tab is not a markdown file (user decision 2026-10-06).
+   * View switch of the active file tab: Code / Preview of a markdown file
+   * (user decision 2026-10-06), and Changes of a file that differs from the
+   * last commit. Null when the file has only Code, or no file tab is active.
    */
   markdownView: {
-    mode: MarkdownViewMode
-    onChange: (mode: MarkdownViewMode) => void
+    mode: FileViewMode
+    onChange: (mode: FileViewMode) => void
+    /** The file has a rendered Markdown view; true by default. */
+    preview?: boolean
+    /** Numbers of changed lines; null or absent without Changes. */
+    changes?: { added: number; removed: number } | null
   } | null
+  /** Line wrapping of the active file tab; absent when it shows no code. */
+  fileWrap?: { on: boolean; onToggle: () => void } | null
   /**
    * Optional normalized adapter progress for the active session.
    */
@@ -247,6 +254,7 @@ export function ActionBar({
   onResume,
   onError,
   markdownView,
+  fileWrap = null,
   task,
   projectTaskProgress,
   isKanban = false,
@@ -864,10 +872,31 @@ export function ActionBar({
         {narrow ? moreButton : entries.map(renderEntry)}
       </div>
     ) : null
-  const markdownToggle =
-    markdownView !== null ? (
-      <MarkdownViewToggle mode={markdownView.mode} onChange={markdownView.onChange} />
-    ) : null
+  const fileControls = (
+    <>
+      {fileWrap !== null ? (
+        <div className="nk-btn-group shrink-0">
+          <button
+            type="button"
+            className="nk-tb"
+            aria-pressed={fileWrap.on}
+            aria-label="Wrap lines"
+            title="Wrap lines"
+            data-testid={TEST_ID.fileWrap}
+            onClick={fileWrap.onToggle}
+          >
+            <Icon.wrap
+              size={15}
+              aria-hidden
+              className={fileWrap.on ? 'text-ink' : 'text-ink-secondary'}
+            />
+            <span className="[@media(max-width:640px)]:hidden">Wrap</span>
+          </button>
+        </div>
+      ) : null}
+      {markdownView !== null ? <FileViewSwitch {...markdownView} /> : null}
+    </>
+  )
 
   const renderLayoutEntry = (entry: ActionBarEntry): React.ReactNode => {
     if (entry.kind === 'buttons') {
@@ -992,7 +1021,7 @@ export function ActionBar({
           </div>
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {actionsCluster}
-            {markdownToggle}
+            {fileControls}
           </div>
         </>
       ) : (
@@ -1007,7 +1036,7 @@ export function ActionBar({
                 {moreButton}
               </>
             )}
-            {markdownToggle}
+            {fileControls}
           </div>
         </>
       )}

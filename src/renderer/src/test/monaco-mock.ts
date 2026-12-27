@@ -59,6 +59,15 @@ export class MockModel {
   }
 }
 
+/** A decoration as the code under test passes it. */
+export interface MockDecoration {
+  range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }
+  options: Record<string, unknown>
+}
+
+/** Height of one row of the mocked editor. */
+export const ROW_HEIGHT = 20
+
 export class MockEditor {
   options: unknown
   model: MockModel | null
@@ -66,9 +75,12 @@ export class MockEditor {
   selection: MockSelection | null = null
   disposed = false
 
-  constructor(model: MockModel | null, options?: unknown) {
+  readonly host: HTMLElement | null
+
+  constructor(model: MockModel | null, options?: unknown, host: HTMLElement | null = null) {
     this.model = model
     this.options = options
+    this.host = host
   }
 
   getModel(): MockModel | null {
@@ -96,6 +108,113 @@ export class MockEditor {
     this.scrollTop = state.scrollTop
   }
 
+  /** Decorations of the last `set`, with the text they were set on. */
+  decorations: MockDecoration[] = []
+  decoratedText: string | null = null
+  createDecorationsCollection(): { set: (decorations: MockDecoration[]) => void } {
+    return {
+      set: (decorations) => {
+        this.decorations = decorations
+        this.decoratedText = this.model?.value ?? null
+      },
+    }
+  }
+
+  /** Every option change after the creation, merged. */
+  updatedOptions: Record<string, unknown> = {}
+  updateOptions(options: Record<string, unknown>): void {
+    Object.assign(this.updatedOptions, options)
+    if (options.wordWrap === 'on') this.lineHeights = this.wrappedLineHeights
+    if (options.wordWrap === 'off') this.lineHeights = {}
+  }
+
+  /** Heights that differ from ROW_HEIGHT, by line, now and while wrapped. */
+  lineHeights: Record<number, number> = {}
+  wrappedLineHeights: Record<number, number> = {}
+  getTopForLineNumber(line: number): number {
+    let top = 0
+    for (let above = 1; above < line; above += 1) top += this.lineHeights[above] ?? ROW_HEIGHT
+    return top
+  }
+  getBottomForLineNumber(line: number): number {
+    return this.getTopForLineNumber(line + 1)
+  }
+  getVisibleRanges(): { startLineNumber: number }[] {
+    let line = 1
+    while (this.getBottomForLineNumber(line) <= this.scrollTop) line += 1
+    return [{ startLineNumber: line }]
+  }
+  getScrollTop(): number {
+    return this.scrollTop
+  }
+  setScrollTop(top: number): void {
+    this.scrollTop = top
+  }
+  getLayoutInfo(): { height: number; contentLeft: number } {
+    return { height: 400, contentLeft: 64 }
+  }
+  onDidLayoutChange(): { dispose: () => void } {
+    return { dispose: () => undefined }
+  }
+  layout(): void {}
+
+  position: { lineNumber: number; column: number } | null = null
+  revealedLine: number | null = null
+  focused = false
+  setPosition(position: { lineNumber: number; column: number }): void {
+    this.position = position
+  }
+  revealLineInCenter(line: number): void {
+    this.revealedLine = line
+  }
+  focus(): void {
+    this.focused = true
+  }
+
+  hiddenLines: [first: number, last: number][] = []
+  setHiddenAreas(ranges: { startLineNumber: number; endLineNumber: number }[]): void {
+    this.hiddenLines = ranges.map((range) => [range.startLineNumber, range.endLineNumber])
+  }
+
+  /** Overlay widgets stand in the host in their order, as in the editor. */
+  addOverlayWidget(widget: { getDomNode: () => HTMLElement }): void {
+    this.host?.append(widget.getDomNode())
+  }
+  removeOverlayWidget(widget: { getDomNode: () => HTMLElement }): void {
+    widget.getDomNode().remove()
+  }
+  /** Lines that have a free row below them, by zone id. */
+  zones = new Map<string, number>()
+  private nextZone = 0
+  changeViewZones(
+    change: (zones: {
+      addZone: (zone: { afterLineNumber: number }) => string
+      removeZone: (id: string) => void
+    }) => void,
+  ): void {
+    change({
+      addZone: (zone) => {
+        this.nextZone += 1
+        const id = String(this.nextZone)
+        this.zones.set(id, zone.afterLineNumber)
+        return id
+      },
+      removeZone: (id) => this.zones.delete(id),
+    })
+  }
+
+  private mouseDown: ((event: unknown) => void) | null = null
+  onMouseDown(listener: (event: unknown) => void): void {
+    this.mouseDown = listener
+  }
+  /** A left click in the gutter; 4 is Monaco's line decorations target. */
+  clickGutter(lineNumber: number, element: Element | null = null): void {
+    this.mouseDown?.({
+      event: { leftButton: true },
+      target: { type: 4, position: { lineNumber, column: 1 }, element },
+    })
+  }
+
   dispose(): void {
     this.disposed = true
   }
@@ -119,7 +238,7 @@ export const monaco: MockMonacoInstance = {
       mockModels.push(model)
       return model
     }),
-    create: vi.fn((_host: HTMLElement, options: unknown) => {
+    create: vi.fn((host: HTMLElement, options: unknown) => {
       const opts = options as { model?: MockModel | null; value?: string } | undefined
       let model: MockModel | null = null
       if (opts?.model !== undefined) {
@@ -127,7 +246,7 @@ export const monaco: MockMonacoInstance = {
       } else if (typeof opts?.value === 'string') {
         model = monaco.editor.createModel(opts.value)
       }
-      const editor = new MockEditor(model, options)
+      const editor = new MockEditor(model, options, host)
       mockEditors.push(editor)
       mockOptions.push(options)
       return editor

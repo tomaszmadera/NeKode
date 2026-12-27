@@ -174,7 +174,10 @@ export interface FilesFsAdapter {
     isFile: boolean
     isDirectory: boolean
   } | null>
-  /** Canonical path (symlinks resolved); null when the path does not resolve. */
+  /**
+   * Canonical path (symlinks resolved); null when the path does not resolve.
+   * Throws only when the operating system refuses access to it.
+   */
   realpath(path: string): Promise<string | null>
   readFile(path: string): Promise<Uint8Array>
 }
@@ -223,6 +226,20 @@ function toShellPath(lexicalPath: string, platform: NodeJS.Platform): string {
 /** Containment failures are indistinguishable from missing paths (spec Errors). */
 function notFound(channel: string): AppError {
   return new AppError('not_found', 'File not found.', channel)
+}
+
+/** A file the operating system refuses to read (spec Errors). */
+function permissionDenied(channel: string): AppError {
+  return new AppError(
+    'io',
+    'Permission denied. Check that you can read this file, then try again.',
+    channel,
+  )
+}
+
+function isPermissionError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 'EACCES' || code === 'EPERM'
 }
 
 /** Local-only and not-yet-remote surfaces of an SSH project (spec Errors). */
@@ -320,7 +337,8 @@ const nodeFsAdapter: FilesFsAdapter = {
   async realpath(path) {
     try {
       return await nodeFs.realpath(path)
-    } catch {
+    } catch (error) {
+      if (isPermissionError(error)) throw error
       return null
     }
   },
@@ -407,7 +425,7 @@ export class FilesService {
     if (environment.kind === 'ssh') {
       return this.#readRemote(environment.target, relativePath, channel)
     }
-    const { target: file } = await this.#locate(projectPath, relativePath, channel)
+    const { target: file } = await this.#locate(projectPath, relativePath, channel, true)
 
     const stats = await this.#fs.stat(file)
     if (stats === null || !stats.isFile) {
@@ -422,10 +440,32 @@ export class FilesService {
     let content: Uint8Array
     try {
       content = await this.#fs.readFile(file)
-    } catch {
-      throw notFound(channel)
+    } catch (error) {
+      throw isPermissionError(error) ? permissionDenied(channel) : notFound(channel)
     }
     return classifyPreview(content, stats.size, posix.basename(file))
+  }
+
+  /**
+   * The request path relative to the project root, accepted by the same
+   * containment and exclusion rules as `read`. Other services use it instead
+   * of repeating those rules.
+   */
+  async projectRelativePath(
+    projectId: string,
+    relativePath: string,
+    channel: string,
+  ): Promise<string> {
+    const projectPath = this.#projectPath(projectId, channel)
+    const environment = projectEnvironment(projectPath)
+    const { requestRel } =
+      environment.kind === 'ssh'
+        ? this.#locateRemote(environment.target, relativePath, channel)
+        : await this.#locate(projectPath, relativePath, channel)
+    if (requestRel === '') {
+      throw notFound(channel)
+    }
+    return requestRel
   }
 
   /**
@@ -653,14 +693,46 @@ export class FilesService {
     return { adapter, root, remoteTarget, requestRel }
   }
 
+  /** Canonical path; null when it does not resolve or access is refused. */
+  async #realpath(path: string): Promise<string | null> {
+    try {
+      return await this.#fs.realpath(path)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Canonical path of a file whose own `realpath` is refused: Windows opens the
+   * file for it, so a missing read right already fails there. The folder is
+   * resolved instead, and only its regular file counts: a link could lead out
+   * of the project.
+   */
+  async #refusedFile(target: string): Promise<string | null> {
+    try {
+      await this.#fs.realpath(target)
+      return null
+    } catch {
+      const folder = await this.#realpath(posix.dirname(target))
+      if (folder === null) return null
+      const name = posix.basename(target)
+      const entries = await this.#fs.readdir(folder).catch(() => [])
+      const isFile = entries.some((entry) => entry.name === name && entry.kind === 'file')
+      return isFile ? posix.join(toPosix(folder), name) : null
+    }
+  }
+
   /**
    * Resolves a request path against the registered project root and enforces
-   * containment on the canonical (symlink-resolved) path.
+   * containment on the canonical (symlink-resolved) path. With `allowRefused`
+   * a file the user may not open is located too, so that the read can name the
+   * missing permission.
    */
   async #locate(
     projectPath: string,
     relativePath: string | null,
     channel: string,
+    allowRefused = false,
   ): Promise<{ root: string; target: string; requestRel: string; lexicalTarget: string }> {
     if (projectEnvironment(projectPath).kind === 'ssh') {
       // Invariant: an SSH path never becomes a local path (spec ssh-projects
@@ -680,8 +752,9 @@ export class FilesService {
     }
     const target = joinProjectPath(root, input)
 
-    const realRoot = await this.#fs.realpath(root)
-    const realTarget = await this.#fs.realpath(target)
+    const realRoot = await this.#realpath(root)
+    const realTarget =
+      (await this.#realpath(target)) ?? (allowRefused ? await this.#refusedFile(target) : null)
     if (realRoot === null || realTarget === null) {
       throw notFound(channel)
     }

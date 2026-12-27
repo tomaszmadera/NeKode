@@ -40,6 +40,7 @@ import type {
   FileEntry,
   FilePreview,
   GitBranches,
+  GitFileChanges,
   GitFileStatuses,
   GitStatus,
   KanbanAdapterInfo,
@@ -356,6 +357,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
     git: {
       getStatus: (projectId) => invoke<GitStatus>(IPC_CHANNEL.gitStatus, projectId),
       fileStatuses: (projectId) => invoke<GitFileStatuses>(IPC_CHANNEL.gitFileStatuses, projectId),
+      fileChanges: (projectId, relativePath) =>
+        invoke<GitFileChanges>(IPC_CHANNEL.gitFileChanges, projectId, relativePath),
       branches: (projectId) => invoke<GitBranches>(IPC_CHANNEL.gitBranches, projectId),
       sync: (projectId) => invoke<void>(IPC_CHANNEL.gitSync, projectId),
     },

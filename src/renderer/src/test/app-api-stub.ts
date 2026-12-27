@@ -156,6 +156,7 @@ export function createAppApiStub(): AppApi {
         .fn()
         .mockResolvedValue({ branch: 'main', dirty: false, worktree: emptyGitWorktree() }),
       fileStatuses: vi.fn().mockResolvedValue({}),
+      fileChanges: vi.fn().mockResolvedValue({ kind: 'none' }),
       branches: vi.fn().mockResolvedValue({ folder: null, worktrees: [] }),
       sync: vi.fn().mockResolvedValue(undefined),
     },

@@ -56,11 +56,24 @@ describe('tabs store', () => {
     expect(listener).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps what each open file reports until its preview goes away', () => {
+    const store = createTabsStore()
+    store.getState().setFileText('p1:a.md', { changes: null })
+    store.getState().setFileText('p1:b.ts', { changes: { added: 1, removed: 0 } })
+    store.getState().setFileText('p1:a.md', null)
+    expect(store.getState().fileTextByKey).toEqual({
+      'p1:b.ts': { changes: { added: 1, removed: 0 } },
+    })
+  })
+
   it('is session-only: no update writes localStorage', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     const store = createTabsStore()
     store.getState().updateTabsSession('p1', (session) => openFileTab(session, 'a.md'))
     store.getState().setMarkdownView('p1:a.md', 'code')
+    expect(store.getState().wrapFileLines).toBe(false)
+    store.getState().toggleWrapFileLines()
+    expect(store.getState().wrapFileLines).toBe(true)
     expect(setItem).not.toHaveBeenCalled()
     expect(store.getState().tabsByProject.p1.openFiles).toEqual(['a.md'])
     expect(store.getState().markdownViewByKey).toEqual({ 'p1:a.md': 'code' })

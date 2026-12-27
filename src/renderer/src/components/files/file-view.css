@@ -1,0 +1,149 @@
+/* Git marks of Code, and the lines and folds of Changes (project-files-view
+   spec Behaviours 26 to 28). Monaco sets the size and place of a decoration in
+   the element itself, so the marks are drawn by pseudo-elements. */
+.nk-file-editor {
+  --file-added: var(--color-success);
+  --file-modified: var(--color-warning);
+  /* The error color alone is too dark on the editor background in one theme. */
+  --file-removed: color-mix(in srgb, var(--color-error) 65%, white);
+}
+
+.nk-file-editor .nk-git-marked-number {
+  cursor: pointer;
+}
+
+.nk-file-editor .nk-git-mark {
+  cursor: pointer;
+}
+
+.nk-file-editor .nk-git-mark::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 3px;
+  background: var(--git-mark);
+  content: "";
+}
+
+.nk-file-editor .nk-git-mark:hover::before {
+  width: 6px;
+}
+
+.nk-file-editor .nk-git-mark-added {
+  --git-mark: var(--file-added);
+}
+
+/* Broken, so it differs from the bar of an added line without color. */
+.nk-file-editor .nk-git-mark-modified {
+  --git-mark: repeating-linear-gradient(to bottom, var(--file-modified) 0 4px, transparent 4px 6px);
+}
+
+.nk-file-editor .nk-git-mark-removed {
+  --git-mark: var(--file-removed);
+}
+
+.nk-file-editor .nk-git-mark-removed::before {
+  top: -4px;
+  bottom: auto;
+  width: 6px;
+  height: 8px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.nk-file-editor .nk-git-mark-removed:hover::before {
+  width: 8px;
+}
+
+.nk-file-editor .nk-change-added {
+  background: color-mix(in srgb, var(--file-added) 16%, transparent);
+}
+
+.nk-file-editor .nk-change-removed {
+  background: color-mix(in srgb, var(--file-removed) 16%, transparent);
+}
+
+.nk-file-editor .nk-change-part-added {
+  background: color-mix(in srgb, var(--file-added) 34%, transparent);
+}
+
+.nk-file-editor .nk-change-part-removed {
+  background: color-mix(in srgb, var(--file-removed) 34%, transparent);
+}
+
+.nk-file-editor .nk-change-sign::before {
+  position: absolute;
+  left: 8px;
+}
+
+.nk-file-editor .nk-change-sign-added::before {
+  color: var(--file-added);
+  content: "+";
+}
+
+.nk-file-editor .nk-change-sign-removed::before {
+  color: var(--file-removed);
+  content: "-";
+}
+
+/* Beside an open side panel a narrow window has no room for the icons of the
+   three views. The title strip of a preview window has only two and keeps them. */
+@media (max-width: 720px) {
+  .nk-action-row .nk-file-views svg {
+    display: none;
+  }
+}
+
+/* Under the drawing in a narrow window, where the corner would cover the labels
+   of a magnified diagram (markdown-mermaid-diagrams spec Behaviour 14). */
+@media (max-width: 640px) {
+  .nk-diagram-bar {
+    position: static;
+    width: max-content;
+    margin: 0 6px 6px auto;
+  }
+}
+
+.nk-change-count-added {
+  color: var(--color-success);
+}
+
+.nk-change-count-removed {
+  color: color-mix(in srgb, var(--color-error) 65%, white);
+}
+
+/* The host of a fold button is an overlay of the editor; MonacoPreview moves it
+   with the free row that stands for the folded lines. */
+.nk-code-fold {
+  z-index: 1;
+  padding-block: 4px;
+}
+
+.nk-code-fold button {
+  /* The icon stands in the number column and the label starts with the text;
+     26 px is the place of the marks and signs between them. */
+  display: grid;
+  grid-template-columns: calc(var(--code-left) - 26px) auto;
+  column-gap: 26px;
+  align-items: center;
+  height: 28px;
+  padding-right: 12px;
+  border-radius: 6px;
+  color: var(--color-ink-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.nk-code-fold svg {
+  justify-self: end;
+}
+
+.nk-code-fold button:hover {
+  background: var(--color-highlight);
+  color: var(--color-ink);
+}
+
+.nk-code-fold button:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -2px;
+}

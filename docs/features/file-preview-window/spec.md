@@ -26,6 +26,7 @@ Let the user read one project file in its own NeKode window next to the main win
 ## Non-goals
 
 - Editing, saving, or any other write to the file.
+- Git marks, `Changes` and `Wrap` (user decision 2026-12-27): they belong to file tabs, and the narrow `window.preview` bridge stays as it is.
 - Terminals, chats, the left navigation, the action row, the status bar, tabs, or settings in the preview window.
 - Remembering the Markdown `Code` / `Preview` choice after the window closes.
 - Opening a directory in a window, or navigating to another file from the window (relative Markdown links are not followed).
@@ -89,7 +90,7 @@ The user acts locally; there is no account model. The trust rules are:
 ## Errors
 
 - A failed `files:openInWindow` shows a notice in the main window (same notice surface as a failed `Copy relative path`).
-- A failed `preview:read` shows the preview error state in the window with the transport message. The window keeps checking and recovers on the next successful read.
+- A failed `preview:read` shows the preview error state in the window with the transport message. The state has `Try again` (`project-files-view` Behaviour 31). The window keeps checking and recovers on the next successful read.
 - A failed `stat` during polling counts as "file missing" (Behaviour 10). It is not logged on every poll.
 - A failed `Open externally` shows an inline notice in the preview window.
 - An IPC call from an untrusted sender is rejected with the existing `validation` error.

@@ -401,6 +401,41 @@ describe('files — path containment', () => {
   })
 })
 
+describe('files: contained path for other services (Behaviour 26)', () => {
+  const service = createService(
+    createFakeFs({
+      nodes: {
+        [ROOT]: { type: 'dir' },
+        [`${ROOT}/src`]: { type: 'dir' },
+        [`${ROOT}/src/app.ts`]: { type: 'file', content: encode('x') },
+        [`${ROOT}/node_modules`]: { type: 'dir' },
+        [`${ROOT}/node_modules/pkg.js`]: { type: 'file', content: encode('x') },
+        [`${ROOT}/link-out`]: { type: 'symlink', target: 'D:/outside.txt' },
+        'D:/outside.txt': { type: 'file', content: encode('secret') },
+      },
+    }),
+  )
+
+  it('returns the normalized project-relative path', async () => {
+    await expect(service.projectRelativePath('p1', 'src/../src/app.ts', 'c')).resolves.toBe(
+      'src/app.ts',
+    )
+  })
+
+  it.each([
+    '../outside.txt',
+    'D:/outside.txt',
+    'link-out',
+    'node_modules/pkg.js',
+    'missing.ts',
+    '.',
+  ])('rejects %s like files:read', async (path) => {
+    const error = await captureError(() => service.projectRelativePath('p1', path, 'c'))
+    expect(error.code).toBe('not_found')
+    expect(error.message).toBe('File not found.')
+  })
+})
+
 describe('files:read — classification', () => {
   function fsWithFile(content: Uint8Array) {
     return createFakeFs({
@@ -476,6 +511,45 @@ describe('files:read — classification', () => {
     const error = await captureError(() => createService(fs).list('p-missing', null))
     expect(error.code).toBe('not_found')
     expect(error.message).not.toContain(ROOT)
+  })
+})
+
+describe('files:read: refused by the operating system (Behaviour 31)', () => {
+  it.each(['EACCES', 'EPERM'])('names the missing permission on %s', async (code) => {
+    const fs = createFakeFs({
+      nodes: { [ROOT]: { type: 'dir' }, [`${ROOT}/a.ts`]: { type: 'file', content: encode('x') } },
+    })
+    fs.readFile = async () => {
+      throw Object.assign(new Error(`${code}: D:/proj/a.ts`), { code })
+    }
+    const error = await captureError(() => createService(fs).read('p1', 'a.ts'))
+    expect(error.code).toBe('io')
+    expect(error.message).toBe(
+      'Permission denied. Check that you can read this file, then try again.',
+    )
+  })
+
+  // Windows refuses `realpath` of a file without the read right.
+  it('names it also when the path cannot be resolved, but never for a link or a path outside', async () => {
+    const fs = createFakeFs({
+      nodes: {
+        [ROOT]: { type: 'dir' },
+        [`${ROOT}/a.ts`]: { type: 'file', content: encode('x') },
+        [`${ROOT}/link.ts`]: { type: 'symlink', target: 'D:/outside.ts' },
+        'D:/outside.ts': { type: 'file', content: encode('secret') },
+      },
+    })
+    const refused = async (path: string) => {
+      throw Object.assign(new Error(`EPERM: ${path}`), { code: 'EPERM' })
+    }
+    const resolve = fs.realpath
+    fs.realpath = async (path) => (path.endsWith('.ts') ? refused(path) : resolve(path))
+    fs.readFile = refused
+    const service = createService(fs)
+    expect((await captureError(() => service.read('p1', 'a.ts'))).code).toBe('io')
+    for (const path of ['link.ts', '../outside.ts', 'gone.ts']) {
+      expect((await captureError(() => service.read('p1', path))).code).toBe('not_found')
+    }
   })
 })
 

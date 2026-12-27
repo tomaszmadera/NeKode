@@ -1643,7 +1643,13 @@ describe('Copy and Paste fixed group (window-screenshot-terminal-clipboard)', ()
 describe('Action bar layout template (spec action-bar-layout)', () => {
   function bar(
     template: string,
-    overrides: { isKanban?: boolean; fileError?: boolean; progress?: boolean; app?: AppApi } = {},
+    overrides: {
+      isKanban?: boolean
+      fileError?: boolean
+      progress?: boolean
+      app?: AppApi
+      file?: Pick<React.ComponentProps<typeof ActionBar>, 'markdownView' | 'fileWrap'>
+    } = {},
   ) {
     return (
       <ActionBar
@@ -1666,6 +1672,7 @@ describe('Action bar layout template (spec action-bar-layout)', () => {
         onResume={vi.fn()}
         onError={vi.fn()}
         markdownView={{ mode: 'preview', onChange: vi.fn() }}
+        {...overrides.file}
         projectTaskProgress={
           overrides.progress ? <span data-testid="project-progress">progress</span> : undefined
         }
@@ -1715,6 +1722,51 @@ describe('Action bar layout template (spec action-bar-layout)', () => {
     expect(screen.getByTestId(TEST_ID.actionNewChat).parentElement?.tagName).toBe('DIV')
     expect(rightAligned(screen.getByRole('button', { name: 'Handoff' }))).toBe(false)
     expect(rightAligned(screen.getByTestId(testIdFor.actionButton('action-1')))).toBe(true)
+  })
+
+  it('ends with Wrap and the views of the file, each only when it applies (Behaviour 6)', () => {
+    const onChange = vi.fn()
+    const onToggle = vi.fn()
+    const view = render(
+      bar('{stop} {spacer} {actions}', {
+        file: {
+          markdownView: { mode: 'code', onChange, changes: { added: 3, removed: 1 } },
+          fileWrap: { on: false, onToggle },
+        },
+      }),
+    )
+    expect(controlOrder()).toEqual([
+      'Stop',
+      'Start',
+      'Wrap lines',
+      'Code',
+      'Preview',
+      'Changes, 3 added, 1 removed',
+    ])
+    const changes = screen.getByRole('button', { name: 'Changes, 3 added, 1 removed' })
+    expect(changes.textContent).toBe('Changes+3-1')
+    fireEvent.click(changes)
+    expect(onChange).toHaveBeenCalledWith('changes')
+    const wrap = screen.getByRole('button', { name: 'Wrap lines' })
+    expect(wrap.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(wrap)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+    view.unmount()
+
+    render(
+      bar('{stop}', {
+        file: {
+          markdownView: {
+            mode: 'changes',
+            onChange,
+            preview: false,
+            changes: { added: 0, removed: 2 },
+          },
+          fileWrap: null,
+        },
+      }),
+    )
+    expect(controlOrder()).toEqual(['Stop', 'Code', 'Changes, 2 removed'])
   })
 
   it('reorders, regroups and hides buttons from a custom template (AC2)', () => {

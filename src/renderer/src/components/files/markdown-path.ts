@@ -4,6 +4,19 @@
 
 export type MarkdownViewMode = 'code' | 'preview'
 
+/** View of a file tab; `changes` exists only while the file has Git changes. */
+export type FileViewMode = MarkdownViewMode | 'changes'
+
+/** The view that shows for a chosen one: a view the file does not have falls back to Code. */
+export function shownFileView(
+  chosen: FileViewMode,
+  relativePath: string,
+  hasChanges: boolean,
+): FileViewMode {
+  const available = chosen === 'changes' ? hasChanges : isMarkdownPath(relativePath)
+  return available ? chosen : 'code'
+}
+
 /** A markdown file opens rendered (user decision 2026-10-06). */
 export const DEFAULT_MARKDOWN_VIEW: MarkdownViewMode = 'preview'
 

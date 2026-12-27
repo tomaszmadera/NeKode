@@ -172,6 +172,14 @@ describe('PreviewApp', () => {
     expect(screen.queryByTestId(TEST_ID.filePreviewError)).toBeNull()
   })
 
+  it('reads the file again from Try again after a failure', async () => {
+    const { api } = createPreviewStub([() => Promise.reject(NOT_FOUND), text('back')])
+    render(<PreviewApp preview={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('back')).toBeTruthy()
+    expect(api.read).toHaveBeenCalledTimes(2)
+  })
+
   it('opens a binary file externally through the bound file and shows a failure notice', async () => {
     const { api } = createPreviewStub([() => Promise.resolve({ kind: 'binary' })])
     vi.mocked(api.openExternal).mockRejectedValueOnce({ ...NOT_FOUND, message: 'No app.' })

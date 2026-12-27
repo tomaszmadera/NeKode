@@ -626,6 +626,7 @@ describe('preload app api', () => {
     await api.git.getStatus('proj-1')
     await api.git.fileStatuses('proj-1')
     await api.git.branches('proj-1')
+    await api.git.fileChanges('proj-1', 'src/app.ts')
     expect(ipc.invocations.map((i) => i.channel)).toEqual([
       IPC_CHANNEL.stateGet,
       IPC_CHANNEL.stateSet,
@@ -642,6 +643,7 @@ describe('preload app api', () => {
       IPC_CHANNEL.gitStatus,
       IPC_CHANNEL.gitFileStatuses,
       IPC_CHANNEL.gitBranches,
+      'git:fileChanges',
     ])
     expect(ipc.invocations[5]?.args).toEqual(['p1'])
     expect(ipc.invocations[6]?.args).toEqual(['bottom:p1:tab'])
@@ -651,6 +653,7 @@ describe('preload app api', () => {
     expect(ipc.invocations[12]?.args).toEqual(['proj-1'])
     expect(ipc.invocations[13]?.args).toEqual(['proj-1'])
     expect(ipc.invocations[14]?.args).toEqual(['proj-1'])
+    expect(ipc.invocations[15]?.args).toEqual(['proj-1', 'src/app.ts'])
   })
 
   it('delivers terminal data events only for the matching chat', () => {

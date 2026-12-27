@@ -976,6 +976,11 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     serviceChannel(IPC_CHANNEL.gitFileStatuses, ['string'], (args) =>
       services.git.fileStatuses(args[0]),
     ),
+    // Changes of one file since the last commit: containment is enforced by
+    // the service like files:read, a Git failure degrades to `none`.
+    serviceChannel(IPC_CHANNEL.gitFileChanges, ['string', 'relativePath'], (args) =>
+      services.git.fileChanges(args[0], args[1]),
+    ),
     serviceChannel(IPC_CHANNEL.gitBranches, ['string'], (args) => services.git.branches(args[0])),
     serviceChannel(IPC_CHANNEL.gitSync, ['string'], (args) => services.git.sync(args[0])),
     // Project files (spec Data/API): read-only tree listing, preview

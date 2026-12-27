@@ -26,6 +26,7 @@ import {
   Container,
   Copy,
   Database,
+  Diff,
   Ellipsis,
   ExternalLink,
   Eye,
@@ -76,6 +77,7 @@ import {
   Trash2,
   TriangleAlert,
   Type,
+  WrapText,
   X,
   Zap,
 } from 'lucide-react'
@@ -88,6 +90,7 @@ export const Icon = {
   bell: Bell,
   board: LayoutGrid,
   build: Hammer,
+  changes: Diff,
   chat: MessageSquare,
   newChat: MessageSquarePlus,
   check: CircleCheck,
@@ -155,6 +158,7 @@ export const Icon = {
   theme: Palette,
   timer: Zap,
   warning: TriangleAlert,
+  wrap: WrapText,
   web: Globe,
 } satisfies Record<string, LucideIcon>
 

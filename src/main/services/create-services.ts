@@ -855,6 +855,12 @@ export function createServices(
     git: {
       getStatus: (projectId) => git.getStatus(projectId),
       fileStatuses: (projectId) => git.getFileStatuses(projectId),
+      // The files service owns containment, so Git gets only a path it accepted.
+      fileChanges: async (projectId, relativePath) =>
+        git.getFileChanges(
+          projectId,
+          await files.projectRelativePath(projectId, relativePath, IPC_CHANNEL.gitFileChanges),
+        ),
       branches: (projectId) => git.getBranches(projectId),
       sync: (projectId) => git.sync(projectId),
     },

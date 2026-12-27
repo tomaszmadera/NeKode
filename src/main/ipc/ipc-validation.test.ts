@@ -107,6 +107,7 @@ function fakeServices(): AppServices {
         Promise.resolve({ branch: null, dirty: false, worktree: emptyGitWorktree() }),
       ),
       fileStatuses: vi.fn(() => Promise.resolve({ 'src/app.ts': 'modified' as const })),
+      fileChanges: vi.fn(() => Promise.resolve({ kind: 'none' as const })),
       branches: vi.fn(() => Promise.resolve({ folder: null, worktrees: [] })),
       sync: vi.fn(() => Promise.resolve()),
     },
@@ -985,26 +986,30 @@ describe('ipc payload validation', () => {
     ).toThrow(/absolute path/)
   })
 
-  it('validates files relative paths by shape only (containment is the service’s job)', () => {
-    const channels = channelMap()
-    const read = channels.get('files:read')
-    expect(read?.parse(['p1', 'app/Services/Billing.php'])).toEqual([
-      'p1',
-      'app/Services/Billing.php',
-    ])
-    // Empty and NUL-carrying strings are shape violations…
-    expect(() => read?.parse(['p1', ''])).toThrow(ValidationError)
-    expect(() => read?.parse(['p1', 'a\u0000b'])).toThrow(/NUL/)
-    expect(() => read?.parse(['p1', null])).toThrow(ValidationError)
-    // …but traversal/absolute inputs pass validation untouched: they must be
-    // rejected by the file service with the not-found error (spec AC7).
-    expect(read?.parse(['p1', '../outside/secret.txt'])).toEqual(['p1', '../outside/secret.txt'])
-    expect(read?.parse(['p1', 'D:/outside/secret.txt'])).toEqual(['p1', 'D:/outside/secret.txt'])
+  it.each(['files:read', 'git:fileChanges'])(
+    'validates the %s relative path by shape only (containment belongs to the service)',
+    (name) => {
+      const channels = channelMap()
+      const read = channels.get(name)
+      expect(read).toBeDefined()
+      expect(read?.parse(['p1', 'app/Services/Billing.php'])).toEqual([
+        'p1',
+        'app/Services/Billing.php',
+      ])
+      // Empty and NUL-carrying strings are shape violations…
+      expect(() => read?.parse(['p1', ''])).toThrow(ValidationError)
+      expect(() => read?.parse(['p1', 'a\u0000b'])).toThrow(/NUL/)
+      expect(() => read?.parse(['p1', null])).toThrow(ValidationError)
+      // …but traversal/absolute inputs pass validation untouched: they must be
+      // rejected by the file service with the not-found error (spec AC7).
+      expect(read?.parse(['p1', '../outside/secret.txt'])).toEqual(['p1', '../outside/secret.txt'])
+      expect(read?.parse(['p1', 'D:/outside/secret.txt'])).toEqual(['p1', 'D:/outside/secret.txt'])
 
-    const list = channels.get('files:list')
-    expect(list?.parse(['p1', null])).toEqual(['p1', null])
-    expect(() => list?.parse(['p1', ''])).toThrow(ValidationError)
-  })
+      const list = channels.get('files:list')
+      expect(list?.parse(['p1', null])).toEqual(['p1', null])
+      expect(() => list?.parse(['p1', ''])).toThrow(ValidationError)
+    },
+  )
 
   it('validates files:openRoot payloads', () => {
     const services = fakeServices()

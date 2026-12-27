@@ -125,10 +125,14 @@ export const TEST_ID = {
   filePreviewTooLarge: 'file-preview-too-large',
   filePreviewBinary: 'file-preview-binary',
   filePreviewOpenExternal: 'file-preview-open-external',
+  filePreviewRetry: 'file-preview-retry',
   filePreviewMonaco: 'file-preview-monaco',
   /** Action-row switch for a markdown file tab (user decision 2026-10-06). */
   fileMarkdownCode: 'file-markdown-code',
   fileMarkdownPreview: 'file-markdown-preview',
+  /** Comparison with the last commit, and line wrapping, of a file tab. */
+  fileViewChanges: 'file-view-changes',
+  fileWrap: 'file-wrap',
   /** Rendered Markdown surface inside a file tab. */
   fileMarkdownRender: 'file-markdown-render',
   /** Rendered Mermaid diagram inside that surface (NEKODE-76). */

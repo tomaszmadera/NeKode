@@ -353,6 +353,7 @@ function createHarness(
         Promise.resolve({ branch: 'main', dirty: false, worktree: emptyGitWorktree() }),
       ),
       fileStatuses: vi.fn(() => Promise.resolve({})),
+      fileChanges: vi.fn(() => Promise.resolve({ kind: 'none' as const })),
       branches: vi.fn(() => Promise.resolve({ folder: null, worktrees: [] })),
       sync: vi.fn(() => Promise.resolve()),
     },
@@ -794,6 +795,9 @@ describe('registered ipc handlers', () => {
 
     await invoke(IPC_CHANNEL.gitFileStatuses, ['proj-1'])
     expect(services.git.fileStatuses).toHaveBeenCalledWith('proj-1')
+
+    await invoke(IPC_CHANNEL.gitFileChanges, ['proj-1', 'src/app.ts'])
+    expect(services.git.fileChanges).toHaveBeenCalledWith('proj-1', 'src/app.ts')
 
     await invoke(IPC_CHANNEL.gitBranches, ['proj-1'])
     expect(services.git.branches).toHaveBeenCalledWith('proj-1')
