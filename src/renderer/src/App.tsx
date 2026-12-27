@@ -893,6 +893,7 @@ function AppContent({
         app={app}
         open={bottom.bottomOpen}
         height={layout.bottomHeight}
+        maxHeight={layout.bottomMaxHeight}
         activeProjectId={tabProjectId}
         tabs={allBottomTabs(bottom.bottomTabs)}
         terminalFontSize={settings.terminalFontSize}
@@ -913,10 +914,14 @@ function AppContent({
         onCloseTab={bottom.handleCloseBottomTab}
         onExit={bottom.handleBottomExit}
         onSessionReady={bottom.handleBottomSessionReady}
+        onLineStarted={bottom.handleLineStarted}
+        onLineSubmitted={bottom.handleLineSubmitted}
         onSpawnError={bottom.markSpawnError}
         onRetry={bottom.retryTab}
+        onOpenSettings={() => projectSettings.openProjectSettings(tabProjectId, 'shell')}
         onResizeStart={layout.bottomRegion.startResize}
         onResizeNudge={layout.bottomRegion.nudge}
+        onResizeReset={layout.resetBottomHeight}
       />
       {/* Status bar: the very bottom of the window, full width (spec
           Behaviour 18). */}

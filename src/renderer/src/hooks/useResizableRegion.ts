@@ -22,6 +22,26 @@ export const LEFT_REGION_SIZE: RegionSizeLimits = { default: 320, min: 220, max:
 export const RIGHT_REGION_SIZE: RegionSizeLimits = { default: 280, min: 220, max: 480 }
 export const BOTTOM_REGION_SIZE: RegionSizeLimits = { default: 220, min: 160, max: 560 }
 
+/** Up to this window width the bottom panel starts at its lowest height. */
+const NARROW_WINDOW_WIDTH = 640
+/** Room for the title bar, tabs, action row, some conversation, message field and status bar. */
+const ABOVE_BOTTOM_REGION = 400
+
+/**
+ * Height of the bottom panel on the screen and its current upper limit
+ * (bottom-auxiliary-terminal spec Behaviours 2 and 13). `chosen` is the height
+ * set by the user, null when nobody set one.
+ */
+export function fitBottomRegion(
+  chosen: number | null,
+  viewport: { width: number; height: number },
+): { height: number; max: number } {
+  const { default: usual, min } = BOTTOM_REGION_SIZE
+  const max = clampRegionSize(viewport.height - ABOVE_BOTTOM_REGION, BOTTOM_REGION_SIZE)
+  const wanted = chosen ?? (viewport.width <= NARROW_WINDOW_WIDTH ? min : usual)
+  return { height: Math.min(max, wanted), max }
+}
+
 /** Clamps a raw or persisted region size to the region's limits. */
 export function clampRegionSize(value: number, limits: RegionSizeLimits): number {
   return Math.min(limits.max, Math.max(limits.min, Math.round(value)))

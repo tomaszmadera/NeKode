@@ -46,7 +46,8 @@ export interface StatusBarProps {
   /** Whether the bottom panel (terminal) is currently open. */
   bottomOpen?: boolean
   /** Callback to toggle opening and closing the bottom terminal. */
-  onToggleBottom?: () => void
+  /** `byMouse` is false when the button is pressed from the keyboard. */
+  onToggleBottom?: (byMouse: boolean) => void
   /** Whether the left panel is shown. */
   leftOpen?: boolean
   /** Whether the right panel is shown. */
@@ -449,7 +450,7 @@ function TerminalToggleSection({
   hasLeadingRightItem,
 }: {
   open: boolean
-  onToggle: () => void
+  onToggle: (byMouse: boolean) => void
   hasLeadingRightItem: boolean
 }): React.JSX.Element {
   return (
@@ -464,7 +465,7 @@ function TerminalToggleSection({
       aria-label={open ? 'Close bottom terminal' : 'Open bottom terminal'}
       aria-pressed={open}
       title={open ? 'Close bottom terminal (Ctrl+`)' : 'Open bottom terminal (Ctrl+`)'}
-      onClick={onToggle}
+      onClick={(event) => onToggle(event.detail > 0)}
     >
       <Icon.terminal size={13} aria-hidden />
     </button>

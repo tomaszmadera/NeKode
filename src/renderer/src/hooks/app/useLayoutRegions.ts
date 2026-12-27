@@ -5,6 +5,7 @@ import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
 import {
   BOTTOM_REGION_SIZE,
   clampRegionSize,
+  fitBottomRegion,
   LEFT_REGION_SIZE,
   type RegionSizeLimits,
   RIGHT_REGION_SIZE,
@@ -22,6 +23,18 @@ export function parsePersistedSize(value: string | null, limits: RegionSizeLimit
   return Number.isFinite(parsed) ? clampRegionSize(parsed, limits) : limits.default
 }
 
+/** Null when nobody set a height: the panel then follows the window (`fitBottomRegion`). */
+function parseBottomHeight(value: string | null): number | null {
+  if (value === null || value.trim().length === 0 || !Number.isFinite(Number(value))) {
+    return null
+  }
+  return clampRegionSize(Number(value), BOTTOM_REGION_SIZE)
+}
+
+function readViewport(): { width: number; height: number } {
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
 export function parseWorkspaceLayout(value: string | null): WorkspaceLayoutMode {
   return value === 'three' ? 'three' : 'two'
 }
@@ -35,7 +48,17 @@ export function parsePanelOpen(value: string | null): boolean {
 export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
   const [leftWidth, setLeftWidth] = useState(LEFT_REGION_SIZE.default)
   const [rightWidth, setRightWidth] = useState(RIGHT_REGION_SIZE.default)
-  const [bottomHeight, setBottomHeight] = useState(BOTTOM_REGION_SIZE.default)
+  const [chosenBottomHeight, setChosenBottomHeight] = useState<number | null>(null)
+  const [viewport, setViewport] = useState(readViewport)
+  useEffect(() => {
+    const onResize = (): void => setViewport(readViewport())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const { height: bottomHeight, max: bottomMaxHeight } = fitBottomRegion(
+    chosenBottomHeight,
+    viewport,
+  )
   const [mode, setModeState] = useState<WorkspaceLayoutMode>('two')
   const [leftOpen, setLeftOpenState] = useState(true)
   const [rightOpen, setRightOpenState] = useState(true)
@@ -73,10 +96,16 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
     [persist],
   )
 
+  // An empty value means that nobody set a height.
+  const resetBottomHeight = useCallback((): void => {
+    setChosenBottomHeight(null)
+    persist(APP_STATE_KEY.bottomRegionHeight, '', 'Failed to save the panel height.')
+  }, [persist])
+
   const restoreRegionSizes = useCallback(
     (savedLeftWidth: string | null, savedBottomHeight: string | null): void => {
       setLeftWidth(parsePersistedSize(savedLeftWidth, LEFT_REGION_SIZE))
-      setBottomHeight(parsePersistedSize(savedBottomHeight, BOTTOM_REGION_SIZE))
+      setChosenBottomHeight(parseBottomHeight(savedBottomHeight))
     },
     [],
   )
@@ -191,9 +220,9 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
   const bottomRegion = useResizableRegion({
     axis: 'y',
     minSize: BOTTOM_REGION_SIZE.min,
-    maxSize: BOTTOM_REGION_SIZE.max,
+    maxSize: bottomMaxHeight,
     size: bottomHeight,
-    onSizeChange: setBottomHeight,
+    onSizeChange: setChosenBottomHeight,
     onResizeEnd: handleBottomResizeEnd,
   })
 
@@ -204,6 +233,8 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
     leftWidth,
     rightWidth,
     bottomHeight,
+    bottomMaxHeight,
+    resetBottomHeight,
     leftRegion,
     rightRegion,
     bottomRegion,

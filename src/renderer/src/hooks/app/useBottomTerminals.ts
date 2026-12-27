@@ -1,5 +1,6 @@
 import { createBottomTabId } from '@shared/bottom-tab-id'
-import type { ActionControl, ActionExecution } from '@shared/ipc-contract'
+import { NOTIFICATION_MESSAGE_MAX } from '@shared/contracts/notifications-contract'
+import type { ActionControl, ActionExecution, TerminalCommandState } from '@shared/ipc-contract'
 import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isBottomPanelChord } from '../../components/terminal/bottom-panel-chord'
@@ -7,15 +8,18 @@ import {
   addBottomTab,
   type BottomTab,
   type BottomTabsState,
+  bottomTabName,
   closeBottomTab,
   dropBottomProject,
   emptyBottomTabs,
   endBottomTabCommand,
-  isBottomCommandActive,
+  findBottomTab,
   markBottomTabError,
   retryBottomTab,
   revealBottomTab,
+  runsCommand,
   selectBottomTab,
+  startBottomTabCommand,
 } from '../../components/terminal/bottom-tabs'
 import { errorMessage } from '../../lib/app-error-message'
 import type { WorkspaceRuntime } from './useWorkspaceRuntime'
@@ -26,6 +30,17 @@ import type { WorkspaceRuntime } from './useWorkspaceRuntime'
  * command waits in its input. On Windows every check starts a helper process.
  */
 const COMMAND_CHECK_INTERVAL_MS = 5000
+/** A typed command that still runs after this pause names its tab (spec Behaviour 20). */
+const TYPED_COMMAND_CHECK_MS = 1000
+/** Longest wait for the check before a tab with a running command closes (spec Behaviour 9). */
+const CLOSE_CHECK_LIMIT_MS = 1000
+
+const STOPPED_SUFFIX = ' stopped: its terminal was closed.'
+
+function stoppedMessage(name: string): string {
+  const room = NOTIFICATION_MESSAGE_MAX - STOPPED_SUFFIX.length
+  return `${name.length > room ? `${name.slice(0, room - 1)}…` : name}${STOPPED_SUFFIX}`
+}
 
 // True when the element can take focus. `display: none` on an ancestor (a
 // chat switch, or the chat surface under a file tab) leaves the node
@@ -74,7 +89,7 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   const focusBeforeOpenRef = useRef<HTMLElement | null>(null)
   const centerSurfaceRef = useRef<HTMLElement | null>(null)
 
-  // One pending check per delivered action command, keyed by bottom tab id.
+  // One pending check per tab, for an action's or a typed command.
   const commandChecksRef = useRef(new Map<string, number>())
   useEffect(() => {
     const checks = commandChecksRef.current
@@ -84,35 +99,125 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     }
   }, [])
 
-  // Follows a delivered action command until its shell is idle again (spec
-  // Behaviour 19). `unknown` and a failed check keep the action running; a
-  // closed or failed tab ends the checks.
-  const watchCommand = useCallback(
-    (tabId: string): void => {
+  const readCommandState = useCallback(
+    (tabId: string): Promise<TerminalCommandState> =>
+      app.terminals.commandState(tabId).catch(() => 'unknown' as const),
+    [app],
+  )
+
+  /** Asks for the tab's state after a pause; a newer check replaces a pending one. */
+  const scheduleCheck = useCallback(
+    (
+      tabId: string,
+      delay: number,
+      wanted: () => boolean,
+      onState: (state: TerminalCommandState) => void,
+    ): void => {
       const checks = commandChecksRef.current
       window.clearTimeout(checks.get(tabId))
       const timer = window.setTimeout(() => {
-        if (!isBottomCommandActive(bottomTabsRef.current, tabId)) {
+        if (!wanted()) {
           checks.delete(tabId)
           return
         }
-        void app.terminals
-          .commandState(tabId)
-          .catch(() => 'unknown' as const)
-          .then((state) => {
-            // Unmounted, or a newer delivery owns the checks of this tab.
-            if (checks.get(tabId) !== timer) return
-            if (state === 'idle') {
-              checks.delete(tabId)
-              setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
-              return
-            }
-            watchCommand(tabId)
-          })
-      }, COMMAND_CHECK_INTERVAL_MS)
+        void readCommandState(tabId).then((state) => {
+          // Unmounted, or a newer check owns this tab.
+          if (checks.get(tabId) !== timer) return
+          checks.delete(tabId)
+          onState(state)
+        })
+      }, delay)
       checks.set(tabId, timer)
     },
-    [app],
+    [readCommandState],
+  )
+
+  // Tabs whose shell was seen idle. A shell behind a wrapper process never is,
+  // so its `running` says nothing about a typed command (spec Behaviour 20).
+  const idleSeenRef = useRef(new Set<string>())
+  /** State of the shell when typing of the current line began. */
+  const lineStartsRef = useRef(new Map<string, Promise<TerminalCommandState>>())
+
+  // Follows a command until its shell is idle again (spec Behaviours 19 and
+  // 20). `unknown` and a failed check keep it running; a closed or failed tab
+  // ends the checks.
+  const watchCommand = useCallback(
+    (tabId: string): void => {
+      scheduleCheck(
+        tabId,
+        COMMAND_CHECK_INTERVAL_MS,
+        () => {
+          const tab = findBottomTab(bottomTabsRef.current, tabId)
+          return tab !== undefined && runsCommand(tab)
+        },
+        (state) => {
+          if (state !== 'idle') {
+            watchCommand(tabId)
+            return
+          }
+          idleSeenRef.current.add(tabId)
+          setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
+        },
+      )
+    },
+    [scheduleCheck],
+  )
+
+  // First input on a line. An earlier command can still run and read this line,
+  // so its state is read now: after Enter the new command would answer too.
+  const handleLineStarted = useCallback(
+    (tabId: string): void => {
+      lineStartsRef.current.delete(tabId)
+      const tab = findBottomTab(bottomTabsRef.current, tabId)
+      if (tab === undefined || tab.commandActive) return
+      if (
+        tab.command !== null ||
+        commandChecksRef.current.has(tabId) ||
+        !idleSeenRef.current.has(tabId)
+      ) {
+        lineStartsRef.current.set(tabId, readCommandState(tabId))
+      }
+    },
+    [readCommandState],
+  )
+
+  const checkTypedCommand = useCallback(
+    (tabId: string, command: string): void => {
+      scheduleCheck(
+        tabId,
+        TYPED_COMMAND_CHECK_MS,
+        () => findBottomTab(bottomTabsRef.current, tabId) !== undefined,
+        (state) => {
+          if (state === 'idle') idleSeenRef.current.add(tabId)
+          if (state !== 'running' || !idleSeenRef.current.has(tabId)) return
+          setBottomTabs((previous) => startBottomTabCommand(previous, tabId, command))
+          watchCommand(tabId)
+        },
+      )
+    },
+    [scheduleCheck, watchCommand],
+  )
+
+  // Enter on a typed line: the command names the tab once a check finds it
+  // running. A line begun while another command ran is input for that command.
+  const handleLineSubmitted = useCallback(
+    (tabId: string, command: string): void => {
+      const tab = findBottomTab(bottomTabsRef.current, tabId)
+      if (tab === undefined || tab.commandActive) return
+      const lineStart = lineStartsRef.current.get(tabId)
+      lineStartsRef.current.delete(tabId)
+      if (lineStart === undefined) {
+        checkTypedCommand(tabId, command)
+        return
+      }
+      void lineStart.then((state) => {
+        if (state !== 'idle') return
+        idleSeenRef.current.add(tabId)
+        setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
+        checkTypedCommand(tabId, command)
+      })
+    },
+    [checkTypedCommand],
   )
 
   const persistBottomOpen = useCallback(
@@ -141,14 +246,19 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   const handleBottomSessionReady = useCallback(
     (tabId: string): void => {
       const command = pendingBottomCommandsRef.current[tabId]
-      if (command === undefined) return
+      if (command === undefined) {
+        void readCommandState(tabId).then((state) => {
+          if (state === 'idle') idleSeenRef.current.add(tabId)
+        })
+        return
+      }
       delete pendingBottomCommandsRef.current[tabId]
       submitLine(tabId, command, 'Failed to write the action command.', () =>
         setBottomTabs((previous) => endBottomTabCommand(previous, tabId)),
       )
       watchCommand(tabId)
     },
-    [pendingBottomCommandsRef, submitLine, watchCommand],
+    [pendingBottomCommandsRef, readCommandState, submitLine, watchCommand],
   )
 
   const createBottomTab = useCallback(
@@ -211,6 +321,7 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
         errorMessage: null,
         actionId: options?.action.id ?? null,
         commandActive: options !== undefined,
+        command: null,
         focusRequest: 0,
       }
       setBottomTabs((previous) => {
@@ -246,27 +357,33 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     void createBottomTab(projectId)
   }, [createBottomTab, setNotice, tabProjectIdRef])
 
-  const hideBottomPanel = useCallback((): void => {
-    bottomOpenTouchedRef.current = true
-    bottomOpenRef.current = false
-    setBottomOpen(false)
-    persistBottomOpen(false)
-    const previous = focusBeforeOpenRef.current
-    focusBeforeOpenRef.current = null
-    queueMicrotask(() => {
-      if (previous?.isConnected) {
-        previous.focus()
-      }
-      if (
-        previous === null ||
-        !previous.isConnected ||
-        !isRenderedElement(previous) ||
-        document.activeElement !== previous
-      ) {
-        centerSurfaceRef.current?.focus()
-      }
-    })
-  }, [persistBottomOpen])
+  // `keepFocus`: a mouse click on the status bar button leaves focus on it
+  // (Behaviour 4).
+  const hideBottomPanel = useCallback(
+    (keepFocus = false): void => {
+      bottomOpenTouchedRef.current = true
+      bottomOpenRef.current = false
+      setBottomOpen(false)
+      persistBottomOpen(false)
+      const previous = focusBeforeOpenRef.current
+      focusBeforeOpenRef.current = null
+      if (keepFocus) return
+      queueMicrotask(() => {
+        if (previous?.isConnected) {
+          previous.focus()
+        }
+        if (
+          previous === null ||
+          !previous.isConnected ||
+          !isRenderedElement(previous) ||
+          document.activeElement !== previous
+        ) {
+          centerSurfaceRef.current?.focus()
+        }
+      })
+    },
+    [persistBottomOpen],
+  )
 
   // Opening remembers what held focus, so a later hide restores focus there
   // instead of falling back to the center surface (Behaviour 4).
@@ -298,14 +415,50 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
   showBottomRef.current = showBottomPanel
   hideBottomRef.current = hideBottomPanel
 
+  /** Name of the command that closing this tab stops; null when none runs (spec Behaviour 9). */
+  const commandToStop = useCallback(
+    async (tabId: string): Promise<string | null> => {
+      const tab = findBottomTab(bottomTabsRef.current, tabId)
+      if (
+        tab === undefined ||
+        !runsCommand(tab) ||
+        pendingBottomCommandsRef.current[tabId] !== undefined
+      ) {
+        return null
+      }
+      const state = await Promise.race([
+        readCommandState(tabId),
+        new Promise<TerminalCommandState>((resolve) => {
+          window.setTimeout(() => resolve('unknown'), CLOSE_CHECK_LIMIT_MS)
+        }),
+      ])
+      return state === 'idle' ? null : bottomTabName(tab)
+    },
+    [pendingBottomCommandsRef, readCommandState],
+  )
+
+  const closingTabsRef = useRef(new Set<string>())
   const handleCloseBottomTab = useCallback(
     (tabId: string, options?: { viaShortcut?: boolean }): void => {
+      // A second click while the first one still checks the command.
+      if (closingTabsRef.current.has(tabId)) return
+      closingTabsRef.current.add(tabId)
       void (async () => {
+        const stopped = await commandToStop(tabId)
+        // The shell exited by itself during the check.
+        if (findBottomTab(bottomTabsRef.current, tabId) === undefined) return
         try {
           await app.terminals.terminate(tabId)
         } catch (error) {
           setNotice(errorMessage(error, 'Failed to close the terminal.'))
           return
+        }
+        if (stopped !== null) {
+          app.notifications
+            .show({ kind: 'info', title: 'Bottom terminal', message: stoppedMessage(stopped) })
+            .catch((error: unknown) => {
+              setNotice(errorMessage(error, 'Failed to show a notification.'))
+            })
         }
         // A Ctrl+D close hides the panel when its project has no tabs left to
         // show (spec Behaviour 9, NEKODE-19). The visibleTabs rule of
@@ -333,9 +486,9 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
             hideBottomRef.current()
           }
         }
-      })()
+      })().finally(() => closingTabsRef.current.delete(tabId))
     },
-    [app, cancelPendingSubmit, pendingBottomCommandsRef, setNotice, tabProjectIdRef],
+    [app, cancelPendingSubmit, commandToStop, pendingBottomCommandsRef, setNotice, tabProjectIdRef],
   )
 
   const handleBottomExit = useCallback(
@@ -351,13 +504,16 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     [app, cancelPendingSubmit, pendingBottomCommandsRef],
   )
 
-  const handleToggleBottom = useCallback((): void => {
-    if (bottomOpenRef.current) {
-      hideBottomPanel()
-    } else {
-      showBottomPanel()
-    }
-  }, [hideBottomPanel, showBottomPanel])
+  const handleToggleBottom = useCallback(
+    (byMouse: boolean): void => {
+      if (bottomOpenRef.current) {
+        hideBottomPanel(byMouse)
+      } else {
+        showBottomPanel()
+      }
+    },
+    [hideBottomPanel, showBottomPanel],
+  )
 
   // Ctrl+` shows or hides the panel, capture phase so it wins over a focused
   // terminal; an open modal dialog swallows the chord.
@@ -450,6 +606,8 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     centerSurfaceRef,
     restoreBottomOpen,
     handleBottomSessionReady,
+    handleLineStarted,
+    handleLineSubmitted,
     handleNewBottomTerminal,
     handleCloseBottomTab,
     handleBottomExit,

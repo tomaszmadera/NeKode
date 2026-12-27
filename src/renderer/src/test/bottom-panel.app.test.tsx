@@ -6,6 +6,7 @@ import { App, TEST_ID, testIdFor } from '../App'
 import { createAppApiStub as appApiStub } from './app-api-stub'
 import { resetMockFitAddons } from './fit-addon-mock'
 import { openProjectHome } from './open-project-home'
+import { emitShellPrompt } from './shell-prompt'
 import { mockTerminalInstances, resetMockTerminals } from './xterm-mock'
 
 vi.mock('@xterm/xterm', () => import('./xterm-mock'))
@@ -50,6 +51,14 @@ function pressChord(init: KeyboardEventInit = {}): void {
   })
 }
 
+/** jsdom default: 1024 x 768. */
+function setWindowSize(width: number, height: number): void {
+  Object.assign(window, { innerWidth: width, innerHeight: height })
+  act(() => {
+    window.dispatchEvent(new Event('resize'))
+  })
+}
+
 function bottomRegion(): HTMLElement {
   return screen.getByTestId(TEST_ID.bottomRegion)
 }
@@ -64,7 +73,9 @@ describe('bottom auxiliary terminal panel', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     cleanup()
+    setWindowSize(1024, 768)
   })
 
   async function renderSelectedProject(): Promise<void> {
@@ -118,6 +129,7 @@ describe('bottom auxiliary terminal panel', () => {
   })
 
   it('starts hidden, restores only an open flag of 1, and clamps the height', async () => {
+    setWindowSize(1024, 1080)
     const store = new Map<string, string>([
       [APP_STATE_KEY.bottomRegionOpen, 'yes'],
       [APP_STATE_KEY.bottomRegionHeight, '9999'],
@@ -521,6 +533,272 @@ describe('bottom auxiliary terminal panel', () => {
       ).toHaveLength(2),
     )
     expect(screen.getByTestId(testIdFor.chatRow('t1'))).toBeTruthy()
+  })
+
+  it('offers Project Settings on a terminal that did not start (bottom-terminal.error)', async () => {
+    vi.mocked(app.terminals.create).mockImplementation(async (id: string) => {
+      if (id.startsWith('bottom:')) throw new Error('no shell')
+      return id
+    })
+    await renderSelectedProject()
+    pressChord()
+    fireEvent.click(await screen.findByTestId(TEST_ID.bottomTerminalSettings))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('tab', { name: 'Shell' }).getAttribute('aria-selected')).toBe(
+      'true',
+    )
+  })
+
+  it('leaves focus on the status bar button after a mouse click only (bottom-terminal.focus-back)', async () => {
+    await renderSelectedProject()
+    const toggle = screen.getByTestId(TEST_ID.statusTerminalToggle)
+    const addProject = screen.getByTestId(TEST_ID.addProjectButton)
+    // `detail` is the click count of a mouse; Enter and Space give 0.
+    const hideWith = async (detail: number): Promise<void> => {
+      addProject.focus()
+      pressChord()
+      await waitFor(() => expect(bottomRegion().style.display).not.toBe('none'))
+      toggle.focus()
+      fireEvent.click(toggle, { detail })
+      expect(bottomRegion().style.display).toBe('none')
+      await act(async () => undefined)
+    }
+    await hideWith(1)
+    expect(document.activeElement).toBe(toggle)
+    await hideWith(0)
+    expect(document.activeElement).toBe(addProject)
+  })
+
+  describe('height', () => {
+    const handle = (): HTMLElement => screen.getByTestId(TEST_ID.bottomResizeHandle)
+    const savedHeights = (): string[] =>
+      vi
+        .mocked(app.state.set)
+        .mock.calls.filter(([key]) => key === APP_STATE_KEY.bottomRegionHeight)
+        .map(([, value]) => value)
+
+    it('starts at 220 px, or 160 px in a window up to 640 px wide (bottom-terminal.height)', async () => {
+      await renderSelectedProject()
+      expect(bottomRegion().style.height).toBe('220px')
+      setWindowSize(640, 768)
+      expect(bottomRegion().style.height).toBe('160px')
+      setWindowSize(641, 768)
+      expect(bottomRegion().style.height).toBe('220px')
+      expect(savedHeights()).toEqual([])
+    })
+
+    it('returns to the initial height on a double click (bottom-terminal.resize)', async () => {
+      await renderSelectedProject()
+      fireEvent.keyDown(handle(), { key: 'ArrowUp' })
+      expect(bottomRegion().style.height).toBe('236px')
+      setWindowSize(640, 768)
+      expect(bottomRegion().style.height).toBe('236px')
+      fireEvent.doubleClick(handle())
+      expect(bottomRegion().style.height).toBe('160px')
+      expect(savedHeights()).toEqual(['236', ''])
+    })
+
+    it('is lower in a low window and keeps the set height (bottom-terminal.low-window)', async () => {
+      setWindowSize(1024, 1080)
+      vi.mocked(app.state.get).mockImplementation(async (key) =>
+        key === APP_STATE_KEY.bottomRegionHeight ? '500' : null,
+      )
+      render(<App app={app} />)
+      await waitFor(() => expect(bottomRegion().style.height).toBe('500px'))
+      setWindowSize(1024, 700)
+      expect(bottomRegion().style.height).toBe('300px')
+      expect(handle().getAttribute('aria-valuemax')).toBe('300')
+      setWindowSize(1024, 400)
+      expect(bottomRegion().style.height).toBe('160px')
+      setWindowSize(1024, 1080)
+      expect(bottomRegion().style.height).toBe('500px')
+      expect(savedHeights()).toEqual([])
+    })
+  })
+
+  it('scrolls the tab list to the whole selected tab (bottom-terminal.current)', async () => {
+    await renderSelectedProject()
+    pressChord()
+    await screen.findByRole('button', { name: 'PowerShell' })
+    // jsdom has no layout: a 200 px list whose selected tab ends at 260 px.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const list = this.getAttribute('data-testid') === TEST_ID.bottomTabList
+      return (list ? { left: 0, right: 200 } : { left: 140, right: 260 }) as DOMRect
+    })
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
+      await waitFor(() => expect(screen.getByTestId(TEST_ID.bottomTabList).scrollLeft).toBe(60))
+    } finally {
+      rect.mockRestore()
+    }
+    expect(
+      screen
+        .getByTestId(TEST_ID.bottomTabList)
+        .contains(screen.getByRole('button', { name: 'New terminal' })),
+    ).toBe(false)
+  })
+
+  describe('a typed command (bottom-terminal.name, bottom-terminal.close-running)', () => {
+    const stopped = (name: string) => ({
+      kind: 'info',
+      title: 'Bottom terminal',
+      message: `${name} stopped: its terminal was closed.`,
+    })
+
+    async function openShell(baseline: 'idle' | 'running' = 'idle'): Promise<string> {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.mocked(app.terminals.commandState).mockResolvedValue(baseline)
+      await renderSelectedProject()
+      pressChord()
+      await screen.findByRole('button', { name: 'PowerShell' })
+      const tabId = bottomTabIds()[0] ?? ''
+      drawRow('$ ')
+      await emitShellPrompt(app, tabId)
+      await waitFor(() => expect(app.terminals.commandState).toHaveBeenCalledWith(tabId))
+      return tabId
+    }
+
+    function drawRow(row: string): void {
+      const buffer = lastBottomTerminal().buffer.active
+      buffer.rows = [row]
+      buffer.cursorX = row.length
+    }
+
+    function submit(prompt: string, text: string): void {
+      const terminal = lastBottomTerminal()
+      drawRow(prompt)
+      act(() => terminal.write(''))
+      terminal.emitInput(text)
+      drawRow(prompt + text)
+      act(() => {
+        pressBottomKey(terminal, { key: 'Enter' })
+        terminal.emitInput('\r')
+      })
+    }
+
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+    const name = (tabId: string) => screen.getByTestId(testIdFor.bottomTab(tabId)).textContent
+    const answer = (state: 'idle' | 'running' | 'unknown') =>
+      vi.mocked(app.terminals.commandState).mockResolvedValue(state)
+
+    it('names the tab while the command runs, then after the shell again', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'npm run dev')
+      expect(name(tabId)).toBe('PowerShell')
+      await pass(1200)
+      expect(name(tabId)).toBe('npm run dev')
+      // Input for the running program is not a command.
+      submit('> ', 'rs')
+      await pass(1200)
+      expect(name(tabId)).toBe('npm run dev')
+      answer('idle')
+      await pass(5000)
+      expect(name(tabId)).toBe('PowerShell')
+      const checks = vi.mocked(app.terminals.commandState).mock.calls.length
+      await pass(20_000)
+      expect(app.terminals.commandState).toHaveBeenCalledTimes(checks)
+    })
+
+    it('takes the next command when the shell was idle as its typing began', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'npm test')
+      await pass(1200)
+      vi.mocked(app.terminals.commandState).mockResolvedValueOnce('idle')
+      submit('other $ ', 'npm run dev')
+      await pass(1200)
+      expect(name(tabId)).toBe('npm run dev')
+    })
+
+    it.each([
+      ['a program in its first second', '>>> ', 500],
+      ['a nested shell with the same prompt', '$ ', 3000],
+    ])('keeps the name when a line goes to %s', async (_case, prompt, delay) => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'python')
+      await pass(delay)
+      submit(prompt, 'dir')
+      await pass(6500)
+      expect(name(tabId)).toBe('python')
+    })
+
+    it('names the first command although the shell was busy when it started', async () => {
+      const tabId = await openShell('running')
+      vi.mocked(app.terminals.commandState).mockResolvedValueOnce('idle')
+      submit('$ ', 'npm run dev')
+      await pass(1200)
+      expect(name(tabId)).toBe('npm run dev')
+    })
+
+    it.each([
+      ['a short command', 'idle', 'idle'],
+      ['a process out of sight', 'idle', 'unknown'],
+      ['a shell that never looks idle', 'running', 'running'],
+    ] as const)('keeps the shell name for %s', async (_case, baseline, state) => {
+      const tabId = await openShell(baseline)
+      answer(state)
+      submit('$ ', 'ls')
+      await pass(1200)
+      expect(name(tabId)).toBe('PowerShell')
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await waitFor(() => expect(screen.queryByTestId(testIdFor.bottomTab(tabId))).toBeNull())
+      expect(app.notifications.show).not.toHaveBeenCalled()
+    })
+
+    it('says that closing the tab stopped the command, once', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'npm run dev')
+      await pass(1200)
+      const close = screen.getByTestId(testIdFor.bottomTabClose(tabId))
+      fireEvent.click(close)
+      fireEvent.click(close)
+      await waitFor(() =>
+        expect(app.notifications.show).toHaveBeenCalledWith(stopped('npm run dev')),
+      )
+      expect(app.terminals.terminate).toHaveBeenCalledTimes(1)
+      expect(app.notifications.show).toHaveBeenCalledTimes(1)
+    })
+
+    it('closes without a message when the command has just finished', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'npm test')
+      await pass(1200)
+      answer('idle')
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await waitFor(() => expect(app.terminals.terminate).toHaveBeenCalledWith(tabId))
+      expect(app.notifications.show).not.toHaveBeenCalled()
+    })
+
+    it('waits at most 1 s for the check and cuts a long name to the message limit', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'x'.repeat(400))
+      await pass(1200)
+      vi.mocked(app.terminals.commandState).mockReturnValue(new Promise(() => undefined))
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await pass(1100)
+      const message = vi.mocked(app.notifications.show).mock.calls[0]?.[0].message ?? ''
+      expect(message).toHaveLength(300)
+      expect(message).toMatch(/^x+… stopped: its terminal was closed\.$/)
+    })
+
+    it('keeps the tab and shows no message when closing fails', async () => {
+      const tabId = await openShell()
+      answer('running')
+      submit('$ ', 'npm run dev')
+      await pass(1200)
+      vi.mocked(app.terminals.terminate).mockRejectedValue(new Error('denied'))
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await waitFor(() => expect(app.terminals.terminate).toHaveBeenCalled())
+      expect(name(tabId)).toBe('npm run dev')
+      expect(app.notifications.show).not.toHaveBeenCalled()
+    })
   })
 
   it('fixed chat buttons still write only to the active chat', async () => {

@@ -4,6 +4,7 @@
 export interface BottomTab {
   id: string
   projectId: string
+  /** The action's title, or the shell's name; see `bottomTabName`. */
   label: string
   cwd: string
   generation: number
@@ -13,6 +14,8 @@ export interface BottomTab {
   actionId: string | null
   /** The action's command counts as running (spec Behaviour 19). */
   commandActive: boolean
+  /** Command typed into the shell that runs now (spec Behaviour 20). */
+  command: string | null
   /** Grows with every request to focus this tab's terminal. */
   focusRequest: number
 }
@@ -73,17 +76,32 @@ export function revealBottomTab(
   }))
 }
 
-/** The action's command ended or was never delivered: the action can run again. */
+/** The shell is idle again, or the action's command was never delivered. */
 export function endBottomTabCommand(state: BottomTabsState, tabId: string): BottomTabsState {
-  return mapTab(state, tabId, (tab) => ({ ...tab, commandActive: false }))
+  return mapTab(state, tabId, (tab) => ({ ...tab, commandActive: false, command: null }))
 }
 
-function runsCommand(tab: BottomTab): boolean {
-  return tab.commandActive && tab.status === 'running'
+/** A command typed into the tab's shell runs. */
+export function startBottomTabCommand(
+  state: BottomTabsState,
+  tabId: string,
+  command: string,
+): BottomTabsState {
+  return mapTab(state, tabId, (tab) => ({ ...tab, command }))
 }
 
-export function isBottomCommandActive(state: BottomTabsState, tabId: string): boolean {
-  return allBottomTabs(state).some((tab) => tab.id === tabId && runsCommand(tab))
+/** Name of a tab: its action, else the running command, else the shell (spec Behaviour 20). */
+export function bottomTabName(tab: BottomTab): string {
+  return tab.actionId === null && tab.status === 'running' ? (tab.command ?? tab.label) : tab.label
+}
+
+/** The tab's action or a typed command counts as running. */
+export function runsCommand(tab: BottomTab): boolean {
+  return tab.status === 'running' && (tab.commandActive || tab.command !== null)
+}
+
+export function findBottomTab(state: BottomTabsState, tabId: string): BottomTab | undefined {
+  return allBottomTabs(state).find((tab) => tab.id === tabId)
 }
 
 /** Tab id by action id, for the actions whose command runs in this project's tabs. */
@@ -94,7 +112,8 @@ export function runningActionTabs(
   const running = new Map<string, string>()
   if (projectId === null) return running
   for (const tab of state.byProject[projectId]?.tabs ?? []) {
-    if (tab.actionId !== null && runsCommand(tab)) running.set(tab.actionId, tab.id)
+    if (tab.actionId !== null && tab.commandActive && tab.status === 'running')
+      running.set(tab.actionId, tab.id)
   }
   return running
 }
@@ -128,7 +147,12 @@ export function markBottomTabError(
   tabId: string,
   message: string,
 ): BottomTabsState {
-  return mapTab(state, tabId, (tab) => ({ ...tab, status: 'error', errorMessage: message }))
+  return mapTab(state, tabId, (tab) => ({
+    ...tab,
+    status: 'error',
+    errorMessage: message,
+    command: null,
+  }))
 }
 
 export function retryBottomTab(state: BottomTabsState, tabId: string): BottomTabsState {

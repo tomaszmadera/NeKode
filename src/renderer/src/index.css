@@ -111,9 +111,11 @@ body {
   background: transparent;
 }
 
-/* The tab strip shows a faded edge instead of a scrollbar. Outside the layers,
-   because the rule for every element above is too. */
-.nk-tab-scroller {
+/* The tab strip shows a faded edge instead of a scrollbar, and in the bottom
+   terminal a scrollbar would cover the tabs. Outside the layers, because the
+   rule for every element above is too. */
+.nk-tab-scroller,
+.nk-bottom-tabs {
   scrollbar-width: none;
 }
 

@@ -347,6 +347,12 @@ describe('staged bottom-terminal commands do not outlive their tab', () => {
       await deliver()
       fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
       await waitFor(() => expect(statusOfButton()).toBe('success'))
+      // bottom-terminal.close-running: the tab's name is the action's title.
+      expect(app.notifications.show).toHaveBeenCalledWith({
+        kind: 'info',
+        title: 'Bottom terminal',
+        message: 'Build stopped: its terminal was closed.',
+      })
       cleanup()
 
       app = createAppApiStub()

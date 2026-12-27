@@ -5,6 +5,8 @@ interface ResizeHandleProps {
   onResizeStart: (event: React.PointerEvent<HTMLElement>) => void
   /** Keyboard resize (role=separator arrow keys), px per press. */
   onResizeNudge?: (delta: number) => void
+  /** Double click: back to the initial size. */
+  onResizeReset?: () => void
   /** Current region size for aria-valuenow (a11y separator semantics). */
   size?: number
   minSize?: number
@@ -20,6 +22,7 @@ export function ResizeHandle({
   axis,
   onResizeStart,
   onResizeNudge,
+  onResizeReset,
   size,
   minSize,
   maxSize,
@@ -52,6 +55,7 @@ export function ResizeHandle({
           : 'h-1 w-full cursor-row-resize touch-none bg-edge hover:bg-highlight'
       }
       onPointerDown={onResizeStart}
+      onDoubleClick={onResizeReset}
       onKeyDown={handleKeyDown}
       data-testid={testId}
       role="separator"

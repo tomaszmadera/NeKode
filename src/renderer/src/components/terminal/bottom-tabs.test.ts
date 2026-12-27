@@ -18,6 +18,7 @@ function actionTab(projectId: string): BottomTab {
     errorMessage: null,
     actionId: 'global-1',
     commandActive: true,
+    command: null,
     focusRequest: 0,
   }
 }

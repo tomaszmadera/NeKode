@@ -94,10 +94,11 @@ interface Extent {
 /**
  * Scroll distance that brings a tab into the strip, clear of the faded edges
  * (spec Behaviour 27). A tab wider than the free space aligns to its start.
+ * The bottom terminal's list has no faded edges and passes 0.
  */
-export function tabRevealDelta(strip: Extent, tab: Extent): number {
-  const before = tab.left - (strip.left + TAB_FADE)
-  const after = tab.right - (strip.right - TAB_FADE)
+export function tabRevealDelta(strip: Extent, tab: Extent, fade: number = TAB_FADE): number {
+  const before = tab.left - (strip.left + fade)
+  const after = tab.right - (strip.right - fade)
   if (before < 0) {
     return before
   }

@@ -34,6 +34,7 @@ import { isBottomPanelChord } from './bottom-panel-chord'
 import { chatSwitchDirection } from './chat-switch-chord'
 import { type CursorLine, decideCtrlDAction } from './ctrl-d-gate'
 import { PromptActions, type PromptInjection, type UnifiedDictationControl } from './PromptActions'
+import { readSubmittedLine } from './submitted-line'
 import { TerminalContextMenu } from './TerminalContextMenu'
 
 interface Clipboard {
@@ -147,6 +148,10 @@ interface ChatTerminalProps {
    * by the TTY before the prompt and drawn again after it.
    */
   onShellReady?: () => void
+  /** First input on a line outside full-screen programs. */
+  onLineStarted?: () => void
+  /** Enter pressed on a typed line outside full-screen programs; read from the screen. */
+  onLineSubmitted?: (command: string) => void
   /**
    * Terminal title (spec session-titles Behaviour 3-5): OSC 0/2 titles,
    * cleaned, reported only when the cleaned value changes; an empty string
@@ -216,6 +221,8 @@ export function ChatTerminal({
   onInputDelivered,
   onReady,
   onShellReady,
+  onLineStarted,
+  onLineSubmitted,
   onTitleChange,
   onCwdChange,
   registerActivity,
@@ -312,6 +319,8 @@ export function ChatTerminal({
   const onInputDeliveredRef = useRef(onInputDelivered)
   const onReadyRef = useRef(onReady)
   const onShellReadyRef = useRef(onShellReady)
+  const onLineStartedRef = useRef(onLineStarted)
+  const onLineSubmittedRef = useRef(onLineSubmitted)
   const onTitleChangeRef = useRef(onTitleChange)
   const onCwdChangeRef = useRef(onCwdChange)
   const registerActivityRef = useRef(registerActivity)
@@ -336,6 +345,8 @@ export function ChatTerminal({
   onInputDeliveredRef.current = onInputDelivered
   onReadyRef.current = onReady
   onShellReadyRef.current = onShellReady
+  onLineStartedRef.current = onLineStarted
+  onLineSubmittedRef.current = onLineSubmitted
   onTitleChangeRef.current = onTitleChange
   onCwdChangeRef.current = onCwdChange
   registerActivityRef.current = registerActivity
@@ -631,6 +642,11 @@ export function ChatTerminal({
     // '\r', Ctrl+C → '\x03') must not re-freeze the base that reset thawed.
     let resetBytePending = false
 
+    const freezePromptBase = (): void => {
+      if (!baseFrozen && terminal.buffer.active.type !== 'alternate') onLineStartedRef.current?.()
+      baseFrozen = true
+    }
+
     const collectPromptBase = (): void => {
       if (baseFrozen) {
         return
@@ -655,7 +671,7 @@ export function ChatTerminal({
         onInputDeliveredRef.current?.()
         const isResetByte = data === '\r' || data === '\n' || data === '\x03'
         if (!(resetBytePending && isResetByte)) {
-          baseFrozen = true
+          freezePromptBase()
         }
         resetBytePending = false
       }
@@ -665,7 +681,7 @@ export function ChatTerminal({
     // Synthetic input from the app's own line-edit emulations (below): it
     // freezes the prompt base exactly like real input bytes do.
     function sendToPty(data: string): void {
-      baseFrozen = true
+      freezePromptBase()
       onInputDeliveredRef.current?.()
       void appRef.current.terminals.write(chatId, data).catch(() => undefined)
     }
@@ -798,6 +814,20 @@ export function ChatTerminal({
       const isEnter = event.key === 'Enter'
       const isCtrlC = (event.code === 'KeyC' || event.key === 'c' || event.key === 'C') && ctrlOnly
       if (isEnter || isCtrlC) {
+        // Read before the shell sees Enter and moves on. A modified Enter
+        // can add a line instead of running the command.
+        const plainEnter =
+          isEnter && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.isComposing
+        if (
+          plainEnter &&
+          onLineSubmittedRef.current !== undefined &&
+          baseFrozen &&
+          promptBase !== null &&
+          terminal.buffer.active.type !== 'alternate'
+        ) {
+          const command = readSubmittedLine(terminal.buffer.active, promptBase)
+          if (command !== null) onLineSubmittedRef.current(command)
+        }
         baseFrozen = false
         resetBytePending = true
         return true

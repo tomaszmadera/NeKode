@@ -42,6 +42,23 @@ export class MockBufferLine {
     const cropped = this.text.slice(Math.max(0, start), Math.max(0, end))
     return trim ? cropped.replace(/\s+$/, '') : cropped
   }
+
+  get length(): number {
+    return this.text.length
+  }
+
+  /** Unstyled cells: enough for reading a typed line. */
+  getCell(x: number): unknown {
+    if (x >= this.text.length) return undefined
+    return {
+      getChars: () => this.text[x],
+      getWidth: () => 1,
+      isDim: () => 0,
+      isItalic: () => 0,
+      isFgPalette: () => false,
+      getFgColor: () => 0,
+    }
+  }
 }
 
 export class MockBuffer {

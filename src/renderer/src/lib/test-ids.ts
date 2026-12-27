@@ -68,6 +68,8 @@ export const TEST_ID = {
   bottomEmpty: 'bottom-empty',
   bottomTerminalError: 'bottom-terminal-error',
   bottomTerminalRetry: 'bottom-terminal-retry',
+  bottomTerminalSettings: 'bottom-terminal-settings',
+  bottomTabList: 'bottom-tab-list',
   leftResizeHandle: 'resize-handle-left',
   rightResizeHandle: 'resize-handle-right',
   bottomResizeHandle: 'resize-handle-bottom',

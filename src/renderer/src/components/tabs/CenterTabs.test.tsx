@@ -314,6 +314,9 @@ describe('tab strip - tabs that do not fit (spec Behaviour 25-28)', () => {
   it('shows the start of a tab wider than the strip', () => {
     expect(tabRevealDelta({ left: 0, right: 150 }, { left: 40, right: 240 })).toBe(40 - TAB_FADE)
     expect(tabRevealDelta({ left: 0, right: 150 }, { left: -10, right: 190 })).toBe(-10 - TAB_FADE)
+    // The bottom terminal's list has no faded edges (bottom-terminal.current).
+    expect(tabRevealDelta({ left: 0, right: 150 }, { left: 100, right: 190 }, 0)).toBe(40)
+    expect(tabRevealDelta({ left: 0, right: 150 }, { left: 0, right: 150 }, 0)).toBe(0)
   })
 
   it('keeps Project Settings outside the scrolling tabs', () => {
