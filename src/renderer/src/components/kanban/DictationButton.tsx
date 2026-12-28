@@ -10,6 +10,7 @@ export function DictationButton({
   label,
   title,
   disabled,
+  refused = false,
   busy,
   recording,
   subscribeLevel,
@@ -21,6 +22,8 @@ export function DictationButton({
   label: string
   title: string
   disabled: boolean
+  /** Looks inactive, but a click says why. */
+  refused?: boolean
   busy: boolean
   recording: boolean
   subscribeLevel?: UseDictationReturn['subscribeLevel']
@@ -40,10 +43,11 @@ export function DictationButton({
     <button
       ref={ref}
       type="button"
-      className="flex h-control items-center gap-1.5 rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+      className="flex h-control items-center gap-1.5 rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       data-testid={testId}
       title={title}
       disabled={disabled}
+      aria-disabled={refused || undefined}
       aria-busy={busy}
       onClick={onClick}
     >

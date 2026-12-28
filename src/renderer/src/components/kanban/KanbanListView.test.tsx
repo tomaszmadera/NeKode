@@ -73,7 +73,13 @@ describe('KanbanListView', () => {
       clientX: 7,
       clientY: 8,
     })
-    expect(props.onOpenMenu).toHaveBeenCalledWith(expect.objectContaining({ ref: 'NK-3' }), 7, 8)
+    expect(props.onOpenMenu).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: 'NK-3' }),
+      7,
+      8,
+      screen.getByTestId(testIdFor.kanbanItemTitle('NK-3')),
+      false,
+    )
   })
 
   it('routes Start and Resume, shows Resume only when resumable, and opens the Start menu', () => {
@@ -252,6 +258,7 @@ describe('ItemCopyMenu', () => {
           x={790}
           y={40}
           onClose={vi.fn()}
+          onNotice={vi.fn()}
         />,
       )
       const panel = screen.getByRole('menu', { name: 'Copy NK-1' }).firstElementChild as HTMLElement

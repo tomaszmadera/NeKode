@@ -32,6 +32,7 @@ export function PluginTitleBar({
   notify,
   dictation,
   desktopDictation,
+  closeSignal,
 }: {
   plugins: PluginInfo[]
   api: PluginsApi
@@ -39,6 +40,8 @@ export function PluginTitleBar({
   notify: NotificationsApi['show']
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
+  /** A new number closes the open panel. */
+  closeSignal?: number
 }): React.JSX.Element | null {
   const quickNotes = plugins.find(
     (plugin) => plugin.id === QUICK_NOTES_PLUGIN_ID && plugin.source === 'bundled',
@@ -53,6 +56,7 @@ export function PluginTitleBar({
             plugin={plugin}
             api={api}
             notify={notify}
+            closeSignal={closeSignal}
           />
         ))}
       <PluginTitleBarItem
@@ -62,6 +66,7 @@ export function PluginTitleBar({
         quickNotes
         dictation={dictation}
         desktopDictation={desktopDictation}
+        closeSignal={closeSignal}
       />
     </>
   )
@@ -74,6 +79,7 @@ function PluginTitleBarItem({
   quickNotes = false,
   dictation,
   desktopDictation,
+  closeSignal,
 }: {
   plugin: PluginInfo | undefined
   api: PluginsApi
@@ -81,6 +87,8 @@ function PluginTitleBarItem({
   quickNotes?: boolean
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
+  /** A new number closes the open panel. */
+  closeSignal?: number
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ left: 12, top: 46 })
@@ -124,6 +132,7 @@ function PluginTitleBarItem({
   const dictationError = dictationState === 'idle' ? notes.dictation.error : undefined
   const dictationTitle =
     notes.dictation.unavailableReason ??
+    notes.dictation.busyReason ??
     (!quickNotesReady ? (plugin?.error ?? 'Quick notes is unavailable.') : undefined) ??
     (dictationState === 'recording'
       ? 'Stop dictation'
@@ -156,6 +165,10 @@ function PluginTitleBarItem({
     if (!shown) setOpen(false)
   }, [shown])
 
+  // The shell opens a form under the panel.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new number is the request to close.
+  useEffect(() => setOpen(false), [closeSignal])
+
   useEffect(() => {
     if (!open || !shown) return
     const rect = trigger.current?.getBoundingClientRect()
@@ -183,6 +196,7 @@ function PluginTitleBarItem({
           aria-label={`${plugin.name}: ${dictationLabel}`}
           title={dictationTitle}
           disabled={dictationDisabled}
+          aria-disabled={notes.dictation.busyReason !== null || undefined}
           aria-busy={dictationBusy}
           onClick={() => {
             if (dictationDisabled) return

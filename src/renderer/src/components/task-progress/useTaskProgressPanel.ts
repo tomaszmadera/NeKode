@@ -71,9 +71,17 @@ export function useTaskProgressDisclosure(identity?: string) {
 
     const closeOnEscape = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || document.querySelector(PANEL_MENU) !== null) return
+      const { target } = event
+      // An open menu closes first (NEKODE-277 rule 3).
+      if (target instanceof Element && target.closest('[role="menu"]') !== null) return
+      // On its buttons a running task dictation is cancelled first.
+      if (target instanceof Element && target.closest('[data-takes-escape]') !== null) return
       event.preventDefault()
       event.stopPropagation()
       close()
+      // From the details of a task the focus stays there, and the next Escape
+      // goes back (NEKODE-277 rule 3).
+      if (target instanceof Element && target.closest('[data-task-details]') !== null) return
       button.focus()
     }
 

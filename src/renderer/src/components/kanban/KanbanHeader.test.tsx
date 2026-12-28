@@ -14,9 +14,11 @@ afterEach(() => {
 function controls(overrides: Partial<KanbanToolbarControls> = {}): KanbanToolbarControls {
   return {
     phase: 'ready',
+    listShown: true,
     refreshing: false,
     isReviewing: false,
     creatingBusy: false,
+    todoState: null,
     sortState: DEFAULT_KANBAN_SORT,
     searchQuery: '',
     onSearchQueryChange: vi.fn(),
@@ -53,7 +55,7 @@ describe('KanbanHeader', () => {
   })
 
   it('shows only Back and Refresh while reviewing, and Back closes the review', () => {
-    const props = controls({ isReviewing: true })
+    const props = controls({ isReviewing: true, listShown: false })
     render(<KanbanHeader {...props} />)
 
     expect(screen.queryByTestId(TEST_ID.kanbanNewTask)).toBeNull()

@@ -662,13 +662,13 @@ describe('live title filtering (NEKODE-117)', () => {
     expect(screen.queryByTestId(testIdFor.kanbanListGroup('s3'))).toBeNull()
     fireEvent.change(screen.getByTestId(TEST_ID.kanbanSortBy), { target: { value: 'priority' } })
     expect(listedKanbanItemIds(group)).toEqual([
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-2'),
     ])
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanSortDirection))
     expect(listedKanbanItemIds(group)).toEqual([
-      testIdFor.kanbanItem('NK-10'),
       testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-10'),
     ])
     fireEvent.keyDown(search, { key: 'Escape' })
     expect(search).toHaveProperty('value', '')
@@ -717,6 +717,12 @@ describe('live title filtering (NEKODE-117)', () => {
     })
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCreate))
     await screen.findByTestId(testIdFor.kanbanItem('NK-8'))
+    // Create clears the search (NEKODE-277 rule 12).
+    expect(search).toHaveProperty('isConnected', false)
+    expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('value', '')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search titles' }), {
+      target: { value: 'first' },
+    })
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
     await screen.findByTestId(testIdFor.kanbanItem('NK-4'))
     expect(screen.queryByTestId(testIdFor.kanbanItem('NK-5'))).toBeNull()
@@ -870,17 +876,17 @@ describe('kanban list — sorting items', () => {
     expect(sortSelect.value).toBe('priority')
     itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-1'),
-      testIdFor.kanbanItem('NK-10'),
       testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-1'),
     ])
 
     fireEvent.click(directionBtn)
     expect(directionBtn.getAttribute('aria-label')).toBe('Sort ascending')
     itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-1'),
     ])
   })
@@ -920,7 +926,7 @@ describe('kanban list — sorting items', () => {
 })
 
 describe('kanban work item controls (task launch navigation)', () => {
-  it('opens the review only from the link, by click, Enter, and Space', async () => {
+  it('opens the review from the row by click and from its link by Enter and Space, never from Start or Resume', async () => {
     render(
       <KanbanBoard
         app={appWith(vi.fn().mockResolvedValue(richBoard()))}
@@ -954,8 +960,6 @@ describe('kanban work item controls (task launch navigation)', () => {
       expect(document.activeElement).toBe(control)
     }
 
-    fireEvent.click(row)
-    fireEvent.click(within(row).getByText('High'))
     start.focus()
     fireEvent.keyDown(start, { key: 'Enter' })
     fireEvent.keyDown(start, { key: ' ' })
@@ -967,8 +971,17 @@ describe('kanban work item controls (task launch navigation)', () => {
     expect(screen.queryByTestId(TEST_ID.kanbanReview)).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
 
-    link.focus()
-    fireEvent.keyDown(link, { key: 'Enter' })
+    // NEKODE-277 rule 1: anywhere in the row outside its buttons.
+    fireEvent.click(row)
+    expect(screen.getByTestId(TEST_ID.kanbanReview)).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
+    fireEvent.click(within(screen.getByTestId(testIdFor.kanbanItem('NK-1'))).getByText('High'))
+    expect(screen.getByTestId(TEST_ID.kanbanReview)).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
+
+    const entered = screen.getByTestId(testIdFor.kanbanItemTitle('NK-1'))
+    entered.focus()
+    fireEvent.keyDown(entered, { key: 'Enter' })
     expect(screen.getByTestId(TEST_ID.kanbanReview)).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe(longTitle)
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
@@ -1146,6 +1159,7 @@ describe('kanban item copy menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy slug' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('NK-1'))
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanNotice).textContent).toBe('NK-1 copied.')
     expect(screen.queryByTestId(TEST_ID.kanbanReview)).toBeNull()
 
     fireEvent.contextMenu(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
@@ -1153,6 +1167,7 @@ describe('kanban item copy menu', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(' https://plane.example/NK-1 '))
     expect(writeText).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanNotice).textContent).toBe('Link to NK-1 copied.')
   })
 
   it('does not close the menu until the clipboard write succeeds', async () => {
@@ -1191,23 +1206,25 @@ describe('kanban item copy menu', () => {
       // review side effect fires.
       expect(screen.getByRole('menuitem', { name: 'Copy slug' })).toBeTruthy()
       expect(screen.queryByTestId(TEST_ID.kanbanReview)).toBeNull()
+      expect(screen.queryByTestId(TEST_ID.kanbanNotice)).toBeNull()
       expect(writeText).toHaveBeenCalledTimes(1)
     }
   })
 
-  it('disables Copy link when the url is null or blank', async () => {
+  it('makes Copy link inactive when the url is null or blank, with the reason in the tooltip and on click', async () => {
     const writeText = vi.fn(() => Promise.resolve())
     stubClipboard({ writeText })
     await renderCopyList()
     for (const ref of ['NK-2', 'NK-3']) {
       fireEvent.contextMenu(screen.getByTestId(testIdFor.kanbanItemTitle(ref)))
       const copyLink = screen.getByRole('menuitem', { name: 'Copy link' }) as HTMLButtonElement
-      expect(copyLink.disabled).toBe(true)
+      const reason = 'This task has no link, because it is not in a tracker.'
+      expect(copyLink.getAttribute('aria-disabled')).toBe('true')
+      expect(copyLink.title).toBe(reason)
       fireEvent.click(copyLink)
       expect(writeText).not.toHaveBeenCalled()
-      expect(screen.getByRole('menu')).toBeTruthy()
-      fireEvent.keyDown(window, { key: 'Escape' })
       expect(screen.queryByRole('menu')).toBeNull()
+      expect(screen.getByTestId(TEST_ID.kanbanNotice).textContent).toBe(reason)
     }
   })
 
@@ -1234,7 +1251,136 @@ describe('kanban item copy menu', () => {
     expect(writeText).not.toHaveBeenCalled()
   })
 
-  it('does not open from Start, Resume, priority, or the row background', async () => {
+  // NEKODE-277 rule 2.
+  it.each([
+    ['the title', testIdFor.kanbanItemTitle('NK-1'), { key: 'F10', shiftKey: true }],
+    ['the ref', testIdFor.kanbanItemRef('NK-1'), { key: 'ContextMenu' }],
+  ])(
+    'takes the focus from %s, moves it with the keys and gives it back',
+    async (_name, id, key) => {
+      const writeText = vi.fn(() => Promise.resolve())
+      stubClipboard({ writeText })
+      await renderCopyList()
+      const opener = screen.getByTestId(id)
+      const open = (): void => {
+        opener.focus()
+        fireEvent.keyDown(opener, key)
+      }
+      const press = (pressed: string): boolean =>
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: pressed })
+      open()
+      const slug = screen.getByRole('menuitem', { name: 'Copy slug' })
+      const link = screen.getByRole('menuitem', { name: 'Copy link' })
+      expect(document.activeElement).toBe(slug)
+      // Windows sends this event when the key that opened the menu goes up.
+      fireEvent.contextMenu(slug)
+      expect(slug.isConnected).toBe(true)
+      for (const [pressed, target] of [
+        ['ArrowDown', link],
+        ['ArrowDown', slug],
+        ['ArrowUp', link],
+        ['Home', slug],
+        ['End', link],
+      ] as const) {
+        expect(press(pressed)).toBe(false)
+        expect(document.activeElement).toBe(target)
+      }
+      expect(press('Escape')).toBe(false)
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(opener)
+
+      open()
+      fireEvent.click(document.activeElement ?? document.body)
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+      expect(writeText).toHaveBeenCalledWith('NK-1')
+      expect(document.activeElement).toBe(opener)
+
+      open()
+      // Tab closes the menu and moves on by itself.
+      expect(press('Tab')).toBe(true)
+      expect(screen.queryByRole('menu')).toBeNull()
+    },
+  )
+
+  it('skips an inactive Copy link with the keys and returns the focus after its reason', async () => {
+    stubClipboard({ writeText: vi.fn(() => Promise.resolve()) })
+    await renderCopyList()
+    const title = screen.getByTestId(testIdFor.kanbanItemTitle('NK-2'))
+    title.focus()
+    fireEvent.keyDown(title, { key: 'F10', shiftKey: true })
+    const slug = screen.getByRole('menuitem', { name: 'Copy slug' })
+    expect(document.activeElement).toBe(slug)
+    for (const key of ['ArrowDown', 'ArrowUp', 'End', 'Home']) {
+      expect(fireEvent.keyDown(document.activeElement ?? document.body, { key })).toBe(false)
+      expect(document.activeElement).toBe(slug)
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanNotice).textContent).toContain('This task has no link')
+    expect(document.activeElement).toBe(title)
+  })
+
+  it('closes the menu for good when the board is left, so Escape reaches the next surface', async () => {
+    const app = appWith(vi.fn().mockResolvedValue(copyBoard()))
+    const onConfigure = vi.fn()
+    const view = (active: boolean): React.JSX.Element => (
+      <>
+        <KanbanBoard app={app} projectId="p1" onConfigure={onConfigure} active={active} />
+        <textarea aria-label="Chat" />
+      </>
+    )
+    const ui = render(view(true))
+    fireEvent.contextMenu(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    const chat = screen.getByRole('textbox', { name: 'Chat' })
+    chat.focus()
+    ui.rerender(view(false))
+    expect(document.activeElement).toBe(chat)
+    const onEscape = vi.fn()
+    chat.addEventListener('keydown', onEscape)
+    expect(fireEvent.keyDown(chat, { key: 'Escape' })).toBe(true)
+    expect(onEscape).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(chat)
+    ui.rerender(view(true))
+    await act(async () => {})
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it.each([
+    ['the moved title', 'moved'],
+    ['the board when the task is gone', 'gone'],
+  ])('gives the focus to %s after a load under the open menu', async (_name, change) => {
+    const items =
+      change === 'gone'
+        ? fixture.items.filter((entry) => entry.ref !== 'NK-1')
+        : fixture.items.map((entry) => (entry.ref === 'NK-1' ? { ...entry, stateId: 's2' } : entry))
+    const listBoard = vi
+      .fn()
+      .mockResolvedValueOnce(fixture)
+      .mockResolvedValue({ ...fixture, items })
+    render(<KanbanBoard app={appWith(listBoard)} projectId="p1" onConfigure={vi.fn()} />)
+    const title = await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1'))
+    fireEvent.contextMenu(title)
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
+    await waitFor(() => expect(title.isConnected).toBe(false))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(
+      change === 'gone'
+        ? screen.getByTestId(TEST_ID.kanbanBoard)
+        : screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')),
+    )
+  })
+
+  it('takes the focus on a right click too, and Escape gives it to the title of the row', async () => {
+    await renderCopyList()
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.kanbanItemPriority('NK-1')))
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Copy slug' }))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+  })
+
+  it('opens from the priority and the row background, not from Start or Resume', async () => {
     await renderCopyList()
     const row = screen.getByTestId(testIdFor.kanbanItem('NK-1'))
     const start = within(row).getByTestId(testIdFor.kanbanItemStart('NK-1'))
@@ -1242,16 +1388,17 @@ describe('kanban item copy menu', () => {
     expect(
       fireEvent.contextMenu(await within(row).findByTestId(testIdFor.kanbanItemResume('NK-1'))),
     ).toBe(true)
-    expect(
-      fireEvent.contextMenu(within(row).getByTestId(testIdFor.kanbanItemPriority('NK-1'))),
-    ).toBe(true)
-    expect(fireEvent.contextMenu(row)).toBe(true)
-    expect(fireEvent.contextMenu(within(row).getByTestId(testIdFor.kanbanItemRef('NK-1')))).toBe(
-      false,
-    )
-    expect(screen.getByRole('menu')).toBeTruthy()
-    fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
+    for (const target of [
+      row,
+      within(row).getByTestId(testIdFor.kanbanItemPriority('NK-1')),
+      within(row).getByTestId(testIdFor.kanbanItemRef('NK-1')),
+    ]) {
+      expect(fireEvent.contextMenu(target)).toBe(false)
+      expect(screen.getByRole('menu', { name: 'Copy NK-1' })).toBeTruthy()
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+    }
     start.focus()
     fireEvent.keyDown(start, { key: 'ContextMenu' })
     fireEvent.keyDown(start, { key: 'F10', shiftKey: true })
@@ -1321,12 +1468,6 @@ describe('kanban handoff availability', () => {
     start.focus()
     expect(document.activeElement).not.toBe(start)
     fireEvent.click(start)
-    fireEvent.click(screen.getByTestId(testIdFor.kanbanItem('NK-2')))
-    fireEvent.click(
-      within(screen.getByTestId(testIdFor.kanbanItem('NK-2'))).getByTestId(
-        testIdFor.kanbanItemPriority('NK-2'),
-      ),
-    )
     expect(onStart).not.toHaveBeenCalled()
     expect(otherStart.disabled).toBe(false)
     fireEvent.click(otherStart)
@@ -1678,20 +1819,15 @@ describe('kanban new task form', () => {
     expect(create.disabled).toBe(false)
   })
 
-  it('keeps Create disabled when the board has no Todo until a status is selected', async () => {
+  it('defaults Status to the first status of a board without Todo', async () => {
     renderReady(fixture)
     const form = await openForm()
     const status = field(form, 'Status') as HTMLSelectElement
-    expect(status.value).toBe('')
-    expect(
-      Array.from(status.options)
-        .map((option) => option.value)
-        .filter((value) => value !== ''),
-    ).toEqual(['s1', 's2', 's3'])
-    fireEvent.change(field(form, 'Title'), { target: { value: 'Needs a status' } })
+    expect(status.value).toBe('s1')
+    expect(Array.from(status.options).map((option) => option.value)).toEqual(['s1', 's2', 's3'])
+    fireEvent.change(field(form, 'Title'), { target: { value: 'Needs no choice' } })
     const create = within(form).getByRole('button', { name: /^Create$/ }) as HTMLButtonElement
-    expect(create.disabled).toBe(true)
-    fireEvent.click(create)
+    expect(create.disabled).toBe(false)
     fireEvent.change(status, { target: { value: 's2' } })
     expect(status.value).toBe('s2')
     expect(create.disabled).toBe(false)
@@ -1794,7 +1930,7 @@ describe('kanban new task form', () => {
     ])
   })
 
-  it('drops the draft on Cancel, opening an item, and Escape inside the form', async () => {
+  it('drops the draft on Cancel and keeps it on opening an item and on Escape inside the form', async () => {
     renderReady(todoBoard())
     const form = await openForm()
     fireEvent.change(field(form, 'Title'), { target: { value: 'Draft title' } })
@@ -1818,7 +1954,7 @@ describe('kanban new task form', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
 
     const afterReview = await openForm()
-    expect((field(afterReview, 'Title') as HTMLInputElement).value).toBe('')
+    expect((field(afterReview, 'Title') as HTMLInputElement).value).toBe('Draft title')
     fireEvent.change(field(afterReview, 'Title'), { target: { value: 'Draft title' } })
 
     const forEscape = screen.getByRole('form', { name: 'New task' })
@@ -1830,6 +1966,7 @@ describe('kanban new task form', () => {
 
     const staying = await openForm()
     const stayTitle = field(staying, 'Title') as HTMLInputElement
+    expect(stayTitle.value).toBe('Escape me')
     fireEvent.change(stayTitle, { target: { value: 'Stay' } })
     const opener = screen.getByRole('button', { name: /^New task$/ })
     opener.focus()
@@ -3117,12 +3254,12 @@ describe('kanban review title and description edit (NEKODE-196)', () => {
     expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe('Locked')
   })
 
-  it('drops the draft when the review closes', async () => {
+  it('drops an unchanged Edit when the review closes', async () => {
     const app = appWith(vi.fn().mockResolvedValue(textBoard()))
     app.kanban.updateItem = vi.fn()
-    const form = await openEdit(app, 'NK-1')
-    fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Gone' } })
+    await openEdit(app, 'NK-1')
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
+    expect(screen.queryByTestId(TEST_ID.kanbanNotice)).toBeNull()
     fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1')))
     expect(screen.queryByTestId(TEST_ID.kanbanReviewEditForm)).toBeNull()
     expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe('Old title')

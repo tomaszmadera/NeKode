@@ -25,28 +25,27 @@ export const PRIORITY_RANK: Record<KanbanPriority, number> = {
   low: 4,
 }
 
-export const PRIORITY_NONE_RANK = 5
-
 function compareRefs(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 }
 
+/**
+ * Priority order (NEKODE-277 rule 11): descending starts with Urgent, and items
+ * without a priority come last in both directions. Refs break ties.
+ */
 export function compareWorkItems(
   a: WorkItem,
   b: WorkItem,
   sortBy: KanbanSortBy,
   direction: KanbanSortDirection,
 ): number {
-  let diff = 0
-  if (sortBy === 'priority') {
-    const rankA = a.priority !== null ? PRIORITY_RANK[a.priority] : PRIORITY_NONE_RANK
-    const rankB = b.priority !== null ? PRIORITY_RANK[b.priority] : PRIORITY_NONE_RANK
-    diff = rankA - rankB
+  const sign = direction === 'asc' ? 1 : -1
+  if (sortBy === 'priority' && a.priority !== b.priority) {
+    if (a.priority === null) return 1
+    if (b.priority === null) return -1
+    return sign * (PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority])
   }
-  if (diff === 0) {
-    diff = compareRefs(a.ref, b.ref)
-  }
-  return direction === 'asc' ? diff : -diff
+  return sign * compareRefs(a.ref, b.ref)
 }
 
 export function sortWorkItems(
@@ -329,9 +328,13 @@ export type KanbanBoardPhase = 'loading' | 'ready' | 'error' | 'not-configured' 
  */
 export interface KanbanToolbarControls {
   phase: KanbanBoardPhase
+  /** The task list is on screen, so there is something to sort and search. */
+  listShown: boolean
   refreshing: boolean
   isReviewing: boolean
   creatingBusy: boolean
+  /** Where the toolbar microphone adds a task; null when the board has no Todo. */
+  todoState: KanbanState | null
   sortState: KanbanSortState
   searchQuery: string
   onSearchQueryChange: (query: string) => void
@@ -362,13 +365,6 @@ export function visibleBoardColumns(
       : board,
   ).filter((column) => !isFiltering || column.items.length > 0)
   return { columns, isFiltering }
-}
-
-export const PRIORITY_COLOR: Record<KanbanPriority, string> = {
-  urgent: 'rgb(99, 40, 36)',
-  high: 'rgb(107, 62, 20)',
-  medium: '#f5d125',
-  low: '#63acff',
 }
 
 /**
@@ -463,14 +459,72 @@ export function extraStatusNames(
   )
 }
 
-/** Draft of the New task form. */
-export interface NewTaskDraft {
-  stateRef: string
+/** Why Create and Save are inactive without a title. */
+export const ENTER_TITLE_FIRST = 'Enter a title first.'
+
+/** Title and description of a task form. */
+export interface TaskText {
   title: string
   description: string
+}
+
+/** Transcript of an AI Dictation without a result, for `Insert transcript`. */
+export interface PendingTranscript {
+  field: keyof TaskText
+  text: string
+}
+
+/** Draft of the New task form. */
+export interface NewTaskDraft extends TaskText {
+  stateRef: string
   priority: KanbanPriority | null
   /** Selected parent item id (NEKODE-212); absent for `None`. */
   parentId?: string
+  /** Id of the item whose `New subtask` opened the form; absent for `New task`. */
+  subtaskOf?: string
+  /** Texts that `Undo` of AI Dictation restores, oldest first; absent when none. */
+  undo?: readonly TaskText[]
+  /** Waits for `Insert transcript`; absent when none. */
+  transcript?: PendingTranscript
+}
+
+/** The draft with a spoken transcript at the end of the description, also in the texts of `Undo`. */
+export function withSpokenText(draft: NewTaskDraft, transcript: string): NewTaskDraft {
+  const add = (text: string): string =>
+    [text.trimEnd(), transcript.trim()].filter((part) => part !== '').join('\n\n')
+  return {
+    ...draft,
+    description: add(draft.description),
+    undo: draft.undo?.map((entry) => ({ ...entry, description: add(entry.description) })),
+  }
+}
+
+/** The draft a form without a kept draft opens with (NEKODE-277 rule 10). */
+export function newTaskDraft(states: readonly KanbanState[], subtaskOf?: string): NewTaskDraft {
+  return {
+    stateRef: defaultNewTaskStateRef(states),
+    title: '',
+    description: '',
+    priority: 'medium',
+    ...(subtaskOf === undefined ? {} : { parentId: subtaskOf, subtaskOf }),
+  }
+}
+
+/** Escape or leaving keeps a New task draft with text, dictated text included. */
+export function hasTypedText(draft: NewTaskDraft): boolean {
+  return (
+    draft.title.trim() !== '' || draft.description.trim() !== '' || draft.transcript !== undefined
+  )
+}
+
+/** Cancel of a New task form that differs from the one it opened with offers `Undo`. */
+export function isNewTaskChanged(draft: NewTaskDraft, states: readonly KanbanState[]): boolean {
+  return (
+    hasTypedText(draft) ||
+    draft.stateRef !== defaultNewTaskStateRef(states) ||
+    draft.priority !== 'medium' ||
+    draft.parentId !== draft.subtaskOf
+  )
 }
 
 // Subtasks (kanban-adapter-interface, Subtasks amendment NEKODE-212). The
@@ -520,9 +574,49 @@ export function subtaskText(items: readonly WorkItem[], item: WorkItem): string 
 }
 
 /** Title and description being edited in the review (NEKODE-196). */
-export interface ReviewTextDraft {
-  title: string
-  description: string
+export type ReviewTextDraft = TaskText
+
+/** An unsaved Edit of one task, kept until it is saved, discarded or unchanged. */
+export interface ReviewEdit {
+  /** The text Edit opened with: only fields that differ from it are saved. */
+  base: ReviewTextDraft
+  draft: ReviewTextDraft
+  /** The form shows when the task is open; false after Escape. */
+  open: boolean
+  /** Message of the last failed save. */
+  error: string | null
+}
+
+export function isEditChanged(edit: ReviewEdit): boolean {
+  return Object.keys(reviewTextPatch(edit.base, edit.draft)).length > 0
+}
+
+/**
+ * The message for a changed Edit whose details closed. `items` are the loaded
+ * ones, or null after a failed load, when no task can be opened.
+ */
+export function keptEditText(ref: string, items: readonly WorkItem[] | null): string {
+  if (items === null) return `Changes to ${ref} kept as a draft. Open it when the tasks load again.`
+  return items.some((entry) => entry.ref === ref)
+    ? `Changes kept as a draft. Open ${ref} to continue.`
+    : `Changes to ${ref} kept as a draft, but it is no longer on this board.`
+}
+
+/**
+ * The edit to show for a task: a kept draft with the task's current value in
+ * every field the user did not change, so an old text is never shown as new.
+ */
+export function openedEdit(item: WorkItem, kept: ReviewEdit | undefined): ReviewEdit {
+  const current = reviewTextDraftOf(item)
+  if (kept === undefined) return { base: current, draft: current, open: true, error: null }
+  const patch = reviewTextPatch(kept.base, kept.draft)
+  const next: ReviewEdit = { ...kept, base: { ...kept.base }, draft: { ...kept.draft }, open: true }
+  for (const field of ['title', 'description'] as const) {
+    if (field in patch) continue
+    next.base[field] = current[field]
+    next.draft[field] = current[field]
+  }
+  return next
 }
 
 /** The draft an Edit opens with: a null description edits as empty text. */
@@ -532,29 +626,51 @@ export function reviewTextDraftOf(item: WorkItem): ReviewTextDraft {
 
 /**
  * The `kanban:updateItem` patch for a review text edit: only the fields that
- * differ from the confirmed item. A blank description is sent as empty text
- * and is unchanged when the item's description is null or blank. An empty
- * result means no write.
+ * differ from `base`, the text Edit opened with. A blank description is sent as
+ * empty text and is unchanged when the base description is null or blank. An
+ * empty result means no write.
  */
 export function reviewTextPatch(
-  item: WorkItem,
+  base: Pick<WorkItem, 'title' | 'description'>,
   draft: ReviewTextDraft,
 ): { title?: string; description?: string } {
   const patch: { title?: string; description?: string } = {}
-  if (draft.title !== item.title) patch.title = draft.title
+  if (draft.title !== base.title) patch.title = draft.title
   const blank = (text: string | null): boolean => text === null || text.trim() === ''
   if (blank(draft.description)) {
-    if (!blank(item.description)) patch.description = ''
-  } else if (draft.description !== item.description) {
+    if (!blank(base.description)) patch.description = ''
+  } else if (draft.description !== base.description) {
     patch.description = draft.description
   }
   return patch
 }
 
-/** First state named Todo, ignoring case, or '' when the board has none. Returns state.id. */
+/** Id of the first state named Todo, ignoring case, else of the first state; '' without states. */
 export function defaultNewTaskStateRef(states: readonly KanbanState[]): string {
-  const match = statesInAdapterOrder(states).find((state) => state.name.toLowerCase() === 'todo')
-  return match?.id ?? ''
+  return (todoState(states) ?? statesInAdapterOrder(states)[0])?.id ?? ''
+}
+
+/** The Todo state of a board; null when it has none. */
+export function todoState(states: readonly KanbanState[]): KanbanState | null {
+  return statesInAdapterOrder(states).find((state) => state.name.toLowerCase() === 'todo') ?? null
+}
+
+/**
+ * The load failed because the plugin of the task source is missing, disabled or
+ * not running. The IPC error has no code for it, so the message decides: main
+ * sends these three from `kanban/plugin-client.ts`.
+ */
+export function isPluginUnavailable(message: string): boolean {
+  return /Settings > Plugins|^Kanban plugin ".*" is not installed/.test(message)
+}
+
+/**
+ * The load failed because the project has no task source. Other failures also
+ * have the code `validation` (a disabled plugin, an invalid task file), so the
+ * message decides: main sends it from `kanban/kanban-service.ts`.
+ */
+export function isNotConfigured(message: string): boolean {
+  return message.startsWith('No Kanban adapter is configured')
 }
 
 /** Status select value for an item: state.id if state is known on the board, else stateName. */

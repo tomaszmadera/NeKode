@@ -1,15 +1,17 @@
 import { useRef } from 'react'
+import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 
 export function KanbanSearch({
   query,
   onQueryChange,
-  disabled = false,
+  compact = false,
 }: {
   query: string
   onQueryChange: (query: string) => void
-  disabled?: boolean
+  /** Gives its room to a running task dictation, so the toolbar keeps its rows. */
+  compact?: boolean
 }): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null)
   return (
@@ -21,7 +23,6 @@ export function KanbanSearch({
         aria-label="Search titles"
         placeholder="Search titles..."
         value={query}
-        disabled={disabled}
         onChange={(event) => onQueryChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -31,14 +32,16 @@ export function KanbanSearch({
           }
         }}
         data-testid={TEST_ID.kanbanSearchInput}
-        className="w-48 bg-transparent text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+        className={cn(
+          compact ? 'w-[6.5rem]' : 'w-48',
+          'bg-transparent text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink',
+        )}
       />
       {query !== '' ? (
         <button
           type="button"
           aria-label="Clear search"
-          disabled={disabled}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           onClick={() => {
             onQueryChange('')
             inputRef.current?.focus()

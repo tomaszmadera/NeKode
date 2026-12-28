@@ -18,7 +18,7 @@ Maintainer decisions from 2026-12-19 (task record `.agents/tasks/nekode-248/task
 Out of scope:
 - Native OS notifications, sound, window flashing and tray.
 - Persisted history, search, filters, grouping and per-source mute settings.
-- Actions or links inside notifications.
+- Links inside notifications, and actions in plugin notifications.
 - Replacing the workspace notice banner (`NoticeBanner`) or other messages that sit next to their controls. Those keep their current behavior.
 - Notifications in the file preview window.
 
@@ -77,6 +77,11 @@ Out of scope:
 ### Background actions
 
 23. The end of a `background` project action sends an `app` notification with the action's title and its result ([center layout](../center-layout-tabs-actions/spec.md) Behaviour 14). A title over 80 characters or a message over 300 is cut with `…`. A click on such an action in a WSL project sends the refusal as `error`.
+
+### Action button
+
+24. An `app` notification can have one button, for example `Open in New task` ([Kanban AI dictation](../kanban-ai-dictation/spec.md), Task from the toolbar microphone, rule 7). It shows in the toast and in the notification center, works once and then removes the notification. When it cannot do its job, the notification stays with its button. The button lives in renderer memory by the notification id, so a renderer reload leaves the notification without it; the IPC contract has no field for it.
+25. `Dismiss` or `Clear all` in the center turns a notification with a button into a `Dismissed: <title>` row with `Undo`, and a `role="status"` message says so. The row is removed from the history when the center closes. Dismissing it moves focus to the center, not to the next `Dismiss`.
 
 ## Failure and edge behavior
 

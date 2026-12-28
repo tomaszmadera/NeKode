@@ -3,20 +3,21 @@ import type React from 'react'
 import { useCallback, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
-import { KanbanBoard } from './KanbanBoard'
+import { KanbanBoard, type SpokenTranscript } from './KanbanBoard'
 import type { KanbanToolbarControls } from './kanban-board-logic'
 
 interface Props {
   app: AppApi
   projectIds: ReadonlySet<string>
   activeProjectId: string | null
+  /** A new version is another task source: the board and its drafts start over. */
   versions: Readonly<Record<string, number>>
+  /** A new number loads the board again and keeps its state. */
+  reloads?: Readonly<Record<string, number>>
   /** Projects bound to the built-in `local-file` source. */
   localFileProjectIds?: ReadonlySet<string>
   /** Projects whose bound source declares `subtasks` (NEKODE-212). */
   subtaskProjectIds?: ReadonlySet<string>
-  /** Display names for the empty board state, keyed by project id. */
-  projectNames?: Readonly<Record<string, string>>
   /** `Use a local task list` for a bound project whose task file is missing. */
   onUseLocalTaskList?: (projectId: string) => Promise<void>
   onConfigure: () => void
@@ -35,13 +36,15 @@ interface Props {
   /** Dictation controls for the New task form (spec dictation-hotkey). */
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
+  /** Transcript of a toolbar dictation for New task of one project. */
+  spoken?: (SpokenTranscript & { projectId: string }) | null
 }
 
 function KanbanSessionItem({
   app,
   id,
   version,
-  projectName,
+  reloadToken,
   active,
   subtasks,
   onUseLocalTaskList,
@@ -54,11 +57,12 @@ function KanbanSessionItem({
   onToolbarControls,
   dictation,
   desktopDictation,
+  spoken,
 }: {
   app: AppApi
   id: string
   version: number
-  projectName?: string
+  reloadToken: number
   active: boolean
   subtasks: boolean
   onUseLocalTaskList?: (projectId: string) => Promise<void>
@@ -71,6 +75,7 @@ function KanbanSessionItem({
   onToolbarControls?: (projectId: string, controls: KanbanToolbarControls | null) => void
   dictation?: UseDictationReturn
   desktopDictation?: DesktopDictationControl
+  spoken?: SpokenTranscript | null
 }): React.JSX.Element {
   const handleControls = useCallback(
     (controls: KanbanToolbarControls | null) => {
@@ -112,15 +117,15 @@ function KanbanSessionItem({
   return (
     <div
       key={`${id}:${version}`}
-      className="flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 flex-col"
       style={{ display: active ? 'flex' : 'none' }}
     >
       <KanbanBoard
         key={`${id}:${version}`}
         app={app}
         projectId={id}
-        projectName={projectName}
         active={active}
+        reloadToken={reloadToken}
         onUseLocalTaskList={onUseLocalTaskList === undefined ? undefined : handleUseLocalTaskList}
         onConfigure={onConfigure}
         onConfigureHandoffs={
@@ -134,6 +139,7 @@ function KanbanSessionItem({
         dictation={dictation}
         desktopDictation={desktopDictation}
         subtasks={subtasks}
+        spoken={spoken}
       />
     </div>
   )
@@ -145,9 +151,9 @@ export function KanbanSessions({
   projectIds,
   activeProjectId,
   versions,
+  reloads,
   localFileProjectIds,
   subtaskProjectIds,
-  projectNames,
   onUseLocalTaskList,
   onConfigure,
   onConfigureHandoffs,
@@ -158,6 +164,7 @@ export function KanbanSessions({
   onToolbarControls,
   dictation,
   desktopDictation,
+  spoken,
 }: Props): React.JSX.Element {
   const [sessions, setSessions] = useState<Readonly<Record<string, number>>>({})
   const retained = Object.fromEntries(
@@ -183,7 +190,7 @@ export function KanbanSessions({
           app={app}
           id={id}
           version={version}
-          projectName={projectNames?.[id]}
+          reloadToken={reloads?.[id] ?? 0}
           active={activeProjectId === id}
           subtasks={subtaskProjectIds?.has(id) === true}
           onUseLocalTaskList={localFileProjectIds?.has(id) ? onUseLocalTaskList : undefined}
@@ -196,6 +203,7 @@ export function KanbanSessions({
           onToolbarControls={onToolbarControls}
           dictation={dictation}
           desktopDictation={desktopDictation}
+          spoken={spoken?.projectId === id ? spoken : null}
         />
       ))}
     </>

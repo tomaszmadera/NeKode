@@ -46,7 +46,8 @@
 .plugin-dictation-trigger:hover:not(:disabled) {
   background: var(--color-usage-pin);
 }
-.plugin-dictation-trigger:disabled {
+.plugin-dictation-trigger:disabled,
+.plugin-dictation-trigger[aria-disabled="true"] {
   cursor: default;
   color: var(--color-ink-disabled);
 }
@@ -231,7 +232,8 @@
   font-size: 11px;
   cursor: pointer;
 }
-.plugin-action:disabled {
+.plugin-action:disabled,
+.plugin-action[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
 }

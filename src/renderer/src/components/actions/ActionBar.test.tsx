@@ -189,9 +189,11 @@ describe('ActionBar', () => {
         isKanban={true}
         kanbanControls={{
           phase: 'ready',
+          listShown: true,
           refreshing: false,
           isReviewing: false,
           creatingBusy: false,
+          todoState: null,
           sortState: { sortBy: 'slug', direction: 'asc' },
           searchQuery: 'first',
           onSearchQueryChange,
@@ -277,9 +279,11 @@ describe('ActionBar', () => {
         isKanban={true}
         kanbanControls={{
           phase: 'ready',
+          listShown: false,
           refreshing: false,
           isReviewing: true,
           creatingBusy: false,
+          todoState: null,
           searchQuery: 'first',
           onSearchQueryChange: vi.fn(),
           sortState: { sortBy: 'slug', direction: 'asc' },
@@ -300,7 +304,10 @@ describe('ActionBar', () => {
 
     // New task button is not rendered during review
     expect(screen.queryByTestId('kanban-new-task')).toBeNull()
-    expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('disabled', true)
+    // Nor do the list controls stand over the details (NEKODE-277 rule 4).
+    expect(screen.queryByRole('textbox', { name: 'Search titles' })).toBeNull()
+    expect(screen.queryByTestId('kanban-sort-by')).toBeNull()
+    expect(screen.queryByTestId('kanban-sort-direction')).toBeNull()
   })
 
   it('opens the compact panel below the toolbar with grouped short names and details on demand', () => {
@@ -370,6 +377,45 @@ describe('ActionBar', () => {
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  // kanban-adapter-interface, NEKODE-277 rule 3.
+  it('leaves the focus in the task details when Escape there closes the panel', () => {
+    render(
+      <>
+        {progressActionBar()}
+        <article data-task-details tabIndex={-1}>
+          <button type="button">In details</button>
+        </article>
+      </>,
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    const inDetails = screen.getByRole('button', { name: 'In details' })
+    inDetails.focus()
+    // The panel takes the key, so the details do not see it.
+    expect(fireEvent.keyDown(inDetails, { key: 'Escape' })).toBe(false)
+    expect(screen.queryByRole('region', { name: /NEKODE-82/ })).toBeNull()
+    expect(document.activeElement).toBe(inDetails)
+  })
+
+  // kanban-adapter-interface, NEKODE-277 rule 3.
+  it('leaves Escape in an open menu to the menu', () => {
+    render(
+      <>
+        {progressActionBar()}
+        <div role="menu">
+          <button type="button" role="menuitem">
+            Copy slug
+          </button>
+        </div>
+      </>,
+    )
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    const menuItem = screen.getByRole('menuitem', { name: 'Copy slug' })
+    menuItem.focus()
+    fireEvent.keyDown(menuItem, { key: 'Escape' })
+    expect(screen.getByRole('region', { name: /NEKODE-82/ })).toBeTruthy()
+    expect(document.activeElement).toBe(menuItem)
   })
 
   it('returns keyboard focus to the trigger on Escape and permits outside clicks', () => {
@@ -2056,6 +2102,37 @@ describe('More actions in a narrow row (action-bar-layout Behaviour 9-13)', () =
     expect(screen.getByTestId(TEST_ID.kanbanBoardRefresh)).toBeTruthy()
     fireEvent.click(more())
     expect(itemNames()).toEqual(['Start', 'Build', 'Lint'])
+  })
+
+  // kanban-adapter-interface, NEKODE-277 rule 4.
+  it('leaves actions without a live terminal out of a task board up to 640 px wide', () => {
+    const exh = { ...customAction, id: 'action-4', title: 'Exh', runMode: 'current-terminal' }
+    const props = {
+      isKanban: true,
+      chatIsLive: false,
+      actions: [...grouped, exh] as typeof grouped,
+    }
+    const view = renderRow(641, DEFAULT_ACTION_BAR_LAYOUT, props)
+    expect(screen.getByRole('button', { name: 'Exh' })).toBeTruthy()
+    setWidth(640)
+    expect(screen.queryByRole('button', { name: 'Exh' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
+    view.unmount()
+
+    const live = renderRow(640, DEFAULT_ACTION_BAR_LAYOUT, { ...props, chatIsLive: true })
+    expect(screen.getByRole('button', { name: 'Exh' })).toBeTruthy()
+    live.unmount()
+    // The home tab of a project without a task list, then a session tab.
+    const home = renderRow(640, DEFAULT_ACTION_BAR_LAYOUT, {
+      ...props,
+      isKanban: false,
+      projectTaskProgress: <span>progress</span>,
+    })
+    expect(screen.queryByRole('button', { name: 'Exh' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy()
+    home.unmount()
+    renderRow(640, DEFAULT_ACTION_BAR_LAYOUT, { ...props, isKanban: false })
+    expect(screen.getByRole('button', { name: 'Exh' })).toBeTruthy()
   })
 
   it('carries the marks of every action in its menu', async () => {

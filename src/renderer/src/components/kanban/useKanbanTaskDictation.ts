@@ -1,8 +1,8 @@
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
+import { dictationBusyReason, dictationPlace } from '../../lib/dictation/place'
 import {
   type KanbanDictationField,
-  otherTakeReason,
   ownTakeLabel,
   takeWarning,
   useOwnDictationTake,
@@ -31,6 +31,8 @@ export interface KanbanTaskDictation {
   ownBusy: boolean
   recording: boolean
   disabled: boolean
+  /** Another dictation runs: a click says where instead of starting one. */
+  refusal: string | null
   label: string
   title: string
   error: string | null
@@ -66,11 +68,12 @@ export function useKanbanTaskDictation({
       dictation === undefined)
 
   const ownBusy = !desktop && take.busy
-  const otherBusy = !desktop && dictation?.isBusy === true && !ownBusy
+  const place = desktop || ownBusy || !dictation ? null : dictationPlace(dictation)
 
   const locked = lockedReason !== null
   let disabled: boolean
   let title: string
+  let refusal: string | null = null
   if (desktop) {
     disabled =
       locked ||
@@ -84,9 +87,10 @@ export function useKanbanTaskDictation({
   } else if (!dictation) {
     disabled = true
     title = 'Dictation is not available.'
-  } else if (otherBusy) {
-    disabled = true
-    title = otherTakeReason(dictation.destination)
+  } else if (place !== null && !locked) {
+    disabled = false
+    refusal = dictationBusyReason(place)
+    title = refusal
   } else {
     disabled = locked || (ownBusy && !dictation.isRecording)
     title = ownBusy
@@ -106,6 +110,7 @@ export function useKanbanTaskDictation({
     ownBusy,
     recording: ownBusy && take.recording,
     disabled,
+    refusal,
     label,
     title,
     error: desktop
@@ -115,7 +120,7 @@ export function useKanbanTaskDictation({
         : null,
     warning: showsResult ? takeWarning(dictation?.warning ?? null) : null,
     activate() {
-      if (disabled) return
+      if (disabled || refusal !== null) return
       if (desktop) {
         if (!desktopDictation || !focusField(lastField)) return
         void desktopDictation.activate()

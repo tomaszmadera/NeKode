@@ -165,6 +165,13 @@
       "sections": [
         "project-progress"
       ]
+    },
+    "/task-board": {
+      "prototype": "nekode",
+      "revision": "f0ade68c24cb468d9b00564dad0e1cc460158e74",
+      "sections": [
+        "task-board"
+      ]
     }
   }
 }

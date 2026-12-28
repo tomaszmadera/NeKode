@@ -8,13 +8,14 @@ import type { WorkspaceRuntime } from './useWorkspaceRuntime'
 
 /**
  * Project home tab data (project-home spec Behaviour 2): which projects are
- * bound to a task source, board reload versions and the board toolbar state
+ * bound to a task source, board versions and reloads, and the board toolbar state
  * that the action row renders.
  */
 export function useKanbanHome(runtime: WorkspaceRuntime) {
   const { app, projectsRef, setNotice } = runtime
   const {
     projects,
+    localFileProjectIds,
     setKanbanProjectIds,
     setLocalFileProjectIds,
     setSubtaskProjectIds,
@@ -23,6 +24,7 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   } = useProjectStore(
     useShallow((state) => ({
       projects: state.projects,
+      localFileProjectIds: state.localFileProjectIds,
       setKanbanProjectIds: state.setKanbanProjectIds,
       setLocalFileProjectIds: state.setLocalFileProjectIds,
       setSubtaskProjectIds: state.setSubtaskProjectIds,
@@ -42,13 +44,20 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   // without subtask UI, and the error goes to the shell notice.
   const kanbanBindingsGeneration = useRef(0)
   const [kanbanVersions, setKanbanVersions] = useState<Record<string, number>>({})
+  const [kanbanReloads, setKanbanReloads] = useState<Record<string, number>>({})
   const [kanbanToolbarByProject, setKanbanToolbarByProject] = useState<
     Record<string, KanbanToolbarControls | null>
   >({})
 
+  /**
+   * After a save of the task source. Another source gets a new board, which
+   * ends the drafts of the old one; the same source only loads again
+   * (kanban-adapter-interface, NEKODE-277 rule 6).
+   */
   const invalidateKanban = useCallback(
-    (projectId: string | null): void => {
-      setKanbanVersions((previous) => {
+    (projectId: string | null, sourceChanged = true): void => {
+      const bump = sourceChanged ? setKanbanVersions : setKanbanReloads
+      bump((previous) => {
         const next = { ...previous }
         for (const id of projectId === null ? projectsRef.current.map((p) => p.id) : [projectId]) {
           next[id] = (next[id] ?? 0) + 1
@@ -70,9 +79,12 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
         if (
           existing &&
           existing.phase === controls.phase &&
+          existing.listShown === controls.listShown &&
           existing.refreshing === controls.refreshing &&
           existing.isReviewing === controls.isReviewing &&
           existing.creatingBusy === controls.creatingBusy &&
+          existing.todoState?.id === controls.todoState?.id &&
+          existing.todoState?.name === controls.todoState?.name &&
           existing.sortState.sortBy === controls.sortState.sortBy &&
           existing.sortState.direction === controls.sortState.direction &&
           existing.searchQuery === controls.searchQuery
@@ -162,14 +174,16 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   const handleUseLocalTaskList = useCallback(
     async (projectId: string): Promise<void> => {
       await app.kanban.bindLocalFile(projectId)
-      invalidateKanban(projectId)
+      // A bound project only gets its missing task file back.
+      invalidateKanban(projectId, !localFileProjectIds.has(projectId))
       await refreshKanbanBindings()
     },
-    [app, invalidateKanban, refreshKanbanBindings],
+    [app, invalidateKanban, localFileProjectIds, refreshKanbanBindings],
   )
 
   return {
     kanbanVersions,
+    kanbanReloads,
     kanbanToolbarByProject,
     invalidateKanban,
     handleKanbanToolbarControls,

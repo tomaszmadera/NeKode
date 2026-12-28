@@ -138,7 +138,8 @@ export function QuickNotesPanel({
               type="button"
               className="plugin-action"
               disabled={Boolean(dictation.unavailableReason)}
-              title={dictation.unavailableReason ?? 'Record a voice note'}
+              aria-disabled={dictation.busyReason !== null || undefined}
+              title={dictation.unavailableReason ?? dictation.busyReason ?? 'Record a voice note'}
               onClick={dictation.start}
             >
               <Icon.dictation size={14} aria-hidden />
@@ -161,6 +162,11 @@ export function QuickNotesPanel({
           {dictation.status}
         </p>
       ) : null}
+      {dictation.refusal !== null && (
+        <p className="quick-notes-message quick-notes-error" role="alert">
+          {dictation.refusal}
+        </p>
+      )}
       {dictation.error && (
         <p className="quick-notes-message quick-notes-error" role="alert">
           {dictation.error}
@@ -427,6 +433,11 @@ function NoteEditor({ notes }: { notes: Notes }) {
           </button>
         )}
       </div>
+      {notes.dictation.refusal !== null && (
+        <p className="quick-notes-message quick-notes-error" role="alert">
+          {notes.dictation.refusal}
+        </p>
+      )}
       {notes.dictation.state !== 'idle' && (
         <div className="quick-notes-dictation-bar">
           {notes.dictation.status && <span role="status">{notes.dictation.status}</span>}

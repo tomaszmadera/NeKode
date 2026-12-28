@@ -105,6 +105,7 @@ function renderCenterTabs(options: HarnessOptions = {}): Rendered {
     session,
     homeTabState: 'none',
     bindingsError: null,
+    onRetryBindings: vi.fn(),
     markdownViewByKey: {},
     wrapFileLines: false,
     fileRefreshToken: 0,

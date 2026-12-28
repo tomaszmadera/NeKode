@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type LucideIcon } from '../../lib/icons'
 import { useFocusHandover } from './useFocusHandover'
+import { type NotificationAction, withNote } from './useNotificationActions'
 import { useToastStack } from './useToastStack'
 import './notifications.css'
 
@@ -28,9 +29,14 @@ export const NOTIFICATION_KIND_ICON: Record<NotificationKind, LucideIcon> = {
  */
 export function NotificationToasts({
   toasts,
+  actionOf,
+  onAction,
   onClose,
 }: {
   toasts: AppNotification[]
+  /** Button of a notification; undefined without one. */
+  actionOf?: (id: string) => NotificationAction | undefined
+  onAction?: (id: string) => void
   onClose: (id: string) => void
 }): React.JSX.Element {
   const { stack, moves } = useToastStack(toasts)
@@ -61,6 +67,8 @@ export function NotificationToasts({
           notification={toast}
           order={order}
           moves={moves}
+          action={actionOf?.(toast.id)}
+          onAction={onAction}
           onClose={onClose}
           onDismiss={(byMouse) => {
             closedByMouse.current = byMouse
@@ -89,6 +97,8 @@ function NotificationToast({
   notification,
   order,
   moves,
+  action,
+  onAction,
   onClose,
   onDismiss,
   onFocusIn,
@@ -98,6 +108,8 @@ function NotificationToast({
   order: number
   /** Changes when the stack has moved to another host. */
   moves: number
+  action?: NotificationAction
+  onAction?: (id: string) => void
   /** The timer closes the toast; it never has focus then. */
   onClose: (id: string) => void
   onDismiss: (byMouse: boolean) => void
@@ -127,7 +139,7 @@ function NotificationToast({
   }, [moves])
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: an info or success toast sits in the status live region and an error toast is an alert; hover and focus pause its timer and Escape closes it, while its only control is a real button.
+    // biome-ignore lint/a11y/noStaticElementInteractions: an info or success toast sits in the status live region and an error toast is an alert; hover and focus pause its timer and Escape closes it, while its controls are real buttons.
     <div
       ref={element}
       role={kind === 'error' ? 'alert' : undefined}
@@ -158,7 +170,12 @@ function NotificationToast({
       <KindIcon size={14} className="notification-kind-icon" aria-hidden />
       <div className="notification-text">
         <p className="notification-title">{notification.title}</p>
-        <p className="notification-message">{notification.message}</p>
+        <p className="notification-message">{withNote(notification.message, action)}</p>
+        {action !== undefined ? (
+          <button type="button" className="notification-action" onClick={() => onAction?.(id)}>
+            {action.label}
+          </button>
+        ) : null}
       </div>
       <button
         type="button"

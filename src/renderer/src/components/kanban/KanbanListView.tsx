@@ -8,7 +8,10 @@ import {
   COPY_FAILED,
   ItemLaunchButtons,
   MENU_ITEM_CLASS,
+  menuItems,
+  moveMenuFocus,
   navigatorClipboard,
+  type OpenCopyMenu,
   type OpenItemMenu,
   type OpenResumeMenu,
 } from './KanbanItemActions'
@@ -30,15 +33,21 @@ import {
 // header is a title control (chevron, status icon, uppercase name, count pill),
 // not a row. An open non-empty group is one rounded container whose rows share
 // hairlines. A row shows the ref, the title, the priority dot and label, and
-// the launch actions. Only the ref and the title open the review; their menu
-// copies the ref or `WorkItem.url`. For a source with subtasks (NEKODE-212
-// rule 11) a subtask's title is followed by `Subtask of <parent ref>`.
+// the launch actions. The whole row outside the launch actions opens the review
+// and has the menu that copies the ref or `WorkItem.url` (NEKODE-277 rules
+// 1-2). For a source with subtasks (NEKODE-212 rule 11) a subtask's title is
+// followed by `Subtask of <parent ref>`.
 
-/** Row track: ID, title, priority, and the launch actions. */
-const LIST_ROW_COLUMNS = '96px minmax(0, 1fr) auto minmax(72px, auto)'
+/**
+ * Row track: ID, title, priority, and the launch actions. On a list up to 900
+ * px wide the title wraps; up to 640 px the title and the priority stand under
+ * the ID, and the launch actions are on the line of the ID, at the right.
+ */
+const LIST_ROW_CLASS =
+  'grid grid-cols-[96px_minmax(0,1fr)_auto_minmax(72px,auto)] items-center gap-x-[14px] py-0 @max-[901px]:py-2 @max-[641px]:grid-cols-[minmax(0,1fr)_auto] @max-[641px]:gap-y-0.5'
 
 const ROW_IDENTITY_CLASS =
-  'min-w-0 truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+  'min-w-0 cursor-pointer truncate rounded-sm text-left hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
 
 /** Status-icon colours and marks per adapter group. */
 const GROUP_ICON_COLOR: Record<KanbanStateGroup, string> = {
@@ -79,7 +88,7 @@ function isClosedGroup(group: KanbanStateGroup): boolean {
 function PriorityCell({ item }: { item: WorkItem }): React.JSX.Element {
   return (
     <div
-      className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-muted"
+      className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-muted @max-[641px]:col-span-full @max-[641px]:empty:hidden"
       data-testid={testIdFor.kanbanItemPriority(item.ref)}
     >
       {item.priority !== null ? (
@@ -98,15 +107,13 @@ function PriorityCell({ item }: { item: WorkItem }): React.JSX.Element {
   )
 }
 
+/** Keys of the ref and the title; their clicks reach the row. */
 function identityHandlers(
   item: WorkItem,
   onOpen: (ref: string) => void,
-  onOpenMenu: OpenItemMenu,
-): Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'onKeyDown' | 'onContextMenu'> {
+  onOpenMenu: OpenCopyMenu,
+): Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, 'onKeyDown'> {
   return {
-    onClick: () => {
-      onOpen(item.ref)
-    },
     onKeyDown: (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
@@ -116,21 +123,26 @@ function identityHandlers(
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault()
         const rect = event.currentTarget.getBoundingClientRect()
-        onOpenMenu(item, rect.left, rect.bottom)
+        onOpenMenu(item, rect.left, rect.bottom, event.currentTarget, true)
       }
-    },
-    onContextMenu: (event) => {
-      event.preventDefault()
-      onOpenMenu(item, event.clientX, event.clientY)
     },
   }
 }
 
-/** ID and title. Both are the review's click targets. */
+/** Pointer travel (px) from which a press selects text instead of clicking. */
+const SELECTION_TRAVEL = 3
+
+/** The pointer is on the launch actions, which have their own click and menu. */
+function onLaunchActions(event: React.MouseEvent): boolean {
+  return event.target instanceof Element && event.target.closest('[data-item-actions]') !== null
+}
+
+/** ID and title. Both are the keyboard targets of the row. */
 function ItemColumns({
   item,
   closed,
   subtask,
+  hasDraft,
   onOpen,
   onOpenMenu,
 }: {
@@ -138,15 +150,17 @@ function ItemColumns({
   closed: boolean
   /** `Subtask of <ref>` or `Subtask`, or null for no secondary text. */
   subtask: string | null
+  hasDraft: boolean
   onOpen: (ref: string) => void
-  onOpenMenu: OpenItemMenu
+  onOpenMenu: OpenCopyMenu
 }): React.JSX.Element {
   const handlers = identityHandlers(item, onOpen, onOpenMenu)
   const title = (
     <button
       type="button"
-      className={`${ROW_IDENTITY_CLASS} ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
+      className={`${ROW_IDENTITY_CLASS} @max-[901px]:whitespace-normal @max-[901px]:[overflow-wrap:anywhere] ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
       data-testid={testIdFor.kanbanItemTitle(item.ref)}
+      data-open-item={item.ref}
       {...handlers}
     >
       {item.title}
@@ -162,38 +176,59 @@ function ItemColumns({
       >
         {item.ref}
       </button>
-      {subtask === null ? (
-        title
-      ) : (
-        <div className="flex min-w-0 items-baseline gap-2">
-          {title}
+      <div className="flex min-w-0 items-baseline gap-2 @max-[901px]:flex-wrap @max-[641px]:col-span-full">
+        {title}
+        {subtask !== null ? (
           <span
             className="shrink-0 text-[12px] whitespace-nowrap text-ink-muted"
             data-testid={testIdFor.kanbanItemSubtask(item.ref)}
           >
             {subtask}
           </span>
-        </div>
-      )}
+        ) : null}
+        {hasDraft ? (
+          <span
+            className="shrink-0 rounded-sm border border-current px-1.5 text-[11px] leading-4 text-warning"
+            title="This task has changes that are not saved. Open it to continue."
+            data-testid={testIdFor.kanbanItemDraft(item.ref)}
+          >
+            Draft
+          </span>
+        ) : null}
+      </div>
     </>
   )
 }
 
-/** Slug and title menu: copies the ref or `WorkItem.url` through the renderer clipboard. */
+const NO_LINK = 'This task has no link, because it is not in a tracker.'
+
+/**
+ * Row menu: copies the ref or `WorkItem.url` through the renderer clipboard. It
+ * takes the focus, and the arrows, Home and End move it between the active
+ * items. An inactive `Copy link` gives its reason on a mouse click.
+ */
 export function ItemCopyMenu({
   item,
   x,
   y,
+  byMenuKey = false,
   onClose,
+  onNotice,
 }: {
   item: WorkItem
   x: number
   y: number
-  onClose: () => void
+  /** Opened with a key, whose release still sends a contextmenu event. */
+  byMenuKey?: boolean
+  /** `returnFocus` is true after Escape and after a chosen item. */
+  onClose: (returnFocus: boolean) => void
+  /** Confirms a copy, or says why the task has no link. */
+  onNotice: (text: string) => void
 }): React.JSX.Element {
   const [copyError, setCopyError] = useState<string | null>(null)
   const alive = useRef(true)
   const menuRef = useRef<HTMLDivElement>(null)
+  const menuKeyDown = useRef(byMenuKey)
   const copyLinkDisabled = blankUrl(item.url)
   const position = clampMenuPosition(x, y, { menuWidth: 200, menuHeight: 72 })
 
@@ -216,16 +251,36 @@ export function ItemCopyMenu({
   }, [])
 
   useEffect(() => {
+    menuItems(menuRef.current)[0]?.focus()
+  }, [])
+
+  // In the capture phase, so that Escape closes only the menu.
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onClose(true)
     }
-    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [onClose])
 
-  async function writeClipboard(text: string): Promise<void> {
+  function onMenuKeyDown(event: React.KeyboardEvent): void {
+    if (!event.repeat) menuKeyDown.current = false
+    if (event.key === 'Tab') {
+      onClose(false)
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      menuItems(menuRef.current)
+        .at(event.key === 'Home' ? 0 : -1)
+        ?.focus()
+    } else moveMenuFocus(event, menuRef.current)
+  }
+
+  async function writeClipboard(text: string, done: string): Promise<void> {
     const clipboard = navigatorClipboard()
     if (clipboard === null) {
       setCopyError(COPY_FAILED)
@@ -237,7 +292,9 @@ export function ItemCopyMenu({
       if (alive.current) setCopyError(COPY_FAILED)
       return
     }
-    if (alive.current) onClose()
+    if (!alive.current) return
+    onClose(true)
+    onNotice(done)
   }
 
   return (
@@ -246,14 +303,17 @@ export function ItemCopyMenu({
       aria-label={`Copy ${item.ref}`}
       className="fixed inset-0 z-40"
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) onClose(false)
       }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') onClose()
+      onKeyDown={onMenuKeyDown}
+      onPointerDown={() => {
+        menuKeyDown.current = false
       }}
       onContextMenu={(event) => {
         event.preventDefault()
-        onClose()
+        // Windows sends this event when the key that opened the menu goes up.
+        if (menuKeyDown.current) menuKeyDown.current = false
+        else onClose(false)
       }}
     >
       <div
@@ -266,7 +326,7 @@ export function ItemCopyMenu({
           role="menuitem"
           className={MENU_ITEM_CLASS}
           onClick={() => {
-            void writeClipboard(item.ref)
+            void writeClipboard(item.ref, `${item.ref} copied.`)
           }}
         >
           Copy slug
@@ -275,10 +335,15 @@ export function ItemCopyMenu({
           type="button"
           role="menuitem"
           className={MENU_ITEM_CLASS}
-          disabled={copyLinkDisabled}
+          aria-disabled={copyLinkDisabled}
+          title={copyLinkDisabled ? NO_LINK : undefined}
           onClick={() => {
-            if (item.url === null || blankUrl(item.url)) return
-            void writeClipboard(item.url)
+            if (item.url === null || blankUrl(item.url)) {
+              onClose(true)
+              onNotice(NO_LINK)
+              return
+            }
+            void writeClipboard(item.url, `Link to ${item.ref} copied.`)
           }}
         >
           Copy link
@@ -293,11 +358,12 @@ export function ItemCopyMenu({
   )
 }
 
-/** List row. Only the ID and the title open the review. */
+/** List row. A click or a right click outside the launch actions is the row's. */
 function WorkItemSurface({
   item,
   closed,
   subtask,
+  hasDraft,
   resumeEnabled,
   resumeMenuOpen,
   onOpen,
@@ -310,25 +376,56 @@ function WorkItemSurface({
   item: WorkItem
   closed: boolean
   subtask: string | null
+  hasDraft: boolean
   resumeEnabled: boolean
   resumeMenuOpen: boolean
   onOpen: (ref: string) => void
-  onOpenMenu: OpenItemMenu
+  onOpenMenu: OpenCopyMenu
   onStart?: (item: WorkItem) => void
   onResume?: (item: WorkItem) => void
   onOpenStartMenu?: OpenItemMenu
   onOpenResumeMenu?: OpenResumeMenu
 }): React.JSX.Element {
+  const pressedAt = useRef<number | null>(null)
+  /** This press of the mouse selected text in the row. */
+  const endsSelection = (event: React.MouseEvent<HTMLElement>): boolean => {
+    const from = pressedAt.current
+    if (from === null || Math.abs(event.clientX - from) <= SELECTION_TRAVEL) return false
+    const selection = window.getSelection()
+    return (
+      selection !== null &&
+      !selection.isCollapsed &&
+      event.currentTarget.contains(selection.anchorNode)
+    )
+  }
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the ref and the title are real buttons that open the task from the keyboard; the row only widens their pointer target.
     <li
-      className="group grid w-full items-center gap-x-[14px] py-0 pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70"
-      style={{ minHeight: 40, gridTemplateColumns: LIST_ROW_COLUMNS }}
+      className={`group ${LIST_ROW_CLASS} cursor-pointer w-full select-text pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70`}
+      style={{ minHeight: 40 }}
       data-testid={testIdFor.kanbanItem(item.ref)}
+      onMouseDown={(event) => {
+        pressedAt.current = event.clientX
+      }}
+      onClick={(event) => {
+        if (onLaunchActions(event) || endsSelection(event)) return
+        onOpen(item.ref)
+      }}
+      onContextMenu={(event) => {
+        if (onLaunchActions(event)) return
+        event.preventDefault()
+        const { currentTarget, target } = event
+        const anchor =
+          (target instanceof Element ? target.closest<HTMLElement>('button') : null) ??
+          currentTarget.querySelector<HTMLElement>('[data-open-item]')
+        if (anchor !== null) onOpenMenu(item, event.clientX, event.clientY, anchor, false)
+      }}
     >
       <ItemColumns
         item={item}
         closed={closed}
         subtask={subtask}
+        hasDraft={hasDraft}
         onOpen={onOpen}
         onOpenMenu={onOpenMenu}
       />
@@ -358,7 +455,7 @@ export interface KanbanListViewProps {
   itemResumable: (item: WorkItem) => boolean
   onToggleCollapse: (stateId: string) => void
   onOpen: (ref: string) => void
-  onOpenMenu: OpenItemMenu
+  onOpenMenu: OpenCopyMenu
   onStart?: (item: WorkItem) => void
   onResume?: (item: WorkItem) => void
   /** Present only when the host supports Start without sending. */
@@ -372,6 +469,8 @@ export interface KanbanListViewProps {
    * source with subtasks.
    */
   subtaskText?: (item: WorkItem) => string | null
+  /** The task has an unsaved edit (NEKODE-277 rule 6). */
+  itemHasDraft?: (item: WorkItem) => boolean
 }
 
 export function KanbanListView({
@@ -389,9 +488,10 @@ export function KanbanListView({
   onOpenResumeMenu,
   resumeMenuRef = null,
   subtaskText,
+  itemHasDraft,
 }: KanbanListViewProps): React.JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-[14px]" data-testid={TEST_ID.kanbanList}>
+    <div className="@container flex min-w-0 flex-col gap-[14px]" data-testid={TEST_ID.kanbanList}>
       {isFiltering && columns.length === 0 ? <p role="status">No matching tasks.</p> : null}
       {columns.map((column) => {
         const isCollapsed = !isFiltering && collapsedStates.has(column.stateId)
@@ -411,6 +511,7 @@ export function KanbanListView({
               aria-expanded={!isCollapsed}
               aria-controls={showTasks ? listId : undefined}
               disabled={isFiltering}
+              data-group-toggle={column.stateId}
               data-testid={testIdFor.kanbanGroupToggle(column.stateId)}
               onClick={() => {
                 onToggleCollapse(column.stateId)
@@ -441,6 +542,7 @@ export function KanbanListView({
                     item={item}
                     closed={isClosedGroup(column.group)}
                     subtask={subtaskText?.(item) ?? null}
+                    hasDraft={itemHasDraft?.(item) ?? false}
                     resumeEnabled={itemResumable(item)}
                     resumeMenuOpen={resumeMenuRef === item.ref}
                     onOpen={onOpen}

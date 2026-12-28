@@ -357,10 +357,31 @@ describe('terminal actions', () => {
     expect(screen.getByRole('status').textContent).toContain('preserved original transcript')
   })
 
-  it('disables chat dictation while Quick notes is dictating and never pastes Quick notes results into chat', () => {
+  it('refuses chat dictation while the toolbar still writes a task after its take', () => {
+    const start = vi.fn(async () => {})
+    const refuse = vi.fn()
+    render(
+      <PromptActions
+        onSend={vi.fn()}
+        chatId="chat-1"
+        onPasteToTerminal={vi.fn()}
+        dictationControl={control({ heldBy: 'board-toolbar', start, refuse })}
+      />,
+    )
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Dictation' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button)
+    expect(refuse).toHaveBeenCalledExactlyOnceWith(
+      'Dictation is active beside New task. Finish it first.',
+    )
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('refuses chat dictation while Quick notes is dictating and never pastes Quick notes results into chat', () => {
     const onPasteToTerminal = vi.fn()
     const start = vi.fn(async () => {})
     const cancel = vi.fn(async () => {})
+    const refuse = vi.fn()
     const activeQuickNotes = control({
       state: 'recording',
       destination: { kind: 'quick-notes' },
@@ -368,6 +389,7 @@ describe('terminal actions', () => {
       isBusy: true,
       start,
       cancel,
+      refuse,
     })
     const view = render(
       <PromptActions
@@ -378,9 +400,10 @@ describe('terminal actions', () => {
       />,
     )
     const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Dictation' })
-    expect(button.disabled).toBe(true)
-    expect(button.title).toContain('Quick notes')
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.title).toBe('Dictation is active in Quick notes. Finish it first.')
     fireEvent.click(button)
+    expect(refuse).toHaveBeenCalledExactlyOnceWith(button.title)
     expect(start).not.toHaveBeenCalled()
     fireEvent.keyDown(button, { key: 'Escape' })
     expect(cancel).not.toHaveBeenCalled()

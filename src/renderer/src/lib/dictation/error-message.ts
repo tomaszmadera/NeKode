@@ -33,3 +33,25 @@ export function dictationErrorMessage(error: DictationError, providerId?: string
   }
   return cloudMessages[error] ?? error
 }
+
+/** Message for a surface that shows no error codes; `purpose` completes "before ...". */
+export function spokenDictationError(
+  error: DictationError,
+  purpose: string,
+  providerId?: string,
+): string {
+  const base = dictationErrorMessage(error, providerId)
+  if (base !== error) return base
+  const messages: Partial<Record<DictationError, string>> = {
+    disabled: `Enable in-app dictation in Settings before ${purpose}.`,
+    'no-model': `Select a speech-to-text model in Settings before ${purpose}.`,
+    'microphone-unavailable': 'Microphone is unavailable. Check your microphone permissions.',
+    'recording-failure': 'Recording failed. Try again.',
+    'bridge-missing': 'OpenWhispr local bridge is unavailable. Check Settings.',
+    'bridge-invalid': 'OpenWhispr local bridge is invalid. Check Settings.',
+    unreachable: 'Cannot reach the dictation provider. Check Settings and try again.',
+    timeout: 'Dictation timed out. Try again.',
+    'malformed-response': 'The dictation provider returned an invalid response.',
+  }
+  return messages[error] ?? error
+}

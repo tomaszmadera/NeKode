@@ -4,6 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 /** Row width (px) under which `More actions` takes the configurable actions (spec Behaviour 9). */
 export const MORE_ACTIONS_BELOW = 576
 
+/** Widest row (px) of a task board that leaves out actions without a terminal. */
+export const SMALL_BOARD_UP_TO = 640
+
 /** Versions of the task progress button, longest first (TaskProgressButton.css). */
 const PROGRESS_FITS = ['full', 'narrow', 'none'] as const
 type ProgressFit = (typeof PROGRESS_FITS)[number]
@@ -26,6 +29,8 @@ interface ActionRowFit {
   rowRef: React.RefObject<HTMLDivElement | null>
   /** The row has no room for the configurable actions; `More actions` lists them. */
   narrow: boolean
+  /** The row is at most `SMALL_BOARD_UP_TO` wide. */
+  small: boolean
 }
 
 /**
@@ -37,12 +42,14 @@ interface ActionRowFit {
 export function useActionRowFit(menuOpen: boolean): ActionRowFit {
   const rowRef = useRef<HTMLDivElement | null>(null)
   const [narrow, setNarrow] = useState(false)
+  const [small, setSmall] = useState(false)
   const moveFocusRef = useRef(false)
 
   const update = (): void => {
     const row = rowRef.current
     // Zero width: the row is hidden, so there is nothing to fit.
     if (row === null || row.clientWidth === 0) return
+    setSmall(row.clientWidth <= SMALL_BOARD_UP_TO)
     const next = row.clientWidth < MORE_ACTIONS_BELOW
     if (next !== narrow) {
       const replaced = next ? '[data-in-more]' : '[data-more-trigger]'
@@ -90,5 +97,5 @@ export function useActionRowFit(menuOpen: boolean): ActionRowFit {
     }
   }, [narrow])
 
-  return { rowRef, narrow }
+  return { rowRef, narrow, small }
 }

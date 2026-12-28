@@ -1,12 +1,21 @@
 import type React from 'react'
+import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import type { KanbanBoardPhase } from './kanban-board-logic'
-import { UseLocalTaskListButton } from './ProjectHomeWelcome'
+import { LoadingTasks, UseLocalTaskListButton } from './ProjectHomeWelcome'
 
-// Inline board states beneath the header: loading, not-configured with
-// Configure (Project Settings on its Kanban tab, mirroring the Resume picker's
-// affordance), the typed load error, `Use a local task list` for a missing
-// `local-file` task file, and the empty board. Ready renders nothing here.
+// Inline board states beneath the header, centred in the board with their
+// button (NEKODE-277 rule 9): loading, not-configured with Configure (Project
+// Settings on its Tasks section), the typed load error with `Try again`, the
+// settings button for an unavailable plugin, `Use a local task list` for a
+// missing `local-file` task file, and the empty board. Ready shows only the
+// error of a failed refresh, over the kept tasks.
+
+const BUTTON_CLASS =
+  'h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
+/** Auto margins centre the state; when the page scrolls it starts under the toolbar. */
+const STATE_CLASS =
+  'm-auto flex max-w-[65ch] flex-col items-center gap-2 px-4 py-10 text-center text-[12.6px] text-ink-secondary'
 
 export interface KanbanBoardStatusProps {
   phase: KanbanBoardPhase
@@ -14,8 +23,11 @@ export interface KanbanBoardStatusProps {
   error: string | null
   /** The last load failed because the local task file is missing. */
   sourceMissing: boolean
-  /** Project whose board is empty; only the empty state uses it. */
-  projectName?: string
+  /** The last load failed because the plugin of the source does not run. */
+  pluginUnavailable: boolean
+  /** New task is offered: the board has a status for it. */
+  canAddTask: boolean
+  onRetry: () => void
   onConfigure: () => void
   onUseLocalTaskList?: () => Promise<void>
 }
@@ -24,64 +36,98 @@ export function KanbanBoardStatus({
   phase,
   error,
   sourceMissing,
-  projectName,
+  pluginUnavailable,
+  canAddTask,
+  onRetry,
   onConfigure,
   onUseLocalTaskList,
-}: KanbanBoardStatusProps): React.JSX.Element {
-  return (
-    <>
-      {phase === 'loading' ? (
-        <p
-          className="text-[12.6px] text-ink-secondary"
-          role="status"
-          data-testid={TEST_ID.kanbanBoardLoading}
-        >
-          Loading board…
+}: KanbanBoardStatusProps): React.JSX.Element | null {
+  const retry = (
+    <button
+      type="button"
+      className={BUTTON_CLASS}
+      data-testid={TEST_ID.kanbanBoardRetry}
+      onClick={onRetry}
+    >
+      Try again
+    </button>
+  )
+  if (phase === 'loading') return <LoadingTasks testId={TEST_ID.kanbanBoardLoading} />
+  if (phase === 'not-configured') {
+    return (
+      <section className={STATE_CLASS} data-testid={TEST_ID.kanbanBoardUnconfigured}>
+        <p>
+          No task source is configured for this project. Connect one in Project Settings to see its
+          tasks.
         </p>
-      ) : null}
-      {phase === 'not-configured' ? (
-        <div className="text-[12.6px]" data-testid={TEST_ID.kanbanBoardUnconfigured}>
-          <p className="text-ink-secondary">
-            No task source is configured for this project. Connect one in Project Settings to see
-            its tasks.
-          </p>
-          <button
-            type="button"
-            className="mt-3 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
-            data-testid={TEST_ID.kanbanBoardConfigure}
-            onClick={onConfigure}
-          >
-            Configure
-          </button>
-        </div>
-      ) : null}
-      {error !== null && phase !== 'not-configured' ? (
-        <p role="alert" className="text-[12.6px] text-error" data-testid={TEST_ID.kanbanBoardError}>
+        <button
+          type="button"
+          className={`${BUTTON_CLASS} mt-2`}
+          data-testid={TEST_ID.kanbanBoardConfigure}
+          onClick={onConfigure}
+        >
+          Configure
+        </button>
+      </section>
+    )
+  }
+  if (phase === 'error') {
+    return (
+      <section className={STATE_CLASS}>
+        <h2 className="flex items-center gap-2 text-[14.7px] font-semibold text-error">
+          <Icon.fail size={16} aria-hidden className="shrink-0" />
+          Tasks could not be loaded
+        </h2>
+        <p role="alert" className="break-words" data-testid={TEST_ID.kanbanBoardError}>
           {error}
         </p>
-      ) : null}
-      {phase === 'error' && sourceMissing && onUseLocalTaskList !== undefined ? (
-        <div className="mt-3 flex flex-col items-start text-[12.6px]">
+        <div className="mt-2 flex flex-wrap justify-center gap-2">
+          {pluginUnavailable ? (
+            <button
+              type="button"
+              className={BUTTON_CLASS}
+              data-testid={TEST_ID.kanbanBoardConfigure}
+              onClick={onConfigure}
+            >
+              Open Work items settings
+            </button>
+          ) : null}
+          {retry}
+        </div>
+        {sourceMissing && onUseLocalTaskList !== undefined ? (
           <UseLocalTaskListButton
             onUse={onUseLocalTaskList}
             testId={TEST_ID.kanbanBoardUseLocal}
             errorTestId={TEST_ID.projectHomeUseLocalError}
-            className="h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover disabled:opacity-50"
+            className={BUTTON_CLASS}
           />
+        ) : null}
+      </section>
+    )
+  }
+  return (
+    <>
+      {error !== null ? (
+        <div className="mb-3 flex shrink-0 flex-wrap items-center gap-3">
+          <p
+            role="alert"
+            className="min-w-0 text-[12.6px] break-words text-error"
+            data-testid={TEST_ID.kanbanBoardError}
+          >
+            {error}
+          </p>
+          {retry}
         </div>
       ) : null}
       {phase === 'empty' ? (
-        <div
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 py-10 text-center"
-          data-testid={TEST_ID.kanbanBoardEmpty}
-        >
-          <p className="font-mono text-[15px] text-ink-secondary">
-            {projectName !== undefined && projectName !== '' ? `${projectName} · Kanban` : 'Kanban'}
+        <section className={STATE_CLASS} data-testid={TEST_ID.kanbanBoardEmpty}>
+          <h2 className="text-[14.7px] font-semibold text-ink">No tasks yet</h2>
+          <p>
+            {canAddTask
+              ? 'Click New task to add the first task of this project.'
+              : 'Tasks added to this project will appear here.'}
           </p>
-          <p className="text-[13px] text-ink-muted">
-            No tasks yet. Tasks added to this project will appear here.
-          </p>
-        </div>
+        </section>
       ) : null}
     </>
   )

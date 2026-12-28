@@ -49,6 +49,7 @@ function renderReview(overrides: Partial<KanbanItemReviewProps> = {}): KanbanIte
     onEditText: vi.fn(),
     onTextDraftChange: vi.fn(),
     onSaveText: vi.fn(),
+    onKeepText: vi.fn(),
     onCancelText: vi.fn(),
     onCopyText: vi.fn(),
     ...overrides,
@@ -105,14 +106,48 @@ describe('KanbanItemReview text edit (NEKODE-196)', () => {
     expect(props.onCancelText).toHaveBeenCalledTimes(1)
   })
 
-  it('blocks Save for a blank title and cancels on Escape', () => {
+  it('blocks Save for a blank title with the reason, and Escape keeps the draft', () => {
     const props = renderReview({ textDraft: { title: '   ', description: '' } })
     const save = screen.getByTestId(TEST_ID.kanbanReviewEditSave) as HTMLButtonElement
     expect(save.disabled).toBe(true)
+    expect(save.title).toBe('Enter a title first.')
+    expect(screen.getByText('(required)')).toBeTruthy()
+    fireEvent.keyDown(screen.getByLabelText('Title'), { key: 'Enter', ctrlKey: true })
     fireEvent.submit(screen.getByTestId(TEST_ID.kanbanReviewEditForm))
     expect(props.onSaveText).not.toHaveBeenCalled()
     fireEvent.keyDown(screen.getByLabelText('Title'), { key: 'Escape' })
-    expect(props.onCancelText).toHaveBeenCalledTimes(1)
+    expect(props.onKeepText).toHaveBeenCalledTimes(1)
+    expect(props.onCancelText).not.toHaveBeenCalled()
+  })
+
+  // NEKODE-277 rule 14.
+  it('saves on Ctrl+Enter from both fields without a newline', () => {
+    const props = renderReview({ textDraft: { title: 'Draft title', description: '' } })
+    for (const label of ['Title', 'Description']) {
+      const field = screen.getByLabelText(label)
+      expect(fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true })).toBe(false)
+      fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, altKey: true })
+    }
+    expect(props.onSaveText).toHaveBeenCalledTimes(2)
+  })
+
+  // NEKODE-277 rule 5.
+  it('orders the fields Status, Priority, Parent', () => {
+    const subtasks: ReviewSubtasks = {
+      items: [ITEM],
+      parentValue: null,
+      parentError: null,
+      onParentChange: vi.fn(),
+      onOpenItem: vi.fn(),
+      onNewSubtask: vi.fn(),
+    }
+    renderReview({ subtasks })
+    const selects = screen.getByTestId(TEST_ID.kanbanReview).querySelectorAll('select')
+    expect([...selects].map((select) => select.dataset.testid)).toEqual([
+      TEST_ID.kanbanReviewStatus,
+      TEST_ID.kanbanReviewPriority,
+      TEST_ID.kanbanReviewParent,
+    ])
   })
 
   it('locks the form while saving: no Save, Cancel, or Escape', () => {
@@ -128,6 +163,12 @@ describe('KanbanItemReview text edit (NEKODE-196)', () => {
     )
     expect((screen.getByLabelText('Title') as HTMLInputElement).disabled).toBe(true)
     fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanReviewEditForm), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanReviewEditForm), {
+      key: 'Enter',
+      ctrlKey: true,
+    })
+    expect(props.onSaveText).not.toHaveBeenCalled()
+    expect(props.onKeepText).not.toHaveBeenCalled()
     expect(props.onCancelText).not.toHaveBeenCalled()
   })
 
@@ -168,11 +209,10 @@ describe('KanbanItemReview', () => {
     )
   })
 
-  it('saves Status and Priority through callbacks, None as null, and colors the priority', () => {
+  it('saves Status and Priority through callbacks, None as null', () => {
     const props = renderReview({ priorityValue: 'urgent' })
     const priority = screen.getByTestId(TEST_ID.kanbanReviewPriority) as HTMLSelectElement
     expect(priority.value).toBe('urgent')
-    expect(priority.style.color).toBe('rgb(99, 40, 36)')
 
     fireEvent.change(priority, { target: { value: 'none' } })
     expect(props.onPriorityChange).toHaveBeenCalledWith(null)
@@ -232,15 +272,17 @@ describe('ReviewTextMenu', () => {
   it('copies the captured text and closes, and disables Copy for blank text', async () => {
     const clipboard = stubClipboard()
     const onClose = vi.fn()
-    render(<ReviewTextMenu text="picked" x={1} y={2} onClose={onClose} />)
+    const onNotice = vi.fn()
+    render(<ReviewTextMenu text="picked" x={1} y={2} onClose={onClose} onNotice={onNotice} />)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }))
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1)
     })
     expect(clipboard.writeText).toHaveBeenCalledWith('picked')
+    expect(onNotice).toHaveBeenCalledExactlyOnceWith('Selection copied to the clipboard.')
     cleanup()
 
-    render(<ReviewTextMenu text="  " x={1} y={2} onClose={onClose} />)
+    render(<ReviewTextMenu text="  " x={1} y={2} onClose={onClose} onNotice={onNotice} />)
     expect((screen.getByRole('menuitem', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(
       true,
     )
@@ -251,10 +293,12 @@ describe('ReviewTextMenu', () => {
   it('shows the copy error when the clipboard rejects', async () => {
     stubClipboard({ writeText: vi.fn(() => Promise.reject(new Error('denied'))) })
     const onClose = vi.fn()
-    render(<ReviewTextMenu text="picked" x={1} y={2} onClose={onClose} />)
+    const onNotice = vi.fn()
+    render(<ReviewTextMenu text="picked" x={1} y={2} onClose={onClose} onNotice={onNotice} />)
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Could not copy to the clipboard.')
     expect(onClose).not.toHaveBeenCalled()
+    expect(onNotice).not.toHaveBeenCalled()
   })
 
   it('keeps the menu inside the viewport when opened at the right edge', () => {
@@ -263,7 +307,7 @@ describe('ReviewTextMenu', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 600 })
     try {
-      render(<ReviewTextMenu text="picked" x={790} y={40} onClose={vi.fn()} />)
+      render(<ReviewTextMenu text="picked" x={790} y={40} onClose={vi.fn()} onNotice={vi.fn()} />)
       const menu = screen.getByRole('menu', { name: 'Copy selection' })
       const panel = menu.firstElementChild as HTMLElement
       const left = Number.parseFloat(panel.style.left)

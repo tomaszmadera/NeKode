@@ -10,6 +10,7 @@ import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
 import { dictationControl } from '../../test/dictation-control-stub'
 import { kanbanBoardFixture } from '../../test/kanban-fixtures'
+import { KanbanBoard } from './KanbanBoard'
 import { KanbanCreateTaskForm, type KanbanCreateTaskFormProps } from './KanbanCreateTaskForm'
 import type { NewTaskDraft } from './kanban-board-logic'
 
@@ -107,7 +108,9 @@ async function setup(
       view.rerender(<KanbanCreateTaskForm {...props} />)
     }),
     onSubmit: vi.fn(),
+    onKeep: vi.fn(),
     onCancel: vi.fn(),
+    onNotice: vi.fn(),
     dictation: control,
     desktopDictation: options.desktop,
   }
@@ -160,19 +163,38 @@ describe('AI Dictation availability', () => {
     expect(ai().title).toContain('OpenWhispr')
   })
 
-  it('is disabled while another surface records', async () => {
+  it('is inactive while another surface records, and a click says where', async () => {
     const h = await setup()
     await h.rerender({ ...RECORDING, destination: { kind: 'chat', chatId: 'c' } })
-    expect(ai().disabled).toBe(true)
-    expect(ai().title).toBe('Dictation is active in a chat.')
+    const reason = 'Dictation is active in a chat. Finish it first.'
+    for (const control of [ai(), plain()]) {
+      expect(control.getAttribute('aria-disabled')).toBe('true')
+      expect(control.title).toBe(reason)
+      fireEvent.click(control)
+      expect(h.props.onNotice).toHaveBeenLastCalledWith(reason)
+    }
+    expect(h.props.onNotice).toHaveBeenCalledTimes(2)
+    expect(h.control.start).not.toHaveBeenCalled()
   })
 
   it("names a new task as the place of this form's own plain take", async () => {
     const h = await setup()
     await act(async () => fireEvent.click(button(TEST_ID.kanbanNewTaskDictation)))
     await h.rerender({ ...RECORDING, destination: { kind: 'kanban-task' } })
-    expect(ai().disabled).toBe(true)
-    expect(ai().title).toBe('Dictation is active in a new task.')
+    expect(ai().getAttribute('aria-disabled')).toBe('true')
+    expect(ai().title).toBe('Dictation is active in the New task form. Finish it first.')
+  })
+
+  it('keeps the dictation to itself during the AI run, so no other one starts', async () => {
+    const h = await setup()
+    const release = vi.fn()
+    const hold = vi.fn(() => release)
+    await h.record()
+    await h.rerender({ state: 'idle', isRecording: false, isBusy: false, result: take(), hold })
+    expect(hold).toHaveBeenCalledExactlyOnceWith('new-task')
+    expect(release).not.toHaveBeenCalled()
+    await h.answer(ANSWER)
+    expect(release).toHaveBeenCalledOnce()
   })
 
   it('is disabled with the reason while the form creates the item', async () => {
@@ -205,7 +227,7 @@ describe('AI Dictation run', () => {
       '{"currentTitle":"Old title","currentDescription":"Old text","transcript":"spoken words"}',
     )
     await h.answer(ANSWER)
-    expect(h.props.draft).toEqual({ ...DRAFT, title: 'New title', description: 'New text' })
+    expect(h.props.draft).toMatchObject({ ...DRAFT, title: 'New title', description: 'New text' })
     expect(h.props.onSubmit).not.toHaveBeenCalled()
 
     fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
@@ -243,13 +265,77 @@ describe('AI Dictation run', () => {
     expect(h.props.draft).toMatchObject({ stateRef: 's3', title: 'New title' })
   })
 
-  it('withdraws Undo when plain Dictation starts', async () => {
+  // Spec kanban-ai-dictation rule 9 as changed by NEKODE-277.
+  it.each([
+    ['plain Dictation', TEST_ID.kanbanNewTaskDictation, 'kanban-task'],
+    ['AI Dictation', TEST_ID.kanbanNewTaskAiDictation, 'kanban-task-ai'],
+  ] as const)(
+    'keeps Undo through a cancelled take of %s, inactive with the reason meanwhile',
+    async (_name, id, kind) => {
+      const h = await setup()
+      await h.speak()
+      await h.answer(ANSWER)
+      await act(async () => fireEvent.click(button(id)))
+      await h.rerender({ ...RECORDING, destination: { kind } })
+      const undo = button(TEST_ID.kanbanNewTaskAiUndo)
+      expect(undo.getAttribute('aria-disabled')).toBe('true')
+      expect(undo.title).toBe('Finish the dictation first.')
+      fireEvent.click(undo)
+      expect(h.props.onNotice).toHaveBeenCalledExactlyOnceWith('Finish the dictation first.')
+      expect(title().value).toBe('New title')
+
+      fireEvent.keyDown(title(), { key: 'Escape' })
+      await h.rerender({
+        state: 'cancelled',
+        isRecording: false,
+        isBusy: false,
+        result: take({
+          sessionId: 'take-2',
+          destination: { kind },
+          outcome: 'cancelled',
+          text: '',
+        }),
+      })
+      expect(undo.getAttribute('aria-disabled')).toBe('false')
+      fireEvent.click(undo)
+      expect([title().value, description().value]).toEqual(['Old title', 'Old text'])
+    },
+  )
+
+  it('goes back one AI Dictation at a time to the own text, then Undo disappears', async () => {
     const h = await setup()
     await h.speak()
     await h.answer(ANSWER)
-    await act(async () => fireEvent.click(button(TEST_ID.kanbanNewTaskDictation)))
-    expect(h.control.start).toHaveBeenLastCalledWith({ kind: 'kanban-task' })
+    await h.speak(take({ sessionId: 'take-2' }))
+    await h.answer('{"title":"Second title","description":"Second text"}')
+    expect([title().value, description().value]).toEqual(['Second title', 'Second text'])
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
+    expect([title().value, description().value]).toEqual(['New title', 'New text'])
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
+    expect([title().value, description().value]).toEqual(['Old title', 'Old text'])
     expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiUndo)).toBeNull()
+  })
+
+  it('adds text dictated after an AI Dictation to the text that Undo restores', async () => {
+    const h = await setup()
+    await h.speak()
+    await h.answer(ANSWER)
+    act(() => description().focus())
+    await act(async () => fireEvent.click(plain()))
+    await h.rerender({ ...RECORDING, destination: { kind: 'kanban-task' } })
+    await h.rerender({
+      state: 'idle',
+      isRecording: false,
+      isBusy: false,
+      result: take({
+        sessionId: 'plain-1',
+        destination: { kind: 'kanban-task' },
+        text: 'by voice',
+      }),
+    })
+    expect(description().value).toBe('New text by voice')
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
+    expect([title().value, description().value]).toEqual(['Old title', 'Old text by voice'])
   })
 
   it('returns the focus to its button when recording starts, and only from the form', async () => {
@@ -314,7 +400,7 @@ describe('AI Dictation without a result', () => {
     expect(h.app.ai.cancel).toHaveBeenCalledExactlyOnceWith(requestId)
     expect(h.props.onCancel).not.toHaveBeenCalled()
     await h.answer(ANSWER)
-    expect(h.props.draft).toEqual(DRAFT)
+    expect(h.props.draft).toMatchObject(DRAFT)
     expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiDictationError)).toBeNull()
 
     fireEvent.click(button(TEST_ID.kanbanNewTaskAiInsert))
@@ -326,20 +412,40 @@ describe('AI Dictation without a result', () => {
     const h = await setup()
     await h.speak()
     await h.answer('Sure! Here is your task.')
-    expect(h.props.onChange).not.toHaveBeenCalled()
+    expect(h.props.draft).toMatchObject(DRAFT)
     expect(screen.getByTestId(TEST_ID.kanbanNewTaskAiDictationError).textContent).toContain(
       'unexpected format',
     )
     expect(screen.getByTestId(TEST_ID.kanbanNewTaskAiInsert)).toBeTruthy()
 
-    await h.speak(take({ sessionId: 'take-2' }))
-    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiInsert)).toBeNull()
+    // A later run keeps the waiting transcript, inactive, and adds its own after it.
+    await h.speak(take({ sessionId: 'take-2', text: 'and more' }))
+    const insert = button(TEST_ID.kanbanNewTaskAiInsert)
+    expect(insert.getAttribute('aria-disabled')).toBe('true')
+    expect(insert.title).toBe('Finish the dictation first.')
+    fireEvent.click(insert)
+    expect(h.props.onNotice).toHaveBeenCalledExactlyOnceWith('Finish the dictation first.')
     await h.fail(new Error('boom'))
-    expect(h.props.onChange).not.toHaveBeenCalled()
+    expect(h.props.draft).toMatchObject(DRAFT)
     expect(screen.getByTestId(TEST_ID.kanbanNewTaskAiDictationError).textContent).toBe(
       'AI Dictation failed.',
     )
-    expect(screen.getByTestId(TEST_ID.kanbanNewTaskAiInsert)).toBeTruthy()
+    fireEvent.click(insert)
+    expect(title().value).toBe('Old title spoken words and more')
+    expect(document.activeElement).toBe(title())
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiInsert)).toBeNull()
+  })
+
+  it('a transcript inserted after an AI Dictation is also in the text that Undo restores', async () => {
+    const h = await setup()
+    await h.speak()
+    await h.answer(ANSWER)
+    await h.speak(take({ sessionId: 'take-2', text: 'more' }))
+    await h.fail(new Error('boom'))
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiInsert))
+    expect(title().value).toBe('New title more')
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
+    expect(title().value).toBe('Old title more')
   })
 
   it('a take without speech starts no run', async () => {
@@ -357,5 +463,53 @@ describe('AI Dictation without a result', () => {
     expect(h.app.ai.cancel).toHaveBeenCalledExactlyOnceWith(requestId)
     await h.answer(ANSWER)
     expect(h.props.onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('AI Dictation in a kept draft', () => {
+  // Rule 9, `task-board.ai-undo`: the draft belongs to the board, not to the form.
+  it('keeps Undo and Insert transcript through Escape and New task', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(kanbanBoardFixture)
+    vi.mocked(app.ai.consumersList).mockResolvedValue(consumer('p1'))
+    vi.mocked(app.ai.run)
+      .mockResolvedValueOnce({ text: ANSWER })
+      .mockRejectedValueOnce(new Error('boom'))
+    const control = dictationControl()
+    const board = (next: Partial<UseDictationReturn> = {}) => (
+      <KanbanBoard
+        app={app}
+        projectId="project-1"
+        onConfigure={vi.fn()}
+        dictation={{ ...control, ...next }}
+      />
+    )
+    const view = render(board())
+    await screen.findByTestId(TEST_ID.kanbanList)
+    const speak = async (result: DictationResult) => {
+      act(() => title().focus())
+      await waitFor(() => expect(ai().disabled).toBe(false))
+      await act(async () => fireEvent.click(ai()))
+      await act(async () => view.rerender(board(RECORDING)))
+      await act(async () => view.rerender(board({ result })))
+    }
+    await act(async () => fireEvent.click(button(TEST_ID.kanbanNewTask)))
+    fireEvent.change(title(), { target: { value: 'Own title' } })
+    await speak(take())
+    expect([title().value, description().value]).toEqual(['New title', 'New text'])
+    await speak(take({ sessionId: 'take-2', text: 'more' }))
+    expect(button(TEST_ID.kanbanNewTaskAiInsert)).toBeTruthy()
+
+    fireEvent.keyDown(title(), { key: 'Escape' })
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskForm)).toBeNull()
+    await act(async () => fireEvent.click(button(TEST_ID.kanbanNewTask)))
+    expect([title().value, description().value]).toEqual(['New title', 'New text'])
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiInsert))
+    expect(title().value).toBe('New title more')
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiInsert)).toBeNull()
+    fireEvent.click(button(TEST_ID.kanbanNewTaskAiUndo))
+    expect([title().value, description().value]).toEqual(['Own title more', ''])
+    expect(screen.queryByTestId(TEST_ID.kanbanNewTaskAiUndo)).toBeNull()
+    expect(app.ai.run).toHaveBeenCalledTimes(2)
   })
 })

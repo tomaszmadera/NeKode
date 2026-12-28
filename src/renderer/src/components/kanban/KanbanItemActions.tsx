@@ -13,13 +13,17 @@ import { TEST_ID, testIdFor } from '../../lib/test-ids'
 const ITEM_CONTROL_CLASS =
   'w-fit rounded-md px-1.5 py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
 
+/** Start of the details: framed like Edit beside it. */
+const REVIEW_START_CLASS =
+  'h-control rounded-md border border-edge px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+
 /** Hover underline is the click affordance. Resting text stays plain. */
 export const ACTION_HOVER_CLASS = 'hover:underline underline-offset-2'
 
 export const COPY_FAILED = 'Could not copy to the clipboard.'
 
 export const MENU_ITEM_CLASS =
-  'w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink disabled:cursor-not-allowed disabled:text-ink-disabled disabled:hover:bg-transparent'
+  'w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink disabled:cursor-not-allowed disabled:text-ink-disabled disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:text-ink-disabled aria-disabled:hover:bg-transparent'
 
 /** Select, input, and textarea style shared by the review fields and the New task form. */
 export const KANBAN_FIELD_CLASS =
@@ -35,6 +39,16 @@ export function navigatorClipboard(): { writeText(text: string): Promise<void> }
 /** Opens a menu at (x, y) for an item: a context menu or the keyboard menu key. */
 export type OpenItemMenu = (item: WorkItem, x: number, y: number) => void
 
+/** Opens the copy menu of a row; `anchor` gets the focus back when it closes. */
+export type OpenCopyMenu = (
+  item: WorkItem,
+  x: number,
+  y: number,
+  anchor: HTMLElement,
+  /** Opened with a key, whose release still sends a contextmenu event. */
+  byMenuKey: boolean,
+) => void
+
 /** Opens the Resume menu and keeps the trigger for Escape focus return. */
 export type OpenResumeMenu = (item: WorkItem, x: number, y: number, anchor: HTMLElement) => void
 
@@ -47,6 +61,25 @@ const ROW_RESUME_TRIGGER_CLASS = `${ROW_CONTROL_BASE} rounded-r-[6px] px-1.5`
 
 const ROW_START_REVEAL_CLASS =
   'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-50 [@media(hover:none)]:opacity-100'
+
+/** The items the focus can go to: an inactive one is skipped. */
+export function menuItems(menu: HTMLElement | null): HTMLElement[] {
+  return Array.from(
+    menu?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [],
+  )
+}
+
+/** ArrowUp and ArrowDown move the focus between the items, around the ends. */
+export function moveMenuFocus(event: React.KeyboardEvent, menu: HTMLElement | null): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const items = menuItems(menu)
+  if (items.length === 0) return
+  event.preventDefault()
+  const current = items.indexOf(document.activeElement as HTMLElement)
+  const step = event.key === 'ArrowDown' ? 1 : -1
+  const next = current < 0 ? 0 : (current + step + items.length) % items.length
+  items[next]?.focus()
+}
 
 /** Start stays visible and is disabled while a confirmed handoff shows Resume.
  * Hover underlines Start only while it is enabled, and Resume while it is shown.
@@ -89,13 +122,16 @@ export function ItemLaunchButtons({
     onOpenResumeMenu(item, rect.left, rect.bottom, trigger)
   }
   return (
-    <div className={`flex shrink-0 gap-1${isRow ? ' justify-self-end' : ''}`}>
+    <div
+      className={`flex shrink-0 gap-1${isRow ? ' cursor-default select-none justify-self-end @max-[641px]:col-start-2 @max-[641px]:row-start-1' : ''}`}
+      data-item-actions
+    >
       <button
         type="button"
         className={
           isRow
             ? `${ROW_CONTROL_CLASS} ${ROW_START_REVEAL_CLASS}`
-            : `${ITEM_CONTROL_CLASS} text-ink disabled:pointer-events-none disabled:opacity-50${resumeEnabled ? '' : ` ${ACTION_HOVER_CLASS}`}`
+            : `${REVIEW_START_CLASS} text-ink disabled:pointer-events-none disabled:opacity-50${resumeEnabled ? '' : ` ${ACTION_HOVER_CLASS}`}`
         }
         aria-label={isRow ? `Start ${item.ref}` : undefined}
         data-testid={testIdFor.kanbanItemStart(item.ref)}
@@ -291,19 +327,6 @@ export function ResumeMenu({
     }
   }, [anchor, onClose])
 
-  const moveFocus = (event: React.KeyboardEvent): void => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
-    )
-    if (items.length === 0) return
-    event.preventDefault()
-    const current = items.indexOf(document.activeElement as HTMLButtonElement)
-    const step = event.key === 'ArrowDown' ? 1 : -1
-    const next = current < 0 ? 0 : (current + step + items.length) % items.length
-    items[next]?.focus()
-  }
-
   return (
     <div
       role="menu"
@@ -317,7 +340,7 @@ export function ResumeMenu({
         event.preventDefault()
         onClose()
       }}
-      onKeyDown={moveFocus}
+      onKeyDown={(event) => moveMenuFocus(event, menuRef.current)}
     >
       <div
         ref={menuRef}

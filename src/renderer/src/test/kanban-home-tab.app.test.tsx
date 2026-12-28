@@ -767,6 +767,199 @@ describe('local task list (project-home spec Behaviour 7, AC5, AC7, Edge cases)'
   })
 })
 
+// kanban-adapter-interface, NEKODE-277 rule 4.
+describe('sort and search in the toolbar (NEKODE-277)', () => {
+  const LIST_CONTROLS = [
+    TEST_ID.kanbanSortBy,
+    TEST_ID.kanbanSortDirection,
+    TEST_ID.kanbanSearchInput,
+  ]
+  const shown = (): boolean[] => LIST_CONTROLS.map((id) => screen.queryByTestId(id) !== null)
+  const refresh = (): void => {
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
+  }
+  let app: AppApi
+
+  beforeEach(() => {
+    app = createAppApiStub()
+    resetMockTerminals()
+    resetMockFitAddons()
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    mockBindings(app, ['p1'])
+  })
+  afterEach(() => {
+    cleanup()
+    localStorage.clear()
+  })
+
+  it('show only with the list, keep the query and the sort, and leave the focus on the board', async () => {
+    let answer: { resolve: (board: KanbanBoard) => void; reject: (cause: unknown) => void }
+    vi.mocked(app.kanban.listBoard).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answer = { resolve, reject }
+        }),
+    )
+    const settle = (run: () => void): Promise<void> => act(async () => run())
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByTestId(TEST_ID.kanbanBoardLoading)
+    expect(shown()).toEqual([false, false, false])
+
+    await settle(() => answer.resolve(fixture))
+    expect(shown()).toEqual([true, true, true])
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanSortBy), { target: { value: 'priority' } })
+    const search = screen.getByTestId(TEST_ID.kanbanSearchInput)
+    search.focus()
+    fireEvent.change(search, { target: { value: 'nothing like it' } })
+    expect(screen.getByText('No matching tasks.')).toBeTruthy()
+    expect(shown()).toEqual([true, true, true])
+
+    // The old list stays during a load and after a network failure.
+    refresh()
+    expect(document.activeElement).toBe(search)
+    await settle(() =>
+      answer.reject({ nekodeAppError: true, code: 'adapter', message: 'Tracker is offline.' }),
+    )
+    expect(screen.getByTestId(TEST_ID.kanbanBoardError).textContent).toBe('Tracker is offline.')
+    expect(document.activeElement).toBe(search)
+
+    refresh()
+    await settle(() =>
+      answer.reject({ nekodeAppError: true, code: 'validation', message: 'Not a task list.' }),
+    )
+    expect(shown()).toEqual([false, false, false])
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.kanbanBoard))
+
+    refresh()
+    await settle(() => answer.resolve({ ...fixture, items: [] }))
+    expect(screen.getByTestId(TEST_ID.kanbanBoardEmpty)).toBeTruthy()
+    expect(shown()).toEqual([false, false, false])
+
+    refresh()
+    await settle(() => answer.resolve(fixture))
+    expect(shown()).toEqual([true, true, true])
+    expect(screen.getByTestId(TEST_ID.kanbanSortBy)).toHaveProperty('value', 'priority')
+    expect(screen.getByTestId(TEST_ID.kanbanSearchInput)).toHaveProperty('value', 'nothing like it')
+  })
+})
+
+// kanban-adapter-interface, NEKODE-277 rule 6: drafts end only with the source.
+describe('drafts and a save of the Work items settings (NEKODE-277)', () => {
+  let app: AppApi
+
+  beforeEach(() => {
+    app = createAppApiStub()
+    resetMockTerminals()
+    resetMockFitAddons()
+  })
+  afterEach(() => {
+    cleanup()
+  })
+
+  /** A project bound to a source with one text field and one secret. */
+  async function openBoard(): Promise<void> {
+    let workspace = 'one'
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    mockBindings(app, ['p1'])
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(fixture)
+    vi.mocked(app.kanban.adaptersList).mockResolvedValue([
+      {
+        id: 'plane',
+        name: 'Plane',
+        configSchema: [
+          { key: 'workspace', label: 'Workspace', type: 'string', required: true },
+          { key: 'api_key', label: 'API key', type: 'secret', required: true },
+        ],
+      },
+    ])
+    vi.mocked(app.kanban.getConfig).mockImplementation(async () => ({
+      adapterId: 'plane',
+      values: { workspace, api_key: null },
+      secretKeys: ['api_key'],
+    }))
+    vi.mocked(app.kanban.setConfig).mockImplementation(async (_id, { values }) => {
+      workspace = values.workspace
+    })
+    render(<App app={app} />)
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    await screen.findByTestId(TEST_ID.kanbanList)
+  }
+
+  const newTaskTitle = async (): Promise<HTMLInputElement> => {
+    fireEvent.click(await screen.findByTestId(TEST_ID.kanbanNewTask))
+    return screen.findByTestId(TEST_ID.kanbanNewTaskTitle)
+  }
+
+  async function keepDraft(text: string): Promise<void> {
+    const title = await newTaskTitle()
+    fireEvent.change(title, { target: { value: text } })
+    fireEvent.keyDown(title, { key: 'Escape' })
+  }
+
+  async function saveSettings(change: () => void): Promise<void> {
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow('p1')))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Project Settings$/ }))
+    fireEvent.click(await screen.findByTestId(TEST_ID.settingsKanbanTab))
+    await screen.findByTestId(testIdFor.kanbanField('workspace'))
+    change()
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanSave))
+    await screen.findByTestId(TEST_ID.settingsKanbanSaved)
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }))
+  }
+
+  it('keeps the drafts and loads the board again when the source did not change', async () => {
+    await openBoard()
+    await keepDraft('Half a thought')
+    await saveSettings(() => undefined)
+    expect(app.kanban.setConfig).toHaveBeenCalledExactlyOnceWith('p1', {
+      adapterId: 'plane',
+      values: { workspace: 'one' },
+    })
+    await waitFor(() => expect(app.kanban.listBoard).toHaveBeenCalledTimes(2))
+    expect((await newTaskTitle()).value).toBe('Half a thought')
+  })
+
+  it.each([
+    ['a changed value', 'workspace', 'two'],
+    ['a newly typed secret, which cannot be compared', 'api_key', 'fixture-secret'],
+  ])('ends the drafts after %s', async (_name, key, value) => {
+    await openBoard()
+    await keepDraft('Half a thought')
+    await saveSettings(() => {
+      if (key === 'api_key') {
+        fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+      }
+      fireEvent.change(screen.getByTestId(testIdFor.kanbanField(key)), { target: { value } })
+    })
+    await waitFor(() => expect(app.kanban.listBoard).toHaveBeenCalledTimes(2))
+    expect((await newTaskTitle()).value).toBe('')
+  })
+
+  it('keeps the drafts when Use a local task list gives a bound project its file back', async () => {
+    await openBoard()
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === projectKanbanAdapterKey('p1') ? 'local-file' : null,
+    )
+    // Closing the settings reads the binding again.
+    fireEvent.contextMenu(screen.getByTestId(testIdFor.projectRow('p1')))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Project Settings$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close settings' }))
+    await keepDraft('Half a thought')
+    vi.mocked(app.kanban.listBoard).mockRejectedValueOnce({
+      nekodeAppError: true,
+      code: 'not_found',
+      message: 'The task file .nekode/tasks.json was not found.',
+      detail: LOCAL_TASK_FILE_MISSING,
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
+    fireEvent.click(await screen.findByTestId(TEST_ID.kanbanBoardUseLocal))
+    await screen.findByTestId(TEST_ID.kanbanList)
+    expect(app.kanban.bindLocalFile).toHaveBeenCalledExactlyOnceWith('p1')
+    expect((await newTaskTitle()).value).toBe('Half a thought')
+  })
+})
+
 // Subtasks amendment (NEKODE-212): the shell reads which bound sources declare
 // `subtasks` and only their boards show subtask text.
 describe('subtask capability of the bound source (NEKODE-212)', () => {

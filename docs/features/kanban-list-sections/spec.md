@@ -66,11 +66,19 @@ gap 14px, minimum height 40px, padding 0 10px 0 14px, and 13px text. The last
 column keeps the 72px action width for a single Start and may grow only when
 Start and Resume are both shown.
 
+On a list up to 900px wide the title wraps instead of ending with an ellipsis,
+the subtask text and the `Draft` mark move under it when they do not fit beside
+it, and the row has 8px of vertical padding. On a list up to 640px wide the row
+has 2px between its lines: ID with the launch actions at the right, title with
+the subtask text and `Draft`, then priority. The title and the priority take the
+whole width, and a row without a priority has no line for it. The width is that
+of the list, not of the window.
+
 - A hairline separates adjacent rows only: border-top at 70% of the border
   colour between `.row + .row`.
 - Hover paints the row with text ink at 4% over 120ms.
 - ID: mono 12px, muted. Clicking it opens the review.
-- Title: one line with ellipsis, text colour, 13px. Clicking it opens the
+- Title: one line with ellipsis on a list wider than 900px, text colour, 13px. Clicking it opens the
   review. In a completed or cancelled group the title is muted and struck
   through.
 - Priority: a 6px round dot and the label, 12px, text tertiary, no wrapping.

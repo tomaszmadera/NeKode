@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { entryTime, NotificationCenter } from './NotificationCenter'
 import { NotificationToasts, TOAST_TIMEOUT_MS } from './NotificationToasts'
+import { type NotificationAction, useNotificationActions } from './useNotificationActions'
 import { useNotifications } from './useNotifications'
 import { toastLift } from './useToastStack'
 
@@ -51,7 +52,11 @@ function fakeApi(initial: AppNotification[] = []) {
     for (const listener of listeners) listener(snapshot())
   }
   const api: NotificationsApi = {
-    show: vi.fn(),
+    show: vi.fn(async (input) => {
+      const entry = { ...note(input.kind, input.message), title: input.title }
+      push([...history, entry])
+      return entry
+    }),
     list: vi.fn(async () => snapshot()),
     dismiss: vi.fn(async (id: string) => push(history.filter((entry) => entry.id !== id))),
     clear: vi.fn(async () => push([])),
@@ -67,13 +72,21 @@ function fakeApi(initial: AppNotification[] = []) {
   }
 }
 
+let showNotification: ReturnType<typeof useNotificationActions>['show']
+
 function Harness({ api }: { api: NotificationsApi }): React.JSX.Element {
-  const notifications = useNotifications(api)
+  const notifications = useNotificationActions(api, useNotifications(api))
+  showNotification = notifications.show
   return (
     <>
       <button type="button">Outside</button>
       <NotificationCenter notifications={notifications} />
-      <NotificationToasts toasts={notifications.toasts} onClose={notifications.closeToast} />
+      <NotificationToasts
+        toasts={notifications.toasts}
+        actionOf={(id) => notifications.actions.get(id)}
+        onAction={(id) => void notifications.runAction(id)}
+        onClose={notifications.closeToast}
+      />
     </>
   )
 }
@@ -694,5 +707,138 @@ describe('toast placement', () => {
     expect(toast.isConnected).toBe(true)
     expect(toast.closest('dialog')).toBeNull()
     first.remove()
+  })
+})
+
+// Expected results: spec kanban-ai-dictation, Task from the toolbar microphone, rule 7.
+describe('notification with a button', () => {
+  const failed = { kind: 'error', title: 'Task not added in Demo', message: 'No answer.' } as const
+  const bell = () => screen.getByRole('button', { name: /^Notifications/ })
+  const center = () => within(screen.getByRole('dialog'))
+  const openButton = () => screen.getByRole('button', { name: 'Open in New task' })
+
+  async function showFailed(run: NotificationAction['run'] = vi.fn(async () => true)) {
+    await act(() =>
+      showNotification(failed, { label: 'Open in New task', note: 'Words kept.', run }),
+    )
+    return run
+  }
+
+  it('works once in a toast, which then goes away with its notification', async () => {
+    const fake = await renderHarness()
+    const run = await showFailed()
+    const button = openButton()
+    await act(async () => {
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+    expect(run).toHaveBeenCalledOnce()
+    expect(toasts()).toHaveLength(0)
+    expect(fake.api.dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(bell())
+    expect(center().getByText('No notifications')).toBeTruthy()
+  })
+
+  it('stays with its button when the job could not be done', async () => {
+    const fake = await renderHarness()
+    const run = await showFailed(vi.fn(async () => false))
+    await act(async () => fireEvent.click(openButton()))
+    expect(toasts()).toHaveLength(1)
+    await act(async () => fireEvent.click(openButton()))
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(fake.api.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('works in the center too, which then closes', async () => {
+    await renderHarness()
+    const run = await showFailed()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+    fireEvent.click(bell())
+    await act(async () => fireEvent.click(openButton()))
+    expect(run).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('becomes a Dismissed row with Undo, announced, until the center closes', async () => {
+    const fake = await renderHarness()
+    await showFailed()
+    await act(async () => fireEvent.click(bell()))
+    await act(async () => fireEvent.click(center().getByRole('button', { name: 'Dismiss' })))
+    expect(toasts()).toHaveLength(0)
+    expect(center().getByText('Dismissed: Task not added in Demo')).toBeTruthy()
+    expect(center().getByRole('status').textContent).toBe(
+      'Dismissed: Task not added in Demo. Undo is available.',
+    )
+    expect(fake.api.dismiss).not.toHaveBeenCalled()
+
+    const undo = () =>
+      center().getByRole('button', { name: 'Undo dismissing Task not added in Demo' })
+    await act(async () => fireEvent.click(undo()))
+    expect(openButton()).toBeTruthy()
+    expect(document.activeElement).toBe(center().getByRole('button', { name: 'Dismiss' }))
+    expect(center().getByRole('status').textContent).toBe('')
+
+    await act(async () => fireEvent.click(center().getByRole('button', { name: 'Dismiss' })))
+    await act(async () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }))
+    expect(fake.api.dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(bell())
+    expect(center().getByText('No notifications')).toBeTruthy()
+  })
+
+  it('announces a second Dismiss with the same title again', async () => {
+    await renderHarness()
+    await showFailed()
+    await showFailed()
+    await act(async () => fireEvent.click(bell()))
+    const status = center().getByRole('status')
+    const dismiss = () =>
+      act(async () => fireEvent.click(center().getAllByRole('button', { name: 'Dismiss' })[0]))
+    await dismiss()
+    const first = status.firstElementChild
+    const text = status.textContent
+    await dismiss()
+    expect(status.textContent).toBe(text)
+    expect(status.firstElementChild).not.toBe(first)
+  })
+
+  it('is skipped as a Dismissed row when the focus goes to the next Dismiss', async () => {
+    await renderHarness([note('info', 'c'), note('info', 'b'), note('info', 'a')])
+    await showFailed()
+    await act(async () => fireEvent.click(bell()))
+    const dismissOf = (text: string) =>
+      within(center().getByText(text).closest('li') as HTMLElement).getByRole('button', {
+        name: 'Dismiss',
+      })
+    await act(async () => fireEvent.click(dismissOf('No answer. Words kept.')))
+    act(() => dismissOf('a').focus())
+    await act(async () => fireEvent.click(dismissOf('a')))
+    expect(document.activeElement).toBe(dismissOf('b'))
+  })
+
+  it('Clear all removes the others and leaves its row with Undo', async () => {
+    const fake = await renderHarness([note('info', 'Plain')])
+    await showFailed()
+    await act(async () => fireEvent.click(bell()))
+    const clearAll = center().getByRole<HTMLButtonElement>('button', { name: 'Clear all' })
+    await act(async () => fireEvent.click(clearAll))
+    expect(fake.api.clear).not.toHaveBeenCalled()
+    expect(center().queryByText('Plain')).toBeNull()
+    expect(center().getByText('Dismissed: Task not added in Demo')).toBeTruthy()
+    expect(clearAll.disabled).toBe(true)
+  })
+
+  it('loses the button and its note after a reload', async () => {
+    const fake = await renderHarness()
+    await showFailed()
+    expect(toasts()[0].textContent).toContain('No answer. Words kept.')
+    fireEvent.click(bell())
+    expect(center().getByText('No answer. Words kept.')).toBeTruthy()
+    cleanup()
+    render(<Harness api={fake.api} />)
+    await act(async () => undefined)
+    fireEvent.click(bell())
+    expect(center().getByText('Task not added in Demo')).toBeTruthy()
+    expect(center().getByText('No answer.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open in New task' })).toBeNull()
   })
 })

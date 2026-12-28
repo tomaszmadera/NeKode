@@ -13,6 +13,7 @@ import {
   shownFileView,
 } from './components/files/markdown-path'
 import { ProjectFilesPanel } from './components/files/ProjectFilesPanel'
+import { KanbanNotice, useKanbanNotice } from './components/kanban/KanbanNotice'
 import { KanbanSessions } from './components/kanban/KanbanSessions'
 import { TaskResumeModal } from './components/kanban/TaskResumeModal'
 import { TaskStartModal } from './components/kanban/TaskStartModal'
@@ -27,6 +28,7 @@ import { RightPanel } from './components/layout/RightPanel'
 import { StatusBar } from './components/layout/StatusBar'
 import { NotificationCenter } from './components/notifications/NotificationCenter'
 import { NotificationToasts } from './components/notifications/NotificationToasts'
+import { useNotificationActions } from './components/notifications/useNotificationActions'
 import { useNotifications } from './components/notifications/useNotifications'
 import {
   PluginLeftNavigation,
@@ -73,6 +75,7 @@ import {
   useUsageQuota,
 } from './hooks/app/useProjectMetadata'
 import { useAppSettingsDialog, useProjectSettingsDialog } from './hooks/app/useSettingsDialogs'
+import { useSpokenTask } from './hooks/app/useSpokenTask'
 import { useTaskLaunches } from './hooks/app/useTaskLaunches'
 import { useWorkspaceHydration } from './hooks/app/useWorkspaceHydration'
 import { type SetNotice, useWorkspaceRuntime } from './hooks/app/useWorkspaceRuntime'
@@ -115,12 +118,18 @@ function AppContent({
   setNotice: SetNotice
 }): React.JSX.Element {
   const desktopDictation = useDesktopDictation(app)
-  const dictationControl = useDictation({ api: app.dictation })
+  const dictation = useDictation({ api: app.dictation })
+  const { notice: shellMessage, notify, clear: clearShellMessage } = useKanbanNotice()
+  const closeShellMessage = useCallback(() => clearShellMessage(), [clearShellMessage])
+  const dictationControl = { ...dictation, refuse: notify }
   // One F8 listener routes to the registered dictation surfaces (spec dictation-hotkey).
   useEffect(() => installDictationHotkey(), [])
   const usage = useUsageQuota(app)
   const plugins = usePlugins(app.plugins)
-  const notifications = useNotifications(app.notifications)
+  const notifications = useNotificationActions(
+    app.notifications,
+    useNotifications(app.notifications),
+  )
   const appSettings = useAppSettingsDialog()
   const [modalTerminal, setModalTerminal] = useState<ModalTerminalSession | null>(null)
   const settingsStore = useSettingsStoreApi()
@@ -472,6 +481,37 @@ function AppContent({
     () => (activeChat === null ? undefined : sessionTaskProgress(activeChat, activeTaskSnapshot)),
     [activeChat, activeTaskSnapshot],
   )
+  // The toolbar microphone belongs to the shell, so its task outlives the board.
+  const [closePopovers, setClosePopovers] = useState(0)
+  const kanbanControls =
+    tabProjectId !== null && homeTabState === 'list'
+      ? (kanban.kanbanToolbarByProject[tabProjectId] ?? null)
+      : null
+  const { control: spokenTask, spoken } = useSpokenTask({
+    app,
+    dictation: dictationControl,
+    desktopDictation: desktopDictation.control,
+    projects,
+    boundProjectIds: kanbanProjectIds,
+    shownProjectId: homeTabState === 'list' ? tabProjectId : null,
+    todo: kanbanControls?.todoState,
+    versions: kanban.kanbanVersions,
+    settingsOpen: appSettings.open || projectSettings.open,
+    notify,
+    showNotification: notifications.show,
+    reportError: setNotice,
+    reloadBoard: (projectId) => kanban.invalidateKanban(projectId, false),
+    openBoard: (projectId) => {
+      if (appSettings.open) appSettings.closeAppSettings()
+      if (projectSettings.open) projectSettings.closeProjectSettings()
+      launches.setTaskStart(null)
+      launches.setTaskResume(null)
+      closing.cancelCloseChat()
+      setHandoffPickerOpen(false)
+      setClosePopovers((current) => current + 1)
+      selection.handleOpenProjectKanban(projectId)
+    },
+  })
   const { taskStart, taskResume } = launches
   const actionSettingsProject =
     projects.find((project) => project.id === projectSettings.projectId) ?? null
@@ -554,6 +594,7 @@ function AppContent({
           notify={app.notifications.show}
           dictation={dictationControl}
           desktopDictation={desktopDictation.control}
+          closeSignal={closePopovers}
         />
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
@@ -620,6 +661,7 @@ function AppContent({
           session={tabsSession}
           homeTabState={homeTabState}
           bindingsError={kanbanBindingsError}
+          onRetryBindings={kanban.refreshKanbanBindings}
           markdownViewByKey={markdownViewByKey}
           wrapFileLines={wrapFileLines}
           fileRefreshToken={fileRefreshToken}
@@ -667,11 +709,8 @@ function AppContent({
                 ) : null
               }
               isKanban={homeTabState === 'list'}
-              kanbanControls={
-                tabProjectId !== null && homeTabState === 'list'
-                  ? (kanban.kanbanToolbarByProject[tabProjectId] ?? null)
-                  : null
-              }
+              kanbanControls={kanbanControls}
+              spokenTask={spokenTask}
               onNewChat={selection.handleStartNewChat}
               loadAgentProfiles={selection.loadAgentProfiles}
               onCreateAgentChat={selection.handleCreateAgentChat}
@@ -761,11 +800,9 @@ function AppContent({
               }
               activeProjectId={activeKanbanProjectId}
               versions={kanban.kanbanVersions}
+              reloads={kanban.kanbanReloads}
               localFileProjectIds={localFileProjectIds}
               subtaskProjectIds={subtaskProjectIds}
-              projectNames={Object.fromEntries(
-                projects.map((project) => [project.id, project.name]),
-              )}
               onUseLocalTaskList={kanban.handleUseLocalTaskList}
               onConfigure={handleOpenKanbanSettings}
               onConfigureHandoffs={handleConfigureProjectHandoffs}
@@ -776,6 +813,7 @@ function AppContent({
               onToolbarControls={kanban.handleKanbanToolbarControls}
               dictation={dictationControl}
               desktopDictation={desktopDictation.control}
+              spoken={spoken}
             />
           )}
         />
@@ -973,9 +1011,22 @@ function AppContent({
         onToggleLeft={layout.toggleLeft}
         onToggleRight={layout.toggleRight}
         onScreenshotError={setNotice}
-        notificationCenter={<NotificationCenter notifications={notifications} />}
+        notificationCenter={
+          <NotificationCenter notifications={notifications} closeSignal={closePopovers} />
+        }
       />
-      <NotificationToasts toasts={notifications.toasts} onClose={notifications.closeToast} />
+      <NotificationToasts
+        toasts={notifications.toasts}
+        actionOf={(id) => notifications.actions.get(id)}
+        onAction={(id) => void notifications.runAction(id)}
+        onClose={notifications.closeToast}
+      />
+      <KanbanNotice
+        notice={shellMessage}
+        onClose={closeShellMessage}
+        shell
+        onBoard={activeTab.kind === 'kanban'}
+      />
     </div>
   )
 }

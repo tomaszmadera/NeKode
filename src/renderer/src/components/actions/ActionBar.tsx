@@ -29,6 +29,7 @@ import { FileViewSwitch } from '../files/FileViewSwitch'
 import type { FileViewMode } from '../files/markdown-path'
 import { KanbanSearch } from '../kanban/KanbanSearch'
 import type { KanbanSortBy, KanbanToolbarControls } from '../kanban/kanban-board-logic'
+import { AddTaskGroup, type SpokenTaskControl, SpokenTaskStatus } from '../kanban/SpokenTaskButtons'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { NewChatAgentMenu } from '../layout/LeftNavigation'
 import { SessionTaskProgressPanel, TaskProgressButton } from '../task-progress/TaskProgressButton'
@@ -121,6 +122,8 @@ interface ActionBarProps {
   isKanban?: boolean
   /** Active board's toolbar controls when isKanban is true. */
   kanbanControls?: KanbanToolbarControls | null
+  /** The microphone beside New task; the app shell owns its dictation. */
+  spokenTask?: SpokenTaskControl
   /**
    * Parsed effective layout of the chat-view row (spec action-bar-layout).
    * Defaults to the built-in layout; the Kanban view ignores it.
@@ -271,6 +274,7 @@ export function ActionBar({
   projectTaskProgress,
   isKanban = false,
   kanbanControls = null,
+  spokenTask,
   layout = DEFAULT_LAYOUT,
 }: ActionBarProps): React.JSX.Element {
   const sessionTask = isKanban || projectTaskProgress != null ? undefined : task
@@ -308,7 +312,7 @@ export function ActionBar({
     y: number
     trigger: HTMLButtonElement
   } | null>(null)
-  const { rowRef, narrow } = useActionRowFit(groupMenu !== null)
+  const { rowRef, narrow, small } = useActionRowFit(groupMenu !== null)
   const [confirmation, setConfirmation] = useState<{
     action: ActionControl
     projectId: string | null
@@ -340,7 +344,17 @@ export function ActionBar({
     })
   }, [])
   const visible = visibleActions(actions, projectId)
-  const entries = actionEntries(visible)
+  // The current-terminal mode delivers to the chat active at invocation, not
+  // to whatever chat is active when the IPC call returns (spec Behaviour 22).
+  const terminalUnavailable = !activeChatId || !chatIsLive
+  // A small home tab, with or without a task list, has no room for actions that
+  // cannot run there (Exh, /new without a live chat; kanban-adapter-interface,
+  // NEKODE-277 rule 4). Only the home tab has `projectTaskProgress`.
+  const entries = actionEntries(
+    (isKanban || projectTaskProgress != null) && small && terminalUnavailable
+      ? visible.filter((action) => action.runMode !== 'current-terminal')
+      : visible,
+  )
   // Pending Continue CR timer (split-write submission); cancelled on unmount.
   const cancelContinueCrRef = useRef<(() => void) | null>(null)
   // The last pending current-terminal CR timer; cancelled on unmount, like
@@ -485,9 +499,6 @@ export function ActionBar({
     }
   }
 
-  // The current-terminal mode delivers to the chat active at invocation, not
-  // to whatever chat is active when the IPC call returns (spec Behaviour 22).
-  const terminalUnavailable = !activeChatId || !chatIsLive
   const unavailable = (action: ActionControl): boolean =>
     action.runMode === 'current-terminal' && terminalUnavailable
 
@@ -923,6 +934,21 @@ export function ActionBar({
   const leftEntries = spacerIndex === -1 ? layout : layout.slice(0, spacerIndex)
   const rightEntries = spacerIndex === -1 ? [] : layout.slice(spacerIndex + 1)
 
+  const newTaskButton =
+    kanbanControls?.phase === 'ready' && !kanbanControls.isReviewing ? (
+      <button
+        type="button"
+        className="nk-tb"
+        data-testid={TEST_ID.kanbanNewTask}
+        data-new-task
+        disabled={kanbanControls.creatingBusy}
+        onClick={kanbanControls.onNewTask}
+      >
+        <Icon.plus size={15} aria-hidden className="text-ink-secondary" />
+        New task
+      </button>
+    ) : null
+  const spokenTaskActive = spokenTask !== undefined && spokenTask.phase !== 'idle'
   const toolbar = (
     <div
       ref={rowRef}
@@ -967,70 +993,60 @@ export function ActionBar({
               />
             </button>
           </div>
-          {kanbanControls && !kanbanControls.isReviewing && kanbanControls.phase === 'ready' ? (
-            <div className="nk-btn-group shrink-0">
-              <button
-                type="button"
-                className="nk-tb"
-                data-testid={TEST_ID.kanbanNewTask}
-                disabled={kanbanControls.creatingBusy}
-                onClick={kanbanControls.onNewTask}
-              >
-                <Icon.plus size={15} aria-hidden className="text-ink-secondary" />
-                New task
-              </button>
-            </div>
+          {spokenTask ? (
+            <AddTaskGroup newTask={newTaskButton} control={spokenTask} />
+          ) : newTaskButton !== null ? (
+            <div className="nk-btn-group shrink-0">{newTaskButton}</div>
           ) : null}
-          <fieldset className="nk-btn-group shrink-0">
-            <legend className="sr-only">Task sort</legend>
-            <label htmlFor="kanban-sort-by" className="sr-only">
-              Sort by
-            </label>
-            <select
-              id="kanban-sort-by"
-              className="h-[30px] rounded-[var(--radius-md)] border-none bg-transparent px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:text-ink-disabled disabled:cursor-not-allowed cursor-pointer"
-              value={kanbanControls?.sortState.sortBy ?? 'slug'}
-              onChange={(event) => {
-                kanbanControls?.onSortByChange(event.target.value as KanbanSortBy)
-              }}
-              disabled={kanbanControls?.phase !== 'ready' || kanbanControls?.isReviewing}
-              data-testid={TEST_ID.kanbanSortBy}
-            >
-              <option value="slug">Slug</option>
-              <option value="priority">Priority</option>
-            </select>
-            <span aria-hidden="true" className="h-4 w-px bg-edge" />
-            <button
-              type="button"
-              className="nk-tb !px-2"
-              aria-label={
-                (kanbanControls?.sortState.direction ?? 'asc') === 'asc'
-                  ? 'Sort ascending'
-                  : 'Sort descending'
-              }
-              title={
-                (kanbanControls?.sortState.direction ?? 'asc') === 'asc'
-                  ? 'Ascending'
-                  : 'Descending'
-              }
-              disabled={kanbanControls?.phase !== 'ready' || kanbanControls?.isReviewing}
-              data-testid={TEST_ID.kanbanSortDirection}
-              onClick={kanbanControls?.onToggleSortDirection}
-            >
-              {(kanbanControls?.sortState.direction ?? 'asc') === 'asc' ? (
-                <Icon.sortAsc size={15} aria-hidden className="text-ink-secondary" />
-              ) : (
-                <Icon.sortDesc size={15} aria-hidden className="text-ink-secondary" />
-              )}
-            </button>
-          </fieldset>
-          <div className="nk-btn-group shrink-0">
-            <KanbanSearch
-              query={kanbanControls?.searchQuery ?? ''}
-              onQueryChange={(query) => kanbanControls?.onSearchQueryChange(query)}
-              disabled={kanbanControls?.phase !== 'ready' || kanbanControls?.isReviewing}
-            />
-          </div>
+          {spokenTask ? <SpokenTaskStatus phase={spokenTask.phase} /> : null}
+          {kanbanControls?.listShown ? (
+            <>
+              <fieldset className="nk-btn-group shrink-0" data-list-controls>
+                <legend className="sr-only">Task sort</legend>
+                <label htmlFor="kanban-sort-by" className="sr-only">
+                  Sort by
+                </label>
+                <select
+                  id="kanban-sort-by"
+                  className="h-[30px] rounded-[var(--radius-md)] border-none bg-transparent px-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink cursor-pointer"
+                  value={kanbanControls.sortState.sortBy}
+                  onChange={(event) => {
+                    kanbanControls.onSortByChange(event.target.value as KanbanSortBy)
+                  }}
+                  data-testid={TEST_ID.kanbanSortBy}
+                >
+                  <option value="slug">Slug</option>
+                  <option value="priority">Priority</option>
+                </select>
+                <span aria-hidden="true" className="h-4 w-px bg-edge" />
+                <button
+                  type="button"
+                  className="nk-tb !px-2"
+                  aria-label={
+                    kanbanControls.sortState.direction === 'asc'
+                      ? 'Sort ascending'
+                      : 'Sort descending'
+                  }
+                  title={kanbanControls.sortState.direction === 'asc' ? 'Ascending' : 'Descending'}
+                  data-testid={TEST_ID.kanbanSortDirection}
+                  onClick={kanbanControls.onToggleSortDirection}
+                >
+                  {kanbanControls.sortState.direction === 'asc' ? (
+                    <Icon.sortAsc size={15} aria-hidden className="text-ink-secondary" />
+                  ) : (
+                    <Icon.sortDesc size={15} aria-hidden className="text-ink-secondary" />
+                  )}
+                </button>
+              </fieldset>
+              <div className="nk-btn-group shrink-0" data-list-controls>
+                <KanbanSearch
+                  query={kanbanControls.searchQuery}
+                  onQueryChange={kanbanControls.onSearchQueryChange}
+                  compact={spokenTaskActive}
+                />
+              </div>
+            </>
+          ) : null}
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {actionsCluster}
             {fileControls}

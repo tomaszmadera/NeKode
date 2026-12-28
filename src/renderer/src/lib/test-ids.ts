@@ -345,6 +345,10 @@ export const TEST_ID = {
   kanbanBoardEmpty: 'kanban-board-empty',
   kanbanBoardUnconfigured: 'kanban-board-unconfigured',
   kanbanBoardConfigure: 'kanban-board-configure',
+  kanbanBoardRetry: 'kanban-board-retry',
+  /** Short message at the bottom of the board and its `Undo` (NEKODE-277). */
+  kanbanNotice: 'kanban-notice',
+  kanbanNoticeUndo: 'kanban-notice-undo',
   /** `Use a local task list` beside a missing `local-file` task file (spec project-home Edge cases). */
   kanbanBoardUseLocal: 'kanban-board-use-local',
   kanbanBoardRefresh: 'kanban-board-refresh',
@@ -364,6 +368,10 @@ export const TEST_ID = {
   kanbanSearchInput: 'kanban-search-input',
   /** Header control that opens the New task form. */
   kanbanNewTask: 'kanban-new-task',
+  /** Toolbar microphone: a task from speech without the form. */
+  kanbanSpokenTask: 'kanban-spoken-task',
+  kanbanSpokenTaskCancel: 'kanban-spoken-task-cancel',
+  kanbanSpokenTaskStatus: 'kanban-spoken-task-status',
   /** New task form under the board header. */
   kanbanNewTaskForm: 'kanban-new-task-form',
   kanbanNewTaskStatus: 'kanban-new-task-status',
@@ -564,6 +572,8 @@ export const testIdFor = {
   kanbanItemSubtask: (ref: string): string => `kanban-item-subtask-${ref}`,
   /** One child button in the review `Subtasks` section, keyed by the child ref. */
   kanbanReviewSubtask: (ref: string): string => `kanban-review-subtask-${ref}`,
+  /** `Draft` mark of a row whose task has an unsaved edit. */
+  kanbanItemDraft: (ref: string): string => `kanban-item-draft-${ref}`,
   /** Coloured priority dot of a row; absent for None. */
   kanbanItemPriorityDot: (ref: string): string => `kanban-item-priority-dot-${ref}`,
   /** Visible Start control. Opens the launch confirmation in the app shell. */

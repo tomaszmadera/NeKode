@@ -1,12 +1,12 @@
 import type { NotificationKind } from '@shared/contracts/notifications-contract'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { NOTIFICATION_KIND_ICON } from './NotificationToasts'
 import { useFocusHandover } from './useFocusHandover'
-import type { UseNotificationsReturn } from './useNotifications'
+import { type NotificationsWithActions, withNote } from './useNotificationActions'
 import './notifications.css'
 
 const KIND_LABEL: Record<NotificationKind, string> = {
@@ -42,12 +42,16 @@ export function entryTime(createdAt: string, now = new Date()): string {
 /**
  * Status-bar bell and session notification center popover (notifications
  * spec rules 11-13). Opening it marks every notification read and closes the
- * toasts; one that arrives while it is open is read at once.
+ * toasts; one that arrives while it is open is read at once. A dismissed
+ * notification with a button stays as a row with `Undo` until the center closes.
  */
 export function NotificationCenter({
   notifications,
+  closeSignal,
 }: {
-  notifications: UseNotificationsReturn
+  notifications: NotificationsWithActions
+  /** A new value closes the center without giving the focus back to the bell. */
+  closeSignal?: number
 }): React.JSX.Element {
   // The bell sits at the bottom-right of the status bar, so the popover
   // opens upward, anchored by its bottom edge above the trigger.
@@ -55,12 +59,17 @@ export function NotificationCenter({
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const titleId = useId()
-  const { snapshot, load, error, centerOpen: open, arrived } = notifications
+  const { snapshot, load, error, centerOpen: open, arrived, actions, dismissed } = notifications
+  /** What the last Dismiss or Clear all left for `Undo`, for screen readers. */
+  const [news, setNews] = useState({ id: 0, text: '' })
+  /** The entry restored by `Undo`: its Dismiss takes the focus. */
+  const restored = useRef<string | null>(null)
   // An open center reads everything; main confirms it a moment later.
   const unread = open ? 0 : snapshot.unreadCount
   const entries = [...snapshot.notifications].reverse()
   const focus = useFocusHandover(
-    entries.map((entry) => entry.id),
+    // A `Dismissed` row has no Dismiss to give the focus to.
+    entries.filter((entry) => !dismissed.has(entry.id)).map((entry) => entry.id),
     (index) => {
       const buttons = dialog.current?.querySelectorAll<HTMLElement>('.notification-dismiss')
       const next = buttons?.[Math.min(index, buttons.length - 1)] ?? dialog.current
@@ -79,14 +88,46 @@ export function NotificationCenter({
     dialog.current?.focus()
   }, [open])
 
+  useLayoutEffect(() => {
+    if (restored.current === null || dismissed.has(restored.current)) return
+    restored.current = null
+    dialog.current?.querySelector<HTMLElement>('[data-restored]')?.focus()
+  }, [dismissed])
+
+  function say(text: string): void {
+    setNews(({ id }) => ({ id: id + 1, text }))
+  }
+
+  function hide(): void {
+    notifications.closeCenter()
+    say('')
+    restored.current = null
+    notifications.dropDismissed()
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closes on the signal only; `hide` is new on every render.
+  useEffect(() => {
+    if (open) hide()
+  }, [closeSignal])
+
   function toggle(): void {
-    if (open) notifications.closeCenter()
+    if (open) hide()
     else notifications.openCenter()
   }
 
   function close(): void {
-    notifications.closeCenter()
+    hide()
     trigger.current?.focus()
+  }
+
+  function announce(kept: string[]): void {
+    say(kept.length > 0 ? `Dismissed: ${kept.join(', ')}. Undo is available.` : '')
+    dialog.current?.focus()
+  }
+
+  async function act(id: string): Promise<void> {
+    // The form that the button opens takes the focus, not the bell.
+    if (await notifications.runAction(id)) hide()
   }
 
   return (
@@ -141,11 +182,8 @@ export function NotificationCenter({
                   <button
                     type="button"
                     className="notification-clear"
-                    disabled={entries.length === 0}
-                    onClick={() => {
-                      notifications.clear()
-                      dialog.current?.focus()
-                    }}
+                    disabled={entries.every((entry) => dismissed.has(entry.id))}
+                    onClick={() => announce(notifications.clearKeeping())}
                   >
                     Clear all
                   </button>
@@ -158,12 +196,14 @@ export function NotificationCenter({
                     <Icon.close size={14} aria-hidden />
                   </button>
                 </header>
-                <p className="sr-only" role="status">
+                <p className="sr-only" role="status" aria-atomic="false">
                   {arrived && (
-                    <span key={arrived.id}>
+                    <span key={`arrived-${arrived.id}`}>
                       {`${KIND_LABEL[arrived.kind]}: ${arrived.title}. ${arrived.message}`}
                     </span>
                   )}
+                  {/* A new element each time: the same text again is announced too. */}
+                  <span key={`news-${news.id}`}>{news.text}</span>
                 </p>
                 {load === 'failed' && (
                   <div className="notification-load-failed">
@@ -198,6 +238,24 @@ export function NotificationCenter({
                   <ul className="notification-list">
                     {entries.map((entry) => {
                       const KindIcon = NOTIFICATION_KIND_ICON[entry.kind]
+                      const action = actions.get(entry.id)
+                      if (dismissed.has(entry.id))
+                        return (
+                          <li key={entry.id} className="notification-removed">
+                            <p className="notification-text">Dismissed: {entry.title}</p>
+                            <button
+                              type="button"
+                              aria-label={`Undo dismissing ${entry.title}`}
+                              onClick={() => {
+                                restored.current = entry.id
+                                say('')
+                                notifications.undoDismiss(entry.id)
+                              }}
+                            >
+                              Undo
+                            </button>
+                          </li>
+                        )
                       return (
                         <li key={entry.id} className={`notification-kind-${entry.kind}`}>
                           <KindIcon size={14} className="notification-kind-icon" aria-hidden />
@@ -206,14 +264,30 @@ export function NotificationCenter({
                               {entry.title}
                               <time dateTime={entry.createdAt}>{entryTime(entry.createdAt)}</time>
                             </p>
-                            <p className="notification-message">{entry.message}</p>
+                            <p className="notification-message">
+                              {withNote(entry.message, action)}
+                            </p>
+                            {action !== undefined ? (
+                              <button
+                                type="button"
+                                className="notification-action"
+                                onClick={() => void act(entry.id)}
+                              >
+                                {action.label}
+                              </button>
+                            ) : null}
                           </div>
                           <button
                             type="button"
                             className="notification-dismiss"
+                            data-restored={restored.current === entry.id ? '' : undefined}
                             onFocus={() => focus.focused(entry.id)}
                             onBlur={focus.blurred}
-                            onClick={() => notifications.dismiss(entry.id)}
+                            onClick={() => {
+                              // Without a row for `Undo` the next Dismiss takes the focus.
+                              if (notifications.dismissKeeping(entry.id)) announce([entry.title])
+                              else say('')
+                            }}
                           >
                             Dismiss
                           </button>

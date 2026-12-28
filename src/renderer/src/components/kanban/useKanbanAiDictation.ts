@@ -1,18 +1,14 @@
 import type { AppApi } from '@shared/ipc-contract'
-import {
-  APP_STATE_KEY,
-  buildAiDictationPrompt,
-  KANBAN_AI_DICTATION_CONSUMER_ID,
-  parseAiDictationAnswer,
-  resolveAiDictationInstruction,
-} from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
+import { dictationBusyReason, dictationPlace } from '../../lib/dictation/place'
+import { runAiDictation, useAiDictationProfile } from './ai-dictation-run'
+import type { PendingTranscript, TaskText } from './kanban-board-logic'
+import { appendTranscript } from './useKanbanTaskDictation'
 import {
   type KanbanDictationField,
-  otherTakeReason,
   ownTakeLabel,
   TASK_CREATING_REASON,
   takeWarning,
@@ -21,12 +17,9 @@ import {
 
 // AI Dictation of the Kanban new-task form (spec kanban-ai-dictation): one
 // take, then one headless run of the selected AI profile that replaces the
-// title and the description. The take and the run belong to this form.
-
-export interface TaskText {
-  title: string
-  description: string
-}
+// title and the description. The take and the run belong to this form. The
+// texts for `Undo` and the waiting transcript belong to its draft, so a kept
+// draft keeps them (NEKODE-277).
 
 export interface KanbanAiDictationOptions {
   app: Pick<AppApi, 'ai' | 'state'>
@@ -39,8 +32,11 @@ export interface KanbanAiDictationOptions {
   lastField: KanbanDictationField
   /** The form's current title and description. */
   read: () => TaskText
-  replace: (text: TaskText) => void
-  append: (field: KanbanDictationField, text: string) => void
+  /** Puts the AI text in the form; `before` becomes the next text of `Undo`. */
+  replace: (text: TaskText, before: TaskText) => void
+  /** The transcript that waits for `Insert transcript`. */
+  readTranscript: () => PendingTranscript | undefined
+  keepTranscript: (transcript: PendingTranscript) => void
 }
 
 export interface KanbanAiDictation {
@@ -50,6 +46,8 @@ export interface KanbanAiDictation {
   /** The AI works: the text fields and Create are locked (rule 8). */
   running: boolean
   disabled: boolean
+  /** Another dictation runs: a click says where instead of starting one. */
+  refusal: string | null
   label: string
   title: string
   error: string | null
@@ -57,19 +55,10 @@ export interface KanbanAiDictation {
   activate: () => void
   /** Esc: cancels the own take or the AI run; false when neither is active. */
   cancelOwn: () => boolean
-  /** Restores the text from before the AI replaced it; null when not offered. */
-  undo: (() => void) | null
-  /** Appends the transcript of a run without a result; null when not offered. */
-  insertTranscript: (() => void) | null
-  /** Drops `Undo`, `Insert transcript` and the error when another take starts. */
-  clear: () => void
+  /** Drops the error of the last run: another take started or its transcript was used. */
+  clearError: () => void
   /** Reads the effective profile again, for a change made in settings. */
   refreshProfile: () => void
-}
-
-interface PendingTranscript {
-  field: KanbanDictationField
-  text: string
 }
 
 export function useKanbanAiDictation({
@@ -81,47 +70,20 @@ export function useKanbanAiDictation({
   lastField,
   read,
   replace,
-  append,
+  readTranscript,
+  keepTranscript,
 }: KanbanAiDictationOptions): KanbanAiDictation {
-  /** Why no AI profile applies; null when one does. */
-  const [profileReason, setProfileReason] = useState<string | null>('Checking AI profiles...')
+  const profile = useAiDictationProfile(app, projectId)
   const [running, setRunning] = useState(false)
   const [runError, setRunError] = useState<string | null>(null)
-  const [previous, setPrevious] = useState<TaskText | null>(null)
-  const [transcript, setTranscript] = useState<PendingTranscript | null>(null)
   /** The run in flight. A response for any other id is late and discarded. */
   const activeRun = useRef<{ requestId: string; transcript: PendingTranscript } | null>(null)
-  const profileRequest = useRef(0)
-  const form = useRef({ read, replace })
-  form.current = { read, replace }
+  const form = useRef({ read, replace, readTranscript, keepTranscript })
+  form.current = { read, replace, readTranscript, keepTranscript }
 
-  const refreshProfile = useCallback((): void => {
-    const request = ++profileRequest.current
-    app.ai
-      .consumersList(projectId)
-      .then((consumers) => {
-        if (request !== profileRequest.current) return
-        const state = consumers.find(
-          (entry) => entry.consumer.id === KANBAN_AI_DICTATION_CONSUMER_ID,
-        )
-        setProfileReason(
-          state === undefined || state.profileId === null
-            ? 'No AI profile is selected. Choose one in App Settings > Dictation.'
-            : null,
-        )
-      })
-      .catch((cause: unknown) => {
-        if (request === profileRequest.current)
-          setProfileReason(parseAppErrorPayload(cause)?.message ?? 'Failed to load AI profiles.')
-      })
-  }, [app, projectId])
-
-  useEffect(() => {
-    refreshProfile()
-    return () => {
-      profileRequest.current += 1
-    }
-  }, [refreshProfile])
+  // Other dictations wait for the AI run too (NEKODE-277, one at a time).
+  const hold = dictation?.hold
+  useEffect(() => (running ? hold?.('new-task') : undefined), [running, hold])
 
   const appRef = useRef(app)
   appRef.current = app
@@ -143,6 +105,16 @@ export function useKanbanAiDictation({
     [abandonRun],
   )
 
+  /** A transcript without a result waits in the draft, after one that waits already. */
+  function keep(pending: PendingTranscript): void {
+    const waiting = form.current.readTranscript()
+    form.current.keepTranscript(
+      waiting === undefined
+        ? pending
+        : { field: waiting.field, text: appendTranscript(waiting.text, pending.text) },
+    )
+  }
+
   async function run(pending: PendingTranscript): Promise<void> {
     const requestId = crypto.randomUUID()
     const before = form.current.read()
@@ -150,23 +122,18 @@ export function useKanbanAiDictation({
     setRunning(true)
     let failure: string
     try {
-      const instruction = resolveAiDictationInstruction(
-        await app.state.get(APP_STATE_KEY.aiDictationInstruction),
-      )
-      if (activeRun.current?.requestId !== requestId) return
-      const { text } = await app.ai.run(
-        KANBAN_AI_DICTATION_CONSUMER_ID,
+      const answer = await runAiDictation(
+        app,
         projectId,
-        buildAiDictationPrompt(instruction, { ...before, transcript: pending.text }),
+        { ...before, transcript: pending.text },
         requestId,
+        () => activeRun.current?.requestId === requestId,
       )
       if (activeRun.current?.requestId !== requestId) return
-      const answer = parseAiDictationAnswer(text)
       if (answer !== null) {
         activeRun.current = null
         setRunning(false)
-        form.current.replace(answer)
-        setPrevious(before)
+        form.current.replace(answer, before)
         return
       }
       failure = 'The AI answer has an unexpected format. The fields were not changed.'
@@ -177,19 +144,19 @@ export function useKanbanAiDictation({
     activeRun.current = null
     setRunning(false)
     setRunError(failure)
-    setTranscript(pending)
+    keep(pending)
   }
 
   const take = useOwnDictationTake(dictation, 'kanban-task-ai', (field, text) => {
     if (text.trim() !== '') void run({ field, text })
   })
 
-  function clear(): void {
-    setPrevious(null)
-    setTranscript(null)
+  function clearError(): void {
     setRunError(null)
   }
 
+  const place = dictation && !take.busy && !running ? dictationPlace(dictation) : null
+  const refusal = place === null ? null : dictationBusyReason(place)
   let reason: string | null = null
   if (desktopDictation?.selected === true)
     reason =
@@ -197,8 +164,7 @@ export function useKanbanAiDictation({
   else if (desktopDictation?.selected === null)
     reason = desktopDictation.disabledReason ?? 'Checking dictation settings...'
   else if (!dictation) reason = 'Dictation is not available.'
-  else if (dictation.isBusy) reason = otherTakeReason(dictation.destination)
-  else reason = profileReason ?? (creating ? TASK_CREATING_REASON : null)
+  else reason = creating ? TASK_CREATING_REASON : refusal === null ? profile.reason : null
 
   let disabled: boolean
   let title: string
@@ -213,7 +179,7 @@ export function useKanbanAiDictation({
     title = 'Click to stop recording (or press Esc to cancel).'
   } else {
     disabled = reason !== null
-    title = reason ?? 'Speak, and AI fills in the title and description.'
+    title = reason ?? refusal ?? 'Speak, and AI fills in the title and description.'
   }
 
   return {
@@ -221,38 +187,24 @@ export function useKanbanAiDictation({
     recording: take.recording,
     running,
     disabled,
+    refusal: reason === null ? refusal : null,
     label,
     title,
     error: runError ?? (take.showsResult ? (dictation?.error ?? null) : null),
     warning: take.showsResult ? takeWarning(dictation?.warning ?? null) : null,
     activate() {
-      if (disabled) return
+      if (disabled || refusal !== null) return
       if (take.busy) take.stop()
-      else if (take.start(lastField)) clear()
+      else if (take.start(lastField)) clearError()
     },
     cancelOwn() {
       const pending = abandonRun()
       if (pending === null) return take.cancel()
       setRunning(false)
-      setTranscript(pending)
+      keep(pending)
       return true
     },
-    undo:
-      previous === null
-        ? null
-        : () => {
-            form.current.replace(previous)
-            setPrevious(null)
-          },
-    insertTranscript:
-      transcript === null
-        ? null
-        : () => {
-            append(transcript.field, transcript.text)
-            setTranscript(null)
-            setRunError(null)
-          },
-    clear,
-    refreshProfile,
+    clearError,
+    refreshProfile: profile.refresh,
   }
 }

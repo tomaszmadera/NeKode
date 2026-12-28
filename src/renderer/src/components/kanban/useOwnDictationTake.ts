@@ -1,4 +1,4 @@
-import type { DictationDestination } from '@shared/contracts/dictation-contract'
+import type { DictationDestination, DictationResult } from '@shared/contracts/dictation-contract'
 import { useEffect, useRef, useState } from 'react'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 
@@ -29,6 +29,8 @@ export function useOwnDictationTake(
   kind: Extract<DictationDestination['kind'], 'kanban-task' | 'kanban-task-ai'>,
   /** Gets a successful, non-empty transcript once. */
   onTranscript: (field: KanbanDictationField, text: string) => void,
+  /** Gets the end of a take without a transcript; null when it left no result. */
+  onNoTranscript?: (result: DictationResult | null) => void,
 ): OwnDictationTake {
   /** This form's last own result, by identity (failed starts share sessionId ''). */
   const [ownResult, setOwnResult] = useState<UseDictationReturn['result']>(null)
@@ -41,6 +43,8 @@ export function useOwnDictationTake(
   const sawBusy = useRef(false)
   const onTranscriptRef = useRef(onTranscript)
   onTranscriptRef.current = onTranscript
+  const onNoTranscriptRef = useRef(onNoTranscript)
+  onNoTranscriptRef.current = onNoTranscript
 
   const busy =
     dictation?.isBusy === true && dictation.destination?.kind === kind && ownTake.current !== null
@@ -57,13 +61,18 @@ export function useOwnDictationTake(
       // The controller settled without a result for this take (a start that
       // returned no session, also from a null result): release ownership so a
       // later take from another form is never mistaken for this one.
-      if (sawBusy.current || fresh) ownTake.current = null
+      if (!sawBusy.current && !fresh) return
+      ownTake.current = null
+      onNoTranscriptRef.current?.(null)
       return
     }
     const field = ownTake.current
     ownTake.current = null
     setOwnResult(result)
-    if (result.outcome !== 'success' || result.text === '') return
+    if (result.outcome !== 'success' || result.text === '') {
+      onNoTranscriptRef.current?.(result)
+      return
+    }
     if (dictation.isInserted?.(result.sessionId)) return
     dictation.markInserted?.(result.sessionId)
     onTranscriptRef.current(field, result.text)
@@ -119,20 +128,6 @@ export function ownTakeLabel(dictation: UseDictationReturn, idle: string): strin
       : 'Recording...'
   if (dictation.state === 'post_processing') return 'Processing...'
   return dictation.isTranscribing ? 'Transcribing...' : idle
-}
-
-/** Why another surface's take, or this form's take of the other kind, keeps the button disabled. */
-export function otherTakeReason(destination: DictationDestination | null): string {
-  switch (destination?.kind) {
-    case 'quick-notes':
-      return 'Dictation is active in Quick notes.'
-    case 'kanban-task':
-      return 'Dictation is active in a new task.'
-    case 'kanban-task-ai':
-      return 'AI Dictation is active in a new task.'
-    default:
-      return 'Dictation is active in a chat.'
-  }
 }
 
 /** Warning text of a take's result. */

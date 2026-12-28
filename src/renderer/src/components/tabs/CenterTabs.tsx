@@ -64,6 +64,8 @@ export interface CenterTabsProps {
   homeTabState: HomeTabState
   /** Binding read error shown on the home tab in the `error` state. */
   bindingsError: string | null
+  /** `Try again` of that state: reads the bindings again. */
+  onRetryBindings: () => void
   markdownViewByKey: Readonly<Record<string, FileViewMode>>
   /** Wrap long lines in every file (project-files-view spec Behaviour 30). */
   wrapFileLines: boolean
@@ -103,6 +105,7 @@ export function CenterTabs({
   session,
   homeTabState,
   bindingsError,
+  onRetryBindings,
   markdownViewByKey,
   wrapFileLines,
   fileRefreshToken,
@@ -239,7 +242,7 @@ export function CenterTabs({
               onConnectTracker={onConnectTracker}
             />
           ) : homeTabState === 'error' && bindingsError !== null ? (
-            <ProjectHomeError message={bindingsError} />
+            <ProjectHomeError message={bindingsError} onRetry={onRetryBindings} />
           ) : homeTabState === 'loading' ? (
             <ProjectHomeLoading />
           ) : null}

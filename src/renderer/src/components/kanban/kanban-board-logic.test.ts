@@ -69,29 +69,30 @@ describe('kanban board logic — sorting items', () => {
     expect(sortWorkItems(items, 'slug', 'asc').map((entry) => entry.ref)).toEqual(['NK-1', 'NK-2'])
   })
 
-  it('sorts by priority ascending (urgent -> high -> medium -> low -> none) with secondary slug', () => {
+  // NEKODE-277 rule 11: descending starts with Urgent; no priority is last both ways.
+  it('sorts by priority ascending (low -> medium -> high -> urgent -> none) with secondary slug', () => {
     const sorted = sortWorkItems(unsortedItems, 'priority', 'asc')
-    expect(sorted.map((i) => i.ref)).toEqual(['NK-2', 'NK-3', 'NK-5', 'NK-4', 'NK-10', 'NK-1'])
+    expect(sorted.map((i) => i.ref)).toEqual(['NK-10', 'NK-4', 'NK-5', 'NK-2', 'NK-3', 'NK-1'])
     expect(sorted.map((i) => i.priority)).toEqual([
-      'urgent',
-      'urgent',
-      'high',
-      'medium',
       'low',
+      'medium',
+      'high',
+      'urgent',
+      'urgent',
       null,
     ])
   })
 
-  it('sorts by priority descending (none -> low -> medium -> high -> urgent) with secondary slug reversed', () => {
+  it('sorts by priority descending (urgent -> high -> medium -> low -> none) with secondary slug reversed', () => {
     const sorted = sortWorkItems(unsortedItems, 'priority', 'desc')
-    expect(sorted.map((i) => i.ref)).toEqual(['NK-1', 'NK-10', 'NK-4', 'NK-5', 'NK-3', 'NK-2'])
+    expect(sorted.map((i) => i.ref)).toEqual(['NK-3', 'NK-2', 'NK-5', 'NK-4', 'NK-10', 'NK-1'])
     expect(sorted.map((i) => i.priority)).toEqual([
-      null,
-      'low',
-      'medium',
+      'urgent',
+      'urgent',
       'high',
-      'urgent',
-      'urgent',
+      'medium',
+      'low',
+      null,
     ])
   })
 

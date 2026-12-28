@@ -1,4 +1,3 @@
-import type { DictationError } from '@shared/contracts/dictation-contract'
 import {
   NOTIFICATION_MESSAGE_MAX,
   type NotificationsApi,
@@ -13,7 +12,8 @@ import { formatErrorMessage } from '@shared/ipc-error'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
-import { dictationErrorMessage } from '../../lib/dictation/error-message'
+import { spokenDictationError } from '../../lib/dictation/error-message'
+import { dictationBusyReason, dictationPlace } from '../../lib/dictation/place'
 
 export type QuickNotesDictationState =
   | 'idle'
@@ -31,23 +31,6 @@ function copyFailedMessage(reason: string): string {
   return message.length > NOTIFICATION_MESSAGE_MAX
     ? `${message.slice(0, NOTIFICATION_MESSAGE_MAX - 1)}…`
     : message
-}
-
-const DICTATION_ERROR_MESSAGES: Partial<Record<DictationError, string>> = {
-  disabled: 'Enable in-app dictation in Settings before dictating a note.',
-  'no-model': 'Select a speech-to-text model in Settings before dictating a note.',
-  'microphone-unavailable': 'Microphone is unavailable. Check your microphone permissions.',
-  'recording-failure': 'Recording failed. Try again.',
-  'bridge-missing': 'OpenWhispr local bridge is unavailable. Check Settings.',
-  'bridge-invalid': 'OpenWhispr local bridge is invalid. Check Settings.',
-  unreachable: 'Cannot reach the dictation provider. Check Settings and try again.',
-  timeout: 'Dictation timed out. Try again.',
-  'malformed-response': 'The dictation provider returned an invalid response.',
-}
-
-function formatDictationError(error: DictationError, providerId?: string): string {
-  const base = dictationErrorMessage(error, providerId)
-  return base === error ? (DICTATION_ERROR_MESSAGES[error] ?? error) : base
 }
 
 type NoteAction = Exclude<QuickNotesAction, { kind: 'list' }>
@@ -133,6 +116,8 @@ export function useQuickNotes(
     {},
   )
   const [dictatedNoteSaved, setDictatedNoteSaved] = useState(false)
+  /** A start was refused because another dictation runs. */
+  const [refused, setRefused] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const listRequest = useRef<object | null>(null)
   const inFlight = useRef(new Map<string, Request>())
@@ -379,7 +364,7 @@ export function useQuickNotes(
     if (result.outcome === 'failed') {
       setDictationFeedback({
         error: result.error
-          ? formatDictationError(result.error, result.providerId)
+          ? spokenDictationError(result.error, 'dictating a note', result.providerId)
           : 'Dictation failed.',
       })
       return
@@ -441,7 +426,11 @@ export function useQuickNotes(
 
   const isOwnDictation = dictation?.destination?.kind === 'quick-notes'
   const isOwnDictationBusy = Boolean(dictation?.isBusy && isOwnDictation)
-  const isOtherDictationBusy = Boolean(dictation?.isBusy && !isOwnDictation)
+  const place = dictation && !isOwnDictationBusy ? dictationPlace(dictation) : null
+  const busyReason = place === null ? null : dictationBusyReason(place)
+  useEffect(() => {
+    if (!open || busyReason === null) setRefused(false)
+  }, [open, busyReason])
   const unavailableReason =
     desktopDictation?.selected === true
       ? 'Automatic capture is unavailable in OpenWhispr Desktop shortcut mode. Switch to an in-app provider in Settings.'
@@ -449,12 +438,7 @@ export function useQuickNotes(
         ? (desktopDictation.disabledReason ?? 'Checking dictation settings…')
         : !dictation
           ? 'Dictation is unavailable.'
-          : isOtherDictationBusy
-            ? dictation.destination?.kind === 'kanban-task' ||
-              dictation.destination?.kind === 'kanban-task-ai'
-              ? 'Wait for the active new Kanban task dictation to finish.'
-              : 'Wait for the active chat dictation to finish.'
-            : null
+          : null
   const dictationState: QuickNotesDictationState = savingDictationId
     ? 'saving'
     : isOwnDictation && dictation?.state === 'recording'
@@ -518,8 +502,17 @@ export function useQuickNotes(
       /** A dictated note was saved while this popover was open. */
       noteSaved: dictationState === 'idle' && dictatedNoteSaved,
       unavailableReason,
+      /** Another dictation runs: a start says where. */
+      busyReason: unavailableReason === null ? busyReason : null,
+      /** The message of a refused start, for the open panel. */
+      refusal: refused ? busyReason : null,
       start() {
         if (unavailableReason || dictationState !== 'idle' || !dictation) return
+        if (busyReason !== null) {
+          if (open) setRefused(true)
+          else dictation.refuse?.(busyReason)
+          return
+        }
         authorizedTake.current = { popoverSession: popoverSession.current }
         setDictationFeedback({})
         setDictatedNoteSaved(false)

@@ -27,7 +27,9 @@ function renderForm(overrides: Partial<KanbanCreateTaskFormProps> = {}): KanbanC
     error: null,
     onChange: vi.fn(),
     onSubmit: vi.fn(),
+    onKeep: vi.fn(),
     onCancel: vi.fn(),
+    onNotice: vi.fn(),
     ...overrides,
   }
   render(<KanbanCreateTaskForm {...props} />)
@@ -74,14 +76,29 @@ describe('KanbanCreateTaskForm', () => {
     expect(props.onSubmit).toHaveBeenCalledTimes(1)
   })
 
-  it('cancels on Escape and Cancel, and shows the create error', () => {
+  it('keeps the draft on Escape, discards it on Cancel, and shows the create error', () => {
     const props = renderForm({ error: 'Could not create the task.' })
     expect(screen.getByTestId(TEST_ID.kanbanNewTaskError).textContent).toBe(
       'Could not create the task.',
     )
     fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { key: 'Escape' })
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCancel))
-    expect(props.onCancel).toHaveBeenCalledTimes(2)
+    expect(props.onKeep).toHaveBeenCalledTimes(1)
+    expect(props.onCancel).toHaveBeenCalledTimes(1)
+  })
+
+  // NEKODE-277 rule 5.
+  it('orders Status, Priority, Parent and says why Create is inactive without a title', () => {
+    renderForm({ parentOptions: kanbanBoardFixture.items })
+    const form = screen.getByTestId(TEST_ID.kanbanNewTaskForm)
+    expect([...form.querySelectorAll('select')].map((select) => select.dataset.testid)).toEqual([
+      TEST_ID.kanbanNewTaskStatus,
+      TEST_ID.kanbanNewTaskPriority,
+      TEST_ID.kanbanNewTaskParent,
+    ])
+    expect(screen.getByLabelText('Title').getAttribute('aria-required')).toBe('true')
+    expect(screen.getByText('(required)')).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.kanbanNewTaskCreate).title).toBe('Enter a title first.')
   })
 
   it('ignores Escape and disables Cancel and Create while busy', () => {
@@ -90,7 +107,7 @@ describe('KanbanCreateTaskForm', () => {
       draft: { ...EMPTY_DRAFT, stateRef: 'Backlog', title: 'New' },
     })
     fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { key: 'Escape' })
-    expect(props.onCancel).not.toHaveBeenCalled()
+    expect(props.onKeep).not.toHaveBeenCalled()
     expect((screen.getByTestId(TEST_ID.kanbanNewTaskCancel) as HTMLButtonElement).disabled).toBe(
       true,
     )
@@ -136,7 +153,9 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
       error: null,
       onChange: vi.fn(),
       onSubmit: vi.fn(),
+      onKeep: vi.fn(),
       onCancel: vi.fn(),
+      onNotice: vi.fn(),
       dictation: control,
     }
     const view = render(<KanbanCreateTaskForm {...props} />)
@@ -235,7 +254,7 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
     // Another form's take: this form neither shows it as its own nor inserts it.
     a.rerender(RECORDING)
     expect(dictate().textContent).toBe('Dictation')
-    expect((dictate() as HTMLButtonElement).disabled).toBe(true)
+    expect(dictate().getAttribute('aria-disabled')).toBe('true')
     a.rerender({ state: 'idle', isRecording: false, isBusy: false, result: take('B text') })
     expect(a.props.onChange).not.toHaveBeenCalled()
   })
@@ -244,9 +263,9 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
     const { props, control, rerender } = setup(VALID)
     await act(async () => fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskDictation)))
     rerender(RECORDING)
-    expect((screen.getByTestId(TEST_ID.kanbanNewTaskCreate) as HTMLButtonElement).disabled).toBe(
-      true,
-    )
+    const create = screen.getByTestId(TEST_ID.kanbanNewTaskCreate) as HTMLButtonElement
+    expect(create.disabled).toBe(true)
+    expect(create.title).toBe('Finish the dictation first.')
     fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskDescription), {
       key: 'Enter',
       ctrlKey: true,
@@ -254,7 +273,7 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
     expect(props.onSubmit).not.toHaveBeenCalled()
     fireEvent.keyDown(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), { key: 'Escape' })
     expect(control.cancel).toHaveBeenCalledOnce()
-    expect(props.onCancel).not.toHaveBeenCalled()
+    expect(props.onKeep).not.toHaveBeenCalled()
   })
 
   it('cancels its own busy take on unmount, and not a take owned by another surface', async () => {
@@ -273,8 +292,8 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
         isBusy: true,
       }),
     )
-    expect((screen.getByTestId(TEST_ID.kanbanNewTaskDictation) as HTMLButtonElement).disabled).toBe(
-      true,
+    expect(screen.getByTestId(TEST_ID.kanbanNewTaskDictation).getAttribute('aria-disabled')).toBe(
+      'true',
     )
     other.view.unmount()
     expect(other.control.cancel).not.toHaveBeenCalled()
@@ -336,7 +355,9 @@ describe('KanbanCreateTaskForm dictation and Ctrl+Enter', () => {
         error={null}
         onChange={vi.fn()}
         onSubmit={vi.fn()}
+        onKeep={vi.fn()}
         onCancel={vi.fn()}
+        onNotice={vi.fn()}
         dictation={dictationControl()}
         desktopDictation={desktop}
       />,

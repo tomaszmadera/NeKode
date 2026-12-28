@@ -10,6 +10,7 @@ import { useDictation } from '../../hooks/useDictation'
 import { installDictationHotkey } from '../../lib/dictation/hotkey'
 import { encodeWav } from '../../lib/dictation/wav'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
+import { dictationControl } from '../../test/dictation-control-stub'
 import { PluginTitleBar } from './PluginTitleBar'
 import { ACTION_ERROR_MS } from './PluginView'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
@@ -1238,7 +1239,7 @@ describe('Quick notes dictation', () => {
     expect(await screen.findByRole('button', { name: 'Check saved note' })).toBeTruthy()
   })
 
-  it('explains unavailability in OpenWhispr Desktop shortcut mode and when chat dictation is active', async () => {
+  it('explains unavailability in OpenWhispr Desktop shortcut mode, and says where another dictation runs', async () => {
     const h = dictationHarness()
     const api = pluginsApi({
       quickNotes: vi.fn(async () => ({ kind: 'list' as const, notes: [], hasMore: false })),
@@ -1269,7 +1270,9 @@ describe('Quick notes dictation', () => {
     expect(dictate.disabled).toBe(true)
     expect(screen.getByText(/OpenWhispr Desktop shortcut mode/)).toBeTruthy()
 
-    // When a chat dictation is busy, Quick notes disables Dictate note with a reason
+    // While a chat dictates, a click says so: in the open panel, else in the app shell.
+    const start = vi.fn(async () => {})
+    const refuse = vi.fn()
     rerender(
       <PluginTitleBar
         notify={notify}
@@ -1298,7 +1301,8 @@ describe('Quick notes dictation', () => {
           text: null,
           hasModifiedTranscript: false,
           reverted: false,
-          start: vi.fn(async () => {}),
+          start,
+          refuse,
           stop: vi.fn(async () => {}),
           cancel: vi.fn(async () => {}),
           reset: vi.fn(),
@@ -1314,15 +1318,51 @@ describe('Quick notes dictation', () => {
         }}
       />,
     )
-    openNotes()
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Dictate note' }).disabled).toBe(
-      true,
+    const reason = 'Dictation is active in a chat. Finish it first.'
+    const inPanel = screen.queryByRole('button', { name: 'Dictate note' })
+    if (inPanel === null) openNotes()
+    const panelDictate = screen.getByRole('button', { name: 'Dictate note' })
+    expect(panelDictate.getAttribute('aria-disabled')).toBe('true')
+    expect(panelDictate.title).toBe(reason)
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(panelDictate)
+    expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toBe(reason)
+    expect(refuse).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const busyTitleBarDictate = screen.getByRole('button', { name: 'Quick notes: Dictate note' })
+    expect(busyTitleBarDictate.title).toBe(reason)
+    fireEvent.click(busyTitleBarDictate)
+    expect(refuse).toHaveBeenCalledExactlyOnceWith(reason)
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('refuses a note while the toolbar still writes a task after its take', async () => {
+    const start = vi.fn(async () => {})
+    const refuse = vi.fn()
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({
+          quickNotes: vi.fn(async () => ({ kind: 'list' as const, notes: [], hasMore: false })),
+        })}
+        plugins={[quickNotes()]}
+        desktopDictation={{
+          selected: false,
+          disabledReason: null,
+          busy: false,
+          error: null,
+          activate: vi.fn(async () => {}),
+        }}
+        dictation={dictationControl({ heldBy: 'board-toolbar', start, refuse })}
+      />,
     )
-    expect(screen.getByText(/chat dictation/)).toBeTruthy()
-    const busyTitleBarDictate = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Quick notes: Dictate note',
-    })
-    expect(busyTitleBarDictate.disabled).toBe(true)
-    expect(busyTitleBarDictate.title).toMatch(/chat dictation/)
+    const reason = 'Dictation is active beside New task. Finish it first.'
+    const button = await screen.findByRole('button', { name: 'Quick notes: Dictate note' })
+    expect(button.title).toBe(reason)
+    fireEvent.click(button)
+    expect(refuse).toHaveBeenCalledExactlyOnceWith(reason)
+    expect(start).not.toHaveBeenCalled()
   })
 })

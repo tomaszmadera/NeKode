@@ -69,7 +69,8 @@ import {
 interface KanbanSettingsProps {
   app: AppApi
   projectId: string | null
-  onInvalidate?: (projectId: string | null) => void
+  /** After a successful save; `sourceChanged` is false when it bound the same source. */
+  onInvalidate?: (projectId: string | null, sourceChanged: boolean) => void
   /** Unsaved values that outlive this page (`project-work-items.draft`). */
   drafts?: ProjectSetupDrafts
   /** The project is opened over SSH: no local file and no agent skill file. */
@@ -165,6 +166,23 @@ function valuesPayload(
     payload[field.key] = value
   }
   return payload
+}
+
+/**
+ * Whether saving `payload` for the bound adapter gives it other values than
+ * the stored ones. Main never returns a stored secret, so a typed one cannot
+ * be compared and counts as a change.
+ */
+function valuesChanged(
+  schema: KanbanConfigField[],
+  payload: Record<string, string>,
+  stored: StoredValues,
+): boolean {
+  return schema.some((field) =>
+    field.type === 'secret'
+      ? field.key in payload
+      : payload[field.key] !== (stored[field.key] ?? ''),
+  )
 }
 
 /** Every empty required field with its message, mirroring main's save validation (Spec Errors). */
@@ -433,7 +451,7 @@ export function KanbanSettings({
         // Deselecting clears the binding; stored field values stay (Behaviour 7).
         try {
           await app.kanban.setConfig(projectId, { adapterId: null, values: {} })
-          onInvalidate?.(projectId)
+          onInvalidate?.(projectId, persistedAdapterId !== null)
           setPersistedAdapterId(null)
           setSavedState('saved')
         } catch (cause) {
@@ -445,16 +463,14 @@ export function KanbanSettings({
         return
       }
       const restoreDraft = takeDraft(draftStore, projectId)
+      const payload = valuesPayload(schema, values)
       try {
         if (adapterId === LOCAL_FILE_ADAPTER_ID) {
           // Saving Local file is the same action as Use a local task list:
           // main creates the file when absent, then binds it.
           await app.kanban.bindLocalFile(projectId)
         } else {
-          await app.kanban.setConfig(projectId, {
-            adapterId,
-            values: valuesPayload(schema, values),
-          })
+          await app.kanban.setConfig(projectId, { adapterId, values: payload })
         }
       } catch (cause) {
         // A failed save leaves the binding unsaved (Test stays gated).
@@ -467,16 +483,19 @@ export function KanbanSettings({
       // setConfig resolved, so main holds this binding: mark it persisted/testable
       // now, independently of the reload below, which may fail without
       // un-persisting anything (Behaviour 7–8 gating).
-      onInvalidate?.(projectId)
+      onInvalidate?.(
+        projectId,
+        adapterId !== persistedAdapterId || valuesChanged(schema, payload, storedValues),
+      )
       setPersistedAdapterId(adapterId)
       // Main holds these now; the reload below may fail.
-      const secrets = new Set(
-        schema.filter((field) => field.type === 'secret').map((field) => field.key),
-      )
-      setStoredValues((previous) => ({
-        ...previous,
-        ...Object.fromEntries(Object.entries(values).filter(([key]) => !secrets.has(key))),
-      }))
+      setStoredValues((previous) => {
+        const next = { ...previous }
+        for (const field of schema) {
+          if (field.type !== 'secret') next[field.key] = payload[field.key]
+        }
+        return next
+      })
       setSavedState('saved')
       try {
         // Refresh the stored-secret view: a typed secret now reads "stored" and
@@ -515,7 +534,7 @@ export function KanbanSettings({
         )
         return
       }
-      onInvalidate?.(projectId)
+      onInvalidate?.(projectId, true)
       setAdapterId(LOCAL_FILE_ADAPTER_ID)
       setPersistedAdapterId(LOCAL_FILE_ADAPTER_ID)
       setValues({})

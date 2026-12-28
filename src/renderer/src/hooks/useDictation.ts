@@ -1,12 +1,13 @@
 import type { DictationDestination, DictationResult } from '@shared/contracts/dictation-contract'
 import type { AppApi } from '@shared/ipc-contract'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   DictationController,
   type DictationState,
   type DictationView,
 } from '../lib/dictation/controller'
 import { dictationErrorMessage } from '../lib/dictation/error-message'
+import type { DictationPlace } from '../lib/dictation/place'
 import { type DictationRecorder, microphoneRecorder } from '../lib/dictation/recorder'
 
 export interface UseDictationOptions {
@@ -48,6 +49,12 @@ export interface UseDictationReturn {
       never inserts the same take twice. */
   markInserted: (sessionId: string) => void
   isInserted: (sessionId: string) => boolean
+  /** The surface that keeps the dictation to itself, also after its take. */
+  heldBy?: DictationPlace | null
+  /** Keeps other dictations from starting until the returned function runs. */
+  hold?: (place: DictationPlace) => () => void
+  /** Shows why a dictation did not start; supplied by the app shell. */
+  refuse?: (reason: string) => void
 }
 
 export function useDictation(options?: UseDictationOptions): UseDictationReturn {
@@ -58,6 +65,12 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
     result: null,
   })
   const [reverted, setReverted] = useState(false)
+  const [holder, setHolder] = useState<{ place: DictationPlace } | null>(null)
+  const hold = useCallback((place: DictationPlace) => {
+    const own = { place }
+    setHolder(own)
+    return () => setHolder((current) => (current === own ? null : current))
+  }, [])
   const controller = useRef<DictationController | null>(null)
   const insertedSessionIds = useRef(new Set<string>())
   // Stable per hook instance: the prompt's subscription effect must not
@@ -185,5 +198,7 @@ export function useDictation(options?: UseDictationOptions): UseDictationReturn 
       insertedSessionIds.current.add(sessionId)
     },
     isInserted: (sessionId: string) => insertedSessionIds.current.has(sessionId),
+    heldBy: holder?.place ?? null,
+    hold,
   }
 }

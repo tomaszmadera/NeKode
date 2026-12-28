@@ -14,8 +14,8 @@ import type {
 // Back is the first control in the row while the review is open and uses
 // the bordered style of Back to Projects. When the board is ready and the
 // review is closed, the header shows New task (a bordered button with a plus
-// before the label), the search, and the sort controls. Refresh sits on the
-// right with an accessible name (UX-UI §63).
+// before the label). While the list is shown, it has the search and the sort
+// controls. Refresh sits on the right with an accessible name (UX-UI §63).
 
 /** Header icon control without a selected state (refresh). */
 const ICON_BUTTON_CLASS =
@@ -25,6 +25,7 @@ export type KanbanHeaderProps = KanbanToolbarControls
 
 export function KanbanHeader({
   phase,
+  listShown,
   refreshing,
   isReviewing,
   creatingBusy,
@@ -37,7 +38,7 @@ export function KanbanHeader({
   onNewTask,
   onCloseReview,
 }: KanbanHeaderProps): React.JSX.Element {
-  const listControls = phase === 'ready' && !isReviewing
+  const canCreate = phase === 'ready' && !isReviewing
   return (
     <div className="sticky top-0 z-10 -mx-4 -mt-2.5 mb-3 flex shrink-0 items-center gap-2 bg-app px-4 py-2">
       {isReviewing ? (
@@ -54,11 +55,12 @@ export function KanbanHeader({
         </button>
       ) : null}
       <h2 className="text-[14.7px] font-semibold text-ink">Tasks</h2>
-      {listControls ? (
+      {canCreate ? (
         <button
           type="button"
           className="flex h-6 shrink-0 items-center gap-1 rounded-md border border-edge bg-panel px-2 text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
           data-testid={TEST_ID.kanbanNewTask}
+          data-new-task
           disabled={creatingBusy}
           onClick={onNewTask}
         >
@@ -66,12 +68,10 @@ export function KanbanHeader({
           New task
         </button>
       ) : null}
-      {listControls ? (
-        <KanbanSearch query={searchQuery} onQueryChange={onSearchQueryChange} />
-      ) : null}
+      {listShown ? <KanbanSearch query={searchQuery} onQueryChange={onSearchQueryChange} /> : null}
       {/* Refresh sits on the right (UX-UI §63). */}
       <div className="ml-auto flex items-center gap-1">
-        {listControls ? (
+        {listShown ? (
           <div className="mr-1 flex items-center gap-1">
             <label htmlFor="kanban-sort-by" className="sr-only">
               Sort by
@@ -135,18 +135,22 @@ export function useKanbanToolbarBridge(
   const lastReportedRef = useRef<{
     active: boolean
     phase: KanbanBoardPhase
+    listShown: boolean
     refreshing: boolean
     isReviewing: boolean
     creatingBusy: boolean
+    todoState: KanbanToolbarControls['todoState']
     sortBy: KanbanSortBy
     direction: KanbanSortDirection
     searchQuery: string
   } | null>(null)
   const {
     phase,
+    listShown,
     refreshing,
     isReviewing,
     creatingBusy,
+    todoState,
     sortState,
     searchQuery,
     onSearchQueryChange,
@@ -171,9 +175,12 @@ export function useKanbanToolbarBridge(
       prev !== null &&
       prev.active === active &&
       prev.phase === phase &&
+      prev.listShown === listShown &&
       prev.refreshing === refreshing &&
       prev.isReviewing === isReviewing &&
       prev.creatingBusy === creatingBusy &&
+      prev.todoState?.id === todoState?.id &&
+      prev.todoState?.name === todoState?.name &&
       prev.sortBy === sortState.sortBy &&
       prev.direction === sortState.direction &&
       prev.searchQuery === searchQuery
@@ -183,18 +190,22 @@ export function useKanbanToolbarBridge(
     lastReportedRef.current = {
       active,
       phase,
+      listShown,
       refreshing,
       isReviewing,
       creatingBusy,
+      todoState,
       sortBy: sortState.sortBy,
       direction: sortState.direction,
       searchQuery,
     }
     onToolbarControlsRef.current({
       phase,
+      listShown,
       refreshing,
       isReviewing,
       creatingBusy,
+      todoState,
       sortState,
       searchQuery,
       onSearchQueryChange,
@@ -207,9 +218,11 @@ export function useKanbanToolbarBridge(
   }, [
     active,
     phase,
+    listShown,
     refreshing,
     isReviewing,
     creatingBusy,
+    todoState,
     sortState,
     searchQuery,
     onSearchQueryChange,

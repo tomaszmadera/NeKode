@@ -23,9 +23,9 @@ import {
   childItems,
   commentTimestamp,
   descriptionText,
+  ENTER_TITLE_FIRST,
   extraStatusNames,
   itemLabel,
-  PRIORITY_COLOR,
   PRIORITY_OPTIONS,
   parentOptions,
   priorityFromSelect,
@@ -38,15 +38,16 @@ import {
 // left is three quarters of the width and holds the ref, full title,
 // description, and comments, selectable. Edit (NEKODE-196 amendment) turns the
 // title and description into a plain-text form; the board owns the draft and
-// the write. The right is one
-// quarter and holds Start/Resume, Priority, and Status. Status lists the board
+// the write. The right is one quarter and holds Start/Resume, Status, and
+// Priority; on a narrow board it stands under the title and description.
+// Status lists the board
 // states in adapter order; its label and value are the state name. Priority
 // lists Urgent, High, Medium, Low, and None. The selects, Edit, and Save stay
 // disabled while a review write is in flight. The review's own menu copies the
 // text selection. For a source with subtasks (Subtasks amendment NEKODE-212,
 // rules 12-13) the left column adds the parent line under the title and a
 // `Subtasks` section with `New subtask`, and the right column a `Parent`
-// select under Status that shares the review write lock.
+// select under Priority that shares the review write lock.
 
 /** Shown under the description field: the tracker may hold rich text. */
 export const PLAIN_TEXT_NOTE =
@@ -57,6 +58,22 @@ const PRIMARY_BUTTON_CLASS =
 const SECONDARY_BUTTON_CLASS =
   'h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
 
+/** Beside the label of a required title; screen readers get it from the field. */
+export function RequiredMark(): React.JSX.Element {
+  return (
+    <span aria-hidden="true" className="text-ink-secondary">
+      (required)
+    </span>
+  )
+}
+
+/** Ctrl+Enter alone: AltGr (Ctrl+Alt) and other chords never submit. */
+export function isSubmitChord(event: React.KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+  )
+}
+
 /** Title and description form that replaces the read-only text during Edit. */
 function ReviewTextForm({
   draft,
@@ -64,6 +81,7 @@ function ReviewTextForm({
   error,
   onChange,
   onSave,
+  onKeep,
   onCancel,
 }: {
   draft: ReviewTextDraft
@@ -71,9 +89,13 @@ function ReviewTextForm({
   error: string | null
   onChange: (next: ReviewTextDraft) => void
   onSave: () => void
+  /** Escape: closes the form and keeps the typed changes. */
+  onKeep: () => void
+  /** Cancel: closes the form and drops the typed changes. */
   onCancel: () => void
 }): React.JSX.Element {
-  const canSave = draft.title.trim() !== '' && !busy
+  const hasTitle = draft.title.trim() !== ''
+  const canSave = hasTitle && !busy
   return (
     <form
       className="mt-2 flex flex-col gap-3"
@@ -84,19 +106,29 @@ function ReviewTextForm({
         if (canSave) onSave()
       }}
       onKeyDown={(event) => {
-        if (busy || event.key !== 'Escape') return
+        if (isSubmitChord(event)) {
+          // The Description gets no newline; an inactive Save does nothing.
+          event.preventDefault()
+          if (canSave) onSave()
+          return
+        }
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
         event.preventDefault()
         event.stopPropagation()
-        onCancel()
+        if (!busy) onKeep()
       }}
     >
       <div className="flex flex-col gap-1">
-        <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewEditTitle}>
-          Title
-        </label>
+        <div className="flex gap-1">
+          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewEditTitle}>
+            Title
+          </label>
+          <RequiredMark />
+        </div>
         <input
           id={TEST_ID.kanbanReviewEditTitle}
           type="text"
+          aria-required="true"
           className={`h-control ${KANBAN_FIELD_CLASS}`}
           data-testid={TEST_ID.kanbanReviewEditTitle}
           value={draft.title}
@@ -139,6 +171,7 @@ function ReviewTextForm({
           className={PRIMARY_BUTTON_CLASS}
           data-testid={TEST_ID.kanbanReviewEditSave}
           disabled={!canSave}
+          title={hasTitle ? undefined : ENTER_TITLE_FIRST}
         >
           Save
         </button>
@@ -156,8 +189,14 @@ function ReviewTextForm({
   )
 }
 
-/** Review split. The Priority and Status column is one quarter of the free width. */
-const REVIEW_COLUMNS = 'minmax(0, 3fr) minmax(0, 1fr)'
+/**
+ * Review split. The fields take one quarter of the free width; on a board up to
+ * 640 px wide they stand between the text and the subtasks, two in a row.
+ */
+const REVIEW_GRID_CLASS =
+  'grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 @min-[641px]:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] @min-[641px]:grid-rows-[auto_1fr]'
+const REVIEW_SIDE_CLASS =
+  'grid min-w-0 grid-cols-2 content-start gap-3 @min-[641px]:col-start-2 @min-[641px]:row-span-2 @min-[641px]:row-start-1 @min-[641px]:grid-cols-1'
 
 /** Right-click on the review copies the selection captured when the menu opened. */
 export function ReviewTextMenu({
@@ -165,11 +204,14 @@ export function ReviewTextMenu({
   x,
   y,
   onClose,
+  onNotice,
 }: {
   text: string
   x: number
   y: number
   onClose: () => void
+  /** Confirms the copy. */
+  onNotice: (text: string) => void
 }): React.JSX.Element {
   const [copyError, setCopyError] = useState<string | null>(null)
   const alive = useRef(true)
@@ -218,7 +260,9 @@ export function ReviewTextMenu({
       if (alive.current) setCopyError(COPY_FAILED)
       return
     }
-    if (alive.current) onClose()
+    if (!alive.current) return
+    onClose()
+    onNotice('Selection copied to the clipboard.')
   }
 
   return (
@@ -334,7 +378,7 @@ export interface ReviewSubtasks {
 }
 
 const LINK_BUTTON_CLASS =
-  'min-w-0 truncate rounded-sm text-left text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+  'min-w-0 truncate rounded-sm text-left text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
 
 /** Rule 12: `Parent:` with the parent as a button, or `not on this board`. */
 function ReviewParentLine({
@@ -359,6 +403,7 @@ function ReviewParentLine({
           type="button"
           className={LINK_BUTTON_CLASS}
           data-testid={TEST_ID.kanbanReviewParentOpen}
+          data-open-item={parent.ref}
           onClick={() => {
             subtasks.onOpenItem(parent.ref)
           }}
@@ -381,7 +426,7 @@ function ReviewSubtaskList({
   const children = childItems(subtasks.items, item.id)
   return (
     <section aria-label="Subtasks" data-testid={TEST_ID.kanbanReviewSubtasks}>
-      <h4 className="mt-4 cursor-text font-semibold text-ink">Subtasks</h4>
+      <h4 className="mb-1 cursor-text font-semibold text-ink">Subtasks</h4>
       {children.length > 0 ? (
         <ul className="mt-1 flex flex-col gap-1">
           {children.map((child) => (
@@ -390,6 +435,7 @@ function ReviewSubtaskList({
                 type="button"
                 className={LINK_BUTTON_CLASS}
                 data-testid={testIdFor.kanbanReviewSubtask(child.ref)}
+                data-open-item={child.ref}
                 onClick={() => {
                   subtasks.onOpenItem(child.ref)
                 }}
@@ -413,7 +459,7 @@ function ReviewSubtaskList({
   )
 }
 
-/** Rule 13: `Parent` select under Status; `None` clears the parent. */
+/** Rule 13: `Parent` select under Priority; `None` clears the parent. */
 function ReviewParentSelect({
   item,
   subtasks,
@@ -431,7 +477,7 @@ function ReviewParentSelect({
   const outside = value !== null && !options.some((entry) => entry.id === value)
   const outsideItem = outside ? subtasks.items.find((entry) => entry.id === value) : undefined
   return (
-    <div className="flex flex-col gap-1">
+    <div className="col-span-full flex min-w-0 flex-col gap-1">
       <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewParent}>
         Parent
       </label>
@@ -498,6 +544,8 @@ export interface KanbanItemReviewProps {
   onEditText: () => void
   onTextDraftChange: (next: ReviewTextDraft) => void
   onSaveText: () => void
+  /** Escape in the text form. */
+  onKeepText: () => void
   onCancelText: () => void
   /** Context menu on review text: the current selection and the pointer position. */
   onCopyText: (text: string, x: number, y: number) => void
@@ -526,6 +574,7 @@ export function KanbanItemReview({
   onEditText,
   onTextDraftChange,
   onSaveText,
+  onKeepText,
   onCancelText,
   onCopyText,
   comments,
@@ -539,8 +588,11 @@ export function KanbanItemReview({
   const resolvedStatusValue = selectedState ? selectedState.id : statusValue
   return (
     <article
-      className="min-w-0 select-text"
+      tabIndex={-1}
+      aria-label={`Task ${item.ref}`}
+      className="@container min-w-0 rounded-md select-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       data-testid={TEST_ID.kanbanReview}
+      data-task-details
       onContextMenu={(event) => {
         const target = event.target
         if (target instanceof Element && target.closest('button, select, input, textarea')) return
@@ -548,15 +600,16 @@ export function KanbanItemReview({
         onCopyText(window.getSelection()?.toString() ?? '', event.clientX, event.clientY)
       }}
     >
-      <div className="grid items-start gap-6" style={{ gridTemplateColumns: REVIEW_COLUMNS }}>
+      <div className={REVIEW_GRID_CLASS}>
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-3">
-            <p className="cursor-text font-medium text-ink">{item.ref}</p>
+            <p className="cursor-text font-mono text-ink-secondary">{item.ref}</p>
             {textDraft === null ? (
               <button
                 type="button"
                 className={`${SECONDARY_BUTTON_CLASS} border border-edge`}
                 data-testid={TEST_ID.kanbanReviewEdit}
+                data-edit-task
                 disabled={fieldsDisabled}
                 onClick={onEditText}
               >
@@ -571,6 +624,7 @@ export function KanbanItemReview({
               error={textError}
               onChange={onTextDraftChange}
               onSave={onSaveText}
+              onKeep={onKeepText}
               onCancel={onCancelText}
             />
           ) : (
@@ -591,56 +645,18 @@ export function KanbanItemReview({
               </p>
             </>
           )}
-          {subtasks !== undefined ? <ReviewSubtaskList item={item} subtasks={subtasks} /> : null}
-          <h4 className="mt-4 cursor-text font-semibold text-ink">Comments</h4>
-          <ReviewComments comments={comments} loading={commentsLoading} error={commentsError} />
         </div>
-        <div className="flex min-w-0 flex-col gap-3">
-          <ItemLaunchButtons
-            item={item}
-            resumeEnabled={resumeEnabled}
-            onStart={onStart}
-            onResume={onResume}
-            onOpenStartMenu={onOpenStartMenu}
-            onOpenResumeMenu={onOpenResumeMenu}
-            resumeMenuOpen={resumeMenuOpen}
-          />
-          <div className="flex flex-col gap-1">
-            <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewPriority}>
-              Priority
-            </label>
-            <select
-              id={TEST_ID.kanbanReviewPriority}
-              className={`h-control ${KANBAN_FIELD_CLASS} disabled:opacity-50`}
-              data-testid={TEST_ID.kanbanReviewPriority}
-              value={prioritySelectValue(priorityValue)}
-              style={priorityValue ? { color: PRIORITY_COLOR[priorityValue] } : undefined}
-              disabled={fieldsDisabled}
-              onChange={(event) => {
-                onPriorityChange(priorityFromSelect(event.target.value))
-              }}
-            >
-              {PRIORITY_OPTIONS.map((option) => (
-                <option
-                  key={option.value}
-                  value={option.value}
-                  style={
-                    option.value !== 'none' ? { color: PRIORITY_COLOR[option.value] } : undefined
-                  }
-                >
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            {priorityError !== null ? (
-              <p
-                role="alert"
-                className="text-[12.6px] text-error"
-                data-testid={TEST_ID.kanbanReviewPriorityError}
-              >
-                {priorityError}
-              </p>
-            ) : null}
+        <div className={REVIEW_SIDE_CLASS}>
+          <div className="col-span-full">
+            <ItemLaunchButtons
+              item={item}
+              resumeEnabled={resumeEnabled}
+              onStart={onStart}
+              onResume={onResume}
+              onOpenStartMenu={onOpenStartMenu}
+              onOpenResumeMenu={onOpenResumeMenu}
+              resumeMenuOpen={resumeMenuOpen}
+            />
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewStatus}>
@@ -677,9 +693,46 @@ export function KanbanItemReview({
               </p>
             ) : null}
           </div>
+          <div className="flex flex-col gap-1">
+            <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewPriority}>
+              Priority
+            </label>
+            <select
+              id={TEST_ID.kanbanReviewPriority}
+              className={`h-control ${KANBAN_FIELD_CLASS} disabled:opacity-50`}
+              data-testid={TEST_ID.kanbanReviewPriority}
+              value={prioritySelectValue(priorityValue)}
+              disabled={fieldsDisabled}
+              onChange={(event) => {
+                onPriorityChange(priorityFromSelect(event.target.value))
+              }}
+            >
+              {PRIORITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            {priorityError !== null ? (
+              <p
+                role="alert"
+                className="text-[12.6px] text-error"
+                data-testid={TEST_ID.kanbanReviewPriorityError}
+              >
+                {priorityError}
+              </p>
+            ) : null}
+          </div>
           {subtasks !== undefined ? (
             <ReviewParentSelect item={item} subtasks={subtasks} disabled={fieldsDisabled} />
           ) : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 @min-[641px]:col-start-1">
+          {subtasks !== undefined ? <ReviewSubtaskList item={item} subtasks={subtasks} /> : null}
+          <section aria-label="Comments">
+            <h4 className="cursor-text font-semibold text-ink">Comments</h4>
+            <ReviewComments comments={comments} loading={commentsLoading} error={commentsError} />
+          </section>
         </div>
       </div>
     </article>
