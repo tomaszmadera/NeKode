@@ -146,7 +146,8 @@ describe('Resume prompt selection', () => {
       screen.getByRole('button', { name: 'Close handoff picker' }),
     )
     expect(screen.queryByTestId(TEST_ID.handoffPickerPlainPaste)).toBeNull()
-    fireEvent.click(screen.getByTestId(TEST_ID.handoffPickerConfigure))
+    // `project-work-record.none`
+    fireEvent.click(screen.getByRole('button', { name: 'Configure Resume' }))
     expect(props.onConfigure).toHaveBeenCalledOnce()
     expect(app.resumeSources.discover).not.toHaveBeenCalled()
   })

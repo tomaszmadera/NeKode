@@ -59,6 +59,11 @@ Users: anyone who keeps a board, a work record, or both for a project, and any a
    - `WORK RECORD`: the `Work record source` select, the `None (Unconfigured)` option, the selected source summary, `Manage sources`, and Save.
    - `AGENTS`: `Teach agents how to keep this project's work record` and its `Teach agents` button, shown only while a work record source is bound.
    It contains no work item source, no task file line, and no Handoff or instructions block.
+   The tab follows section `project-work-record` of the designs prototype `nekode` at `33682c31cf81fc3751804ac32b328b0f5bd83167` (NEKODE-280):
+   - `project-work-record.save` and `project-work-record.none`: saving a source, saving None and editing a source in App Settings notify the open board, which repeats its Resume check without Refresh. After None, Start is active again and the Resume picker offers `Configure Resume`.
+   - `project-work-record.manage`: `Manage sources` opens Work record sources in App Settings over this page. Closing it returns to the page with the unsaved choice and focus on the button.
+   - `project-work-record.draft`: an unsaved choice survives a change of settings section, closing Project Settings and a project switch, separately for each project, until the application closes. A choice of a source deleted meanwhile is dropped.
+   - `project-work-record.ssh`: an SSH project shows only `Work records, Resume and Teach agents are not available for SSH projects.`
 4. `HANDOFF AND INSTRUCTIONS` is removed from Project Settings. The `Auto-send after Handoff and Resume` switch moves to App Settings, Instructions. Start, Resume, Handoff, and Continue remain there and are unchanged.
 5. The `Work record` tab description still states that the Resume instruction is set in Application settings, Instructions.
 6. A project binding to a work item source is independent from its binding to a work record source. Any combination of bound and unbound is valid.

@@ -162,6 +162,39 @@ describe('useHandoffAvailability', () => {
     expect(result.current.itemResumable(kanbanWorkItem('NK-1', 'A', 's1'))).toBe(false)
   })
 
+  it('project-work-record.save and .none: a changed binding repeats the check for the shown items', async () => {
+    let notify: () => void = () => undefined
+    const binding = vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' })
+    const discover = vi.fn().mockResolvedValue({ candidates: [{ id: 'nk-1' }], rejections: [] })
+    const app = {
+      resumeSources: {
+        binding,
+        discover,
+        onChanged: vi.fn((callback: () => void) => {
+          notify = callback
+          return () => undefined
+        }),
+      },
+    } as unknown as AppApi
+    const { result } = renderHook(() => useHandoffAvailability(app, 'p1'))
+    await act(async () => notify())
+    expect(binding).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.load([{ itemId: 'id-NK-1', ref: 'NK-1' }])
+    })
+    const item = kanbanWorkItem('NK-1', 'A', 's1')
+    expect(result.current.itemResumable(item)).toBe(true)
+
+    binding.mockResolvedValue({ projectId: 'p1', templateId: null })
+    await act(async () => notify())
+    expect(result.current.phase).toBe('not-configured')
+    expect(result.current.itemResumable(item)).toBe(false)
+
+    binding.mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' })
+    await act(async () => notify())
+    expect(result.current.itemResumable(item)).toBe(true)
+  })
+
   it('sets not-configured when no template is bound', async () => {
     const binding = vi.fn().mockResolvedValue({ projectId: 'p1', templateId: null })
     const discover = vi.fn()

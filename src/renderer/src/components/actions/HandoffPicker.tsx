@@ -180,7 +180,7 @@ export function HandoffPicker({
                     data-testid={TEST_ID.handoffPickerConfigure}
                     onClick={onConfigure}
                   >
-                    Configure
+                    Configure Resume
                   </button>
                 </div>
               </div>

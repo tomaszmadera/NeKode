@@ -369,6 +369,7 @@ export function MaskedKeyControl({
   ariaLabel,
   placeholder,
   invalid = false,
+  describedBy,
   onValueChange,
   onEdit,
   onClear,
@@ -386,6 +387,7 @@ export function MaskedKeyControl({
   ariaLabel?: string
   placeholder?: string
   invalid?: boolean
+  describedBy?: string
   onValueChange: (value: string) => void
   onEdit: () => void
   onClear?: () => void
@@ -439,6 +441,7 @@ export function MaskedKeyControl({
         placeholder={placeholder}
         aria-label={ariaLabel}
         aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         autoComplete="off"
         onChange={(event) => onValueChange(event.target.value)}
         className={cn(monoClass, invalid && 'border-error')}

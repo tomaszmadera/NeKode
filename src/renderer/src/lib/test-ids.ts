@@ -254,6 +254,7 @@ export const TEST_ID = {
   settingsKanbanAdapterMissing: 'settings-kanban-adapter-missing',
   /** Hint under the source select while a disabled Kanban plugin is selected (NEKODE-210). */
   settingsKanbanPluginDisabled: 'settings-kanban-plugin-disabled',
+  settingsKanbanPluginFailed: 'settings-kanban-plugin-failed',
   /** `Use a local task list` in the Tasks section while unbound (spec project-home Behaviour 7). */
   settingsKanbanUseLocal: 'settings-kanban-use-local',
   /** Relative task-file path shown for `local-file` (spec project-home Behaviour 10). */

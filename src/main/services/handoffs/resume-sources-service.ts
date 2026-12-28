@@ -170,10 +170,16 @@ export class ResumeSourcesService {
       const template = this.list().templates.find((row) => row.id === templateId)
       if (template === undefined) throw new AppError('not_found', 'Resume template not found.')
     }
+    const previous = this.binding(projectId).templateId
+    // Read before the write. None must keep working with an unreadable library.
+    const revision = templateId === null ? this.#revisionOrFirst() : this.list().revision
     const currentRev = this.#bindingRevisions.get(projectId) ?? 0
     this.#bindingRevisions.set(projectId, currentRev + 1)
     this.#projectInventories.delete(projectId)
     this.#deps.state.set(projectResumeTemplateKey(projectId), templateId ?? '')
+    // An open board rereads which tasks have a work record. None names the source it left.
+    const affected = templateId ?? previous
+    if (affected !== null) this.#notify(affected, revision)
     return { projectId, templateId }
   }
 
@@ -484,7 +490,7 @@ export class ResumeSourcesService {
         request.controller.abort(
           new AppError('conflict', 'The Resume template changed. Test the saved version again.'),
         )
-    for (const listener of this.#listeners) listener({ revision: library.revision, templateId })
+    this.#notify(templateId, library.revision)
     // Stored rows may keep a legacy prompt; callers get the prompt-free contract shape.
     return this.list()
   }
@@ -732,6 +738,17 @@ export class ResumeSourcesService {
     const requests = [...this.#requests.values()]
     for (const id of this.#requests.keys()) this.cancel(id)
     await Promise.all(requests.map((request) => request.completed))
+  }
+  #revisionOrFirst(): number {
+    try {
+      return this.list().revision
+    } catch (cause) {
+      if (cause instanceof AppError && cause.code === 'config') return 1
+      throw cause
+    }
+  }
+  #notify(templateId: string, revision: number): void {
+    for (const listener of this.#listeners) listener({ revision, templateId })
   }
   onChanged(callback: (event: ResumeSourcesChanged) => void): () => void {
     this.#listeners.add(callback)

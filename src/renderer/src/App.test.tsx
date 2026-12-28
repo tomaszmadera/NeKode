@@ -3588,7 +3588,7 @@ describe('project and chat data flow', () => {
   it('distinguishes unconfigured project progress and opens Step progress settings for the project', async () => {
     const { trigger, panel } = await renderProjectProgress()
     fireEvent.click(trigger)
-    expect(await panel().findByText('No task progress adapter is configured.')).toBeTruthy()
+    expect(await panel().findByText('Task progress is not set up for this project.')).toBeTruthy()
     fireEvent.click(panel().getByRole('button', { name: 'Open Step progress settings' }))
     expect(screen.getByTestId(TEST_ID.settingsTaskProgressTab).getAttribute('aria-selected')).toBe(
       'true',

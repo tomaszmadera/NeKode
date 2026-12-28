@@ -443,7 +443,7 @@ export function ProjectTaskProgressButton({
           <div className="task-progress-project-content">
             {unconfigured ? (
               <div className="space-y-2 px-4 py-3">
-                <p>No task progress adapter is configured.</p>
+                <p>Task progress is not set up for this project.</p>
                 <button
                   type="button"
                   className="nk-tb"

@@ -28,6 +28,7 @@ import { AgentProfilesSettings } from '../settings/AgentProfilesSettings'
 import { KanbanSettings } from '../settings/KanbanSettings'
 import { ProjectAiSettings } from '../settings/ProjectAiSettings'
 import { ProjectResumeSettings } from '../settings/ProjectResumeSettings'
+import type { ProjectSetupDrafts } from '../settings/project-setup-drafts'
 import { type SettingsNavItem, SettingsShell } from '../settings/SettingsShell'
 import { ShellTab } from '../settings/ShellTab'
 import {
@@ -84,6 +85,8 @@ interface Props {
    * this dialog (`project-actions.draft`). Without it a form lives only here.
    */
   drafts?: ActionDrafts
+  /** Unsaved values of the Work items, Work record and Step progress pages, kept the same way. */
+  setupDrafts?: ProjectSetupDrafts
   /** Live plugin list (App `usePlugins`); a `projectScoped` one adds the Plugins tab. */
   plugins?: PluginInfo[]
 }
@@ -277,6 +280,7 @@ export function ActionSettings({
   libraryRefreshKey,
   suspended = false,
   drafts,
+  setupDrafts,
   plugins = [],
 }: Props): React.JSX.Element {
   // Tab state is renderer-local (spec project-shell-selection Stage 4): the
@@ -616,6 +620,7 @@ export function ActionSettings({
     })
   }
 
+  const remote = projectPath !== null && isSshProjectPath(projectPath)
   const showPlugins = projectId !== null && projectScopedPlugins(plugins).length > 0
   // The Plugins page disappears with its last projectScoped plugin (e.g. Remove).
   const activeTab = selectedTab === 'plugins' && !showPlugins ? 'shell' : selectedTab
@@ -666,7 +671,14 @@ export function ActionSettings({
         />
       ) : activeTab === 'kanban' ? (
         <div className="flex max-w-[660px] flex-col gap-7">
-          <KanbanSettings app={app} projectId={projectId} onInvalidate={onKanbanInvalidate} />
+          <KanbanSettings
+            app={app}
+            projectId={projectId}
+            onInvalidate={onKanbanInvalidate}
+            drafts={setupDrafts}
+            remote={remote}
+            plugins={plugins}
+          />
         </div>
       ) : activeTab === 'workRecord' ? (
         <div className="flex max-w-[660px] flex-col gap-7">
@@ -674,10 +686,19 @@ export function ActionSettings({
             app={app}
             projectId={projectId}
             onManageTemplates={onManageResumeTemplates}
+            drafts={setupDrafts}
+            remote={remote}
+            suspended={suspended}
           />
         </div>
       ) : activeTab === 'taskProgress' ? (
-        <TaskProgressSettings app={app} projectId={projectId} onSaved={onTaskProgressSaved} />
+        <TaskProgressSettings
+          app={app}
+          projectId={projectId}
+          onSaved={onTaskProgressSaved}
+          drafts={setupDrafts}
+          remote={remote}
+        />
       ) : activeTab === 'plugins' && projectId !== null ? (
         <ProjectPluginsSettings
           api={app.plugins}

@@ -1,3 +1,4 @@
+import type { PluginInfo } from '@shared/contracts/plugins-contract'
 import type {
   AgentSkillPreview,
   AppApi,
@@ -15,8 +16,17 @@ import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
+import { cn } from '../../lib/cn'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { AgentSkillTeachDialog, type AgentSkillTeachTestIds } from './AgentSkillTeachDialog'
+import {
+  createProjectSetupDrafts,
+  type ProjectSetupDrafts,
+  sameValues,
+  takeDraft,
+  UNSAVED_CHANGES,
+} from './project-setup-drafts'
 import {
   FieldRow,
   GroupBox,
@@ -60,6 +70,12 @@ interface KanbanSettingsProps {
   app: AppApi
   projectId: string | null
   onInvalidate?: (projectId: string | null) => void
+  /** Unsaved values that outlive this page (`project-work-items.draft`). */
+  drafts?: ProjectSetupDrafts
+  /** The project is opened over SSH: no local file and no agent skill file. */
+  remote?: boolean
+  /** Live plugin list; names a plugin that stopped working. */
+  plugins?: PluginInfo[]
 }
 
 type TestState = 'idle' | 'running' | 'success' | 'error'
@@ -151,26 +167,20 @@ function valuesPayload(
   return payload
 }
 
-/** Required-field check mirroring main's save validation (Spec Errors). */
-function requiredError(
+/** Every empty required field with its message, mirroring main's save validation (Spec Errors). */
+function requiredErrors(
   schema: KanbanConfigField[],
   values: Record<string, string>,
   secretKeys: ReadonlySet<string>,
-): string | null {
+): Record<string, string> {
+  const errors: Record<string, string> = {}
   for (const field of schema) {
     if (!field.required) continue
-    const value = (values[field.key] ?? '').trim()
-    if (field.type === 'secret') {
-      if (value === '' && !secretKeys.has(field.key)) {
-        return `Field "${field.label}" is required.`
-      }
-      continue
-    }
-    if (value === '') {
-      return `Field "${field.label}" is required.`
-    }
+    if ((values[field.key] ?? '').trim() !== '') continue
+    if (field.type === 'secret' && secretKeys.has(field.key)) continue
+    errors[field.key] = `Field "${field.label}" is required.`
   }
-  return null
+  return errors
 }
 
 const KANBAN_TEACH_TEST_IDS: AgentSkillTeachTestIds = {
@@ -193,6 +203,9 @@ export function KanbanSettings({
   app,
   projectId,
   onInvalidate,
+  drafts,
+  remote = false,
+  plugins = [],
 }: KanbanSettingsProps): React.JSX.Element {
   const [adapters, setAdapters] = useState<KanbanAdapterInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -209,6 +222,16 @@ export function KanbanSettings({
   const [sessionOnlySecrets, setSessionOnlySecrets] = useState(false)
   const [values, setValues] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [discarding, setDiscarding] = useState(false)
+  /** `Use a local task list` removed itself, so focus moves to Source. */
+  const [focusSource, setFocusSource] = useState(false)
+  const sourceRef = useRef<HTMLSelectElement>(null)
+  const [ownDrafts] = useState(createProjectSetupDrafts)
+  const draftStore = (drafts ?? ownDrafts).workItems
+  // Each Test run takes a token; an answer whose token is no longer current
+  // (an edit, a save or another project meanwhile) is ignored.
+  const testRequest = useRef(0)
   const [savedState, setSavedState] = useState<'idle' | 'saved'>('idle')
   const [testState, setTestState] = useState<TestState>('idle')
   const [testMessage, setTestMessage] = useState<string | null>(null)
@@ -238,6 +261,12 @@ export function KanbanSettings({
     teachButtonRef.current?.focus()
   }, [teachDialog])
 
+  const resetTest = useCallback((): void => {
+    testRequest.current += 1
+    setTestState('idle')
+    setTestMessage(null)
+  }, [])
+
   // One scan + config load on tab entry. The component mounts fresh each time
   // the tab is selected, so a plain mount effect is the entry hook (AC1: a
   // newly dropped adapter appears without restart).
@@ -249,27 +278,25 @@ export function KanbanSettings({
 
   const applyState = useCallback(
     (state: { list: KanbanAdapterInfo[]; config: KanbanProjectConfig | null }): void => {
-      const schema =
-        state.config === null
-          ? []
-          : (state.list.find((adapter) => adapter.id === state.config?.adapterId)?.configSchema ??
-            [])
+      const draft = projectId === null ? undefined : draftStore.get(projectId)
+      const shownId = draft === undefined ? (state.config?.adapterId ?? null) : draft.adapterId
+      const schema = state.list.find((adapter) => adapter.id === shownId)?.configSchema ?? []
       setAdapters(state.list)
-      setAdapterId(state.config?.adapterId ?? null)
+      setAdapterId(shownId)
       setPersistedAdapterId(state.config?.adapterId ?? null)
       setStoredValues(state.config?.values ?? {})
       const keys = new Set(state.config?.secretKeys ?? [])
       setSecretKeys(keys)
       setSessionOnlySecrets(state.config?.sessionOnlySecrets === true)
-      setValues(state.config === null ? {} : initialValues(state.config.values, schema))
+      setValues({ ...initialValues(state.config?.values ?? {}, schema), ...draft?.values })
       setSavedState('idle')
       setFormError(null)
-      setTestState('idle')
-      setTestMessage(null)
+      setFieldErrors({})
+      resetTest()
       setTeachDone(false)
-      setEditingSecrets(new Set())
+      setEditingSecrets(draft?.editingSecrets ?? new Set())
     },
-    [],
+    [draftStore, projectId, resetTest],
   )
 
   useEffect(() => {
@@ -302,6 +329,20 @@ export function KanbanSettings({
   // A stored binding whose adapter is gone from the directory is marked
   // "(missing)" and stays clearable/re-bindable (spec Edge cases).
   const missing = adapterId !== null && selectedAdapter === null
+  // The saved source has no plugin, so there are no instructions for agents.
+  const savedMissing =
+    persistedAdapterId !== null && !adapters.some((adapter) => adapter.id === persistedAdapterId)
+  const failedPlugin =
+    selectedAdapter === null || selectedAdapter.enabled === false
+      ? undefined
+      : plugins.find(
+          (plugin) =>
+            plugin.id === adapterId &&
+            plugin.enabled &&
+            plugin.status !== 'running' &&
+            plugin.status !== 'starting',
+        )
+  const changed = isChanged(adapterId, values)
   // Test connection is only valid once the displayed adapter equals the
   // persisted binding: `kanban:test` resolves the STORED binding in main, so a
   // freshly selected or changed adapter is not yet testable (Behaviour 8). The
@@ -312,34 +353,83 @@ export function KanbanSettings({
   // adapters directory only.
   const discoveredCount = adapters.filter((adapter) => adapter.id !== LOCAL_FILE_ADAPTER_ID).length
 
+  /** The form differs from what main holds. An open but empty secret does not. */
+  function isChanged(id: string | null, next: Record<string, string>): boolean {
+    if (id !== persistedAdapterId) return true
+    const saved = adapters.find((adapter) => adapter.id === id)
+    return saved !== undefined && !sameValues(next, initialValues(storedValues, saved.configSchema))
+  }
+
+  /** Keeps the shown form for this project while it holds changes. */
+  function keepDraft(
+    id: string | null,
+    next: Record<string, string>,
+    editing: ReadonlySet<string>,
+  ): void {
+    if (projectId === null) return
+    if (isChanged(id, next))
+      draftStore.set(projectId, { adapterId: id, values: next, editingSecrets: editing })
+    else draftStore.delete(projectId)
+  }
+
+  // An SSH project has no local task file here. A binding that already names
+  // it stays visible as the current value.
+  const listedAdapters = remote
+    ? adapters.filter(
+        (adapter) =>
+          adapter.id !== LOCAL_FILE_ADAPTER_ID ||
+          adapter.id === adapterId ||
+          adapter.id === persistedAdapterId,
+      )
+    : adapters
+
   function selectAdapter(nextId: string): void {
     const next = nextId === '' ? null : nextId
     setAdapterId(next)
     setSavedState('idle')
     setFormError(null)
-    setTestState('idle')
-    setTestMessage(null)
+    setFieldErrors({})
+    resetTest()
     setEditingSecrets(new Set())
     const nextSchema =
       next === null ? [] : (adapters.find((adapter) => adapter.id === next)?.configSchema ?? [])
-    setValues(initialValues(storedValues, nextSchema))
+    const nextValues = initialValues(storedValues, nextSchema)
+    setValues(nextValues)
+    keepDraft(next, nextValues, new Set())
   }
 
-  function updateValue(key: string, value: string): void {
-    setValues((previous) => ({ ...previous, [key]: value }))
+  function updateValue(key: string, value: string, editing = editingSecrets): void {
+    const next = { ...values, [key]: value }
+    setValues(next)
+    keepDraft(adapterId, next, editing)
     setSavedState('idle')
     setFormError(null)
+    setFieldErrors(({ [key]: _fixed, ...rest }) => rest)
+    // The running or shown test checked the old values.
+    resetTest()
   }
 
   async function save(): Promise<void> {
-    if (projectId === null) return
-    await guard.run(async () => {
+    if (projectId === null || guard.inFlight()) return
+    // Before the guard: it turns the fields off, and those cannot take focus.
+    const invalid = requiredErrors(schema, values, secretKeys)
+    const firstInvalid = schema.find((field) => invalid[field.key] !== undefined)
+    if (firstInvalid !== undefined) {
       setFormError(null)
       setSavedState('idle')
+      resetTest()
+      setFieldErrors(invalid)
+      document.getElementById(testIdFor.kanbanField(firstInvalid.key))?.focus()
+      return
+    }
+    await guard.run(async () => {
+      setFormError(null)
+      setFieldErrors({})
+      setSavedState('idle')
       // The footer shows one message: an old test result must not hide the save.
-      setTestState('idle')
-      setTestMessage(null)
+      resetTest()
       if (adapterId === null) {
+        const restoreDraft = takeDraft(draftStore, projectId)
         // Deselecting clears the binding; stored field values stay (Behaviour 7).
         try {
           await app.kanban.setConfig(projectId, { adapterId: null, values: {} })
@@ -347,17 +437,14 @@ export function KanbanSettings({
           setPersistedAdapterId(null)
           setSavedState('saved')
         } catch (cause) {
+          restoreDraft()
           setFormError(
             parseAppErrorPayload(cause)?.message ?? 'Failed to save the work item source settings.',
           )
         }
         return
       }
-      const invalid = requiredError(schema, values, secretKeys)
-      if (invalid !== null) {
-        setFormError(invalid)
-        return
-      }
+      const restoreDraft = takeDraft(draftStore, projectId)
       try {
         if (adapterId === LOCAL_FILE_ADAPTER_ID) {
           // Saving Local file is the same action as Use a local task list:
@@ -371,6 +458,7 @@ export function KanbanSettings({
         }
       } catch (cause) {
         // A failed save leaves the binding unsaved (Test stays gated).
+        restoreDraft()
         setFormError(
           parseAppErrorPayload(cause)?.message ?? 'Failed to save the work item source settings.',
         )
@@ -381,6 +469,14 @@ export function KanbanSettings({
       // un-persisting anything (Behaviour 7–8 gating).
       onInvalidate?.(projectId)
       setPersistedAdapterId(adapterId)
+      // Main holds these now; the reload below may fail.
+      const secrets = new Set(
+        schema.filter((field) => field.type === 'secret').map((field) => field.key),
+      )
+      setStoredValues((previous) => ({
+        ...previous,
+        ...Object.fromEntries(Object.entries(values).filter(([key]) => !secrets.has(key))),
+      }))
       setSavedState('saved')
       try {
         // Refresh the stored-secret view: a typed secret now reads "stored" and
@@ -406,10 +502,14 @@ export function KanbanSettings({
     if (projectId === null || persistedAdapterId !== null) return
     await guard.run(async () => {
       setFormError(null)
+      setFieldErrors({})
       setSavedState('idle')
+      const restoreDraft = takeDraft(draftStore, projectId)
       try {
         await app.kanban.bindLocalFile(projectId)
       } catch (cause) {
+        restoreDraft()
+        setFocusSource(true)
         setFormError(
           parseAppErrorPayload(cause)?.message ?? 'Could not create the local task list.',
         )
@@ -418,6 +518,8 @@ export function KanbanSettings({
       onInvalidate?.(projectId)
       setAdapterId(LOCAL_FILE_ADAPTER_ID)
       setPersistedAdapterId(LOCAL_FILE_ADAPTER_ID)
+      setValues({})
+      setFocusSource(true)
       try {
         applyState(await fetchState())
       } catch (cause) {
@@ -427,6 +529,13 @@ export function KanbanSettings({
       }
     })
   }
+
+  // The confirmation returns focus to its opener first, so this waits for it.
+  useEffect(() => {
+    if (!focusSource || guard.busy || discarding) return
+    sourceRef.current?.focus()
+    setFocusSource(false)
+  }, [focusSource, guard.busy, discarding])
 
   /** A fresh preview for the open dialog; `notice` says why it was reloaded. */
   const reloadTeachPreview = useCallback(
@@ -524,13 +633,18 @@ export function KanbanSettings({
     // Guard the exact rule the button state expresses: never test against an
     // unsaved binding (the displayed adapter must equal the persisted one) and
     // never start a second run while one is already in flight.
-    if (projectId === null || !bindingSaved || testState === 'running' || guard.inFlight()) return
+    if (projectId === null || !bindingSaved || missing || testState === 'running') return
+    if (guard.inFlight()) return
+    testRequest.current += 1
+    const token = testRequest.current
     setTestState('running')
     setTestMessage(null)
     try {
       await app.kanban.test(projectId, valuesPayload(schema, values))
+      if (token !== testRequest.current) return
       setTestState('success')
     } catch (cause) {
+      if (token !== testRequest.current) return
       setTestState('error')
       setTestMessage(
         parseAppErrorPayload(cause)?.message ??
@@ -550,12 +664,10 @@ export function KanbanSettings({
   }
 
   function cancelSecretEdit(key: string): void {
-    setEditingSecrets((current) => {
-      const next = new Set(current)
-      next.delete(key)
-      return next
-    })
-    updateValue(key, '')
+    const next = new Set(editingSecrets)
+    next.delete(key)
+    setEditingSecrets(next)
+    updateValue(key, '', next)
   }
 
   function fieldLabel(field: KanbanConfigField): React.JSX.Element {
@@ -570,6 +682,14 @@ export function KanbanSettings({
   function renderField(field: KanbanConfigField, divided: boolean): React.JSX.Element {
     const value = values[field.key] ?? ''
     const testId = testIdFor.kanbanField(field.key)
+    const fieldError = fieldErrors[field.key]
+    const errorId = fieldError === undefined ? undefined : `${testId}-error`
+    const errorText =
+      fieldError === undefined ? null : (
+        <p id={errorId} role="alert" className="text-xs text-error">
+          {fieldError}
+        </p>
+      )
     if (field.type === 'boolean') {
       return (
         <label
@@ -598,46 +718,59 @@ export function KanbanSettings({
           description="Stored securely on this computer."
           divided={divided}
         >
-          <MaskedKeyControl
-            masked={masked ? 'Stored' : null}
-            tone="stored"
-            value={value}
-            inputId={testId}
-            onValueChange={(next) => updateValue(field.key, next)}
-            onEdit={() => beginSecretEdit(field.key)}
-            onCancel={editingSecrets.has(field.key) ? () => cancelSecretEdit(field.key) : undefined}
-            previewTestId={testIdFor.kanbanSecretStored(field.key)}
-            inputTestId={testId}
-          />
+          <div className="flex min-w-0 flex-col gap-1">
+            <MaskedKeyControl
+              masked={masked ? 'Stored' : null}
+              tone="stored"
+              value={value}
+              inputId={testId}
+              invalid={fieldError !== undefined}
+              describedBy={errorId}
+              onValueChange={(next) => updateValue(field.key, next)}
+              onEdit={() => beginSecretEdit(field.key)}
+              onCancel={
+                editingSecrets.has(field.key) ? () => cancelSecretEdit(field.key) : undefined
+              }
+              previewTestId={testIdFor.kanbanSecretStored(field.key)}
+              inputTestId={testId}
+            />
+            {errorText}
+          </div>
         </FieldRow>
       )
     }
     return (
       <FieldRow key={field.key} label={fieldLabel(field)} htmlFor={testId} divided={divided}>
-        {field.type === 'select' ? (
-          <SettingsSelect
-            id={testId}
-            value={value}
-            testId={testId}
-            onChange={(next) => updateValue(field.key, next)}
-          >
-            {(field.options ?? []).map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </SettingsSelect>
-        ) : (
-          <input
-            id={testId}
-            type="text"
-            className={monoClass}
-            value={value}
-            spellCheck={false}
-            data-testid={testId}
-            onChange={(event) => updateValue(field.key, event.target.value)}
-          />
-        )}
+        <div className="flex min-w-0 flex-col gap-1">
+          {field.type === 'select' ? (
+            <SettingsSelect
+              id={testId}
+              value={value}
+              testId={testId}
+              invalid={fieldError !== undefined}
+              onChange={(next) => updateValue(field.key, next)}
+            >
+              {(field.options ?? []).map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </SettingsSelect>
+          ) : (
+            <input
+              id={testId}
+              type="text"
+              className={cn(monoClass, fieldError !== undefined && 'border-error')}
+              value={value}
+              spellCheck={false}
+              data-testid={testId}
+              aria-invalid={fieldError !== undefined || undefined}
+              aria-describedby={errorId}
+              onChange={(event) => updateValue(field.key, event.target.value)}
+            />
+          )}
+          {errorText}
+        </div>
       </FieldRow>
     )
   }
@@ -657,6 +790,8 @@ export function KanbanSettings({
       </span>
     ) : savedState === 'saved' ? (
       <SaveStatus saved testId={TEST_ID.settingsKanbanSaved} />
+    ) : changed ? (
+      <span role="status">{UNSAVED_CHANGES}</span>
     ) : (
       <span role="status">Not tested yet</span>
     )
@@ -683,150 +818,180 @@ export function KanbanSettings({
             <p className="text-[13px] text-ink-secondary">
               Select a project to connect a work item source.
             </p>
-          ) : (
+          ) : loadError !== null ? null : (
             <>
               <SettingsGroup label="Work items">
                 <SectionLabel title="Work items" />
                 <GroupBox>
-                  <FieldRow
-                    label="Source"
-                    htmlFor="settings-kanban-adapter"
-                    description="Reads and writes board items."
-                  >
-                    <SettingsSelect
-                      id="settings-kanban-adapter"
-                      value={adapterId ?? ''}
-                      testId={TEST_ID.settingsKanbanAdapterSelect}
-                      onChange={selectAdapter}
+                  {/* An edit during a write would be lost or shown as saved. */}
+                  <fieldset disabled={guard.busy} className="contents">
+                    <FieldRow
+                      label="Source"
+                      htmlFor="settings-kanban-adapter"
+                      description="Reads and writes board items."
                     >
-                      <option value="">(none)</option>
-                      {adapters.map((adapter) => (
-                        <option key={adapter.id} value={adapter.id}>
-                          {adapter.id === LOCAL_FILE_ADAPTER_ID
-                            ? adapter.name
-                            : `${adapter.name} · ${adapter.id}${adapter.enabled === false ? ' (disabled)' : ''}`}
-                        </option>
-                      ))}
-                      {missing ? (
-                        <option value={adapterId as string}>{adapterId} (missing)</option>
-                      ) : null}
-                    </SettingsSelect>
-                  </FieldRow>
-                  {selectedAdapter?.enabled === false ? (
-                    <p
-                      role="status"
-                      className="border-t border-edge px-4 py-3 text-xs text-warning"
-                      data-testid={TEST_ID.settingsKanbanPluginDisabled}
-                    >
-                      Enable it in Settings &gt; Plugins.
-                    </p>
-                  ) : null}
-                  {isLocalFile ? (
-                    <InfoStrip>
-                      Task file:{' '}
-                      <code
-                        className="font-mono text-ink-secondary"
-                        data-testid={TEST_ID.settingsKanbanLocalPath}
+                      <SettingsSelect
+                        id="settings-kanban-adapter"
+                        value={adapterId ?? ''}
+                        testId={TEST_ID.settingsKanbanAdapterSelect}
+                        selectRef={sourceRef}
+                        onChange={selectAdapter}
                       >
-                        {LOCAL_TASK_FILE_PATH}
-                      </code>
-                    </InfoStrip>
-                  ) : null}
-                  {schema.map((field) => renderField(field, true))}
-                  {discoveredCount === 0 ? (
-                    <p
-                      className="border-t border-edge px-4 py-3 text-xs text-ink-muted"
-                      data-testid={TEST_ID.settingsKanbanEmpty}
-                    >
-                      No external work item sources are installed. Install a plugin with the Kanban
-                      capability in Settings &gt; Plugins, then reopen this tab.
-                    </p>
-                  ) : null}
-                  {missing ? (
-                    <p
-                      className="border-t border-edge px-4 py-3 text-xs text-error"
-                      data-testid={TEST_ID.settingsKanbanAdapterMissing}
-                    >
-                      The selected source “{adapterId}” is not installed as a Kanban plugin.
-                      Requests through it will fail until it is restored; you can clear or re-bind
-                      here.
-                    </p>
-                  ) : null}
-                  {sessionOnlySecrets && schema.some((field) => field.type === 'secret') ? (
-                    <p
-                      role="status"
-                      className="border-t border-edge px-4 py-3 text-xs text-warning"
-                      data-testid={TEST_ID.settingsKanbanSecretSessionOnly}
-                    >
-                      No system keyring is available, so secrets are kept only until NeKode closes
-                      and are never saved in plain text. Install and unlock a keyring (for example
-                      gnome-keyring with libsecret) to keep them across restarts.
-                    </p>
-                  ) : null}
-                  {formError ? (
-                    <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
-                      {formError}
-                    </p>
-                  ) : null}
-                  {adapterId !== null && !bindingSaved ? (
-                    <p
-                      className="border-t border-edge px-4 py-2 text-xs text-ink-secondary"
-                      data-testid={TEST_ID.settingsKanbanTestHint}
-                    >
-                      Save the adapter binding before testing the connection.
-                    </p>
-                  ) : null}
-                  <GroupFooter status={testStatus}>
-                    {persistedAdapterId === null ? (
+                        <option value="">(none)</option>
+                        {listedAdapters.map((adapter) => (
+                          <option key={adapter.id} value={adapter.id}>
+                            {adapter.id === LOCAL_FILE_ADAPTER_ID
+                              ? adapter.name
+                              : `${adapter.name} · ${adapter.id}${adapter.enabled === false ? ' (disabled)' : ''}`}
+                          </option>
+                        ))}
+                        {missing ? (
+                          <option value={adapterId as string}>{adapterId} (missing)</option>
+                        ) : null}
+                      </SettingsSelect>
+                    </FieldRow>
+                    {selectedAdapter?.enabled === false ? (
+                      <p
+                        role="status"
+                        className="border-t border-edge px-4 py-3 text-xs text-warning"
+                        data-testid={TEST_ID.settingsKanbanPluginDisabled}
+                      >
+                        Enable it in Settings &gt; Plugins.
+                      </p>
+                    ) : null}
+                    {failedPlugin !== undefined ? (
+                      <p
+                        role="status"
+                        className="border-t border-edge px-4 py-3 text-xs text-warning"
+                        data-testid={TEST_ID.settingsKanbanPluginFailed}
+                      >
+                        {failedPlugin.name} stopped working
+                        {failedPlugin.error === null ? '.' : `: ${failedPlugin.error}`} Check it in
+                        Settings &gt; Plugins.
+                      </p>
+                    ) : null}
+                    {remote ? (
+                      <InfoStrip>
+                        Local file and Teach agents are not available for SSH projects.
+                      </InfoStrip>
+                    ) : null}
+                    {isLocalFile ? (
+                      <InfoStrip>
+                        Task file:{' '}
+                        <code
+                          className="font-mono text-ink-secondary"
+                          data-testid={TEST_ID.settingsKanbanLocalPath}
+                        >
+                          {LOCAL_TASK_FILE_PATH}
+                        </code>
+                      </InfoStrip>
+                    ) : null}
+                    {schema.map((field) => renderField(field, true))}
+                    {discoveredCount === 0 ? (
+                      <p
+                        className="border-t border-edge px-4 py-3 text-xs text-ink-muted"
+                        data-testid={TEST_ID.settingsKanbanEmpty}
+                      >
+                        No external work item sources are installed. Install a plugin with the
+                        Kanban capability in Settings &gt; Plugins, then reopen this tab.
+                      </p>
+                    ) : null}
+                    {missing ? (
+                      <p
+                        className="border-t border-edge px-4 py-3 text-xs text-error"
+                        data-testid={TEST_ID.settingsKanbanAdapterMissing}
+                      >
+                        The selected source “{adapterId}” is not installed as a Kanban plugin.
+                        Requests through it will fail until it is restored; you can clear or re-bind
+                        here.
+                      </p>
+                    ) : null}
+                    {sessionOnlySecrets && schema.some((field) => field.type === 'secret') ? (
+                      <p
+                        role="status"
+                        className="border-t border-edge px-4 py-3 text-xs text-warning"
+                        data-testid={TEST_ID.settingsKanbanSecretSessionOnly}
+                      >
+                        No system keyring is available, so secrets are kept only until NeKode closes
+                        and are never saved in plain text. Install and unlock a keyring (for example
+                        gnome-keyring with libsecret) to keep them across restarts.
+                      </p>
+                    ) : null}
+                    {formError ? (
+                      <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
+                        {formError}
+                      </p>
+                    ) : null}
+                    {adapterId !== null && !bindingSaved ? (
+                      <p
+                        className="border-t border-edge px-4 py-2 text-xs text-ink-secondary"
+                        data-testid={TEST_ID.settingsKanbanTestHint}
+                      >
+                        Save the adapter binding before testing the connection.
+                      </p>
+                    ) : null}
+                    <GroupFooter status={testStatus}>
+                      {persistedAdapterId === null && !remote ? (
+                        <button
+                          type="button"
+                          disabled={guard.busy}
+                          className={secondaryClass}
+                          data-testid={TEST_ID.settingsKanbanUseLocal}
+                          onClick={() => {
+                            if (changed) setDiscarding(true)
+                            else void startLocalTaskList()
+                          }}
+                        >
+                          Use a local task list
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className={secondaryClass}
+                        data-testid={TEST_ID.settingsKanbanTest}
+                        disabled={!bindingSaved || missing || testState === 'running' || guard.busy}
+                        onClick={() => {
+                          void runTest()
+                        }}
+                      >
+                        {isLocalFile ? 'Test' : 'Test connection'}
+                      </button>
                       <button
                         type="button"
                         disabled={guard.busy}
-                        className={secondaryClass}
-                        data-testid={TEST_ID.settingsKanbanUseLocal}
+                        className={primaryClass}
+                        data-testid={TEST_ID.settingsKanbanSave}
                         onClick={() => {
-                          void startLocalTaskList()
+                          void save()
                         }}
                       >
-                        Use a local task list
+                        Save
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      data-testid={TEST_ID.settingsKanbanTest}
-                      disabled={!bindingSaved || testState === 'running' || guard.busy}
-                      onClick={() => {
-                        void runTest()
-                      }}
-                    >
-                      {isLocalFile ? 'Test' : 'Test connection'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={guard.busy}
-                      className={primaryClass}
-                      data-testid={TEST_ID.settingsKanbanSave}
-                      onClick={() => {
-                        void save()
-                      }}
-                    >
-                      Save
-                    </button>
-                  </GroupFooter>
+                    </GroupFooter>
+                  </fieldset>
                 </GroupBox>
               </SettingsGroup>
-              {persistedAdapterId !== null ? (
+              {persistedAdapterId !== null && !remote ? (
                 <SettingsGroup label="Agents">
                   <SectionLabel title="Agents" />
                   <GroupBox>
                     <div className="flex items-center gap-6 px-4 py-3">
                       <span className="min-w-0 flex-1 text-[13px] font-medium text-ink">
                         Teach agents how to use this work item source
+                        {savedMissing ? (
+                          <span
+                            id="settings-kanban-teach-off"
+                            className="mt-0.5 block text-xs font-normal text-ink-muted"
+                          >
+                            The saved source "{persistedAdapterId}" is not installed.
+                          </span>
+                        ) : null}
                       </span>
                       <button
                         ref={teachButtonRef}
                         type="button"
-                        disabled={guard.busy}
+                        disabled={guard.busy || savedMissing}
+                        aria-describedby={savedMissing ? 'settings-kanban-teach-off' : undefined}
                         className={secondaryClass}
                         data-testid={TEST_ID.settingsKanbanTeachAgents}
                         onClick={() => {
@@ -846,6 +1011,19 @@ export function KanbanSettings({
                     ) : null}
                   </GroupBox>
                 </SettingsGroup>
+              ) : null}
+              {discarding ? (
+                <ConfirmDialog
+                  title="Discard changes?"
+                  body="The changes to this source are not saved."
+                  confirmLabel="Discard"
+                  destructive
+                  onConfirm={() => {
+                    setDiscarding(false)
+                    void startLocalTaskList()
+                  }}
+                  onCancel={() => setDiscarding(false)}
+                />
               ) : null}
               <AgentSkillTeachDialog
                 open={teachDialog !== null}

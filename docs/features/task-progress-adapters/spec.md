@@ -87,6 +87,12 @@ Adaptery są tylko do odczytu: nie zapisują rekordów, nie zmieniają kart, nie
 10. Zakładka nie ma wyboru ani przeglądania katalogu adapterów. Pusty stan wyjaśnia, że adaptery `NeKode work record` i `Agent Harness` są dołączone jako pluginy, a zewnętrzne adaptery instaluje się jako pluginy przez `Install plugin…` w App settings > `Plugins`; odsyła do README przykładu. Komunikaty migracji z `warnings` są widoczne w zakładce. Lista jest odświeżana przy każdym otwarciu zakładki.
 11. Zakładka pokazuje stan ostatniego odczytu dla projektu: czas ostatniego poprawnego snapshotu, liczbę zadań i bieżący błąd, jeśli jest.
 12. Zapis, zmiana adaptera i `None` unieważniają snapshot projektu i zatrzymują jego obserwację przed uruchomieniem nowej. `projects:remove` usuwa klucze powiązania i konfiguracji projektu oraz zatrzymuje obserwację.
+    Zakładka realizuje sekcję `project-progress` prototypu `nekode` z designs w rewizji `33682c31cf81fc3751804ac32b328b0f5bd83167` (NEKODE-280):
+    - `project-progress.draft`: niezapisane wartości przetrwają zmianę sekcji ustawień, zamknięcie Project Settings i zmianę projektu, osobno dla każdego projektu, do zamknięcia aplikacji. Zakładka pokazuje wtedy `Unsaved changes`.
+    - `project-progress.none`: po zapisaniu `None` panel mówi `Task progress is not set up for this project.` i ma `Open Step progress settings`.
+    - `project-progress.copy`: po wyborze projektu fokus przechodzi na wybór adaptera.
+    - `project-progress.copy-list`: po otwarciu listy fokus jest na pierwszym projekcie. Pierwszy Escape zamyka listę i oddaje fokus przyciskowi, następny zamyka ustawienia.
+    - `project-progress.ssh`: projekt SSH pokazuje tylko `Step progress is not available for SSH projects.`
 
 ### Odczyt i odświeżanie
 

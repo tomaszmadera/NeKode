@@ -36,26 +36,18 @@ export function useHandoffAvailability(app: AppApi, projectId: string): HandoffA
   const [warnings, setWarnings] = useState<HandoffRejection[]>([])
   const pending = useRef<string | null>(null)
   const generation = useRef(0)
+  /** Items of the last check, repeated when the sources or a binding change. */
+  const lastItems = useRef<Array<{ itemId: string; ref: string }> | null>(null)
 
   const reset = useCallback((): void => {
     generation.current += 1
     pending.current = null
+    lastItems.current = null
     setPhase('loading')
     setAvailableIds(new Set())
     setError(null)
     setWarnings([])
   }, [])
-
-  useEffect(() => {
-    const unsub = app.resumeSources?.onChanged?.(() => {
-      reset()
-    })
-    return () => {
-      generation.current += 1
-      pending.current = null
-      unsub?.()
-    }
-  }, [app, reset])
 
   const load = useCallback(
     async (items: Array<{ itemId: string; ref: string }>): Promise<void> => {
@@ -65,6 +57,7 @@ export function useHandoffAvailability(app: AppApi, projectId: string): HandoffA
       }
       const requestGeneration = ++generation.current
       pending.current = signature
+      lastItems.current = items
       setPhase('loading')
       setAvailableIds(new Set())
       setError(null)
@@ -110,6 +103,19 @@ export function useHandoffAvailability(app: AppApi, projectId: string): HandoffA
     },
     [app, projectId],
   )
+
+  useEffect(() => {
+    const unsub = app.resumeSources?.onChanged?.(() => {
+      const items = lastItems.current
+      reset()
+      if (items !== null) void load(items)
+    })
+    return () => {
+      generation.current += 1
+      pending.current = null
+      unsub?.()
+    }
+  }, [app, load, reset])
 
   const itemResumable = (item: WorkItem): boolean => phase === 'ready' && availableIds.has(item.id)
 

@@ -13,9 +13,17 @@ import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { InlineCodeText } from '../task-progress/TaskProgressText'
 import {
+  createProjectSetupDrafts,
+  type ProjectSetupDrafts,
+  sameValues,
+  takeDraft,
+  UNSAVED_CHANGES,
+} from './project-setup-drafts'
+import {
   FieldRow,
   GroupBox,
   GroupFooter,
+  InfoStrip,
   monoClass,
   PageIntro,
   primaryClass,
@@ -40,6 +48,10 @@ interface TaskProgressSettingsProps {
   app: AppApi
   projectId: string | null
   onSaved?: (projectId: string) => void
+  /** Unsaved values that outlive this page (`project-progress.draft`). */
+  drafts?: ProjectSetupDrafts
+  /** The project is opened over SSH: no step progress here. */
+  remote?: boolean
 }
 
 interface CopySource {
@@ -90,11 +102,46 @@ function errorMessage(cause: unknown, fallback: string): string {
   return parseAppErrorPayload(cause)?.message ?? fallback
 }
 
-export function TaskProgressSettings({
+export function TaskProgressSettings(props: TaskProgressSettingsProps): React.JSX.Element {
+  if (!props.remote) return <LocalTaskProgressSettings {...props} />
+  return (
+    <div
+      data-testid={TEST_ID.settingsTaskProgressPanel}
+      className="flex max-w-[660px] flex-col gap-7"
+    >
+      <StepProgressIntro />
+      <SettingsGroup label="Progress adapter">
+        <SectionLabel title="Adapter" />
+        <GroupBox>
+          <InfoStrip>Step progress is not available for SSH projects.</InfoStrip>
+        </GroupBox>
+      </SettingsGroup>
+    </div>
+  )
+}
+
+function StepProgressIntro(): React.JSX.Element {
+  return (
+    <PageIntro
+      title="Step progress"
+      description="Reads optional step data from a progress adapter."
+    />
+  )
+}
+
+function LocalTaskProgressSettings({
   app,
   projectId,
   onSaved,
+  drafts,
 }: TaskProgressSettingsProps): React.JSX.Element {
+  const [ownDrafts] = useState(createProjectSetupDrafts)
+  const draftStore = (drafts ?? ownDrafts).stepProgress
+  const adapterRef = useRef<HTMLSelectElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  const firstSourceRef = useRef<HTMLButtonElement>(null)
+  // Adapter saved in main; the shown one may be an unsaved choice.
+  const [boundAdapterId, setBoundAdapterId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [adapters, setAdapters] = useState<TaskProgressAdapterInfo[]>([])
@@ -163,11 +210,14 @@ export function TaskProgressSettings({
           ),
         )
         setWarnings(list.warnings)
-        setAdapterId(binding?.adapterId ?? null)
+        const draft = projectId === null ? undefined : draftStore.get(projectId)
+        const shownId = draft === undefined ? (binding?.adapterId ?? null) : draft.adapterId
+        setBoundAdapterId(binding?.adapterId ?? null)
+        setAdapterId(shownId)
         setStoredConfig(binding?.config ?? {})
-        const schema =
-          list.adapters.find((adapter) => adapter.id === binding?.adapterId)?.configSchema ?? []
-        setValues(initialValues(binding?.config ?? {}, schema))
+        const schema = list.adapters.find((adapter) => adapter.id === shownId)?.configSchema ?? []
+        setValues({ ...initialValues(binding?.config ?? {}, schema), ...draft?.values })
+        setCopiedFrom(draft?.copiedFrom ?? null)
         setLoading(false)
       })
       .catch((cause: unknown) => {
@@ -178,11 +228,48 @@ export function TaskProgressSettings({
     return () => {
       alive = false
     }
-  }, [app, projectId])
+  }, [app, projectId, draftStore])
+
+  // The first project takes the focus when the list opens; Escape closes the
+  // list before the settings, wherever the focus is. The listener captures on
+  // window because the dialog closes from its own window listener.
+  const listOpen = copySources !== null
+  useEffect(() => {
+    if (!listOpen) return
+    firstSourceRef.current?.focus()
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setCopySources(null)
+      copyRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [listOpen])
 
   const selected = adapters.find((adapter) => adapter.id === adapterId) ?? null
   const schema = selected?.configSchema ?? []
   const missing = adapterId !== null && selected === null
+
+  const changed = isChanged(adapterId, values)
+
+  /** The form differs from the binding main holds. */
+  function isChanged(id: string | null, next: Record<string, string>): boolean {
+    if (id !== boundAdapterId) return true
+    const bound = adapters.find((adapter) => adapter.id === id)
+    return bound !== undefined && !sameValues(next, initialValues(storedConfig, bound.configSchema))
+  }
+
+  /** Keeps the shown form for this project while it holds changes. */
+  function keepDraft(id: string | null, next: Record<string, string>, from: string | null): void {
+    if (projectId === null) return
+    if (isChanged(id, next))
+      draftStore.set(projectId, { adapterId: id, values: next, copiedFrom: from })
+    else draftStore.delete(projectId)
+  }
 
   function resetFeedback(): void {
     setFormError(null)
@@ -192,16 +279,25 @@ export function TaskProgressSettings({
     setCopiedFrom(null)
   }
 
-  function selectAdapter(nextId: string, stored: Record<string, string>): void {
+  function selectAdapter(
+    nextId: string,
+    stored: Record<string, string>,
+    from: string | null = null,
+  ): void {
     const next = nextId === '' ? null : nextId
     setAdapterId(next)
     resetFeedback()
     const nextSchema = adapters.find((adapter) => adapter.id === next)?.configSchema ?? []
-    setValues(initialValues(stored, nextSchema))
+    const nextValues = initialValues(stored, nextSchema)
+    setValues(nextValues)
+    setCopiedFrom(from)
+    keepDraft(next, nextValues, from)
   }
 
   function updateValue(key: string, value: string): void {
-    setValues((previous) => ({ ...previous, [key]: value }))
+    const next = { ...values, [key]: value }
+    setValues(next)
+    keepDraft(adapterId, next, copiedFrom)
     setSaved(false)
     setFormError(null)
     if (testState.kind === 'running') {
@@ -215,16 +311,19 @@ export function TaskProgressSettings({
     if (projectId === null) return
     await guard.run(async () => {
       resetFeedback()
+      const restoreDraft = takeDraft(draftStore, projectId)
       const payload = adapterId === null ? {} : schemaValues(schema, values)
       try {
         await app.taskProgress.saveBinding(projectId, adapterId, payload)
       } catch (cause) {
+        restoreDraft()
         setFormError(errorMessage(cause, 'Failed to save the step progress settings.'))
         return
       }
       if (adapterId !== null) {
         setStoredConfig(payload)
       }
+      setBoundAdapterId(adapterId)
       setSaved(true)
       onSaved?.(projectId)
     })
@@ -277,9 +376,10 @@ export function TaskProgressSettings({
 
   function copyFrom(source: CopySource): void {
     // One-time copy into the form; Save persists it (Behaviour 9).
-    selectAdapter(source.adapterId, source.config)
-    setCopiedFrom(source.name)
+    selectAdapter(source.adapterId, source.config, source.name)
     setCopySources(null)
+    // The list with the clicked project is gone.
+    adapterRef.current?.focus()
   }
 
   function fieldLabel(field: TaskProgressConfigField): React.JSX.Element {
@@ -465,10 +565,7 @@ export function TaskProgressSettings({
       data-testid={TEST_ID.settingsTaskProgressPanel}
       className="flex max-w-[660px] flex-col gap-7"
     >
-      <PageIntro
-        title="Step progress"
-        description="Reads optional step data from a progress adapter."
-      />
+      <StepProgressIntro />
       {loading ? (
         <p
           className="text-[13px] text-ink-secondary"
@@ -490,167 +587,186 @@ export function TaskProgressSettings({
           <SettingsGroup label="Progress adapter">
             <SectionLabel title="Adapter" />
             <GroupBox>
-              <FieldRow
-                label="Progress adapter"
-                htmlFor="settings-task-progress-adapter"
-                description="Adapters are plugins. Bundled adapters are included with NeKode; install external ones in Settings > Plugins."
-              >
-                <SettingsSelect
-                  id="settings-task-progress-adapter"
-                  value={adapterId ?? ''}
-                  testId={TEST_ID.settingsTaskProgressAdapterSelect}
-                  onChange={(next) => selectAdapter(next, storedConfig)}
+              {/* An edit during a write would be lost or shown as saved. */}
+              <fieldset disabled={guard.busy} className="contents">
+                <FieldRow
+                  label="Progress adapter"
+                  htmlFor="settings-task-progress-adapter"
+                  description="Adapters are plugins. Bundled adapters are included with NeKode; install external ones in Settings > Plugins."
                 >
-                  <option value="">None</option>
-                  {adapters.map((adapter) => (
-                    <option key={adapter.id} value={adapter.id}>
-                      {adapter.name} · {adapter.id}
-                      {adapter.enabled ? '' : ' · Disabled'}
-                    </option>
-                  ))}
-                  {missing ? (
-                    <option value={adapterId as string}>{adapterId} (missing)</option>
-                  ) : null}
-                </SettingsSelect>
-              </FieldRow>
-              {adapters.length === 0 ? (
-                <div
-                  className="flex flex-col items-center gap-1.5 border-t border-edge px-6 py-6 text-center"
-                  data-testid={TEST_ID.settingsTaskProgressEmpty}
-                >
-                  <Icon.package size={22} aria-hidden className="text-ink-muted" />
-                  <span className="text-[13px] text-ink-secondary">No progress adapters found</span>
-                  <p className="max-w-[460px] text-xs leading-normal text-ink-muted">
-                    The NeKode work record and Agent Harness adapters are included with NeKode as
-                    plugins. External progress adapters are plugins too: install one with{' '}
-                    <span className="text-ink-secondary">Install plugin…</span> in App settings &gt;
-                    Plugins, enable it, then reopen this tab. The protocol is described in{' '}
-                    <code className="font-mono text-ink-secondary">
-                      plugins/task-progress-example/README.md
-                    </code>
-                    .
-                  </p>
-                </div>
-              ) : null}
-              {warnings.length > 0 ? (
-                <div
-                  className="border-t border-edge px-4 py-3 text-xs text-warning"
-                  data-testid={TEST_ID.settingsTaskProgressWarnings}
-                >
-                  <p>Adapter notices:</p>
-                  <ul className="list-disc pl-4">
-                    {warnings.map((warning) => (
-                      <li key={warning}>{warning}</li>
+                  <SettingsSelect
+                    id="settings-task-progress-adapter"
+                    value={adapterId ?? ''}
+                    testId={TEST_ID.settingsTaskProgressAdapterSelect}
+                    selectRef={adapterRef}
+                    onChange={(next) => selectAdapter(next, storedConfig)}
+                  >
+                    <option value="">None</option>
+                    {adapters.map((adapter) => (
+                      <option key={adapter.id} value={adapter.id}>
+                        {adapter.name} · {adapter.id}
+                        {adapter.enabled ? '' : ' · Disabled'}
+                      </option>
                     ))}
-                  </ul>
-                </div>
-              ) : null}
-              {missing ? (
-                <p
-                  className="border-t border-edge px-4 py-3 text-xs text-error"
-                  data-testid={TEST_ID.settingsTaskProgressAdapterMissing}
+                    {missing ? (
+                      <option value={adapterId as string}>{adapterId} (missing)</option>
+                    ) : null}
+                  </SettingsSelect>
+                </FieldRow>
+                {adapters.length === 0 ? (
+                  <div
+                    className="flex flex-col items-center gap-1.5 border-t border-edge px-6 py-6 text-center"
+                    data-testid={TEST_ID.settingsTaskProgressEmpty}
+                  >
+                    <Icon.package size={22} aria-hidden className="text-ink-muted" />
+                    <span className="text-[13px] text-ink-secondary">
+                      No progress adapters found
+                    </span>
+                    <p className="max-w-[460px] text-xs leading-normal text-ink-muted">
+                      The NeKode work record and Agent Harness adapters are included with NeKode as
+                      plugins. External progress adapters are plugins too: install one with{' '}
+                      <span className="text-ink-secondary">Install plugin…</span> in App settings
+                      &gt; Plugins, enable it, then reopen this tab. The protocol is described in{' '}
+                      <code className="font-mono text-ink-secondary">
+                        plugins/task-progress-example/README.md
+                      </code>
+                      .
+                    </p>
+                  </div>
+                ) : null}
+                {warnings.length > 0 ? (
+                  <div
+                    className="border-t border-edge px-4 py-3 text-xs text-warning"
+                    data-testid={TEST_ID.settingsTaskProgressWarnings}
+                  >
+                    <p>Adapter notices:</p>
+                    <ul className="list-disc pl-4">
+                      {warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {missing ? (
+                  <p
+                    className="border-t border-edge px-4 py-3 text-xs text-error"
+                    data-testid={TEST_ID.settingsTaskProgressAdapterMissing}
+                  >
+                    The selected adapter "{adapterId}" is not installed. Install its plugin in
+                    Settings &gt; Plugins, or choose another adapter or None.
+                  </p>
+                ) : null}
+                {selected !== null && !selected.enabled ? (
+                  <p
+                    className="border-t border-edge px-4 py-3 text-xs text-warning"
+                    role="status"
+                    data-testid={TEST_ID.settingsTaskProgressAdapterDisabled}
+                  >
+                    "{selected.name}" is disabled. Enable it in Settings &gt; Plugins.
+                  </p>
+                ) : null}
+                {schema.map((field) => renderField(field))}
+                {copiedFrom !== null ? (
+                  <p
+                    className="border-t border-edge px-4 py-2 text-xs text-ink-secondary"
+                    role="status"
+                    data-testid={TEST_ID.settingsTaskProgressCopyNotice}
+                  >
+                    Copied from {copiedFrom}. Save to apply it to this project.
+                  </p>
+                ) : null}
+                {formError !== null ? (
+                  <p
+                    role="alert"
+                    className="border-t border-edge px-4 py-2 text-xs text-error"
+                    data-testid={TEST_ID.settingsTaskProgressFormError}
+                  >
+                    {formError}
+                  </p>
+                ) : null}
+                {copyError !== null ? (
+                  <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
+                    {copyError}
+                  </p>
+                ) : null}
+                {copySources !== null ? (
+                  <div
+                    className="border-t border-edge px-4 py-2"
+                    data-testid={TEST_ID.settingsTaskProgressCopyList}
+                  >
+                    {copySources.length === 0 ? (
+                      <p className="text-xs text-ink-muted">
+                        No other project has a progress adapter.
+                      </p>
+                    ) : (
+                      <ul className="grid gap-1">
+                        {copySources.map((source, index) => (
+                          <li key={source.projectId}>
+                            <button
+                              ref={index === 0 ? firstSourceRef : undefined}
+                              type="button"
+                              className="rounded-md px-2 py-1 text-left text-[13px] text-ink hover:bg-highlight"
+                              data-testid={testIdFor.taskProgressCopySource(source.projectId)}
+                              onClick={() => copyFrom(source)}
+                            >
+                              {source.name} · {source.adapterId}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+                <GroupFooter
+                  status={
+                    <span className="flex items-center gap-2.5">
+                      <button
+                        ref={copyRef}
+                        type="button"
+                        className={secondaryClass}
+                        data-testid={TEST_ID.settingsTaskProgressCopy}
+                        aria-expanded={listOpen}
+                        onClick={() => {
+                          if (listOpen) setCopySources(null)
+                          else void loadCopySources()
+                        }}
+                      >
+                        Copy from project
+                      </button>
+                      {changed && !saved ? (
+                        <span role="status">{UNSAVED_CHANGES}</span>
+                      ) : (
+                        <SaveStatus saved={saved} testId={TEST_ID.settingsTaskProgressSaved} />
+                      )}
+                    </span>
+                  }
                 >
-                  The selected adapter "{adapterId}" is not installed. Install its plugin in
-                  Settings &gt; Plugins, or choose another adapter or None.
-                </p>
-              ) : null}
-              {selected !== null && !selected.enabled ? (
-                <p
-                  className="border-t border-edge px-4 py-3 text-xs text-warning"
-                  role="status"
-                  data-testid={TEST_ID.settingsTaskProgressAdapterDisabled}
-                >
-                  "{selected.name}" is disabled. Enable it in Settings &gt; Plugins.
-                </p>
-              ) : null}
-              {schema.map((field) => renderField(field))}
-              {copiedFrom !== null ? (
-                <p
-                  className="border-t border-edge px-4 py-2 text-xs text-ink-secondary"
-                  role="status"
-                  data-testid={TEST_ID.settingsTaskProgressCopyNotice}
-                >
-                  Copied from {copiedFrom}. Save to apply it to this project.
-                </p>
-              ) : null}
-              {formError !== null ? (
-                <p
-                  role="alert"
-                  className="border-t border-edge px-4 py-2 text-xs text-error"
-                  data-testid={TEST_ID.settingsTaskProgressFormError}
-                >
-                  {formError}
-                </p>
-              ) : null}
-              <GroupFooter
-                status={
-                  <span className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      className={secondaryClass}
-                      data-testid={TEST_ID.settingsTaskProgressCopy}
-                      onClick={() => {
-                        void loadCopySources()
-                      }}
-                    >
-                      Copy from project
-                    </button>
-                    <SaveStatus saved={saved} testId={TEST_ID.settingsTaskProgressSaved} />
-                  </span>
-                }
-              >
-                <button
-                  type="button"
-                  disabled={adapterId === null || missing || testState.kind === 'running'}
-                  className={secondaryClass}
-                  data-testid={TEST_ID.settingsTaskProgressTest}
-                  onClick={() => {
-                    void runTest()
-                  }}
-                >
-                  Test
-                </button>
-                <button
-                  type="button"
-                  disabled={guard.busy}
-                  className={primaryClass}
-                  data-testid={TEST_ID.settingsTaskProgressSave}
-                  onClick={() => {
-                    void save()
-                  }}
-                >
-                  Save
-                </button>
-              </GroupFooter>
+                  <button
+                    type="button"
+                    disabled={adapterId === null || missing || testState.kind === 'running'}
+                    className={secondaryClass}
+                    data-testid={TEST_ID.settingsTaskProgressTest}
+                    onClick={() => {
+                      void runTest()
+                    }}
+                  >
+                    Test
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guard.busy}
+                    className={primaryClass}
+                    data-testid={TEST_ID.settingsTaskProgressSave}
+                    onClick={() => {
+                      void save()
+                    }}
+                  >
+                    Save
+                  </button>
+                </GroupFooter>
+              </fieldset>
             </GroupBox>
           </SettingsGroup>
-          {copyError !== null ? (
-            <p role="alert" className="text-xs text-error">
-              {copyError}
-            </p>
-          ) : null}
-          {copySources !== null ? (
-            <div data-testid={TEST_ID.settingsTaskProgressCopyList}>
-              {copySources.length === 0 ? (
-                <p className="text-xs text-ink-muted">No other project has a progress adapter.</p>
-              ) : (
-                <ul className="grid gap-1">
-                  {copySources.map((source) => (
-                    <li key={source.projectId}>
-                      <button
-                        type="button"
-                        className="rounded-md px-2 py-1 text-left text-[13px] text-ink hover:bg-highlight"
-                        data-testid={testIdFor.taskProgressCopySource(source.projectId)}
-                        onClick={() => copyFrom(source)}
-                      >
-                        {source.name} · {source.adapterId}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ) : null}
           {renderTestResult()}
           {renderReadState()}
         </>

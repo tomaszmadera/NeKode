@@ -144,6 +144,27 @@
       "sections": [
         "task-launch"
       ]
+    },
+    "/project-settings/work-items": {
+      "prototype": "nekode",
+      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "sections": [
+        "project-work-items"
+      ]
+    },
+    "/project-settings/work-record": {
+      "prototype": "nekode",
+      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "sections": [
+        "project-work-record"
+      ]
+    },
+    "/project-settings/step-progress": {
+      "prototype": "nekode",
+      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "sections": [
+        "project-progress"
+      ]
     }
   }
 }

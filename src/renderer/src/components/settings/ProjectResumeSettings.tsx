@@ -9,13 +9,22 @@ import { WORK_RECORD_SKILL_FILE_PATH } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { cn } from '../../lib/cn'
 import { summarizeResumeSource } from '../../lib/resume-source-summary'
 import { TEST_ID } from '../../lib/test-ids'
 import { AgentSkillTeachDialog, type AgentSkillTeachTestIds } from './AgentSkillTeachDialog'
 import {
+  createProjectSetupDrafts,
+  type ProjectSetupDrafts,
+  takeDraft,
+  UNSAVED_CHANGES,
+} from './project-setup-drafts'
+import {
   FieldRow,
   GroupBox,
   GroupFooter,
+  InfoStrip,
+  PageIntro,
   primaryClass,
   SaveStatus,
   SectionLabel,
@@ -28,6 +37,12 @@ export interface ProjectResumeSettingsProps {
   app: AppApi
   projectId: string | null
   onManageTemplates?: () => void
+  /** Unsaved choices that outlive this page (`project-work-record.draft`). */
+  drafts?: ProjectSetupDrafts
+  /** The project is opened over SSH: no work records here. */
+  remote?: boolean
+  /** App Settings covers this page; Manage sources gets the focus back after it. */
+  suspended?: boolean
 }
 
 /** Open `Teach agents` dialog: the preview, the selected profile names, and a reload notice. */
@@ -82,14 +97,24 @@ export function ProjectResumeSettings({
   app,
   projectId,
   onManageTemplates,
+  drafts,
+  remote = false,
+  suspended = false,
 }: ProjectResumeSettingsProps): React.JSX.Element | null {
+  const [ownDrafts] = useState(createProjectSetupDrafts)
+  const draftStore = (drafts ?? ownDrafts).workRecord
+  const manageRef = useRef<HTMLButtonElement>(null)
+  const managing = useRef(false)
   const [templates, setTemplates] = useState<ResumeSourceTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   /** The saved binding, not the draft select value: `Teach agents` follows it. */
   const [boundTemplateId, setBoundTemplateId] = useState<string>('')
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
+  /** The saved choice is known; before that a save would overwrite it blindly. */
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [teachDialog, setTeachDialog] = useState<TeachDialogState | null>(null)
   const [teachError, setTeachError] = useState<string | null>(null)
@@ -114,10 +139,18 @@ export function ProjectResumeSettings({
   }, [teachDialog])
 
   useEffect(() => {
+    if (suspended || !managing.current) return
+    managing.current = false
+    manageRef.current?.focus()
+  }, [suspended])
+
+  useEffect(() => {
     let alive = true
+    setLoaded(false)
+    setLoadError(null)
     setError(null)
     setSaveError(null)
-    if (projectId === null || !app.resumeSources) {
+    if (projectId === null || remote || !app.resumeSources) {
       setTemplates([])
       setSelectedTemplateId('')
       setBoundTemplateId('')
@@ -125,30 +158,50 @@ export function ProjectResumeSettings({
       return
     }
 
+    const id = projectId
+
+    /** Shows the library; a draft of a source deleted meanwhile is dropped. */
+    function showLibrary(library: ResumeSourceLibrary, bound: string): void {
+      const draft = draftStore.get(id)
+      if (draft && !library.templates.some((template) => template.id === draft))
+        draftStore.delete(id)
+      setLoaded(true)
+      setLoadError(null)
+      setTemplates(library.templates)
+      setBoundTemplateId(bound)
+      setSelectedTemplateId(draftStore.get(id) ?? bound)
+    }
+
     async function load(): Promise<void> {
       try {
-        const [library, binding] = await Promise.all([
+        const [library, binding] = await Promise.allSettled([
           app.resumeSources.list(),
-          app.resumeSources.binding(projectId as string),
+          app.resumeSources.binding(id),
         ])
         if (!alive) return
-        setTemplates(library.templates)
-        setSelectedTemplateId(binding.templateId ?? '')
-        setBoundTemplateId(binding.templateId ?? '')
+        if (binding.status === 'rejected') throw binding.reason
+        const bound = binding.value.templateId ?? ''
+        if (library.status === 'rejected') {
+          // The library cannot be read, but None can still be saved.
+          setBoundTemplateId(bound)
+          setSelectedTemplateId(draftStore.get(id) ?? bound)
+          setLoaded(true)
+          throw library.reason
+        }
+        showLibrary(library.value, bound)
         setSaved(false)
       } catch (cause) {
         if (!alive) return
-        setError(errorMessage(cause))
+        setLoadError(errorMessage(cause))
       }
     }
 
     void load()
 
     const unsubscribe = app.resumeSources.onChanged?.(() => {
-      void app.resumeSources
-        .list()
-        .then((next: ResumeSourceLibrary) => {
-          if (alive) setTemplates(next.templates)
+      void Promise.all([app.resumeSources.list(), app.resumeSources.binding(id)])
+        .then(([library, binding]) => {
+          if (alive) showLibrary(library, binding.templateId ?? '')
         })
         .catch(() => undefined)
     })
@@ -157,7 +210,7 @@ export function ProjectResumeSettings({
       alive = false
       unsubscribe?.()
     }
-  }, [app, projectId])
+  }, [app, projectId, draftStore, remote])
 
   const reloadTeachPreview = useCallback(
     async (notice: string | null): Promise<void> => {
@@ -201,12 +254,14 @@ export function ProjectResumeSettings({
     setSaved(false)
     setSaveError(null)
     setError(null)
+    const restoreDraft = takeDraft(draftStore, projectId)
     try {
       await app.resumeSources.bind(projectId, selectedTemplateId ? selectedTemplateId : null)
       setBoundTemplateId(selectedTemplateId)
       setSaved(true)
       setTeachDone(false)
     } catch (cause) {
+      restoreDraft()
       setSaveError(errorMessage(cause))
     } finally {
       setSaving(false)
@@ -268,10 +323,34 @@ export function ProjectResumeSettings({
     return null
   }
 
+  const intro = (
+    <PageIntro
+      title="Work record"
+      description="Where Resume finds the record of work in this project."
+    />
+  )
+
+  if (remote) {
+    return (
+      <>
+        {intro}
+        <SettingsGroup label="Work record">
+          <SectionLabel title="Work record" />
+          <GroupBox>
+            <InfoStrip>
+              Work records, Resume and Teach agents are not available for SSH projects.
+            </InfoStrip>
+          </GroupBox>
+        </SettingsGroup>
+      </>
+    )
+  }
+
   const selected = templates.find((template) => template.id === selectedTemplateId)
 
   return (
     <>
+      {intro}
       <SettingsGroup label="Work record">
         <SectionLabel title="Work record" />
         <GroupBox>
@@ -285,13 +364,19 @@ export function ProjectResumeSettings({
                 <SettingsSelect
                   id="project-resume-template"
                   value={selectedTemplateId}
+                  disabled={saving || !loaded}
                   onChange={(value) => {
                     setSelectedTemplateId(value)
+                    if (value === boundTemplateId) draftStore.delete(projectId)
+                    else draftStore.set(projectId, value)
                     setSaved(false)
                     setSaveError(null)
                   }}
                 >
                   <option value="">None (Unconfigured)</option>
+                  {selectedTemplateId !== '' && !selected ? (
+                    <option value={selectedTemplateId}>{selectedTemplateId} (unavailable)</option>
+                  ) : null}
                   {templates.map((template) => (
                     <option key={template.id} value={template.id}>
                       {template.name}
@@ -299,7 +384,15 @@ export function ProjectResumeSettings({
                   ))}
                 </SettingsSelect>
                 {onManageTemplates ? (
-                  <button type="button" className={secondaryClass} onClick={onManageTemplates}>
+                  <button
+                    ref={manageRef}
+                    type="button"
+                    className={cn(secondaryClass, 'shrink-0 whitespace-nowrap')}
+                    onClick={() => {
+                      managing.current = true
+                      onManageTemplates()
+                    }}
+                  >
                     Manage sources
                   </button>
                 ) : null}
@@ -313,17 +406,28 @@ export function ProjectResumeSettings({
                 <p className="font-mono">{summarizeResumeSource(selected.source)}</p>
               </div>
             ) : null}
+            {loadError ? (
+              <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
+                {loadError}
+              </p>
+            ) : null}
             {error ? (
               <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
                 {error}
               </p>
             ) : null}
             <GroupFooter
-              status={<SaveStatus saved={saved} error={saveError} testId="project-resume-saved" />}
+              status={
+                saveError === null && !saved && selectedTemplateId !== boundTemplateId ? (
+                  <span role="status">{UNSAVED_CHANGES}</span>
+                ) : (
+                  <SaveStatus saved={saved} error={saveError} testId="project-resume-saved" />
+                )
+              }
             >
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || !loaded}
                 className={primaryClass}
                 onClick={() => void handleSave()}
               >

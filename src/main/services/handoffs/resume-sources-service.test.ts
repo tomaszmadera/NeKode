@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  isResumeSourcesChanged,
   LOCAL_PROGRESS_RESUME_SOURCE,
   LOCAL_PROGRESS_RESUME_SOURCE_ID,
   type ResumeSource,
@@ -72,6 +73,31 @@ describe('reusable Resume sources', () => {
     expect(service.list().restorable).toBeUndefined()
     service.bind('two', null)
     expect(service.delete(template.id, template.revision).templates).not.toContainEqual(template)
+  })
+
+  it('project-work-record.save and .none: binding and unbinding tell the open board', () => {
+    const changed = vi.fn()
+    service.onChanged(changed)
+    service.bind('one', null)
+    expect(changed).not.toHaveBeenCalled()
+    service.bind('one', LOCAL_PROGRESS_RESUME_SOURCE_ID)
+    service.bind('one', null)
+    expect(changed.mock.calls.map(([event]) => event.templateId)).toEqual([
+      LOCAL_PROGRESS_RESUME_SOURCE_ID,
+      LOCAL_PROGRESS_RESUME_SOURCE_ID,
+    ])
+    expect(changed.mock.calls.every(([event]) => isResumeSourcesChanged(event))).toBe(true)
+  })
+
+  it('unbinds and tells the open board also when the stored library cannot be read', () => {
+    service.bind('one', LOCAL_PROGRESS_RESUME_SOURCE_ID)
+    values.set('resume.sources', '{broken')
+    expect(() => service.list()).toThrow()
+    const changed = vi.fn()
+    service.onChanged(changed)
+    service.bind('one', null)
+    expect(service.binding('one').templateId).toBeNull()
+    expect(changed).toHaveBeenCalledOnce()
   })
 
   describe('restore of the last deleted source (settings-records.restore)', () => {

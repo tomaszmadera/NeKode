@@ -859,9 +859,11 @@ function AppContent({
         <ActionSettings
           key={projectSettings.projectId}
           drafts={projectSettings.actionDrafts}
+          setupDrafts={projectSettings.setupDrafts}
           suspended={appSettings.open}
           libraryRefreshKey={appSettings.agentLibraryRefreshKey}
           onManageAgents={appSettings.openAgentSettings}
+          onManageResumeTemplates={appSettings.openWorkRecordSources}
           app={app}
           actions={actions}
           fileStatus={
