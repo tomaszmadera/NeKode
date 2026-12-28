@@ -34,7 +34,7 @@ const invalid = (message, recordState = 'invalid') => ({
 /** The prose stays opaque. Fences inside other fenced examples are not state blocks. */
 function parseRecord(text) {
   if (Buffer.byteLength(text, 'utf8') > MAX_RECORD_BYTES)
-    return invalid('work record exceeds 1 MiB')
+    return invalid('The work record exceeds 1 MiB.')
   const blocks = []
   let fence = null
   let content = []
@@ -59,34 +59,40 @@ function parseRecord(text) {
       }
     }
   }
-  if (fence?.state) return invalid('nekode-state block has no closing fence')
-  if (blocks.length === 0) return invalid('missing nekode-state block')
-  if (blocks.length !== 1) return invalid('expected exactly one nekode-state block')
+  if (fence?.state) return invalid('The `nekode-state` block has no closing fence.')
+  if (blocks.length === 0) return invalid('The `nekode-state` block is missing.')
+  if (blocks.length !== 1) return invalid('The record must have exactly one `nekode-state` block.')
   if (Buffer.byteLength(blocks[0], 'utf8') > MAX_BLOCK_BYTES)
-    return invalid('nekode-state block exceeds 64 KiB')
+    return invalid('The `nekode-state` block exceeds 64 KiB.')
   let raw
   try {
     raw = JSON.parse(blocks[0])
   } catch {
-    return invalid('nekode-state block has invalid JSON')
+    return invalid('The `nekode-state` block has invalid JSON.')
   }
-  if (!object(raw)) return invalid('nekode-state must be an object')
+  if (!object(raw)) return invalid('The `nekode-state` block must be an object.')
   if (raw.schemaVersion !== 1)
-    return invalid('unsupported nekode-state schemaVersion', 'unsupported')
+    return invalid(
+      'The `schemaVersion` in the `nekode-state` block is not supported.',
+      'unsupported',
+    )
   if (!['active', 'blocked', 'completed'].includes(raw.status))
-    return invalid('status must be active, blocked, or completed')
-  if (!Array.isArray(raw.phases)) return invalid('phases must be an array')
+    return invalid('The `status` must be active, blocked, or completed.')
+  if (!Array.isArray(raw.phases)) return invalid('The `phases` field must be an array.')
   const phases = []
   const steps = new Map()
   for (const phase of raw.phases) {
-    if (!object(phase) || !nonblank(phase.name)) return invalid('phase name must be nonblank')
-    if (!Array.isArray(phase.steps)) return invalid('phase steps must be an array')
+    if (!object(phase) || !nonblank(phase.name))
+      return invalid('The `name` of a phase must not be blank.')
+    if (!Array.isArray(phase.steps)) return invalid('The `steps` of a phase must be an array.')
     const normalized = { name: phase.name, steps: [] }
     for (const step of phase.steps) {
-      if (!object(step) || !nonblank(step.id)) return invalid('step id must be nonblank')
-      if (!nonblank(step.label)) return invalid('step label must be nonblank')
-      if (typeof step.done !== 'boolean') return invalid('step done must be a boolean')
-      if (steps.has(step.id)) return invalid(`duplicate step id: ${step.id}`)
+      if (!object(step) || !nonblank(step.id))
+        return invalid('The `id` of a step must not be blank.')
+      if (!nonblank(step.label)) return invalid('The `label` of a step must not be blank.')
+      if (typeof step.done !== 'boolean')
+        return invalid('The `done` field of a step must be a boolean.')
+      if (steps.has(step.id)) return invalid(`The step \`id\` ${step.id} is used more than once.`)
       const item = { id: step.id, label: step.label, done: step.done }
       steps.set(step.id, item)
       normalized.steps.push(item)
@@ -95,20 +101,20 @@ function parseRecord(text) {
   }
   for (const field of ['currentStepId', 'nextAction', 'blockers']) {
     if (raw[field] !== undefined && raw[field] !== null && typeof raw[field] !== 'string')
-      return invalid(`${field} must be a string or null`)
+      return invalid(`The \`${field}\` field must be a string or null.`)
   }
   if (raw.title !== undefined && typeof raw.title !== 'string')
-    return invalid('title must be a string')
+    return invalid('The `title` field must be a string.')
   if (
     raw.updatedAt !== undefined &&
     (typeof raw.updatedAt !== 'string' ||
       !ISO_UTC.test(raw.updatedAt) ||
       Number.isNaN(Date.parse(raw.updatedAt)))
   )
-    return invalid('updatedAt must be an ISO 8601 UTC timestamp')
+    return invalid('The `updatedAt` field must be an ISO 8601 UTC timestamp.')
   const currentStepId = raw.currentStepId ?? null
   if (currentStepId !== null && !steps.has(currentStepId))
-    return invalid('currentStepId names no step')
+    return invalid('The `currentStepId` field names no step.')
   return {
     recordState: 'valid',
     errors: [],
@@ -182,7 +188,7 @@ function scan(root) {
         continue
       }
       let parsed
-      if (stat.size > MAX_RECORD_BYTES) parsed = invalid('work record exceeds 1 MiB')
+      if (stat.size > MAX_RECORD_BYTES) parsed = invalid('The work record exceeds 1 MiB.')
       else {
         try {
           parsed = parseRecord(fs.readFileSync(absolute, 'utf8'))

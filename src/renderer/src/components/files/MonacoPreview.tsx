@@ -57,6 +57,8 @@ interface MonacoPreviewProps {
   folds?: readonly EditorFold[]
   /** Line to start at, with the keyboard focus on it; null starts at the top. */
   startLine?: number | null
+  /** The editor stands at `startLine`; the owner can drop the request. */
+  onStartShown?: () => void
   /** Left click beside the text, with the element under the pointer. */
   onGutterClick?: (line: number, element: Element | null) => void
 }
@@ -127,6 +129,7 @@ export function MonacoPreview({
   lineNumber,
   folds = NO_FOLDS,
   startLine = null,
+  onStartShown,
   onGutterClick,
 }: MonacoPreviewProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -150,6 +153,8 @@ export function MonacoPreview({
   wrapRef.current = wrap
   const gutterClickRef = useRef(onGutterClick)
   gutterClickRef.current = onGutterClick
+  const startShownRef = useRef(onStartShown)
+  startShownRef.current = onStartShown
   const decorationsRef = useRef<MonacoApi.editor.IEditorDecorationsCollection | null>(null)
   /** Element that carries the button of each fold, by fold key. */
   const foldHostsRef = useRef(new Map<string, HTMLDivElement>())
@@ -356,6 +361,7 @@ export function MonacoPreview({
     editor.setPosition({ lineNumber: startLine, column: 1 })
     editor.revealLineInCenter(startLine, SCROLL_IMMEDIATE)
     editor.focus()
+    startShownRef.current?.()
   }, [editor, startLine])
 
   useEffect(() => {

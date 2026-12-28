@@ -460,6 +460,7 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       observe: (projectIds) => invoke<void>(IPC_CHANNEL.taskProgressObserve, projectIds),
       get: (projectId) =>
         invoke<TaskProgressSnapshot | null>(IPC_CHANNEL.taskProgressGet, projectId),
+      refresh: (projectId) => invoke<boolean>(IPC_CHANNEL.taskProgressRefresh, projectId),
       onChanged: (callback) => {
         const listener = (...args: unknown[]) => {
           if (isTaskProgressChangedEvent(args[1])) callback(args[1])

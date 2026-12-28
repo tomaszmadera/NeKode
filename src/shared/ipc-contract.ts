@@ -265,6 +265,7 @@ export const IPC_CHANNEL = {
   taskProgressTest: 'taskProgress:test',
   taskProgressObserve: 'taskProgress:observe',
   taskProgressGet: 'taskProgress:get',
+  taskProgressRefresh: 'taskProgress:refresh',
   taskProgressChanged: 'taskProgress:changed',
   pluginsList: 'plugins:list',
   pluginsSetEnabled: 'plugins:setEnabled',
@@ -719,6 +720,12 @@ export interface AppApi {
     observe(projectIds: string[]): Promise<void>
     /** Current in-memory snapshot of the project, or null. */
     get(projectId: string): Promise<TaskProgressSnapshot | null>
+    /**
+     * Lifts a pause after an error and requests one read of an observed
+     * project; its result arrives as `taskProgress:changed`. False when the
+     * project is not observed or has no binding.
+     */
+    refresh(projectId: string): Promise<boolean>
     /** `taskProgress:changed` events; returns the unsubscribe function. */
     onChanged(callback: (event: TaskProgressChangedEvent) => void): Unsubscribe
   }

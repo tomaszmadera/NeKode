@@ -118,6 +118,20 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice) {
     if (selectedProjectId !== null && known.has(selectedProjectId)) visible.add(selectedProjectId)
     return JSON.stringify([...visible].sort())
   }, [projects, expandedProjectIds, selectedProjectId])
+  const visibleProjectKeyRef = useRef(visibleProjectKey)
+  visibleProjectKeyRef.current = visibleProjectKey
+
+  // `Try again` (spec Behaviour 35, 45). True when a read is requested; its
+  // result arrives as a changed event.
+  const requestRead = useCallback(
+    async (projectId: string): Promise<boolean> => {
+      if (await app.taskProgress.refresh(projectId)) return true
+      // Main observes nothing when the earlier `observe` failed.
+      await app.taskProgress.observe(JSON.parse(visibleProjectKeyRef.current) as string[])
+      return app.taskProgress.refresh(projectId)
+    },
+    [app],
+  )
 
   useEffect(() => {
     let alive = true
@@ -196,7 +210,7 @@ export function useTaskProgressObservation(app: AppApi, setNotice: SetNotice) {
     }
   }, [app, visibleProjectKey, setNotice, setTaskSnapshots, refreshBinding])
 
-  return { observations, refreshBinding }
+  return { observations, refreshBinding, requestRead }
 }
 
 // Per-project avatar colors from app_state, re-read when the project list

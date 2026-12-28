@@ -91,6 +91,15 @@ export function SessionTaskProgressPanel({
   panel: { panelRef, panelId, headingId },
 }: SessionProgressProps): React.JSX.Element {
   const { state, location, reviews, corrections } = task.details
+
+  // A long list goes on below the higher panel too. The scroll padding in
+  // TaskProgressButton.css keeps the row above the faded edge.
+  const scrollToCurrentStep = (): void => {
+    panelRef.current
+      ?.querySelector('.task-progress-detail-row[data-current]')
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }
+
   return (
     <section
       ref={panelRef}
@@ -101,24 +110,29 @@ export function SessionTaskProgressPanel({
       aria-labelledby={headingId}
       data-testid={TEST_ID.taskProgressPanel}
     >
-      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pt-3">
-        <h2 id={headingId} className="min-w-0 [overflow-wrap:anywhere]">
-          <TaskProgressTitle identifier={task.taskId} title={task.taskTitle} inline />
-        </h2>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {location === 'archived' ? <TaskProgressArchivedBadge /> : null}
-          <TaskProgressStatus state={state} />
-        </div>
-      </header>
-      {task.stale ? (
-        <div className="mt-2 border-y border-divider bg-highlight px-4 py-2 text-xs">
-          <p className="font-medium text-warning">Out of date</p>
-          <p className="text-ink-secondary [overflow-wrap:anywhere]">{task.staleReason}</p>
-        </div>
-      ) : null}
       <TaskProgressDetails
         key={task.details.id}
         {...task.details}
+        onDetailsShown={scrollToCurrentStep}
+        heading={
+          <h2 id={headingId}>
+            <TaskProgressTitle identifier={task.taskId} title={task.taskTitle} inline />
+          </h2>
+        }
+        badges={
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <TaskProgressStatus state={state} />
+              {location === 'archived' ? <TaskProgressArchivedBadge /> : null}
+            </div>
+            {task.stale ? (
+              <div className="-mx-4 my-1 border-y border-divider bg-highlight px-4 py-2 text-xs">
+                <p className="font-medium text-warning">Out of date</p>
+                <p className="text-ink-secondary [overflow-wrap:anywhere]">{task.staleReason}</p>
+              </div>
+            ) : null}
+          </>
+        }
         phaseHeading="h3"
         reviews={reviews}
         corrections={corrections}

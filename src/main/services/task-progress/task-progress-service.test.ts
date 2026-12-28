@@ -404,6 +404,18 @@ describe('TaskProgressService snapshots', () => {
     expect(() => h.service.get('nope')).toThrow(/not found/)
   })
 
+  it('refresh reads an observed project and refuses an unobserved or unknown one', async () => {
+    const h = await bound()
+    expect(h.service.refresh('p1')).toBe(false)
+    h.service.observe(['p1'])
+    await flush()
+    expect(h.requests()).toHaveLength(1)
+    expect(h.service.refresh('p1')).toBe(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(h.requests()).toHaveLength(2)
+    expect(() => h.service.refresh('nope')).toThrow(expect.objectContaining({ code: 'not_found' }))
+  })
+
   it('an invalid snapshot is a protocol error and is retried', async () => {
     const h = await bound()
     h.answers['taskProgress/snapshot'] = { result: { ...SNAPSHOT, tasks: [{ id: 'x' }] } }

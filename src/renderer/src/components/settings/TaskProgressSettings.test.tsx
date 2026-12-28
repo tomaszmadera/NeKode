@@ -600,7 +600,7 @@ describe('TaskProgressSettings', () => {
         item('broken', {
           recordState: 'invalid',
           phases: [],
-          errors: ['missing nekode-state block'],
+          errors: ['The `nekode-state` block is missing.'],
         }),
         item('future', {
           recordState: 'unsupported',
@@ -611,7 +611,7 @@ describe('TaskProgressSettings', () => {
       receivedAt: '2026-10-23T10:00:00.000Z',
     })
     expect(screen.getByTestId(TEST_ID.settingsTaskProgressReadState).textContent).toContain(
-      'broken (invalid): missing nekode-state block',
+      'broken (invalid): The nekode-state block is missing.',
     )
     expect(screen.getByTestId(TEST_ID.settingsTaskProgressReadState).textContent).toContain(
       'future (unsupported): unsupported schemaVersion: 2',

@@ -925,6 +925,7 @@ export function createServices(
       },
       observe: (projectIds) => taskProgress.observe(projectIds),
       get: (projectId) => taskProgress.get(projectId),
+      refresh: (projectId) => taskProgress.refresh(projectId),
       onChanged: (callback) => taskProgress.onChanged(callback),
       setVisible: (visible) => taskProgress.setVisible(visible),
       shutdown: () => taskProgress.shutdown(),

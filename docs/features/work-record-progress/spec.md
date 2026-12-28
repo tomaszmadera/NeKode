@@ -151,7 +151,7 @@ Superseded by NEKODE-209: rules 17-21 and Adapter discovery below describe the f
    - `updatedAt` is the block value, or the file modification time when the value is absent.
    - `activity` is null, `corrections` and `reviews` are 0, and `checkpoints` is empty.
    - `path` is the project-relative POSIX path.
-25. Invalid and unsupported records are returned with `recordState` and `errors`, and never produce an indicator. A missing block is invalid with the error `missing nekode-state block`.
+25. Invalid and unsupported records are returned with `recordState` and `errors`, and never produce an indicator. A missing block is invalid with the error ``The `nekode-state` block is missing.`` Errors are full sentences; field and block names stand in backticks, and the panel shows them as code (NEKODE-279).
 26. If the same ref exists in both `work/` and `work-completed/`, the live record wins and the archived record is ignored. The `test` summary reports the ignored duplicate. The snapshot contains one task per ref.
 27. A missing `work/` or `work-completed/` directory means no records, not an error. An unreadable directory is a typed adapter error.
 28. `watch` contains the existing `work/` and `work-completed/` directories recursively. The scheduler handles missing directories with its existing polling rules.

@@ -1,6 +1,6 @@
 import type { SessionTaskProgress } from '@shared/ipc-contract'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionTaskProgressWithDetails } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
 import { SessionTaskProgressPanel, TaskProgressButton } from './TaskProgressButton'
@@ -289,5 +289,156 @@ describe('SessionTaskProgressPanel', () => {
     expect(chip.getAttribute('title')).toBe(
       'Inspect the repository and refine the provisional classification (Current, Done)',
     )
+  })
+
+  /** One step whose short name says the same as its full one, with a range. */
+  function rangeTask(): SessionTaskProgressWithDetails {
+    return {
+      taskId: 'NEKODE-279',
+      taskTitle: 'Answer questions D1-D6',
+      step: 1,
+      totalSteps: 2,
+      details: {
+        id: 'nekode-279',
+        state: 'blocked',
+        location: 'archived',
+        activity: null,
+        phases: [
+          {
+            name: 'Work',
+            steps: [
+              { id: '1', label: 'Fixes D1-D6', shortLabel: 'Fixes D1-D6', done: false },
+              { id: '2', label: 'Close NEKODE-279', shortLabel: 'Closure', done: false },
+            ],
+          },
+        ],
+        currentStepId: '1',
+        nextAction: 'Ask for an answer',
+        blockers: 'No answer yet',
+        createdAt: null,
+        updatedAt: null,
+        completedAt: null,
+        checkpoints: [],
+        timing: null,
+        reviews: 0,
+        corrections: 0,
+      },
+    }
+  }
+
+  function SessionPanel({ task }: { task: SessionTaskProgressWithDetails }): React.JSX.Element {
+    const panel = useTaskProgressDisclosure()
+    return (
+      <>
+        <TaskProgressButton task={task} panel={panel} />
+        {panel.isOpen ? <SessionTaskProgressPanel task={task} panel={panel} /> : null}
+      </>
+    )
+  }
+
+  function openSessionPanel(task: SessionTaskProgressWithDetails): HTMLElement {
+    render(<SessionPanel task={task} />)
+    fireEvent.click(screen.getByTestId(TEST_ID.taskProgressButton))
+    return screen.getByTestId(TEST_ID.taskProgressPanel)
+  }
+
+  it('puts Show details beside the title and state, blocker, Next and the current step below it', () => {
+    const panel = openSessionPanel(rangeTask())
+    const header = within(panel).getByRole('button', { name: 'Show details' }).parentElement
+    // The header is the row that stays on top of the scrolled panel.
+    expect(header?.tagName).toBe('HEADER')
+    expect(header?.parentElement).toBe(panel)
+    const rows = [...(header?.children ?? []), ...(header?.nextElementSibling?.children ?? [])]
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'NEKODE-279 · Answer questions D1-D6',
+      'Show details',
+      'BlockedArchived',
+      'Blocked: No answer yet',
+      'Next: Ask for an answer',
+      // Equal names show once.
+      'Step 1/2 · Fixes D1-D6',
+    ])
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
+    expect(within(panel).getAllByText('Ask for an answer')).toHaveLength(1)
+  })
+
+  it('keeps the title on top only when a step fits between it and the faded edge', () => {
+    const panel = openSessionPanel(rangeTask())
+    const header = panel.querySelector('header') as HTMLElement
+    let panelHeight = 200
+    let headerHeight = 40
+    Object.defineProperty(panel, 'clientHeight', { configurable: true, get: () => panelHeight })
+    Object.defineProperty(header, 'offsetHeight', { configurable: true, get: () => headerHeight })
+    fireEvent.scroll(panel)
+    expect(panel.hasAttribute('data-title-on-top')).toBe(true)
+    expect(panel.style.getPropertyValue('--task-progress-title-height')).toBe('40px')
+    // A long title that wraps leaves too little room in the same panel.
+    headerHeight = 130
+    fireEvent.scroll(panel)
+    expect(panel.hasAttribute('data-title-on-top')).toBe(false)
+    headerHeight = 40
+    panelHeight = 47
+    fireEvent(window, new Event('resize'))
+    expect(panel.hasAttribute('data-title-on-top')).toBe(false)
+  })
+
+  it('opens the timeline on the current step', () => {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    rects.mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('aria-current') === 'step'
+        ? new DOMRect(900, 0, 100, 40)
+        : new DOMRect(0, 0, 400, 40)
+    })
+    const panel = openSessionPanel(rangeTask())
+    expect(within(panel).getByRole('region', { name: 'Task steps' }).scrollLeft).toBe(750)
+    rects.mockRestore()
+  })
+
+  it('keeps a range on one line in the title and the steps, but not a task number', () => {
+    const panel = openSessionPanel(rangeTask())
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
+    const unbroken = [...panel.querySelectorAll('.whitespace-nowrap')].map(
+      (node) => node.textContent,
+    )
+    // Title, current step, timeline and list of steps.
+    expect(unbroken).toEqual(['D1-D6', 'D1-D6', 'D1-D6', 'D1-D6'])
+    const step = within(panel).getAllByRole('listitem')[0]
+    expect(step.getAttribute('title')).toBe('Fixes D1-D6 (Current)')
+    expect(step.getAttribute('aria-label')).toBe('Fixes D1-D6 (Current)')
+  })
+
+  it('scrolls to the current step on Show details only', () => {
+    const scrolled: Array<[string | null, unknown]> = []
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (this: Element, options) {
+      scrolled.push([this.textContent, options])
+    }
+    try {
+      const panel = openSessionPanel(rangeTask())
+      expect(scrolled).toEqual([])
+      fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
+      // The scroll padding of the panel keeps the row above the faded edge.
+      expect(scrolled).toEqual([['Fixes D1-D6CurrentPending', { block: 'nearest' }]])
+      fireEvent.click(within(panel).getByRole('button', { name: 'Hide details' }))
+      expect(scrolled).toHaveLength(1)
+    } finally {
+      Element.prototype.scrollIntoView = original
+    }
+  })
+
+  it('marks more content below until the end of the panel', async () => {
+    const panel = openSessionPanel(rangeTask())
+    expect(panel.hasAttribute('data-more-below')).toBe(false)
+    let scrollHeight = 500
+    Object.defineProperty(panel, 'clientHeight', { configurable: true, value: 200 })
+    Object.defineProperty(panel, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    fireEvent(window, new Event('resize'))
+    expect(panel.hasAttribute('data-more-below')).toBe(true)
+    panel.scrollTop = 300
+    fireEvent.scroll(panel)
+    expect(panel.hasAttribute('data-more-below')).toBe(false)
+    scrollHeight = 900
+    fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
+    await waitFor(() => expect(panel.hasAttribute('data-more-below')).toBe(true))
   })
 })

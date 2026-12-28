@@ -39,6 +39,87 @@
   container-type: inline-size;
 }
 
+/* Higher with the details, so the current step on the list stands above the
+ * faded edge. */
+.task-progress-session-panel:has(> .task-progress-details) {
+  max-height: min(75%, max(3rem, calc(100% - 11.5rem)), 40rem);
+}
+
+/* More content below: a faded edge with an arrow, because a cut between two
+ * rows shows no half row. useTaskProgressPanel.ts sets the attribute. */
+.task-progress-session-panel,
+.task-progress-project-panel,
+.task-progress-project-list {
+  scroll-padding-bottom: 3rem;
+}
+
+.task-progress-session-panel::after,
+.task-progress-project-panel::after,
+.task-progress-project-list::after {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: block;
+  height: 3rem;
+  margin-top: -3rem;
+  align-content: end;
+  background: linear-gradient(to top, var(--color-panel) 1rem, transparent);
+  color: var(--color-ink-secondary);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  content: "\2193" / "";
+}
+
+.task-progress-session-panel[data-more-below]::after,
+.task-progress-project-panel[data-more-below]::after,
+.task-progress-project-list[data-more-below]::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-progress-session-panel::after,
+  .task-progress-project-panel::after,
+  .task-progress-project-list::after {
+    transition: opacity var(--duration-fast) var(--ease-standard);
+  }
+}
+
+.task-progress-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.5rem 1rem 0.25rem;
+}
+
+/* Hide details stays at hand after the panel scrolls to the current step. A low
+ * panel has no room for that: useTaskProgressPanel.ts sets the attribute. */
+.task-progress-session-panel[data-title-on-top] {
+  scroll-padding-top: var(--task-progress-title-height);
+}
+
+.task-progress-session-panel[data-title-on-top] > .task-progress-header {
+  position: sticky;
+  top: -1px; /* a scroll by a part of a pixel shows no line of text above it */
+  z-index: 1;
+  background: var(--color-panel);
+}
+
+.task-progress-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  padding: 0 1rem 0.5rem;
+}
+
+/* The error color alone is too dark for small text on the panel. */
+.task-progress-invalid {
+  color: color-mix(in srgb, var(--color-error) 65%, white);
+}
+
 .task-progress-session-panel:focus-visible,
 .task-progress-timeline:focus-visible {
   outline: 2px solid var(--color-info);
@@ -273,6 +354,12 @@
   }
 }
 
+/* A sticky box stops at the padding of the list (p-2), above its bottom edge. */
+.task-progress-project-list::after {
+  bottom: -0.5rem;
+}
+
+/* The list scrolls on its own, so the chosen record beside it stays in view. */
 .task-progress-project-list {
   max-height: min(32vh, 18rem);
 }
@@ -285,6 +372,12 @@
   .task-progress-project-columns {
     display: grid;
     grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  }
+
+  /* Next to the list the state is only there, unless the filter hides the row. */
+  .task-progress-record-badges:not([data-unlisted]) .task-progress-record-state,
+  .task-progress-record-badges:not([data-archived], [data-unlisted]) {
+    display: none;
   }
 
   .task-progress-project-details {

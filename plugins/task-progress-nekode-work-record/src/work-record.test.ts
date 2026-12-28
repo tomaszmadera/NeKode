@@ -58,7 +58,7 @@ describe('nekode-state block', () => {
     })
   })
   it.each([
-    ['missing', '# Context only', 'missing nekode-state block'],
+    ['missing', '# Context only', 'The `nekode-state` block is missing.'],
     ['invalid JSON', '```nekode-state\n{bad\n```', 'invalid JSON'],
     ['multiple', block() + block(), 'exactly one'],
     ['unclosed', '```nekode-state\n{}', 'closing fence'],
@@ -68,22 +68,22 @@ describe('nekode-state block', () => {
         ...STATE,
         phases: [{ name: 'A', steps: [STATE.phases[0].steps[0], STATE.phases[0].steps[0]] }],
       }),
-      'duplicate step id',
+      'step `id` 1.1 is used more than once',
     ],
-    ['missing current step', block({ ...STATE, currentStepId: 'absent' }), 'currentStepId'],
-    ['blank phase', block({ ...STATE, phases: [{ name: ' ', steps: [] }] }), 'name'],
+    ['missing current step', block({ ...STATE, currentStepId: 'absent' }), '`currentStepId`'],
+    ['blank phase', block({ ...STATE, phases: [{ name: ' ', steps: [] }] }), '`name`'],
     [
       'blank label',
       block({ ...STATE, phases: [{ name: 'A', steps: [{ id: '1', label: ' ', done: false }] }] }),
-      'label',
+      '`label`',
     ],
     [
       'wrong done',
       block({ ...STATE, phases: [{ name: 'A', steps: [{ id: '1', label: 'A', done: 1 }] }] }),
-      'done',
+      '`done`',
     ],
-    ['bad optional field', block({ ...STATE, nextAction: false }), 'nextAction'],
-    ['bad timestamp', block({ ...STATE, updatedAt: 'yesterday' }), 'updatedAt'],
+    ['bad optional field', block({ ...STATE, nextAction: false }), '`nextAction`'],
+    ['bad timestamp', block({ ...STATE, updatedAt: 'yesterday' }), '`updatedAt`'],
     ['oversized block', `\`\`\`nekode-state\n${' '.repeat(65537)}\n\`\`\``, '64 KiB'],
     ['oversized record', 'x'.repeat(1048577), '1 MiB'],
   ])('returns an invalid record for %s', (_name, text, error) => {
@@ -96,7 +96,7 @@ describe('nekode-state block', () => {
   it('marks an unknown version unsupported', () => {
     expect(workRecord.parseRecord(block({ ...STATE, schemaVersion: 2 }))).toMatchObject({
       recordState: 'unsupported',
-      errors: [expect.stringContaining('schemaVersion')],
+      errors: [expect.stringContaining('`schemaVersion`')],
     })
   })
   it('accepts empty phases and bounds only the projected current label', () => {
@@ -113,7 +113,7 @@ describe('nekode-state block', () => {
   it('does not read a nested example inside another fenced block as state', () => {
     expect(workRecord.parseRecord(`\`\`\`\`markdown\n${block()}\`\`\`\`\n`)).toMatchObject({
       recordState: 'invalid',
-      errors: ['missing nekode-state block'],
+      errors: ['The `nekode-state` block is missing.'],
     })
   })
 })

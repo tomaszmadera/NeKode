@@ -169,6 +169,7 @@ function createAppMock(): AppMockBundle {
       test: vi.fn(),
       observe: vi.fn().mockResolvedValue(undefined),
       get: vi.fn().mockResolvedValue(null),
+      refresh: vi.fn().mockResolvedValue(true),
       onChanged: vi.fn(() => () => undefined),
     },
     agentProfiles: {

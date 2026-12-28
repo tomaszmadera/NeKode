@@ -69,6 +69,9 @@ export interface CenterTabsProps {
   wrapFileLines: boolean
   /** Bump to read the active file again (project-files-view spec Behaviour 29). */
   fileRefreshToken: number
+  /** File (markdownViewKey) that must show Code from its first line. */
+  codeAtTopKey?: string | null
+  onCodeTopShown?: () => void
   onFileViewChange: (key: string, mode: FileViewMode) => void
   onFileTextChange: (key: string, info: FileTextInfo | null) => void
   /** The focusable main surface (focus fallback when the bottom panel hides). */
@@ -103,6 +106,8 @@ export function CenterTabs({
   markdownViewByKey,
   wrapFileLines,
   fileRefreshToken,
+  codeAtTopKey = null,
+  onCodeTopShown,
   onFileViewChange,
   onFileTextChange,
   surfaceRef,
@@ -203,6 +208,8 @@ export function CenterTabs({
                     active={activeTab.kind === 'file' && activeTab.path === path}
                     refreshToken={fileRefreshToken}
                     wrap={wrapFileLines}
+                    codeAtTop={codeAtTopKey === markdownViewKey(project.id, path)}
+                    onCodeTopShown={onCodeTopShown}
                     onViewChange={onFileViewChange}
                     onTextChange={onFileTextChange}
                     onOpenExternalError={onOpenExternalError}

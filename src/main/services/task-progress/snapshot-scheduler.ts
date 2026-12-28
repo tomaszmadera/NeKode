@@ -32,8 +32,8 @@ const RETRY_CODES: ReadonlySet<TaskProgressErrorCode> = new Set([
 ])
 /**
  * Stale at once and no automatic reads until a binding change, a manual
- * Test, the next watched change, or a plugin state change (spec Behaviour 6b,
- * 19). Any other code (`internal`) is stale at once and keeps regular polling.
+ * Test, a refresh, the next watched change, or a plugin state change (spec
+ * Behaviour 6b, 19, 45). Any other code (`internal`) is stale at once and keeps regular polling.
  */
 const PAUSE_CODES: ReadonlySet<TaskProgressErrorCode> = new Set([
   'config',
@@ -91,6 +91,8 @@ interface Runtime {
   pendingRemoval: Map<string, number>
   controller: AbortController | null
   followUp: boolean
+  /** The follow-up was asked for by `refresh`, so a pause does not cancel it (spec Behaviour 45). */
+  refreshRequested: boolean
   lastStart: number
   timer: ReturnType<typeof setTimeout> | null
   timerAt: number
@@ -170,6 +172,19 @@ export class TaskProgressScheduler {
   }
 
   /**
+   * One read on demand, also for a project that is not paused (spec Behaviour
+   * 45); single-flight and the 2 s gap stay. False when nothing is observed.
+   */
+  refresh(projectId: string): boolean {
+    const runtime = this.#runtimes.get(projectId)
+    if (runtime === undefined) return false
+    runtime.paused = false
+    runtime.refreshRequested = runtime.controller !== null
+    this.#request(runtime)
+    return true
+  }
+
+  /**
    * A plugin changed state (spec Behaviour 6b): one read for every observed
    * project bound to it, lifting a pause. `cancelInFlight` (the plugin was
    * disabled or removed) aborts a running read without a visible state; the
@@ -185,6 +200,7 @@ export class TaskProgressScheduler {
         runtime.controller.abort()
         runtime.controller = null
         runtime.followUp = false
+        runtime.refreshRequested = false
       }
       this.#request(runtime)
     }
@@ -230,6 +246,7 @@ export class TaskProgressScheduler {
       pendingRemoval: new Map(),
       controller: null,
       followUp: false,
+      refreshRequested: false,
       lastStart: Number.NEGATIVE_INFINITY,
       timer: null,
       timerAt: 0,
@@ -331,6 +348,11 @@ export class TaskProgressScheduler {
       this.#applySnapshot(runtime, outcome.snapshot)
     } else {
       this.#applyError(runtime, outcome.error)
+    }
+    if (runtime.refreshRequested) {
+      runtime.refreshRequested = false
+      runtime.paused = false
+      runtime.followUp = true
     }
     if (runtime.followUp) {
       runtime.followUp = false

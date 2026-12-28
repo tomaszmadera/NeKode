@@ -1382,6 +1382,9 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     serviceChannel(IPC_CHANNEL.taskProgressGet, ['string'], (args) =>
       services.taskProgress.get(args[0]),
     ),
+    serviceChannel(IPC_CHANNEL.taskProgressRefresh, ['string'], (args) =>
+      services.taskProgress.refresh(args[0]),
+    ),
     // Plugin channels (plugin-system Data/API). The renderer names a plugin,
     // action and target only; main checks them against the current view.
     serviceChannel(IPC_CHANNEL.pluginsList, [], () => services.plugins.list()),

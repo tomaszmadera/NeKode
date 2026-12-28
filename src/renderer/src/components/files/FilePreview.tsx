@@ -52,6 +52,9 @@ interface FilePreviewProps {
   markdownView: FileViewMode
   /** Wrap long lines of Code and Changes (Behaviour 30). */
   wrap?: boolean
+  /** A request to show Code from its first line; `onCodeTopShown` ends it. */
+  codeAtTop?: boolean
+  onCodeTopShown?: () => void
   /** Clicking a mark opens Changes; vanished changes return to Code. */
   onViewChange?: (key: string, mode: FileViewMode) => void
   /** Reports whether the file shows text, and its changes, to the action row. */
@@ -101,6 +104,8 @@ export function FilePreview({
   active = true,
   markdownView,
   wrap = false,
+  codeAtTop = false,
+  onCodeTopShown,
   onViewChange,
   onTextChange,
   onOpenExternalError,
@@ -191,6 +196,12 @@ export function FilePreview({
   }, [key, showsText, hasChanges, added, removed, onTextChange])
   useEffect(() => () => onTextChange?.(key, null), [key, onTextChange])
 
+  // A request for line 1 ends without Code: no text in the file, or another view.
+  const settledWithoutCode = text === null ? state.status !== 'loading' : view !== 'code'
+  useEffect(() => {
+    if (codeAtTop && settledWithoutCode) onCodeTopShown?.()
+  }, [codeAtTop, settledWithoutCode, onCodeTopShown])
+
   // Changes that are gone return the tab to Code for good (Behaviour 29).
   const changesGone =
     state.status === 'ready' && state.settled && !hasChanges && markdownView === 'changes'
@@ -274,6 +285,8 @@ export function FilePreview({
                 language={text.language}
                 changes={changes}
                 wrap={wrap}
+                startAtTop={codeAtTop}
+                onStartShown={onCodeTopShown}
                 onOpenChange={handleOpenChange}
               />
             )}

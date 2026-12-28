@@ -54,6 +54,8 @@ interface HostProps {
   active?: boolean
   refreshToken?: number
   wrap?: boolean
+  codeAtTop?: boolean
+  onCodeTopShown?: () => void
   onTextChange?: (key: string, info: unknown) => void
 }
 
@@ -234,6 +236,34 @@ describe('marks of Code (Behaviour 27)', () => {
     expect(editor().revealedLine).toBeNull()
   })
 
+  it('goes to line 1 of an open, scrolled file with the focus once per request', async () => {
+    const files = source()
+    const shown = vi.fn()
+    const view = render(<Host files={files} onCodeTopShown={shown} />)
+    await waitFor(() => expect(editor().decorations).toHaveLength(1))
+    editor().scrollTop = 400
+    expect(editor().revealedLine).toBeNull()
+    view.rerender(<Host files={files} codeAtTop onCodeTopShown={shown} />)
+    expect(editor().position).toEqual({ lineNumber: 1, column: 1 })
+    expect(editor().revealedLine).toBe(1)
+    expect(editor().focused).toBe(true)
+    expect(shown).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the request for line 1 when the file has no text to show in Code', async () => {
+    const shown = vi.fn()
+    const files = source()
+    const view = render(<Host files={files} path="README.md" codeAtTop onCodeTopShown={shown} />)
+    await waitFor(() => expect(shown).toHaveBeenCalled())
+    view.unmount()
+    shown.mockClear()
+    vi.mocked(files.read).mockRejectedValue(new Error('gone'))
+    render(<Host files={files} codeAtTop onCodeTopShown={shown} />)
+    expect(shown).not.toHaveBeenCalled()
+    await screen.findByRole('alert')
+    expect(shown).toHaveBeenCalled()
+  })
+
   it('takes a click on the upper half of a wedge, which lies over the line above', async () => {
     render(
       <Host
@@ -292,7 +322,8 @@ describe('folded lines of Changes (Behaviour 28)', () => {
     })
     view.rerender(<Host files={files} refreshToken={1} />)
     await waitFor(() => expect(button.textContent).toBe('Hide 21 unchanged lines'))
-    expect(screen.getByRole('button', { name: 'Show 12 unchanged lines' })).toBeTruthy()
+    // The new fold joins the editor in an effect, after the text of the first one changes.
+    expect(await screen.findByRole('button', { name: 'Show 12 unchanged lines' })).toBeTruthy()
     expect(document.activeElement).toBe(button)
   })
 })

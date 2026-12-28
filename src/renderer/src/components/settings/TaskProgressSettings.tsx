@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { InlineCodeText } from '../task-progress/TaskProgressText'
 import {
   FieldRow,
   GroupBox,
@@ -432,7 +433,9 @@ export function TaskProgressSettings({
               {invalid.map((task) => (
                 <li key={task.id}>
                   {task.id} ({task.recordState})
-                  {task.errors.length > 0 ? `: ${task.errors.join('; ')}` : ''}
+                  {task.errors.length > 0 ? (
+                    <InlineCodeText>{`: ${task.errors.join('; ')}`}</InlineCodeText>
+                  ) : null}
                 </li>
               ))}
             </ul>

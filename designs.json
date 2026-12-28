@@ -122,6 +122,13 @@
       "sections": [
         "project-files"
       ]
+    },
+    "/task-progress": {
+      "prototype": "nekode",
+      "revision": "f4e31a8d85f045896edd87e9d510eeede30f0706",
+      "sections": [
+        "task-progress"
+      ]
     }
   }
 }

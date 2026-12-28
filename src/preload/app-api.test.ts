@@ -263,14 +263,16 @@ describe('preload app api', () => {
     unsubscribe()
     expect(ipc.listeners.get(IPC_CHANNEL.dictationResult)?.size).toBe(0)
   })
-  it('routes taskProgress observe/get and filters malformed changed events', async () => {
+  it('routes taskProgress observe/get/refresh and filters malformed changed events', async () => {
     const ipc = createIpcMock()
     const api = createAppApi(ipc)
     await api.taskProgress.observe(['p1', 'p2'])
     await api.taskProgress.get('p1')
+    await api.taskProgress.refresh('p1')
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.taskProgressObserve, args: [['p1', 'p2']] },
       { channel: IPC_CHANNEL.taskProgressGet, args: ['p1'] },
+      { channel: IPC_CHANNEL.taskProgressRefresh, args: ['p1'] },
     ])
     const callback = vi.fn()
     const unsubscribe = api.taskProgress.onChanged(callback)

@@ -144,6 +144,7 @@ function fakeServices(): AppServices {
       test: vi.fn(() => Promise.resolve({ ok: true as const, summary: 'ok' })),
       observe: vi.fn(),
       get: vi.fn(() => null),
+      refresh: vi.fn(() => true),
       onChanged: vi.fn(() => () => undefined),
       setVisible: vi.fn(),
       shutdown: vi.fn(),
@@ -1959,6 +1960,8 @@ describe('ipc payload validation', () => {
       ],
       [IPC_CHANNEL.taskProgressGet, [], 'taskProgress:get: expected 1 argument(s), got 0'],
       [IPC_CHANNEL.taskProgressGet, [7], 'taskProgress:get arg[0] must be a string'],
+      [IPC_CHANNEL.taskProgressRefresh, [], 'taskProgress:refresh: expected 1 argument(s), got 0'],
+      [IPC_CHANNEL.taskProgressRefresh, [7], 'taskProgress:refresh arg[0] must be a string'],
     ]
     for (const [channel, payload, message] of cases) {
       expect(() => channels.get(channel)?.parse(payload), channel).toThrow(

@@ -15,6 +15,18 @@ if (typeof window !== 'undefined') {
       this.removeAttribute('open')
     }
   }
+  // findBy and waitFor can resolve between a React commit and its passive
+  // effects, so the next assertion would miss focus, callbacks and widgets that
+  // an effect sets. Every wait therefore ends with the pending effects done.
+  const { act, configure, getConfig } = await import('@testing-library/react')
+  const { asyncWrapper } = getConfig()
+  configure({
+    asyncWrapper: async (callback) => {
+      const result = await asyncWrapper(callback)
+      await act(async () => {})
+      return result
+    },
+  })
 }
 
 export {}

@@ -37,6 +37,7 @@ const CHANNEL = {
   saveBinding: 'taskProgress:saveBinding',
   test: 'taskProgress:test',
   get: 'taskProgress:get',
+  refresh: 'taskProgress:refresh',
 } as const
 
 const MAX_SUMMARY_CHARS = 500
@@ -178,6 +179,12 @@ export class TaskProgressService {
   get(projectId: string): TaskProgressSnapshot | null {
     this.project(projectId, CHANNEL.get)
     return this.#scheduler.get(projectId)
+  }
+
+  /** `Try again` after a read error (spec Behaviour 45). */
+  refresh(projectId: string): boolean {
+    this.project(projectId, CHANNEL.refresh)
+    return this.#scheduler.refresh(projectId)
   }
 
   onChanged(listener: (event: TaskProgressChangedEvent) => void): () => void {

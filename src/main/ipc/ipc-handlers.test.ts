@@ -395,6 +395,7 @@ function createHarness(
       test: vi.fn(() => Promise.resolve({ ok: true as const, summary: 'ok' })),
       observe: vi.fn(),
       get: vi.fn(() => null),
+      refresh: vi.fn(() => true),
       onChanged: vi.fn(() => () => undefined),
       setVisible: vi.fn(),
       shutdown: vi.fn(),
@@ -1436,7 +1437,7 @@ describe('taskProgress:* channels (task progress adapters)', () => {
     expect(services.taskProgress.observe).not.toHaveBeenCalled()
   })
 
-  it('routes observe and get to the service', async () => {
+  it('routes observe, get and refresh to the service', async () => {
     const { services, invoke } = createHarness()
     await invoke(IPC_CHANNEL.taskProgressObserve, [['p1', 'p2']])
     expect(services.taskProgress.observe).toHaveBeenCalledWith(['p1', 'p2'])
@@ -1444,6 +1445,8 @@ describe('taskProgress:* channels (task progress adapters)', () => {
     expect(services.taskProgress.observe).toHaveBeenLastCalledWith([])
     expect(await invoke(IPC_CHANNEL.taskProgressGet, ['p1'])).toBeNull()
     expect(services.taskProgress.get).toHaveBeenCalledWith('p1')
+    expect(await invoke(IPC_CHANNEL.taskProgressRefresh, ['p1'])).toBe(true)
+    expect(services.taskProgress.refresh).toHaveBeenCalledWith('p1')
   })
 
   it('forwards taskProgress:changed events to the broadcast hook', () => {

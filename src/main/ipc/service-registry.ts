@@ -427,6 +427,8 @@ export interface AppServices {
     /** Full visible project set; bound ones are observed, the rest stop. */
     observe(projectIds: string[]): void
     get(projectId: string): TaskProgressSnapshot | null
+    /** Requests one read of an observed project; false when there is nothing to read. */
+    refresh(projectId: string): boolean
     /** taskProgress:changed source; not on the renderer bridge. */
     onChanged(callback: (event: TaskProgressChangedEvent) => void): Unsubscribe
     /** Any window visible and not minimized (spec Behaviour 18); not on the bridge. */

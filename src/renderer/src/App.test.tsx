@@ -29,7 +29,9 @@ import { TERMINAL_FONT_SIZE_STORAGE_KEY } from './lib/terminal-font'
 import { TERMINAL_CTRL_V_PASTE_STORAGE_KEY } from './lib/terminal-paste'
 import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_STORAGE_KEY } from './lib/theme'
 import { createAppApiStub as appApiStub } from './test/app-api-stub'
+import { restoreClipboard, stubClipboard } from './test/clipboard-stub'
 import { resetMockFitAddons } from './test/fit-addon-mock'
+import { mockEditors, resetMockMonaco } from './test/monaco-mock'
 import { openProjectHome } from './test/open-project-home'
 import { emitShellPrompt } from './test/shell-prompt'
 import { mockTerminalInstances, resetMockTerminals } from './test/xterm-mock'
@@ -38,6 +40,8 @@ import { mockTerminalInstances, resetMockTerminals } from './test/xterm-mock'
 // the chat workspace in jsdom (the wiring is asserted in ChatTerminal.test).
 vi.mock('@xterm/xterm', () => import('./test/xterm-mock'))
 vi.mock('@xterm/addon-fit', () => import('./test/fit-addon-mock'))
+// Monaco needs a real editor host; its wiring is asserted in FilePreview.test.
+vi.mock('./components/files/monaco-setup', () => import('./test/monaco-mock'))
 // The chime is stubbed at its module boundary: App-level tests assert the
 // attention-alert gating (call/no-call per toggle); the real Web Audio guard
 // behavior is covered in chime.test.ts.
@@ -3007,10 +3011,10 @@ describe('project and chat data flow', () => {
     expect(chipItems[1].getAttribute('aria-current')).toBe('step')
     expect(chipItems[1].getAttribute('title')).toBe('Build (Current)')
     expect(chipItems[0].getAttribute('title')).toBe('Plan (Done)')
-    expect(panel().queryByText('Run checks')).toBeNull()
+    expect(panel().getByText('Run checks')).toBeTruthy()
     fireEvent.click(panel().getByRole('button', { name: 'Show details' }))
     const activeDetails = panel().getByRole('region', { name: 'Task details' })
-    expect(within(activeDetails).getByText('Run checks')).toBeTruthy()
+    expect(within(activeDetails).queryByText('Run checks')).toBeNull()
     expect(within(activeDetails).getByText('Checklist progress: 1/2')).toBeTruthy()
     const detailItems = within(activeDetails).getAllByRole('listitem')
     expect(detailItems[0].textContent).toContain('Plan')
@@ -3023,7 +3027,7 @@ describe('project and chat data flow', () => {
     expect(panel().getByText('No steps recorded')).toBeTruthy()
     expect(panel().getByText('Waiting for an answer')).toBeTruthy()
     fireEvent.click(panel().getByRole('button', { name: /broken .*Invalid record/ }))
-    expect(panel().getByText('The record is missing a status')).toBeTruthy()
+    expect(panel().getByText('The record is missing a status.')).toBeTruthy()
     fireEvent.click(panel().getByRole('button', { name: /legacy .*Unsupported record/ }))
     expect(panel().getByText('The record format is unsupported.')).toBeTruthy()
     fireEvent.click(panel().getByRole('checkbox', { name: 'Show completed' }))
@@ -3215,6 +3219,351 @@ describe('project and chat data flow', () => {
     expect(panel().queryByText('First project')).toBeNull()
     fireEvent.click(screen.getByTestId(TEST_ID.tabTerminal))
     expect(screen.queryByRole('region', { name: 'Task progress' })).toBeNull()
+  })
+
+  /** A snapshot that was read once; `tasks` change its only task. */
+  function readSnapshot(...tasks: Partial<TaskProgressSnapshot['tasks'][number]>[]) {
+    const snapshot = progressSnapshot('p1', 'build')
+    const [base] = snapshot.tasks
+    snapshot.receivedAt = '2026-12-28T00:00:00Z'
+    snapshot.tasks = tasks.map((task) => ({ ...base, ...task }))
+    return snapshot
+  }
+
+  async function openProjectProgress(snapshot: TaskProgressSnapshot | null) {
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+    vi.mocked(app.taskProgress.get).mockResolvedValue(snapshot)
+    const rendered = await renderProjectProgress()
+    fireEvent.click(rendered.trigger)
+    await act(async () => undefined)
+    return { ...rendered, region: () => screen.getByRole('region', { name: 'Task progress' }) }
+  }
+
+  const readFailure = { code: 'runtime' as const, message: 'Cannot read the records' }
+
+  it('shows the state of a record in the list and once more under its title, for one column only', async () => {
+    const { panel } = await openProjectProgress(
+      readSnapshot(
+        { id: 'a', ref: 'A-1', title: 'Fix D1-D6', state: 'blocked', location: 'archived' },
+        { id: 'b', ref: 'B-1', recordState: 'invalid', state: 'completed', errors: ['Bad'] },
+        { id: 'c', ref: 'C-1', recordState: 'unsupported', errors: ['Old'] },
+      ),
+    )
+    const blocked = panel().getByRole('button', { name: 'A-1 Fix D1-D6 Blocked' })
+    expect(within(blocked).getByText('Blocked').className).toContain('text-warning')
+    expect(within(blocked).getByText('D1-D6').className).toBe('whitespace-nowrap')
+    // The state of the record replaces the state of the task, with text and an icon.
+    const invalid = panel().getByRole('button', { name: 'B-1 Invalid record' })
+    const label = within(invalid).getByText('Invalid record')
+    expect(label.className).toContain('task-progress-invalid')
+    expect(label.querySelector('svg')).toBeTruthy()
+    const unsupported = panel().getByRole('button', { name: 'C-1 Unsupported record' })
+    expect(within(unsupported).getByText('Unsupported record').className).toContain('text-warning')
+    fireEvent.click(unsupported)
+    expect(panel().getByText('Old.')).toBeTruthy()
+
+    fireEvent.click(blocked)
+    const record = within(panel().getByRole('article'))
+    // The container query of TaskProgressButton.css hides this class beside the list.
+    expect(record.getByText('Blocked').closest('.task-progress-record-state')).toBeTruthy()
+    expect(record.getByText('Archived').closest('.task-progress-record-state')).toBeNull()
+  })
+
+  it('keeps the state at a chosen record that is not on the list', async () => {
+    const { panel, emit } = await openProjectProgress(
+      readSnapshot({ title: 'First' }, { id: 'other', ref: 'O-1', title: 'Other' }),
+    )
+    fireEvent.click(panel().getByRole('button', { name: /First/ }))
+    const badges = () =>
+      within(panel().getByRole('article'))
+        .getByText(/^(Active|Completed)$/)
+        .closest('.task-progress-record-badges')
+    expect(badges()?.hasAttribute('data-unlisted')).toBe(false)
+    emit(
+      readSnapshot(
+        { title: 'First', state: 'completed' },
+        { id: 'other', ref: 'O-1', title: 'Other' },
+      ),
+    )
+    expect(panel().queryByRole('button', { name: /First/ })).toBeNull()
+    expect(badges()?.textContent).toBe('Completed')
+    expect(badges()?.hasAttribute('data-unlisted')).toBe(true)
+    fireEvent.click(panel().getByRole('checkbox', { name: 'Show completed' }))
+    expect(badges()?.hasAttribute('data-unlisted')).toBe(false)
+  })
+
+  it('scrolls to the record on selection and Show details in one column only', async () => {
+    const { panel, region } = await openProjectProgress(
+      readSnapshot({ title: 'First' }, { id: 'other', ref: 'O-1', title: 'Other' }),
+    )
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    rects.mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this.tagName === 'ARTICLE' ? 340 : 40, 300, 200)
+    })
+    const select = panel().getByRole('button', { name: /First/ })
+    expect(panel().getByText('Choose a task to see its steps.')).toBeTruthy()
+    fireEvent.click(select)
+    expect(panel().queryByText('Choose a task to see its steps.')).toBeNull()
+    expect(region().scrollTop).toBe(300)
+    region().scrollTop = 0
+    fireEvent.click(panel().getByRole('button', { name: 'Show details' }))
+    expect(region().scrollTop).toBe(300)
+    region().scrollTop = 0
+    fireEvent.click(panel().getByRole('button', { name: 'Hide details' }))
+    expect(region().scrollTop).toBe(0)
+
+    // The layout of two columns, which jsdom does not compute.
+    const columns = panel().getByRole('article').parentElement
+    if (columns === null) throw new Error('no columns')
+    columns.style.display = 'grid'
+    fireEvent.click(panel().getByRole('button', { name: /Other/ }))
+    fireEvent.click(panel().getByRole('button', { name: 'Show details' }))
+    expect(region().scrollTop).toBe(0)
+    rects.mockRestore()
+  })
+
+  it('shows the parts of a record in order and marks more content below in the project panel', async () => {
+    const { panel, region } = await openProjectProgress(
+      readSnapshot({
+        title: 'First',
+        location: 'archived',
+        nextAction: 'Run checks',
+        blockers: 'No answer yet',
+      }),
+    )
+    fireEvent.click(panel().getByRole('button', { name: /First/ }))
+    const header = panel().getByRole('button', { name: 'Show details' }).parentElement
+    const rows = [...(header?.children ?? []), ...(header?.nextElementSibling?.children ?? [])]
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'NEKODE-74 · First',
+      'Show details',
+      'ActiveArchived',
+      'Blocked: No answer yet',
+      'Next: Run checks',
+      'Step 2/2 · Build',
+    ])
+    Object.defineProperty(region(), 'clientHeight', { configurable: true, value: 200 })
+    Object.defineProperty(region(), 'scrollHeight', { configurable: true, value: 500 })
+    fireEvent(window, new Event('resize'))
+    expect(region().hasAttribute('data-more-below')).toBe(true)
+    region().scrollTop = 300
+    fireEvent.scroll(region())
+    expect(region().hasAttribute('data-more-below')).toBe(false)
+  })
+
+  it('marks more records below in the list, which keeps its scroll on selection', async () => {
+    const { panel, region } = await openProjectProgress(
+      readSnapshot({ title: 'First' }, { id: 'other', ref: 'O-1', title: 'Other' }),
+    )
+    const list = panel().getByRole('list', { name: 'Task records' })
+    expect(list.hasAttribute('data-more-below')).toBe(false)
+    let scrollHeight = 500
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 })
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => scrollHeight })
+    fireEvent(window, new Event('resize'))
+    expect(list.hasAttribute('data-more-below')).toBe(true)
+    expect(region().hasAttribute('data-more-below')).toBe(false)
+    list.scrollTop = 300
+    fireEvent.scroll(list)
+    expect(list.hasAttribute('data-more-below')).toBe(false)
+    // More records arrive.
+    scrollHeight = 900
+    fireEvent.click(panel().getByRole('button', { name: /Other/ }))
+    await waitFor(() => expect(list.hasAttribute('data-more-below')).toBe(true))
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('names what an invalid record needs and opens its file in Code at line 1', async () => {
+    resetMockMonaco()
+    vi.mocked(app.files.read).mockResolvedValue({
+      kind: 'text',
+      content: '# Record',
+      language: 'markdown',
+    })
+    const path = 'work/T-1/progress.md'
+    const { trigger, panel } = await openProjectProgress(
+      readSnapshot({ recordState: 'invalid', errors: ['The `title` field is missing.'], path }),
+    )
+    const openFile = async () => {
+      fireEvent.click(await panel().findByRole('button', { name: /Invalid record/ }))
+      expect(panel().getByText('title').tagName).toBe('CODE')
+      const link = panel().getByRole('button', { name: path })
+      expect(link.parentElement?.textContent).toBe(
+        `The title field is missing. Correct ${path} to see its steps.`,
+      )
+      fireEvent.click(link)
+      expect(screen.queryByRole('region', { name: 'Task progress' })).toBeNull()
+      expect(screen.getByTestId(testIdFor.filePreviewPane(path)).style.display).toBe('flex')
+    }
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    await openFile()
+    // A Markdown file opens rendered from the tree; here it is Code.
+    await waitFor(() => expect(mockEditors).toHaveLength(1))
+    await waitFor(() => expect(mockEditors[0].revealedLine).toBe(1))
+
+    mockEditors[0].scrollTop = 400
+    mockEditors[0].revealedLine = null
+    openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
+    fireEvent.click(screen.getByRole('button', { name: 'Task progress' }))
+    await openFile()
+    await waitFor(() => expect(mockEditors[0].revealedLine).toBe(1))
+    expect(mockEditors).toHaveLength(1)
+  })
+
+  it('copies the path of a record from its menu, which closes before the panel', async () => {
+    const { writeText } = stubClipboard()
+    const path = 'work/T-1/progress.md'
+    const { panel, trigger } = await openProjectProgress(
+      readSnapshot({ recordState: 'invalid', path }),
+    )
+    fireEvent.click(panel().getByRole('button', { name: /Invalid record/ }))
+    const link = panel().getByRole('button', { name: path })
+    for (const open of [
+      () => fireEvent.contextMenu(link),
+      () => fireEvent.keyDown(link, { key: 'F10', shiftKey: true }),
+      () => fireEvent.keyDown(link, { key: 'ContextMenu' }),
+    ]) {
+      open()
+      const item = screen.getByRole('menuitem', { name: 'Copy path' })
+      expect(document.activeElement).toBe(item)
+      fireEvent.keyDown(item, { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(document.activeElement).toBe(link)
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    }
+    fireEvent.contextMenu(link)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy path' }))
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(path)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.keyDown(link, { key: 'Escape' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    restoreClipboard()
+  })
+
+  it('does not link a record path outside the project or a missing one', async () => {
+    const { panel } = await openProjectProgress(
+      readSnapshot(
+        { id: 'a', ref: 'up', recordState: 'invalid', path: '../other/task.md' },
+        { id: 'b', ref: 'drive', recordState: 'invalid', path: 'C:\\other\\task.md' },
+        { id: 'c', ref: 'root', recordState: 'invalid', path: '/etc/task.md' },
+        { id: 'd', ref: 'none', recordState: 'invalid', path: null },
+      ),
+    )
+    for (const [ref, path] of [
+      ['up', '../other/task.md'],
+      ['drive', 'C:\\other\\task.md'],
+      ['root', '/etc/task.md'],
+    ]) {
+      fireEvent.click(panel().getByRole('button', { name: `${ref} Invalid record` }))
+      expect(panel().getByText(path).tagName).toBe('CODE')
+      expect(panel().queryByRole('button', { name: path })).toBeNull()
+    }
+    fireEvent.click(panel().getByRole('button', { name: 'none Invalid record' }))
+    expect(panel().getByText('The task record is invalid.')).toBeTruthy()
+    expect(panel().getByRole('article').textContent).not.toContain('Correct')
+  })
+
+  it('retries a failed read once, with the focus on the panel and then on the first record', async () => {
+    const failed = { ...readSnapshot(), status: 'stale' as const, receivedAt: null }
+    const { panel, region, emit } = await openProjectProgress({ ...failed, error: readFailure })
+    const bindingReads = vi.mocked(app.taskProgress.getBinding).mock.calls.length
+    const button = panel().getByRole('button', { name: 'Try again' })
+    button.focus()
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(document.activeElement).toBe(region())
+    expect(panel().getByText('Reading task progress…')).toBeTruthy()
+    expect(panel().queryByText('Cannot read the records')).toBeNull()
+    expect(panel().queryByRole('button', { name: 'Try again' })).toBeNull()
+    await act(async () => undefined)
+    expect(app.taskProgress.refresh).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(app.taskProgress.getBinding).toHaveBeenCalledTimes(bindingReads + 1)
+    // The binding is read; the snapshot is not yet.
+    expect(document.activeElement).toBe(region())
+
+    emit(readSnapshot({ title: 'First' }))
+    expect(panel().queryByText('Reading task progress…')).toBeNull()
+    expect(document.activeElement).toBe(panel().getByRole('button', { name: /First/ }))
+  })
+
+  it('moves the focus to the first action when a retry gives no records', async () => {
+    const failed = { ...readSnapshot(), status: 'stale' as const, receivedAt: null }
+    const { panel, emit } = await openProjectProgress({ ...failed, error: readFailure })
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    await act(async () => undefined)
+    emit({ ...failed, error: readFailure })
+    expect(panel().getByText('Cannot read the records')).toBeTruthy()
+    expect(document.activeElement).toBe(panel().getByRole('button', { name: 'Try again' }))
+  })
+
+  it('keeps kept data, the selection and a moved focus through a retry', async () => {
+    const snapshot = readSnapshot({ title: 'First' }, { id: 'other', ref: 'O-1', title: 'Other' })
+    const { panel, emit } = await openProjectProgress({
+      ...snapshot,
+      status: 'stale',
+      error: readFailure,
+    })
+    fireEvent.click(panel().getByRole('button', { name: /Other/ }))
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    expect(panel().getByRole('heading', { name: /Other/ })).toBeTruthy()
+    const checkbox = panel().getByRole('checkbox', { name: 'Show completed' })
+    checkbox.focus()
+    await act(async () => undefined)
+    emit(snapshot)
+    expect(panel().queryByText('Out of date')).toBeNull()
+    expect(panel().getByRole('heading', { name: /Other/ })).toBeTruthy()
+    expect(document.activeElement).toBe(checkbox)
+  })
+
+  it.each([
+    [
+      'refuses',
+      () => Promise.resolve(false),
+      'NeKode does not read the task progress of this project.',
+    ],
+    ['rejects', () => Promise.reject(new Error('gone')), 'Failed to load task progress.'],
+  ])('ends a retry with a message when main %s it', async (_case, refresh, message) => {
+    const { panel } = await openProjectProgress({
+      ...readSnapshot({ title: 'First' }),
+      status: 'stale',
+      error: readFailure,
+    })
+    vi.mocked(app.taskProgress.refresh).mockImplementation(refresh)
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    expect(await panel().findByText(message)).toBeTruthy()
+    expect(panel().queryByText('Reading task progress…')).toBeNull()
+    expect(panel().getByRole('button', { name: 'Try again' })).toBeTruthy()
+    expect(panel().getByRole('button', { name: /First/ })).toBeTruthy()
+  })
+
+  it('observes again when a retry follows a failed observe', async () => {
+    vi.mocked(app.taskProgress.observe).mockRejectedValue(new Error('Unavailable'))
+    vi.mocked(app.taskProgress.refresh).mockResolvedValueOnce(false)
+    const { panel, emit } = await openProjectProgress(null)
+    vi.mocked(app.taskProgress.observe).mockClear().mockResolvedValue(undefined)
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    await act(async () => undefined)
+    expect(app.taskProgress.observe).toHaveBeenCalledExactlyOnceWith(['p1'])
+    expect(app.taskProgress.refresh).toHaveBeenCalledTimes(2)
+    emit(readSnapshot({ title: 'First' }))
+    expect(panel().getByRole('button', { name: /First/ })).toBeTruthy()
+    expect(panel().queryByText('Failed to observe task progress.')).toBeNull()
+  })
+
+  it('reads failed settings again on a retry', async () => {
+    const snapshot = readSnapshot({ title: 'First' })
+    vi.mocked(app.taskProgress.get).mockResolvedValue(snapshot)
+    vi.mocked(app.taskProgress.getBinding).mockRejectedValue(new Error('Unavailable'))
+    const { trigger, panel, emit } = await renderProjectProgress()
+    fireEvent.click(trigger)
+    expect(await panel().findByText('Could not read the task progress settings.')).toBeTruthy()
+    vi.mocked(app.taskProgress.getBinding).mockResolvedValue({ adapterId: 'example', config: {} })
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    await act(async () => undefined)
+    emit({ ...snapshot })
+    expect(panel().queryByText('Could not read the task progress settings.')).toBeNull()
+    expect(panel().getByRole('button', { name: /First/ })).toBeTruthy()
   })
 
   it('distinguishes unconfigured project progress and opens Step progress settings for the project', async () => {

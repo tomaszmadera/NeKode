@@ -43,6 +43,7 @@ import {
   closePluginTab,
   emptyTabsSession,
   leavePluginTab,
+  openFileTab,
   openPluginTab,
   retainPluginTabs,
   type TabId,
@@ -336,9 +337,21 @@ function AppContent({
     },
     [tabProjectId, updateTabsSession],
   )
+  // The path of an invalid task record opens its file in Code from line 1, also
+  // when the file is open and scrolled (task-progress-adapters spec Behaviour 33).
+  const [codeAtTopKey, setCodeAtTopKey] = useState<string | null>(null)
+  const handleCodeTopShown = useCallback(() => setCodeAtTopKey(null), [])
+  const openRecordFile = (projectId: string, relativePath: string): void => {
+    const key = markdownViewKey(projectId, relativePath)
+    setMarkdownView(key, 'code')
+    setCodeAtTopKey(key)
+    updateTabsSession(projectId, (session) => openFileTab(session, relativePath))
+  }
   const handleCloseFileTab = useCallback(
     (relativePath: string): void => {
       if (tabProjectId !== null) {
+        const closedKey = markdownViewKey(tabProjectId, relativePath)
+        setCodeAtTopKey((key) => (key === closedKey ? null : key))
         updateTabsSession(tabProjectId, (session) => closeFileTab(session, relativePath))
       }
     },
@@ -603,6 +616,8 @@ function AppContent({
           markdownViewByKey={markdownViewByKey}
           wrapFileLines={wrapFileLines}
           fileRefreshToken={fileRefreshToken}
+          codeAtTopKey={codeAtTopKey}
+          onCodeTopShown={handleCodeTopShown}
           onFileViewChange={setMarkdownView}
           onFileTextChange={setFileText}
           surfaceRef={bottom.centerSurfaceRef}
@@ -634,6 +649,9 @@ function AppContent({
                     projectId={tabProject.id}
                     bindingRevision={projectProgressObservation?.bindingRevision ?? 0}
                     readError={projectProgressObservation?.readError}
+                    onRefresh={() => taskProgress.requestRead(tabProject.id)}
+                    onOpenFile={(relativePath) => openRecordFile(tabProject.id, relativePath)}
+                    onNotice={setNotice}
                     onOpenSettings={() =>
                       projectSettings.openProjectSettings(tabProject.id, 'taskProgress')
                     }
