@@ -743,7 +743,7 @@ describe('Quick notes', () => {
     const row = await screen.findByRole('button', { name: /^saved/ })
     fireEvent(row, new MouseEvent('auxclick', { bubbles: true, button: 1 }))
     await waitFor(() =>
-      expect(log).toHaveBeenCalledWith('[quick-notes] Cannot show the copy notification:', failure),
+      expect(log).toHaveBeenCalledWith('[quick-notes] Cannot show the notification:', failure),
     )
     expect(notify).toHaveBeenCalledTimes(1)
     log.mockRestore()
@@ -979,6 +979,14 @@ describe('Quick notes dictation', () => {
 
     await waitFor(() => expect(saved).toHaveLength(1))
     expect(saved[0].text).toBe('Title bar note')
+    // Rule notification-popup.note-dictated: the popover is closed, so a toast confirms it.
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledExactlyOnceWith({
+        kind: 'success',
+        title: 'Quick notes',
+        message: 'Dictated note saved',
+      }),
+    )
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: 'Quick notes: Dictate note' })).toBeTruthy()
@@ -1026,6 +1034,13 @@ describe('Quick notes dictation', () => {
         saved.unshift(note)
         return { kind: 'create', note }
       }
+      if (request.kind === 'delete') {
+        saved.splice(
+          saved.findIndex((note) => note.id === request.id),
+          1,
+        )
+        return { kind: 'delete', id: request.id }
+      }
       throw new Error('Unexpected request')
     })
     const api = pluginsApi({ quickNotes: action })
@@ -1056,6 +1071,9 @@ describe('Quick notes dictation', () => {
 
     await waitFor(() => expect(field().value).toBe('First dictated note'))
     expect(await screen.findByText('Saved')).toBeTruthy()
+    // Rule notification-popup.note-dictated: the open popover confirms it itself.
+    expect(screen.getByText('Dictated note saved.')).toBeTruthy()
+    expect(notify).not.toHaveBeenCalled()
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
 
     // Duplicate result for the same session is ignored
@@ -1063,6 +1081,7 @@ describe('Quick notes dictation', () => {
     expect(saved).toHaveLength(1)
 
     clickNoteButton('Back to notes')
+    expect(screen.queryByText('Dictated note saved.')).toBeNull()
     clickNoteButton('Dictate note')
     await screen.findByRole('button', { name: 'Stop dictation' })
     clickNoteButton('Stop dictation')
@@ -1074,6 +1093,20 @@ describe('Quick notes dictation', () => {
     const rows = within(screen.getByRole('list', { name: 'Saved notes' })).getAllByRole('button')
     expect(rows[0].textContent).toContain('Second dictated note')
     expect(rows[1].textContent).toContain('First dictated note')
+
+    // The confirmation goes away with the note it is about.
+    clickNoteButton('Dictate note')
+    await screen.findByRole('button', { name: 'Stop dictation' })
+    clickNoteButton('Stop dictation')
+    await screen.findByRole('button', { name: 'Transcribing…' })
+    act(() => h.emit({ text: 'Third dictated note' }))
+    expect(await screen.findByText('Dictated note saved.')).toBeTruthy()
+    await waitFor(() => expect(field().value).toBe('Third dictated note'))
+    clickNoteButton('Delete')
+    clickNoteButton('Delete note')
+    await waitFor(() => expect(saved).toHaveLength(2))
+    expect(await screen.findByRole('list', { name: 'Saved notes' })).toBeTruthy()
+    expect(screen.queryByText('Dictated note saved.')).toBeNull()
   })
 
   it('keeps selection when finishing while another draft is open or after popover closes', async () => {

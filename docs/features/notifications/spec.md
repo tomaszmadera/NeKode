@@ -7,6 +7,8 @@ Path: `docs/features/notifications/spec.md`.
 
 NeKode gets one in-app notification system: short toasts and a session notification center behind a bell at the end of the status-bar icon row, after the remaining status-bar icons. Application code and plugins that use host API 4 report success, error and information events through it, with one look, one accessibility model and one secret policy.
 
+NEKODE-281 applies sections `notification-center` and `notification-popup` of the designs prototype `nekode`. Their rule IDs stand in brackets at the rules below. The prototype also has notifications with a button, and Undo after such a notification is dismissed or cleared (parts of `notification-center.dismiss` and `notification-center.clear`). NeKode has no notification with a button, so that part does not apply yet.
+
 Maintainer decisions from 2026-12-19 (task record `.agents/tasks/nekode-248/task.md`, section `Decisions`):
 - v1 has toasts and an in-memory notification center. History is not persisted.
 - Notifications stay inside the NeKode window. There are no native OS notifications, in line with [attention-alert-settings](../attention-alert-settings/spec.md).
@@ -32,19 +34,26 @@ Out of scope:
 
 4. Main owns the session history. The history keeps at most 100 notifications and drops the oldest first. It lives for one app run: an app restart clears it, and a renderer reload keeps it. Main owns the history because plugin notifications can arrive before the main window has loaded.
 5. The renderer reaches the system only through typed IPC in a new `notifications` domain with the existing trusted-sender validation: `show` (app notification input), `list`, `dismiss` (one id), `clear` and `markAllRead`. Main pushes `notifications:changed` with the full history and the unread count to trusted windows, like `plugins:changed`.
-6. A notification starts unread. Opening the notification center marks every notification read. Closing a toast does not remove the notification from the history. `dismiss` and `clear` remove notifications from the history.
+6. A notification starts unread. Opening the notification center marks every notification read. A notification that arrives while the center is open is read at once, stands first on the list, is announced to assistive technology and shows no toast; focus does not move (`notification-center.new-while-open`). Closing a toast does not remove the notification from the history. `dismiss` and `clear` remove notifications from the history.
 
 ### Toasts
 
-7. A new notification shows a toast in the main window, in the bottom-right corner above the status bar. At most 3 toasts are visible, newest at the bottom. A fourth new toast removes the oldest visible toast; that notification stays in the history.
+7. A new notification shows a toast in the main window, in the bottom-right corner above the status bar. At most 3 toasts are visible, newest at the bottom. A fourth new toast removes the oldest visible toast; that notification stays in the history. Opening the notification center closes every toast (`notification-popup.open-center`).
 8. `info` and `success` toasts close after 5 s. `error` toasts stay until the user closes them. Hovering a toast or moving keyboard focus into it pauses its timer, and leaving restarts the full 5 s.
-9. Every toast has a labelled close button (`Dismiss notification`). Escape closes the toast that has focus. A toast never takes focus on its own.
+9. Every toast has a labelled close button (`Dismiss notification`). Escape closes the toast that has focus. A toast never takes focus on its own. When a toast that has focus is closed by keyboard, focus goes to the next toast, and without one back to where it was before the toasts. Closing by mouse leaves the focus where it was, or returns it there from inside a toast. When the earlier element is gone, focus goes to the bell (`notification-popup.focus-return`).
+   - Toasts do not cover the element with keyboard focus: they move above it and return to the corner when focus leaves it. An element taller than the toasts that is not a field stays partly visible and does not move them. The mouse never moves them (`notification-popup.make-room`).
+   - Toasts follow a focused field that changes size while the user types, also a field focused by mouse (`notification-popup.field-grows`).
+   - In a terminal the whole row of the cursor counts as the field. Its position is read on focus, on typing, when the terminal changes size and when the toasts change, not on program output alone.
+   - Toasts stand above an open modal window and can be closed there, also above a native modal dialog (`Add project`, action terminal) (`notification-popup.over-window`).
 10. `info` and `success` toasts sit in a `role="status"` live region (polite). `error` toasts use `role="alert"`. The kind is also shown by an icon and the design-system tone tokens, not by colour alone.
 
 ### Notification center
 
-11. A bell button at the end of the status-bar icon row, after the remaining status-bar icons and styled like them, opens the notification center as a popover above the status bar. Its accessible name is `Notifications`, or `Notifications, <n> unread` with unread notifications. With unread notifications it shows a count badge, capped at `99+`.
+11. A bell button at the end of the status-bar icon row, after the remaining status-bar icons and styled like them, opens the notification center as a popover above the status bar. Its accessible name is `Notifications`, or `Notifications, <n> unread` with unread notifications. With unread notifications it shows a count badge, capped at `99+`; the name has the same text as the badge (`notification-center.bell`).
 12. The popover lists the session history newest first. Each entry shows the kind icon, title, message, local time and a `Dismiss` button. An empty history shows `No notifications`. `Clear all` removes every notification.
+    - An entry from before today has `Yesterday` or a short English date before the time, for example `Dec 22`, with the year when it is another year. The time keeps the system format (`notification-center.older`).
+    - After `Dismiss`, focus goes to the next `Dismiss`, and after the last entry it stays in the center (`notification-center.dismiss`).
+    - A failed history read shows `Cannot load notifications.` and `Try again`; the cause goes to the renderer console. `Try again` moves focus to the center, shows `Loading notifications…` and reads the history again (`notification-center.error`, `notification-center.retry`).
 13. Escape, the close control and a click outside close the popover and return focus to the bell. Opening it moves focus into the popover. Tab reaches every control in it.
 
 ### Plugin host API 4
@@ -63,7 +72,7 @@ Out of scope:
 
 ### Quick notes migration
 
-22. The Quick notes copy result uses the system instead of its local popover message: success shows `success` with title `Quick notes` and message `Note copied`; failure shows `error` with title `Quick notes` and message `Copy failed` or `Copy failed: <reason>`. The local `Copied` / `Copy failed` text in the popover is removed. Every other Quick notes message stays local.
+22. The Quick notes copy result uses the system instead of its local popover message: success shows `success` with title `Quick notes` and message `Note copied`; failure shows `error` with title `Quick notes` and message `Copy failed` or `Copy failed: <reason>`. The local `Copied` / `Copy failed` text in the popover is removed. A note dictated while the popover is closed shows `success` with title `Quick notes` and message `Dictated note saved`; with the popover open, `Dictated note saved.` stands in it (`notification-popup.note-dictated`). Every other Quick notes message stays local.
 
 ### Background actions
 

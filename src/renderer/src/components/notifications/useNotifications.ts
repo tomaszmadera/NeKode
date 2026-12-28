@@ -4,10 +4,12 @@ import type {
   NotificationsSnapshot,
 } from '@shared/contracts/notifications-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** Rule 7: at most three toasts are visible. */
 export const MAX_VISIBLE_TOASTS = 3
+
+const MARK_READ_FAILED = 'Cannot mark notifications as read.'
 
 const EMPTY: NotificationsSnapshot = { notifications: [], unreadCount: 0 }
 
@@ -16,14 +18,21 @@ export interface UseNotificationsReturn {
   /** Visible toasts, oldest first (the newest renders at the bottom). */
   toasts: AppNotification[]
   /**
-   * Failure of the initial history read, shown in the notification center
-   * until a later `list` reply or push replaces the history.
+   * State of the history read. `failed` stays until a later `list` reply or
+   * push replaces the history; `retrying` is a repeated read after a failure.
    */
-  loadError: string | null
+  load: 'ok' | 'failed' | 'retrying'
   /** Last failure of a center action, shown in the notification center. */
   error: string | null
+  centerOpen: boolean
+  /** The last notification that arrived while the center was open. */
+  arrived: AppNotification | null
   closeToast(id: string): void
-  markAllRead(): void
+  /** Marks every notification read and closes every toast. */
+  openCenter(): void
+  closeCenter(): void
+  /** Reads the history again after a failed read. */
+  retryLoad(): void
   dismiss(id: string): void
   clear(): void
 }
@@ -33,13 +42,18 @@ export interface UseNotificationsReturn {
  * history from `notifications:list` and every `notifications:changed` push.
  * Only notifications created at or after the subscription become toasts, even
  * when the `list` reply already contains them; a renderer reload shows the
- * kept history without replaying toasts.
+ * kept history without replaying toasts. While the notification center is
+ * open, a new notification is marked read and does not become a toast.
  */
 export function useNotifications(api: NotificationsApi): UseNotificationsReturn {
   const [snapshot, setSnapshot] = useState<NotificationsSnapshot>(EMPTY)
   const [toasts, setToasts] = useState<AppNotification[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [load, setLoad] = useState<UseNotificationsReturn['load']>('ok')
   const [error, setError] = useState<string | null>(null)
+  const [centerOpen, setCenterOpen] = useState(false)
+  const [arrived, setArrived] = useState<AppNotification | null>(null)
+  const centerOpenRef = useRef(false)
+  const readHistory = useRef<() => void>(() => undefined)
 
   useEffect(() => {
     let alive = true
@@ -57,8 +71,17 @@ export function useNotifications(api: NotificationsApi): UseNotificationsReturn 
       )
       for (const notification of next.notifications) seen.add(notification.id)
       const present = new Set(next.notifications.map((notification) => notification.id))
-      setLoadError(null)
+      setLoad('ok')
       setSnapshot(next)
+      if (centerOpenRef.current) {
+        const newest = fresh.at(-1)
+        if (newest) setArrived(newest)
+        if (next.unreadCount > 0)
+          api
+            .markAllRead()
+            .catch((reason: unknown) => setError(formatErrorMessage(reason, MARK_READ_FAILED)))
+        return
+      }
       setToasts((current) =>
         [...current.filter((toast) => present.has(toast.id)), ...fresh].slice(-MAX_VISIBLE_TOASTS),
       )
@@ -69,18 +92,23 @@ export function useNotifications(api: NotificationsApi): UseNotificationsReturn 
       pushed = true
       apply(next)
     })
-    api.list().then(
-      (listed) => {
-        // A push carries the full history and is newer than this reply.
-        if (!alive || pushed) return
-        apply(listed)
-      },
-      (reason: unknown) => {
-        // A push already applied the full history, so the failed read is stale.
-        if (!alive || pushed) return
-        setLoadError(formatErrorMessage(reason, 'Cannot load notifications.'))
-      },
-    )
+    function read(): void {
+      api.list().then(
+        (listed) => {
+          // A push carries the full history and is newer than this reply.
+          if (!alive || pushed) return
+          apply(listed)
+        },
+        (reason: unknown) => {
+          // A push already applied the full history, so the failed read is stale.
+          if (!alive || pushed) return
+          console.error('[notifications] Cannot load the history:', reason)
+          setLoad('failed')
+        },
+      )
+    }
+    readHistory.current = read
+    read()
     return () => {
       alive = false
       unsubscribe()
@@ -95,16 +123,29 @@ export function useNotifications(api: NotificationsApi): UseNotificationsReturn 
   return {
     snapshot,
     toasts,
-    loadError,
+    load,
     error,
+    centerOpen,
+    arrived,
     closeToast: useCallback(
       (id: string) => setToasts((current) => current.filter((toast) => toast.id !== id)),
       [],
     ),
-    markAllRead: useCallback(
-      () => run(() => api.markAllRead(), 'Cannot mark notifications as read.'),
-      [api, run],
-    ),
+    openCenter: useCallback(() => {
+      centerOpenRef.current = true
+      setCenterOpen(true)
+      setArrived(null)
+      setToasts([])
+      run(() => api.markAllRead(), MARK_READ_FAILED)
+    }, [api, run]),
+    closeCenter: useCallback(() => {
+      centerOpenRef.current = false
+      setCenterOpen(false)
+    }, []),
+    retryLoad: useCallback(() => {
+      setLoad('retrying')
+      readHistory.current()
+    }, []),
     dismiss: useCallback(
       (id: string) => run(() => api.dismiss(id), 'Cannot dismiss the notification.'),
       [api, run],

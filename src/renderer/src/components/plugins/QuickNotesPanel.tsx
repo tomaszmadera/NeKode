@@ -445,6 +445,11 @@ function NoteEditor({ notes }: { notes: Notes }) {
           </div>
         </div>
       )}
+      {notes.dictation.noteSaved && (
+        <p className="quick-notes-message" role="status">
+          {notes.dictation.status}
+        </p>
+      )}
       {confirmDelete ? (
         <div className="quick-notes-confirm">
           <p>Delete this note and its draft?</p>

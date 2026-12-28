@@ -129,6 +129,14 @@
       "sections": [
         "task-progress"
       ]
+    },
+    "/notifications": {
+      "prototype": "nekode",
+      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "sections": [
+        "notification-center",
+        "notification-popup"
+      ]
     }
   }
 }

@@ -23,7 +23,7 @@ export type QuickNotesDictationState =
   | 'saving'
 
 /** Title of the Quick notes copy notifications (notifications spec rule 22). */
-const COPY_NOTIFICATION_TITLE = 'Quick notes'
+const NOTIFICATION_TITLE = 'Quick notes'
 
 /** `Copy failed: <reason>` bounded to the 300-character notification message (rule 3). */
 function copyFailedMessage(reason: string): string {
@@ -132,6 +132,7 @@ export function useQuickNotes(
   const [dictationFeedback, setDictationFeedback] = useState<{ status?: string; error?: string }>(
     {},
   )
+  const [dictatedNoteSaved, setDictatedNoteSaved] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const listRequest = useRef<object | null>(null)
   const inFlight = useRef(new Map<string, Request>())
@@ -264,12 +265,13 @@ export function useQuickNotes(
     [api, loadList, updateDraft],
   )
 
-  // The copy result goes to the global notification system (rule 22). A
-  // failed notification call is logged; the copy itself already happened.
-  const reportCopy = useCallback(
+  // The copy result and a note dictated with the popover closed go to the
+  // global notification system (rule 22). A failed notification call is
+  // logged; the copy or the save itself already happened.
+  const report = useCallback(
     (kind: 'success' | 'error', message: string): void => {
-      notify({ kind, title: COPY_NOTIFICATION_TITLE, message }).catch((error: unknown) => {
-        console.error('[quick-notes] Cannot show the copy notification:', error)
+      notify({ kind, title: NOTIFICATION_TITLE, message }).catch((error: unknown) => {
+        console.error('[quick-notes] Cannot show the notification:', error)
       })
     },
     [notify],
@@ -289,7 +291,7 @@ export function useQuickNotes(
           if (result.kind !== 'read') throw new Error('Quick notes did not return the note.')
           if (currentInstance.current !== instance) return
           if (result.note === null) {
-            reportCopy('error', copyFailedMessage('This note was deleted.'))
+            report('error', copyFailedMessage('This note was deleted.'))
             void loadList(instance)
             return
           }
@@ -297,24 +299,24 @@ export function useQuickNotes(
         } catch (error) {
           if (currentInstance.current !== instance) return
           const reason = formatErrorMessage(error, '')
-          reportCopy('error', reason ? copyFailedMessage(reason) : 'Copy failed')
+          report('error', reason ? copyFailedMessage(reason) : 'Copy failed')
           return
         }
       }
       const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null
       if (!clipboard) {
-        reportCopy('error', 'Copy failed')
+        report('error', 'Copy failed')
         return
       }
       try {
         await clipboard.writeText(text)
       } catch {
-        if (currentInstance.current === instance) reportCopy('error', 'Copy failed')
+        if (currentInstance.current === instance) report('error', 'Copy failed')
         return
       }
-      if (currentInstance.current === instance) reportCopy('success', 'Note copied')
+      if (currentInstance.current === instance) report('success', 'Note copied')
     },
-    [api, loadList, reportCopy],
+    [api, loadList, report],
   )
 
   const deleteFromList = useCallback(
@@ -324,6 +326,7 @@ export function useQuickNotes(
       const existing = draftsRef.current.get(id)
       if (existing?.request || existing?.pending) return false
       setDeleteError(null)
+      setDictatedNoteSaved(false)
       const outcome = await run(instance, {
         kind: 'delete',
         id,
@@ -346,6 +349,7 @@ export function useQuickNotes(
     if (!open) {
       setSelectedId(null)
       setDeleteError(null)
+      setDictatedNoteSaved(false)
     }
     if (open && instanceId) void loadList(instanceId)
   }, [open, instanceId, loadList])
@@ -420,6 +424,10 @@ export function useQuickNotes(
     setDictationFeedback({})
     void run(instance, { kind: 'create', id: noteId, text: result.text }).then((outcome) => {
       setSavingDictationId((current) => (current === noteId ? null : current))
+      if (outcome === 'ok') {
+        if (openRef.current) setDictatedNoteSaved(true)
+        else report('success', 'Dictated note saved')
+      }
       if (outcome === 'error') {
         setDictationFeedback({
           error: 'Could not save the dictated note. The transcript was kept as a draft.',
@@ -429,7 +437,7 @@ export function useQuickNotes(
         setSelectedId(noteId)
       }
     })
-  }, [dictation?.result, run, updateDraft])
+  }, [dictation?.result, report, run, updateDraft])
 
   const isOwnDictation = dictation?.destination?.kind === 'quick-notes'
   const isOwnDictationBusy = Boolean(dictation?.isBusy && isOwnDictation)
@@ -468,7 +476,7 @@ export function useQuickNotes(
           ? 'Transcribing…'
           : dictationState === 'saving'
             ? 'Saving dictated note…'
-            : dictationFeedback.status
+            : (dictationFeedback.status ?? (dictatedNoteSaved ? 'Dictated note saved.' : undefined))
 
   const currentList = list?.instanceId === instanceId ? list : null
   const notes = currentList?.notes ?? []
@@ -489,6 +497,7 @@ export function useQuickNotes(
     request?.kind === 'read' ? 'read' : request && request.kind !== 'delete' ? 'save' : null
 
   function startDraft(text = ''): void {
+    setDictatedNoteSaved(false)
     const id = crypto.randomUUID()
     updateDraft(id, () => newDraft(true, text))
     setSelectedId(id)
@@ -506,11 +515,14 @@ export function useQuickNotes(
       state: dictationState,
       status: dictationStatus,
       error: dictationState === 'idle' ? dictationFeedback.error : undefined,
+      /** A dictated note was saved while this popover was open. */
+      noteSaved: dictationState === 'idle' && dictatedNoteSaved,
       unavailableReason,
       start() {
         if (unavailableReason || dictationState !== 'idle' || !dictation) return
         authorizedTake.current = { popoverSession: popoverSession.current }
         setDictationFeedback({})
+        setDictatedNoteSaved(false)
         void dictation.start({ kind: 'quick-notes' })
       },
       stop() {
@@ -535,7 +547,10 @@ export function useQuickNotes(
     readError: request ? undefined : draft?.feedback,
     editorReady: available && !missing,
     newNote: () => startDraft(),
-    back: () => setSelectedId(null),
+    back() {
+      setDictatedNoteSaved(false)
+      setSelectedId(null)
+    },
     copyNote,
     deleteFromList,
     isBusy: (id: string) => {
@@ -543,6 +558,7 @@ export function useQuickNotes(
       return Boolean(entry?.request || entry?.pending)
     },
     select(id: string) {
+      setDictatedNoteSaved(false)
       setSelectedId(id)
       const entry = drafts.get(id)
       if (instanceId && (!entry?.isNew || entry.pending))
@@ -563,6 +579,7 @@ export function useQuickNotes(
         void loadList(instanceId, notes.length)
     },
     deleteNote() {
+      setDictatedNoteSaved(false)
       if (instanceId && selected && canWrite && !conflict && draft?.latest)
         void run(instanceId, { kind: 'delete', id: selected, revision: draft.latest.revision })
     },
@@ -576,10 +593,12 @@ export function useQuickNotes(
       overLimit,
       canSave,
       change(text: string) {
+        setDictatedNoteSaved(false)
         if (selected) updateDraft(selected, (current) => ({ ...current, text, saved: false }))
       },
       save(againstLatest = false) {
         if (!canSave || !instanceId || !selected || !draft || (conflict && !againstLatest)) return
+        setDictatedNoteSaved(false)
         const revision = (againstLatest ? draft.latest : draft.base)?.revision
         if (draft.isNew)
           void run(instanceId, { kind: 'create', id: selected, text: draft.text }, false, true)

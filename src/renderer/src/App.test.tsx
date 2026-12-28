@@ -2325,7 +2325,14 @@ describe('action row and settings', () => {
     act(() => {
       modalExitListener?.(0)
     })
-    expect((await within(exitDialog).findByRole('status')).textContent).toBe('Terminal exited (0).')
+    // The live region of the toasts stands in the open dialog too.
+    await waitFor(() =>
+      expect(
+        within(exitDialog)
+          .getAllByRole('status')
+          .map((element) => element.textContent),
+      ).toContain('Terminal exited (0).'),
+    )
     fireEvent.click(within(exitDialog).getByRole('button', { name: 'Close terminal' }))
     await waitFor(() =>
       expect(app.terminals.terminate).toHaveBeenCalledWith('bottom:p1:modal-exit'),

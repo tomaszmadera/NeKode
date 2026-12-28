@@ -5,13 +5,16 @@ import type {
   NotificationsSnapshot,
 } from '@shared/contracts/notifications-contract'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useEffect, useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { NotificationCenter } from './NotificationCenter'
+import { entryTime, NotificationCenter } from './NotificationCenter'
 import { NotificationToasts, TOAST_TIMEOUT_MS } from './NotificationToasts'
 import { useNotifications } from './useNotifications'
+import { toastLift } from './useToastStack'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -254,7 +257,7 @@ describe('notification toasts', () => {
 })
 
 describe('notification center', () => {
-  it('labels the bell with the unread count and caps the badge at 99+ (rule 11)', async () => {
+  it('labels the bell with the badge text, at most 99+ (notification-center.bell)', async () => {
     const fake = await renderHarness()
     const bell = screen.getByRole('button', { name: 'Notifications' })
     expect(bell).toBeTruthy()
@@ -267,7 +270,7 @@ describe('notification center', () => {
     fake.add(note('info', 'a'), note('info', 'b'))
     expect(screen.getByRole('button', { name: 'Notifications, 2 unread' }).textContent).toBe('2')
     fake.add(...Array.from({ length: 98 }, (_, index) => note('info', `m${index}`)))
-    expect(screen.getByRole('button', { name: 'Notifications, 100 unread' }).textContent).toBe(
+    expect(screen.getByRole('button', { name: 'Notifications, 99+ unread' }).textContent).toBe(
       '99+',
     )
   })
@@ -325,6 +328,7 @@ describe('notification center', () => {
   })
 
   it('keeps a failed history read visible in the center until a push replaces the history', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const fake = fakeApi()
     vi.mocked(fake.api.list).mockRejectedValueOnce({
       nekodeAppError: true,
@@ -338,10 +342,10 @@ describe('notification center', () => {
     await act(async () => undefined)
     expect(fake.api.markAllRead).toHaveBeenCalledTimes(1)
     const dialog = screen.getByRole('dialog', { name: 'Notifications' })
-    expect(within(dialog).getByRole('alert').textContent).toBe('History unavailable.')
+    expect(within(dialog).getByRole('alert').textContent).toBe('Cannot load notifications.')
     expect(within(dialog).queryByText('No notifications')).toBeNull()
     fake.add(note('info', 'arrived'))
-    expect(within(dialog).queryByText('History unavailable.')).toBeNull()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
     expect(within(dialog).getByText('arrived')).toBeTruthy()
   })
 
@@ -362,7 +366,7 @@ describe('notification center', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }))
     const dialog = screen.getByRole('dialog', { name: 'Notifications' })
-    expect(within(dialog).queryByText('History unavailable.')).toBeNull()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
     expect(within(dialog).getByText('pushed first')).toBeTruthy()
   })
 
@@ -377,5 +381,318 @@ describe('notification center', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Clear all' })))
     const dialog = screen.getByRole('dialog', { name: 'Notifications' })
     expect(within(dialog).getByRole('alert').textContent).toBe('Unexpected error.')
+  })
+})
+
+describe('notification center rules of the designs prototype', () => {
+  it.each([
+    ['2026-12-28T00:00:00', /^\d/],
+    ['2026-12-27T23:59:00', /^Yesterday, \d/],
+    ['2026-12-27T00:00:00', /^Yesterday, \d/],
+    ['2026-12-26T23:59:00', /^Dec 26, \d{1,2}\D/],
+    ['2025-12-22T23:45:00', /^Dec 22, 2025, \d/],
+  ])('dates %s seen on Dec 28, 2026 (notification-center.older)', (at, expected) => {
+    expect(entryTime(new Date(at).toISOString(), new Date('2026-12-28T10:00:00'))).toMatch(expected)
+  })
+
+  it('moves focus to the next Dismiss and keeps it in the center after the last (notification-center.dismiss)', async () => {
+    await renderHarness([note('info', 'oldest'), note('info', 'middle'), note('info', 'newest')])
+    fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }))
+    await act(async () => undefined)
+    const dialog = screen.getByRole('dialog', { name: 'Notifications' })
+    const dismiss = async (): Promise<string | null | undefined> => {
+      await act(async () => fireEvent.click(document.activeElement as HTMLElement))
+      return document.activeElement?.closest('li')?.querySelector('.notification-message')
+        ?.textContent
+    }
+    const middle = within(dialog).getByText('middle').closest('li') as HTMLElement
+    within(middle).getByRole('button', { name: 'Dismiss' }).focus()
+    expect(await dismiss()).toBe('oldest')
+    expect(await dismiss()).toBe('newest')
+    await dismiss()
+    expect(document.activeElement).toBe(dialog)
+  })
+
+  it('reads a failed history again with Try again (notification-center.error, retry)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const fake = fakeApi([earlier(note('info', 'kept'))])
+    vi.mocked(fake.api.list).mockRejectedValueOnce(new Error('raw reason'))
+    vi.mocked(fake.api.markAllRead).mockResolvedValue(undefined)
+    render(<Harness api={fake.api} />)
+    await act(async () => undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    const dialog = screen.getByRole('dialog', { name: 'Notifications' })
+    expect(within(dialog).getByRole('alert').textContent).toBe('Cannot load notifications.')
+    const history = await fake.api.list()
+    let answer: (snapshot: NotificationsSnapshot) => void = () => undefined
+    vi.mocked(fake.api.list).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }))
+    expect(document.activeElement).toBe(dialog)
+    expect(within(dialog).getByText('Loading notifications…')).toBeTruthy()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    expect(within(dialog).queryByText('No notifications')).toBeNull()
+    await act(async () => answer(history))
+    expect(within(dialog).getByText('kept')).toBeTruthy()
+    expect(within(dialog).queryByText('Loading notifications…')).toBeNull()
+  })
+
+  it('lists a new notification first and read, without a toast or a focus change (notification-center.new-while-open)', async () => {
+    const fake = await renderHarness([note('info', 'before')])
+    fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }))
+    await act(async () => undefined)
+    const dialog = screen.getByRole('dialog', { name: 'Notifications' })
+    const dismiss = within(dialog).getByRole('button', { name: 'Dismiss' })
+    dismiss.focus()
+    fake.add(note('error', 'while open'))
+    await act(async () => undefined)
+    expect(dialog.querySelector('.notification-message')?.textContent).toBe('while open')
+    expect(toasts()).toHaveLength(0)
+    expect(fake.api.markAllRead).toHaveBeenCalledTimes(2)
+    expect(within(dialog).getByText('Error: Quick notes. while open')).toBeTruthy()
+    expect(document.activeElement).toBe(dismiss)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
+    fake.add(note('info', 'after closing'))
+    expect(toasts()).toHaveLength(1)
+  })
+
+  it('closes every toast when the center opens (notification-popup.open-center)', async () => {
+    const fake = await renderHarness()
+    fake.add(note('error', 'a'), note('info', 'b'))
+    expect(toasts()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: /^Notifications/ }))
+    expect(toasts()).toHaveLength(0)
+    expect(document.querySelectorAll('.notification-list li')).toHaveLength(2)
+  })
+})
+
+describe('toast focus return (notification-popup.focus-return)', () => {
+  const closeButton = (index: number) =>
+    within(toasts()[index]).getByRole('button', { name: 'Dismiss notification' })
+
+  it('goes to the next toast by keyboard and back to the start after the last', async () => {
+    const fake = await renderHarness()
+    fake.add(note('error', 'a'), note('error', 'b'), note('error', 'c'))
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    outside.focus()
+    act(() => closeButton(1).focus())
+    fireEvent.keyDown(closeButton(1), { key: 'Escape' })
+    expect(toasts()).toHaveLength(2)
+    expect(document.activeElement).toBe(closeButton(1))
+    fireEvent.click(closeButton(1), { detail: 0 })
+    expect(document.activeElement).toBe(closeButton(0))
+    fireEvent.click(closeButton(0), { detail: 0 })
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('leaves the focus where it was when closed by mouse, also from inside a toast', async () => {
+    const fake = await renderHarness()
+    fake.add(note('error', 'a'), note('error', 'b'), note('error', 'c'))
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    outside.focus()
+    expect(fireEvent.mouseDown(closeButton(0))).toBe(false)
+    fireEvent.click(closeButton(0), { detail: 1 })
+    expect(document.activeElement).toBe(outside)
+    act(() => closeButton(0).focus())
+    fireEvent.click(closeButton(0), { detail: 1 })
+    expect(toasts()).toHaveLength(1)
+    expect(document.activeElement).toBe(outside)
+  })
+
+  it('keeps a focused toast while another application has the focus', async () => {
+    const fake = await renderHarness()
+    vi.useFakeTimers()
+    fake.add(note('success', 'a'))
+    const close = closeButton(0)
+    act(() => close.focus())
+    // A window that loses the focus blurs its element, which stays the active one.
+    fireEvent.blur(close)
+    act(() => vi.advanceTimersByTime(TOAST_TIMEOUT_MS * 2))
+    expect(document.activeElement).toBe(close)
+    act(() => screen.getByRole('button', { name: 'Outside' }).focus())
+    act(() => vi.advanceTimersByTime(TOAST_TIMEOUT_MS))
+    expect(toasts()).toHaveLength(0)
+  })
+
+  it('goes to the bell when the earlier element is gone', async () => {
+    const fake = await renderHarness()
+    fake.add(note('error', 'a'))
+    const gone = document.body.appendChild(document.createElement('button'))
+    gone.focus()
+    act(() => closeButton(0).focus())
+    gone.remove()
+    fireEvent.keyDown(closeButton(0), { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Notifications/ }))
+  })
+})
+
+describe('toast placement', () => {
+  const box = (left: number, top: number, width: number, height: number) => ({
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+  })
+  // A 360 by 100 stack in the corner of a 1000 by 800 window.
+  const corner = box(628, 664, 360, 100)
+
+  it.each([
+    ['a covered button', box(700, 700, 80, 30), false, 72],
+    ['a covered field', box(700, 700, 80, 30), true, 72],
+    ['an element beside the stack', box(100, 700, 80, 30), false, 0],
+    ['an element above the stack', box(700, 600, 80, 30), false, 0],
+    ['a taller element, partly visible', box(0, 100, 1000, 690), false, 0],
+    ['a taller field', box(600, 500, 400, 290), true, 272],
+    ['a field taller than the window: up to the top edge', box(600, 0, 400, 800), true, 656],
+  ])('lifts for %s (notification-popup.make-room)', (_, target, isField, expected) => {
+    expect(toastLift(corner, target, isField)).toBe(expected)
+  })
+
+  /** Places `element`; the stack reports its corner minus the current lift. */
+  function layOut(boxes: Map<Element, ReturnType<typeof box>>): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (!this.matches('.notification-toasts'))
+        return (boxes.get(this) ?? box(0, 0, 0, 0)) as DOMRect
+      const { left, top } = corner
+      return box(left, top - lift(), 360, 100) as DOMRect
+    })
+  }
+  const lift = () =>
+    Number.parseFloat(
+      document
+        .querySelector<HTMLElement>('.notification-toasts')
+        ?.style.getPropertyValue('--toast-lift') || '0',
+    )
+
+  it('moves for keyboard focus only and returns to the corner (notification-popup.make-room)', async () => {
+    const fake = await renderHarness()
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    const bell = screen.getByRole('button', { name: 'Notifications' })
+    layOut(new Map([[outside, box(700, 700, 80, 30)]]))
+    fireEvent.pointerDown(outside)
+    outside.focus()
+    fake.add(note('error', 'a'))
+    expect(lift()).toBe(0)
+    bell.focus()
+    fireEvent.keyDown(bell, { key: 'Tab' })
+    outside.focus()
+    expect(lift()).toBe(72)
+    fake.add(note('error', 'b'))
+    expect(lift()).toBe(72)
+    bell.focus()
+    expect(lift()).toBe(0)
+  })
+
+  it('ignores an earlier key press when the mouse sets the focus', async () => {
+    const fake = await renderHarness()
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    layOut(new Map([[outside, box(700, 700, 80, 30)]]))
+    fake.add(note('error', 'a'))
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    fireEvent.pointerDown(outside)
+    outside.focus()
+    expect(lift()).toBe(0)
+  })
+
+  it('makes room when a toast appears over an element that already has keyboard focus', async () => {
+    const fake = await renderHarness()
+    const outside = screen.getByRole('button', { name: 'Outside' })
+    layOut(new Map([[outside, box(700, 700, 80, 30)]]))
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    outside.focus()
+    expect(lift()).toBe(0)
+    fake.add(note('error', 'a'))
+    expect(lift()).toBe(72)
+  })
+
+  it('follows a field that grows while typing, also one clicked by mouse (notification-popup.field-grows)', async () => {
+    const fake = await renderHarness()
+    const field = document.body.appendChild(document.createElement('textarea'))
+    const boxes = new Map([[field as Element, box(700, 740, 200, 24)]])
+    layOut(boxes)
+    fireEvent.pointerDown(field)
+    field.focus()
+    fake.add(note('error', 'a'))
+    expect(lift()).toBe(0)
+    fireEvent.keyDown(field, { key: 'x' })
+    fireEvent.input(field)
+    expect(lift()).toBe(32)
+    boxes.set(field, box(700, 700, 200, 64))
+    fireEvent.input(field)
+    expect(lift()).toBe(72)
+    field.remove()
+  })
+
+  it('counts the whole cursor row of a terminal when the user types there', async () => {
+    const fake = await renderHarness()
+    const terminal = document.body.appendChild(document.createElement('div'))
+    terminal.className = 'xterm'
+    const input = terminal.appendChild(document.createElement('textarea'))
+    input.className = 'xterm-helper-textarea'
+    // The cursor stands far left of the toasts; its row runs under them.
+    layOut(
+      new Map<Element, ReturnType<typeof box>>([
+        [terminal, box(250, 100, 740, 660)],
+        [input, box(260, 720, 8, 16)],
+      ]),
+    )
+    fireEvent.pointerDown(terminal)
+    input.focus()
+    fake.add(note('error', 'a'))
+    fireEvent.keyDown(input, { key: 'Control' })
+    expect(lift()).toBe(0)
+    fireEvent.keyDown(input, { key: 'x' })
+    expect(lift()).toBe(52)
+    terminal.remove()
+  })
+
+  it('closes a success toast after the dialog it had focus in unmounts', async () => {
+    function Modal(): React.JSX.Element {
+      const dialog = useRef<HTMLDialogElement>(null)
+      useEffect(() => dialog.current?.showModal(), [])
+      return <dialog ref={dialog} />
+    }
+    const fake = fakeApi()
+    const view = render(
+      <>
+        <Harness api={fake.api} />
+        <Modal />
+      </>,
+    )
+    await act(async () => undefined)
+    vi.useFakeTimers()
+    fake.add(note('success', 'a'))
+    expect(toasts()[0].closest('dialog')).not.toBeNull()
+    act(() => within(toasts()[0]).getByRole('button').focus())
+    await act(async () => view.rerender(<Harness api={fake.api} />))
+    expect(toasts()[0].closest('dialog')).toBeNull()
+    act(() => vi.advanceTimersByTime(TOAST_TIMEOUT_MS))
+    expect(toasts()).toHaveLength(0)
+  })
+
+  it('stands in the newest native modal dialog and survives its removal (notification-popup.over-window)', async () => {
+    const fake = await renderHarness()
+    fake.add(note('error', 'a'))
+    const [toast] = toasts()
+    const open = async () => {
+      const dialog = document.body.appendChild(document.createElement('dialog'))
+      await act(async () => dialog.showModal())
+      return dialog
+    }
+    const first = await open()
+    const second = await open()
+    expect(toast.closest('dialog')).toBe(second)
+    await act(async () => second.remove())
+    expect(toast.closest('dialog')).toBe(first)
+    await act(async () => first.close())
+    expect(toast.isConnected).toBe(true)
+    expect(toast.closest('dialog')).toBeNull()
+    first.remove()
   })
 })
