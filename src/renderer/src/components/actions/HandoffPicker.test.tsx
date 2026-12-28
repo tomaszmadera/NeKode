@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../../lib/test-ids'
 import { createAppApiStub } from '../../test/app-api-stub'
+import { blockedTaskSnapshot } from '../../test/task-progress-snapshot'
 import { HandoffPicker } from './HandoffPicker'
 
 afterEach(cleanup)
@@ -148,5 +149,35 @@ describe('Resume prompt selection', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.handoffPickerConfigure))
     expect(props.onConfigure).toHaveBeenCalledOnce()
     expect(app.resumeSources.discover).not.toHaveBeenCalled()
+  })
+})
+
+describe('work record list (task-launch.blocked, task-launch.updated)', () => {
+  it('shows Blocked with the reason, then Next, then Updated with the path', async () => {
+    const { app, props } = setup()
+    const base = { title: 'A', displayPath: 'tasks/a/task.md', modifiedAt: '2026-10-17T10:00:00Z' }
+    vi.mocked(app.resumeSources.discover).mockResolvedValue({
+      projectId: 'p1',
+      templateId: 'agent-harness',
+      revision: 1,
+      candidates: [
+        { ...base, token: 'a', id: 'a', status: 'blocked', next_action: 'Ask the user' },
+        { ...base, token: 'b', id: 'b', title: 'B', status: 'active' },
+      ],
+      rejections: [],
+    })
+    render(<HandoffPicker {...props} taskSnapshot={blockedTaskSnapshot('a', 'Await approval')} />)
+    const [blocked, active] = await screen.findAllByTestId(TEST_ID.handoffPickerEntry)
+    const updated = `Updated ${new Date(base.modifiedAt).toLocaleString()} · tasks/a/task.md`
+    expect([...blocked.children].map((line) => line.textContent)).toEqual([
+      'A',
+      'Blocked: Await approval',
+      'Next: Ask the user',
+      updated,
+    ])
+    expect([...active.children].map((line) => line.textContent)).toEqual([
+      'B',
+      `${updated} · active`,
+    ])
   })
 })

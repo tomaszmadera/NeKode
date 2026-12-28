@@ -159,7 +159,7 @@ describe('TaskStartModal', () => {
     expect(first.checked).toBe(true)
   })
 
-  it('offers Configure agents and creates no chat when the project has no profiles', async () => {
+  it('task-launch.no-profiles: offers Choose AI profiles beside a disabled Start', async () => {
     const app = appMock()
     vi.mocked(app.agentProfiles.get).mockResolvedValue({ defaultId: null, profiles: [] })
     const onConfigureAgents = vi.fn()
@@ -174,10 +174,66 @@ describe('TaskStartModal', () => {
       />,
     )
     fireEvent.click(await screen.findByTestId(TEST_ID.kanbanStartConfigure))
-    expect(screen.getByTestId(TEST_ID.kanbanStartEmpty)).toBeTruthy()
-    expect(screen.queryByTestId(TEST_ID.kanbanStartConfirm)).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanStartEmpty).textContent).toBe(
+      'This project has no AI profiles.',
+    )
+    expect(screen.getByTestId(TEST_ID.kanbanStartConfigure).textContent).toBe('Choose AI profiles')
+    expect((screen.getByTestId(TEST_ID.kanbanStartConfirm) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
     expect(onConfigureAgents).toHaveBeenCalledTimes(1)
     expect(app.kanban.launchTask).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [0, null, null],
+    [
+      1,
+      'This task already has an open session. Start opens another one.',
+      'Go to the open session',
+    ],
+    [
+      3,
+      'This task already has 3 open sessions. Start opens another one.',
+      'Go to the latest session',
+    ],
+  ])('task-launch.running: warns about %i open sessions', async (count, warning, label) => {
+    const app = appMock()
+    const onOpenSession = vi.fn()
+    render(
+      <TaskStartModal
+        app={app}
+        projectId="p1"
+        item={item}
+        openSessionCount={count}
+        onOpenSession={onOpenSession}
+        onCancel={vi.fn()}
+        onConfigureAgents={vi.fn()}
+        onLaunched={vi.fn()}
+      />,
+    )
+    await screen.findByTestId(testIdFor.kanbanStartProfile(profile.id))
+    const confirm = screen.getByTestId(TEST_ID.kanbanStartConfirm) as HTMLButtonElement
+    expect(confirm.disabled).toBe(false)
+    if (warning === null) {
+      expect(screen.queryByTestId(TEST_ID.kanbanStartRunning)).toBeNull()
+      return
+    }
+    const text = document.getElementById('kanban-start-running')
+    expect(text?.textContent).toBe(warning)
+    expect(screen.getByRole('dialog').getAttribute('aria-describedby')).toContain(
+      'kanban-start-running',
+    )
+    const go = screen.getByTestId(TEST_ID.kanbanStartOpenSession) as HTMLButtonElement
+    expect(go.textContent).toBe(label)
+    fireEvent.click(go)
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(app.kanban.launchTask).not.toHaveBeenCalled()
+
+    vi.mocked(app.kanban.launchTask).mockReturnValue(new Promise(() => undefined))
+    fireEvent.click(confirm)
+    expect(app.kanban.launchTask).toHaveBeenCalledTimes(1)
+    expect(go.disabled).toBe(true)
   })
 
   it('drops a stale profile load and a stale launch result', async () => {

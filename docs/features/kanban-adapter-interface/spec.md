@@ -337,7 +337,8 @@ a list of all Actions and are not detected from button names.
 - Definitions are managed in App Settings. Project Settings lets you select
   the available profiles and set a default profile among the selected ones. A new
   project has an empty selection (opt-in). Without selected profiles, the modal shows
-  Configure agents and opens `Chat and task profiles` in Project Settings. It creates no chat.
+  `This project has no AI profiles.` and `Choose AI profiles`, which opens AI profiles in Project
+  Settings; Start and Resume stay disabled (`task-launch.no-profiles`). It creates no chat.
   Command validation and migration are defined by the global-agent-profiles contract.
 - The working directory is the directory of the project the task comes from. Profiles
   do not change the global shell configuration or existing Actions.
@@ -590,7 +591,7 @@ Neither a successful agent launch nor a local record alone means that a handoff 
    directory, if the task has at least one readable, accepted
    candidate matched by the full ref in the name.
    The existence of any file in the directory is not enough.
-   A missing agent profile does not hide Resume; the modal keeps Configure agents.
+   A missing agent profile does not hide Resume; the modal keeps Choose AI profiles.
 2. During the first scan, after a result is invalidated, without a directory, without
    a linked file or on a scan error, Resume is hidden, also
    from the keyboard and assistive technologies. Start stays available.
@@ -720,7 +721,7 @@ the file by its new name. No permanent migration mechanism is added to the app.
    directory causes a new scan; a read error has a separate message and Retry.
 3. The details and the Resume modal contain no Link handoff and no
    manual assignment flow. Choosing and confirming a matched candidate,
-   Configure handoffs, Configure agents and Refresh are still available.
+   Configure handoffs, Choose AI profiles and Refresh are still available.
 4. For many tasks, the file adapter counters confirm one read of the
    directory and at most one read of each file per batch cycle.
    Sorting, collapsing, hover and a List/Board switch do not repeat the scan.
@@ -998,7 +999,7 @@ Poza zakresem: wykrywanie gotowości TUI agenta, zmiana treści polecenia Start,
 
 ### Modal i uruchomienie
 
-1. Wariant bez wysyłania ma tytuł `Start task without sending` i przycisk zatwierdzenia `Start without sending`. Wybór profilu, Cancel, Escape, Configure agents, stan pusty i komunikaty błędów działają jak w zwykłym Start.
+1. Wariant bez wysyłania ma tytuł `Start task without sending` i przycisk zatwierdzenia `Start without sending`. Wybór profilu, Cancel, Escape, Choose AI profiles, stan pusty i komunikaty błędów działają jak w zwykłym Start.
 2. Main wykonuje te same kontrole co Start (projekt, powiązanie adaptera, aktualność zadania przez `getItem`, profil) i tworzy dokładnie jeden czat z tą samą nazwą i tożsamością (`taskRef`, nazwa agenta).
 3. Agent uruchamia się z argumentami interaktywnymi, jak w New Chat: `interactiveArgs`, gdy profil je ma, w przeciwnym razie argumenty profilu bez elementu `{prompt}` ([new-chat-agent-menu](../new-chat-agent-menu/spec.md#interactive-profile-arguments-nekode-78)). Argumenty procesu nie zawierają polecenia zadania.
 4. Main buduje polecenie tą samą funkcją co Start (Start.5) i zwraca je w wyniku uruchomienia. Renderer nie składa polecenia.
@@ -1261,3 +1262,14 @@ This section supersedes the earlier exclusion of harness configuration reads onl
 4. Repeat the supported Local and WSL scenarios. WSL verification uses a real Windows-hosted distribution and its UNC project root; it does not claim SSH support. A harness-owned defect is reported to Agent Harness and leaves the affected acceptance unverified rather than being hidden by a NeKode fallback.
 5. Cover missing configuration, invalid profile selection, a missing local board and a Plane secret failure with readable errors, no fallback and no mutation. Assert that secrets never appear in the NeKode form, logs, responses, argv or verification evidence.
 6. Existing generic plugin-host, Kanban service and renderer tests remain the permanent regression suite for unchanged NeKode code. Add a focused permanent NeKode test only for an application-owned behavior changed by this task. External-plugin compatibility evidence records the harness and NeKode revisions, exact commands and exit results in the task record; tests never use the real application `userData` or a production board.
+
+## Start and Resume task windows (NEKODE-278, user decision 2026-12-28)
+
+Source: designs prototype `nekode`, section `task-launch`.
+
+1. `task-launch.profiles`: both windows list the profiles selected in the project. The default one is preselected and carries `Default`; without a default the first is preselected.
+2. `task-launch.no-profiles`: both windows follow the rule in the launch amendment above.
+3. `task-launch.running`: Start task, also without sending, counts the project's open sessions whose `taskRef` equals the task ref, hidden ones included. One session shows `This task already has an open session. Start opens another one.` and `Go to the open session`. More show their number and `Go to the latest session`, the newest by creation order. The button closes the window and selects that session; it creates none. Start stays enabled. During a launch the button is disabled.
+4. `task-launch.blocked`: a blocked record shows `Blocked: <reason>`. A state reported by the work record source wins; when the source reports none, the project's Task progress snapshot decides. The reason always comes from the valid, blocked snapshot entry with the same record id. Without a known reason the text is `Blocked`. NeKode does not parse Agent Harness records to find it, and a missing snapshot neither delays nor blocks Resume. Blocked is information only: Resume stays enabled.
+5. `task-launch.updated`: the modification date of the record follows `Updated`.
+6. `task-launch.record`: Resume uses the record found by the project's work record source, as defined above.

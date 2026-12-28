@@ -1,9 +1,10 @@
-import type { AppApi, ResumeDiscoveryCandidate } from '@shared/ipc-contract'
+import type { AppApi, ResumeDiscoveryCandidate, TaskProgressSnapshot } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
 import { Icon } from '../../lib/icons'
+import { blockedRecordText } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
 import { focusRing, primaryClass, secondaryClass } from '../settings/settings-ui'
 
@@ -18,6 +19,8 @@ interface HandoffPickerProps {
   projectId: string
   /** Project root: relative display paths and Resume commands against it. */
   projectPath: string | null
+  /** Task progress of the project: the reason a record is blocked. */
+  taskSnapshot?: TaskProgressSnapshot
   /** Delivers the composed Resume command (paste or auto-send upstream). */
   onPick: (text: string) => void
   /** Opens Project Settings for this project (unconfigured state). */
@@ -32,6 +35,7 @@ function errorMessage(error: unknown, fallback: string): string {
 export function HandoffPicker({
   app,
   projectId,
+  taskSnapshot,
   onPick,
   onConfigure,
   onClose,
@@ -219,35 +223,45 @@ export function HandoffPicker({
                   className="overflow-hidden rounded-[10px] border border-edge bg-group"
                   data-testid={TEST_ID.handoffPickerList}
                 >
-                  {candidates.map((candidate) => (
-                    <li key={candidate.token} className="border-edge not-first:border-t">
-                      <button
-                        type="button"
-                        className={`grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-highlight disabled:opacity-50 ${focusRing}`}
-                        title={candidate.displayPath}
-                        data-testid={TEST_ID.handoffPickerEntry}
-                        disabled={pending}
-                        onClick={() => {
-                          void pickCandidate(candidate)
-                        }}
-                      >
-                        <span className="min-w-0 truncate text-[13px] font-medium text-ink">
-                          {candidate.title || candidate.id}
-                        </span>
-                        <span
-                          className="col-start-1 min-w-0 truncate text-xs text-ink-muted"
+                  {candidates.map((candidate) => {
+                    const blocked = blockedRecordText(candidate, taskSnapshot)
+                    return (
+                      <li key={candidate.token} className="border-edge not-first:border-t">
+                        <button
+                          type="button"
+                          className={`grid w-full min-w-0 gap-y-1 px-4 py-3 text-left hover:bg-highlight disabled:opacity-50 ${focusRing}`}
                           title={candidate.displayPath}
+                          data-testid={TEST_ID.handoffPickerEntry}
+                          disabled={pending}
+                          onClick={() => {
+                            void pickCandidate(candidate)
+                          }}
                         >
-                          {candidate.displayPath}
-                          {candidate.status ? ` · ${candidate.status}` : ''}
-                          {candidate.next_action ? ` · ${candidate.next_action}` : ''}
-                        </span>
-                        <span className="col-start-2 row-span-2 row-start-1 self-center text-xs text-ink-muted">
-                          {new Date(candidate.modifiedAt).toLocaleString()}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                          <span className="min-w-0 truncate text-[13px] font-medium text-ink">
+                            {candidate.title || candidate.id}
+                          </span>
+                          {blocked !== null ? (
+                            <span
+                              className="min-w-0 whitespace-pre-wrap break-words text-xs text-warning"
+                              data-testid={TEST_ID.handoffPickerBlocked}
+                            >
+                              {blocked}
+                            </span>
+                          ) : null}
+                          {candidate.next_action ? (
+                            <span className="min-w-0 break-words text-xs text-ink-secondary">
+                              Next: {candidate.next_action}
+                            </span>
+                          ) : null}
+                          <span className="min-w-0 break-words text-xs text-ink-muted">
+                            Updated {new Date(candidate.modifiedAt).toLocaleString()} ·{' '}
+                            {candidate.displayPath}
+                            {candidate.status && blocked === null ? ` · ${candidate.status}` : ''}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               )
             ) : null}

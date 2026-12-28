@@ -144,18 +144,21 @@ export function useWorkspaceRuntime(app: AppApi, setNotice: SetNotice): Workspac
     [app, applyChatsUpdate, setLoadedChatProjectIds],
   )
 
-  // Shows a created chat as the last one of its project. A project that was
+  // Shows a created chat as the last one of its project; a retried launch
+  // returns a known chat, which keeps its place. A project that was
   // never expanded has no list yet: without loading it, the tree would show
   // the new chat as the only one.
   const addCreatedChat = useCallback(
     (chat: ChatInfo): void => {
-      applyChatsUpdate((previous) => ({
-        ...previous,
-        [chat.projectId]: [
-          ...(previous[chat.projectId] ?? []).filter((item) => item.id !== chat.id),
-          chat,
-        ],
-      }))
+      applyChatsUpdate((previous) => {
+        const known = previous[chat.projectId] ?? []
+        return {
+          ...previous,
+          [chat.projectId]: known.some((item) => item.id === chat.id)
+            ? known.map((item) => (item.id === chat.id ? chat : item))
+            : [...known, chat],
+        }
+      })
       if (loadedChatProjectIdsRef.current.has(chat.projectId)) return
       void loadChats(chat.projectId).catch((error: unknown) => {
         setNotice(errorMessage(error, 'Failed to load chats.'))

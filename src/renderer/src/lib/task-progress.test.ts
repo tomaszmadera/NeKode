@@ -1,6 +1,6 @@
 import type { ChatInfo, TaskProgressItem, TaskProgressSnapshot } from '@shared/ipc-contract'
 import { describe, expect, it } from 'vitest'
-import { sessionTaskProgress, stepDisplayLabel } from './task-progress'
+import { blockedRecordText, sessionTaskProgress, stepDisplayLabel } from './task-progress'
 
 function task(overrides: Partial<TaskProgressItem> = {}): TaskProgressItem {
   return {
@@ -196,4 +196,49 @@ describe('stepDisplayLabel', () => {
     ).toBe('Prepare closure')
     expect(stepDisplayLabel({ label: '   ' })).toBe('   ')
   })
+})
+
+describe('blockedRecordText (task-launch.blocked)', () => {
+  const blockedTask = task({ id: 'nekode-74', state: 'blocked', blockers: 'Await approval' })
+  function text(status: string | undefined, tasks: TaskProgressItem[] | null) {
+    return blockedRecordText(
+      { id: 'NEKODE-74', status },
+      tasks === null
+        ? undefined
+        : {
+            projectId: 'p1',
+            adapterId: 'example',
+            status: 'ok',
+            receivedAt: null,
+            tasks,
+          },
+    )
+  }
+
+  it.each([
+    ['source and snapshot agree', 'blocked', [blockedTask], 'Blocked: Await approval'],
+    ['only the snapshot knows the state', undefined, [blockedTask], 'Blocked: Await approval'],
+    ['no snapshot', 'blocked', null, 'Blocked'],
+    ['no reason in the snapshot', 'blocked', [{ ...blockedTask, blockers: null }], 'Blocked'],
+    [
+      'the snapshot record is invalid',
+      'blocked',
+      [{ ...blockedTask, recordState: 'invalid' }],
+      'Blocked',
+    ],
+    [
+      'the snapshot is older and not blocked',
+      'blocked',
+      [{ ...blockedTask, state: 'active' }],
+      'Blocked',
+    ],
+    ['another record is blocked', undefined, [{ ...blockedTask, id: 'nekode-740' }], null],
+    ['the source reports it active again', 'active', [blockedTask], null],
+    ['neither reports a state', undefined, null, null],
+  ] as Array<[string, string | undefined, TaskProgressItem[] | null, string | null]>)(
+    '%s',
+    (_name, status, tasks, expected) => {
+      expect(text(status, tasks)).toBe(expected)
+    },
+  )
 })

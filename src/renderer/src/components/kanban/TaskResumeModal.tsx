@@ -5,18 +5,23 @@ import type {
   KanbanLaunchResult,
   KanbanLaunchTaskInput,
   ResumeSourceDiscovery,
+  TaskProgressSnapshot,
   WorkItem,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
+import { blockedRecordText } from '../../lib/task-progress'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { NoAiProfiles } from './NoAiProfiles'
 
 interface TaskResumeModalProps {
   app: AppApi
   projectId: string
   item: WorkItem
+  /** Task progress of the project: the reason a record is blocked. */
+  taskSnapshot?: TaskProgressSnapshot
   /** Resume without sending: the prompt is pasted into the chat, not sent. */
   draft?: boolean
   onCancel: () => void
@@ -50,6 +55,7 @@ export function TaskResumeModal({
   app,
   projectId,
   item,
+  taskSnapshot,
   draft = false,
   onCancel,
   onConfigureHandoffs,
@@ -69,6 +75,7 @@ export function TaskResumeModal({
   const [scanning, setScanning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
+  const [defaultProfileId, setDefaultProfileId] = useState<string | null>(null)
   const [profilePhase, setProfilePhase] = useState<'loading' | 'ready' | 'error'>('loading')
   const [profileError, setProfileError] = useState<string | null>(null)
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
@@ -132,6 +139,7 @@ export function TaskResumeModal({
           return
         }
         setProfiles(loaded.profiles)
+        setDefaultProfileId(loaded.defaultId)
         const preferred =
           loaded.profiles.find((profile) => profile.id === loaded.defaultId) ?? loaded.profiles[0]
         setSelectedProfileId(preferred?.id ?? null)
@@ -201,6 +209,7 @@ export function TaskResumeModal({
       ? []
       : result.candidates.filter((candidate) => matchesResumeCandidateRef(item.ref, candidate.id))
   const chosen = options.length === 1 ? options[0] : null
+  const blocked = chosen === null ? null : blockedRecordText(chosen, taskSnapshot)
   const canConfirm =
     phase === 'ready' &&
     !busy &&
@@ -313,6 +322,15 @@ export function TaskResumeModal({
                 >
                   <p>Work record: {chosen.id}</p>
                   <p className="whitespace-pre-wrap">{chosen.displayPath}</p>
+                  {blocked !== null ? (
+                    <p
+                      className="whitespace-pre-wrap text-warning"
+                      data-testid={TEST_ID.kanbanResumeBlocked}
+                    >
+                      {blocked}
+                    </p>
+                  ) : null}
+                  <p>Updated {new Date(chosen.modifiedAt).toLocaleString()}</p>
                 </div>
               ) : (
                 <div
@@ -350,19 +368,11 @@ export function TaskResumeModal({
             </p>
           ) : null}
           {profilePhase === 'ready' && profiles.length === 0 ? (
-            <div className="mt-3 text-[12.6px]">
-              <p className="text-ink-secondary" data-testid={TEST_ID.kanbanResumeProfilesEmpty}>
-                No agent profiles are configured for this project.
-              </p>
-              <button
-                type="button"
-                className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
-                data-testid={TEST_ID.kanbanResumeConfigureAgents}
-                onClick={onConfigureAgents}
-              >
-                Configure agents
-              </button>
-            </div>
+            <NoAiProfiles
+              textTestId={TEST_ID.kanbanResumeProfilesEmpty}
+              buttonTestId={TEST_ID.kanbanResumeConfigureAgents}
+              onChoose={onConfigureAgents}
+            />
           ) : null}
           {profilePhase === 'ready' && profiles.length > 0 ? (
             <fieldset className="mt-3 min-w-0 border-0 p-0" disabled={busy}>
@@ -384,6 +394,9 @@ export function TaskResumeModal({
                       }}
                     />
                     <span className="truncate">{profile.name}</span>
+                    {profile.id === defaultProfileId ? (
+                      <span className="ml-auto shrink-0 text-ink-secondary">Default</span>
+                    ) : null}
                   </label>
                 ))}
               </div>

@@ -208,7 +208,7 @@ Decision on 2026-10-30 (NEKODE-145): each project uses one selected template. It
 
 ### Discovery and selection
 
-Resume opens a lazily loaded Resume task picker for the active project and chat. It shows title, identity, display path, and known status/next action for task-aware sources; generic files show file metadata. Distinguish unconfigured source, loading, ready-empty and error. Configure opens the project's template selector. Retry repeats discovery. There is no pathless Resume fallback.
+Resume opens a lazily loaded Resume task picker for the active project and chat. It shows title, identity, display path, and known status/next action for task-aware sources; generic files show file metadata. A blocked record shows `Blocked:` with its reason and the date follows `Updated` (`task-launch.blocked`, `task-launch.updated`, defined in the [task windows contract](../kanban-adapter-interface/spec.md#start-and-resume-task-windows-nekode-278-user-decision-2026-12-28)). Distinguish unconfigured source, loading, ready-empty and error. Configure opens the project's template selector. Retry repeats discovery. There is no pathless Resume fallback.
 
 The action-bar picker chooses among tasks/files returned by that single template. Kanban already identifies the task and therefore automatically uses its unique matching context, showing its identity/path as read-only information. Missing or multiple matches block launch, with a visible diagnostic for ambiguity, as defined by the [Kanban modal contract](../kanban-adapter-interface/spec.md#modal-and-launch). Kanban has no source or candidate selector.
 

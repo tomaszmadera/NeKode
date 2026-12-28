@@ -4,10 +4,11 @@ import type {
   KanbanLaunchTaskInput,
   WorkItem,
 } from '@shared/ipc-contract'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { SettingsTabId } from '../../components/actions/ActionSettings'
 import type { HeldLaunch } from '../../components/kanban/held-launch'
 import { errorMessage } from '../../lib/app-error-message'
+import { useChatStore } from '../../stores/useChatStore'
 import type { WorkspaceRuntime } from './useWorkspaceRuntime'
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -26,13 +27,20 @@ export function useTaskLaunches(
   runtime: WorkspaceRuntime,
   options: {
     adoptLaunchedChat: (projectId: string, chat: ChatInfo) => void
+    selectChat: (projectId: string, chatId: string) => void
     fillDraftPrompt: (chatId: string, text: string) => void
     openAgentsSettings: (projectId: string) => void
     openProjectSettings: (projectId: string | null, tab: SettingsTabId) => void
   },
 ) {
   const { app, setNotice, removedProjectIdsRef } = runtime
-  const { adoptLaunchedChat, fillDraftPrompt, openAgentsSettings, openProjectSettings } = options
+  const {
+    adoptLaunchedChat,
+    selectChat,
+    fillDraftPrompt,
+    openAgentsSettings,
+    openProjectSettings,
+  } = options
   const [taskStart, setTaskStart] = useState<{
     projectId: string
     item: WorkItem
@@ -66,6 +74,22 @@ export function useTaskLaunches(
   const handleResumeTaskDraft = useCallback((projectId: string, item: WorkItem): void => {
     setTaskResume({ projectId, item, draft: true })
   }, [])
+
+  // Sessions opened for the task by Start or Resume, the newest last (rule
+  // task-launch.running). Hidden ones count: they are still open.
+  const taskStartChats = useChatStore((state) =>
+    taskStart === null ? undefined : state.chatsByProject[taskStart.projectId],
+  )
+  const taskStartSessions = useMemo(
+    () => (taskStartChats ?? []).filter((chat) => chat.taskRef === taskStart?.item.ref),
+    [taskStart, taskStartChats],
+  )
+  const handleOpenTaskSession = useCallback((): void => {
+    const latest = taskStartSessions.at(-1)
+    if (latest === undefined) return
+    setTaskStart(null)
+    selectChat(latest.projectId, latest.id)
+  }, [selectChat, taskStartSessions])
 
   const handleConfigureTaskAgents = useCallback((): void => {
     const projectId = taskStart?.projectId
@@ -204,6 +228,8 @@ export function useTaskLaunches(
   return {
     taskStart,
     setTaskStart,
+    taskStartSessions,
+    handleOpenTaskSession,
     taskResume,
     setTaskResume,
     heldLaunches,

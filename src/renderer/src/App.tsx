@@ -237,6 +237,7 @@ function AppContent({
   const selection = useChatSelection(runtime, terminals.setTerminalCwds)
   const launches = useTaskLaunches(runtime, {
     adoptLaunchedChat: selection.adoptLaunchedChat,
+    selectChat: selection.handleSelectChat,
     fillDraftPrompt: terminals.fillDraftPrompt,
     openAgentsSettings: projectSettings.openAgentsSettings,
     openProjectSettings: projectSettings.openProjectSettings,
@@ -416,6 +417,12 @@ function AppContent({
     [openProjectSettings, setNotice],
   )
   const [handoffPickerOpen, setHandoffPickerOpen] = useState(false)
+  const resumeSnapshot = useChatStore((state) =>
+    launches.taskResume === null ? undefined : state.taskSnapshots[launches.taskResume.projectId],
+  )
+  const tabSnapshot = useChatStore((state) =>
+    tabProjectId === null ? undefined : state.taskSnapshots[tabProjectId],
+  )
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null
   const tabProject = selectedProject
@@ -804,6 +811,8 @@ function AppContent({
           projectId={taskStart.projectId}
           item={taskStart.item}
           draft={taskStart.draft}
+          openSessionCount={launches.taskStartSessions.length}
+          onOpenSession={launches.handleOpenTaskSession}
           onCancel={() => launches.setTaskStart(null)}
           onConfigureAgents={launches.handleConfigureTaskAgents}
           onLaunched={(result) => launches.handleTaskLaunched(taskStart.projectId, result)}
@@ -815,6 +824,7 @@ function AppContent({
           app={app}
           projectId={taskResume.projectId}
           item={taskResume.item}
+          taskSnapshot={resumeSnapshot}
           draft={taskResume.draft}
           onCancel={() => launches.setTaskResume(null)}
           onConfigureHandoffs={launches.handleConfigureTaskHandoffs}
@@ -883,6 +893,7 @@ function AppContent({
           app={app}
           projectId={tabProjectId}
           projectPath={tabProject?.path ?? null}
+          taskSnapshot={tabSnapshot}
           onPick={terminals.handlePromptCommand}
           onConfigure={() => {
             setHandoffPickerOpen(false)

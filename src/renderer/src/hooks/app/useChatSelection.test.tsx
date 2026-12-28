@@ -165,6 +165,16 @@ describe('useChatSelection - creating a chat in a project whose list was never l
     expect(result.current.chat.loadedChatProjectIds.has('p1')).toBe(true)
   })
 
+  // task-launch.running opens the last session of the list as the latest one.
+  it('keeps the creation order when a held launch is retried', async () => {
+    const { result, ids } = renderSelection()
+    act(() => result.current.selection.adoptLaunchedChat('p1', created))
+    await waitFor(() => expect(ids()).toEqual(['c1', 'c2', 'c3']))
+    act(() => result.current.selection.adoptLaunchedChat('p1', { ...stored[0], name: 'Retried' }))
+    expect(ids()).toEqual(['c1', 'c2', 'c3'])
+    expect(result.current.chat.chatsByProject.p1?.[0]?.name).toBe('Retried')
+  })
+
   it('does not revive a chat closed while the list was loading', async () => {
     const { result, chats, ids } = renderSelection()
     let resolveList: (list: ChatInfo[]) => void = () => {}

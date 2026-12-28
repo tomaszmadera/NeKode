@@ -9,13 +9,19 @@ import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
+import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { NoAiProfiles } from './NoAiProfiles'
 
 interface TaskStartModalProps {
   app: AppApi
   projectId: string
   item: WorkItem
   onCancel: () => void
+  /** Open sessions of this task; Start still opens another one (rule task-launch.running). */
+  openSessionCount?: number
+  /** Closes the window and selects the latest open session of the task. */
+  onOpenSession?: () => void
   /** Project Settings on the Agents tab. Creates no chat. */
   onConfigureAgents: () => void
   onLaunched: (result: KanbanLaunchResult & { input: KanbanLaunchTaskInput }) => void
@@ -38,6 +44,8 @@ export function TaskStartModal({
   app,
   projectId,
   item,
+  openSessionCount = 0,
+  onOpenSession,
   onCancel,
   onConfigureAgents,
   onLaunched,
@@ -154,7 +162,9 @@ export function TaskStartModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="kanban-start-title"
-          aria-describedby="kanban-start-task"
+          aria-describedby={
+            openSessionCount > 0 ? 'kanban-start-task kanban-start-running' : 'kanban-start-task'
+          }
           aria-busy={busy}
           onKeyDown={handleKeyDown}
           className="w-[min(28rem,92vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl"
@@ -170,6 +180,28 @@ export function TaskStartModal({
           >
             {item.ref}: {item.title}
           </p>
+          {openSessionCount > 0 ? (
+            <div className="mt-3 text-[12.6px]" data-testid={TEST_ID.kanbanStartRunning}>
+              <p id="kanban-start-running" className="flex items-start gap-2 text-warning">
+                <Icon.warning size={14} className="mt-0.5 shrink-0" aria-hidden />
+                <span>
+                  {openSessionCount === 1
+                    ? 'This task already has an open session.'
+                    : `This task already has ${openSessionCount} open sessions.`}{' '}
+                  Start opens another one.
+                </span>
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+                data-testid={TEST_ID.kanbanStartOpenSession}
+                onClick={onOpenSession}
+              >
+                {openSessionCount === 1 ? 'Go to the open session' : 'Go to the latest session'}
+              </button>
+            </div>
+          ) : null}
           {phase === 'loading' ? (
             <p
               className="mt-3 text-[12.6px] text-ink-secondary"
@@ -179,12 +211,11 @@ export function TaskStartModal({
             </p>
           ) : null}
           {empty ? (
-            <p
-              className="mt-3 text-[12.6px] text-ink-secondary"
-              data-testid={TEST_ID.kanbanStartEmpty}
-            >
-              No agent profiles are configured for this project.
-            </p>
+            <NoAiProfiles
+              textTestId={TEST_ID.kanbanStartEmpty}
+              buttonTestId={TEST_ID.kanbanStartConfigure}
+              onChoose={onConfigureAgents}
+            />
           ) : null}
           {ready && profiles.length > 0 ? (
             <fieldset className="mt-3 min-w-0 border-0 p-0" disabled={busy}>
@@ -207,7 +238,7 @@ export function TaskStartModal({
                     />
                     <span className="truncate">{profile.name}</span>
                     {profile.id === defaultId ? (
-                      <span className="text-ink-muted">Default</span>
+                      <span className="ml-auto shrink-0 text-ink-secondary">Default</span>
                     ) : null}
                   </label>
                 ))}
@@ -234,26 +265,15 @@ export function TaskStartModal({
             >
               Cancel
             </button>
-            {empty ? (
-              <button
-                type="button"
-                className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
-                data-testid={TEST_ID.kanbanStartConfigure}
-                onClick={onConfigureAgents}
-              >
-                Configure agents
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
-                data-testid={TEST_ID.kanbanStartConfirm}
-                disabled={!ready || selectedId === null || busy}
-                onClick={handleConfirm}
-              >
-                {draft ? 'Start without sending' : 'Start'}
-              </button>
-            )}
+            <button
+              type="button"
+              className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              data-testid={TEST_ID.kanbanStartConfirm}
+              disabled={!ready || selectedId === null || busy}
+              onClick={handleConfirm}
+            >
+              {draft ? 'Start without sending' : 'Start'}
+            </button>
           </div>
         </section>
       </div>

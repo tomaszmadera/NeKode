@@ -1,5 +1,6 @@
 import type {
   ChatInfo,
+  ResumeDiscoveryCandidate,
   SessionTaskProgress,
   TaskProgressItem,
   TaskProgressSnapshot,
@@ -60,6 +61,27 @@ function matchTask(tasks: TaskProgressItem[], candidate: string): TaskProgressIt
           (a.updatedAt === null ? 0 : Date.parse(a.updatedAt))
       )
     })[0]
+}
+
+/**
+ * `Blocked: <reason>` of a work record, or null when it is not blocked (rule
+ * task-launch.blocked). The status the record source just reported wins over the
+ * snapshot, which only adds the reason or the state the source does not know.
+ */
+export function blockedRecordText(
+  record: Pick<ResumeDiscoveryCandidate, 'id' | 'status'>,
+  snapshot: TaskProgressSnapshot | undefined,
+): string | null {
+  const status = record.status?.trim().toLowerCase()
+  if (status !== undefined && status !== 'blocked') return null
+  const id = record.id.toLowerCase()
+  const task = snapshot?.tasks.find(
+    (entry) =>
+      entry.id.toLowerCase() === id && entry.recordState === 'valid' && entry.state === 'blocked',
+  )
+  if (status === undefined && task === undefined) return null
+  const reason = task?.blockers?.trim()
+  return reason ? `Blocked: ${reason}` : 'Blocked'
 }
 
 /** Project-scoped matching and display only; the renderer never reads work records. */

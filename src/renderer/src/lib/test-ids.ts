@@ -175,6 +175,7 @@ export const TEST_ID = {
   handoffPickerEmpty: 'handoff-picker-empty',
   handoffPickerList: 'handoff-picker-list',
   handoffPickerEntry: 'handoff-picker-entry',
+  handoffPickerBlocked: 'handoff-picker-blocked',
   /** Left-panel footer: the App Settings opener (bottom of the panel). */
   appSettingsButton: 'app-settings-button',
   panelMascot: 'panel-mascot',
@@ -416,6 +417,8 @@ export const TEST_ID = {
   kanbanStartLoading: 'kanban-start-loading',
   kanbanStartEmpty: 'kanban-start-empty',
   kanbanStartError: 'kanban-start-error',
+  kanbanStartRunning: 'kanban-start-running',
+  kanbanStartOpenSession: 'kanban-start-open-session',
   kanbanStartCancel: 'kanban-start-cancel',
   kanbanStartConfirm: 'kanban-start-confirm',
   kanbanStartConfigure: 'kanban-start-configure',
@@ -433,6 +436,7 @@ export const TEST_ID = {
   kanbanResumeEmpty: 'kanban-resume-empty',
   /** Read-only identity and path of the unique matching context. */
   kanbanResumeContext: 'kanban-resume-context',
+  kanbanResumeBlocked: 'kanban-resume-blocked',
   /** Multiple matches block launch and identify the conflicting records/files. */
   kanbanResumeAmbiguous: 'kanban-resume-ambiguous',
   /** Rejected files with their visible reason. */

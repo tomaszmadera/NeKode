@@ -2,13 +2,15 @@ import type {
   AppApi,
   ResumeDiscoveryCandidate,
   ResumeSourceDiscovery,
+  TaskProgressSnapshot,
   WorkItem,
 } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type React from 'react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TEST_ID } from '../../lib/test-ids'
+import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { blockedTaskSnapshot } from '../../test/task-progress-snapshot'
 import { TaskResumeModal } from './TaskResumeModal'
 
 const item: WorkItem = {
@@ -619,5 +621,78 @@ describe('TaskResumeModal', () => {
     // Shift+Tab from first control in DOM (configBtn) wraps to last control in DOM (refreshBtn)
     fireEvent.keyDown(configBtn, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(refreshBtn)
+  })
+})
+
+describe('TaskResumeModal task-launch rules', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  function open(app: AppApi, onConfigureAgents = vi.fn(), snapshot?: TaskProgressSnapshot) {
+    render(
+      <TaskResumeModal
+        app={app}
+        projectId="p1"
+        item={item}
+        onCancel={vi.fn()}
+        onConfigureHandoffs={vi.fn()}
+        onConfigureAgents={onConfigureAgents}
+        taskSnapshot={snapshot}
+      />,
+    )
+    return onConfigureAgents
+  }
+
+  it('task-launch.profiles: preselects and marks only the default profile', async () => {
+    const app = appMock()
+    vi.mocked(app.agentProfiles.get).mockResolvedValue({
+      defaultId: 'prof-2',
+      profiles: [profile, { ...profile, id: 'prof-2', name: 'Claude' }],
+    })
+    open(app)
+    const chosen = await screen.findByTestId(testIdFor.kanbanResumeProfile('prof-2'))
+    expect(chosen.textContent).toBe('ClaudeDefault')
+    expect(within(chosen).getByRole<HTMLInputElement>('radio').checked).toBe(true)
+    expect(screen.getByTestId(testIdFor.kanbanResumeProfile('prof-1')).textContent).toBe('Codex')
+  })
+
+  it('task-launch.no-profiles: offers Choose AI profiles beside a disabled Resume', async () => {
+    const app = appMock()
+    vi.mocked(app.agentProfiles.get).mockResolvedValue({ defaultId: null, profiles: [] })
+    vi.mocked(app.resumeSources.discover).mockResolvedValue(
+      discovery({ candidates: [candidate('nekode-28')] }),
+    )
+    const onConfigureAgents = open(app)
+    await screen.findByTestId(TEST_ID.kanbanResumeContext)
+    expect((await screen.findByTestId(TEST_ID.kanbanResumeProfilesEmpty)).textContent).toBe(
+      'This project has no AI profiles.',
+    )
+    const choose = screen.getByTestId(TEST_ID.kanbanResumeConfigureAgents)
+    expect(choose.textContent).toBe('Choose AI profiles')
+    fireEvent.click(choose)
+    expect(onConfigureAgents).toHaveBeenCalledTimes(1)
+    expect((screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+  })
+
+  it('task-launch.blocked and task-launch.updated: shows the reason and the dated change', async () => {
+    const app = appMock()
+    vi.mocked(app.resumeSources.discover).mockResolvedValue(
+      discovery({ candidates: [candidate('nekode-28', { status: 'blocked' })] }),
+    )
+    open(app, vi.fn(), blockedTaskSnapshot('nekode-28', 'Await approval'))
+    expect((await screen.findByTestId(TEST_ID.kanbanResumeBlocked)).textContent).toBe(
+      'Blocked: Await approval',
+    )
+    expect(screen.getByTestId(TEST_ID.kanbanResumeContext).textContent).toContain(
+      `Updated ${new Date(100).toLocaleString()}`,
+    )
+    await waitFor(() =>
+      expect((screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    )
   })
 })
