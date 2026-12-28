@@ -47,6 +47,13 @@ interface TerminalSession {
   commandName: string
   status: SessionStatus
   exitCode: number | null
+  /**
+   * Output produced before a view attached; null once it is delivered live.
+   * It carries one-time modes (alternate screen, bracketed paste, mouse) that
+   * the program and ConPTY never repeat.
+   */
+  heldOutput: string[] | null
+  heldLength: number
   /** Recent PTY bytes, kept so a quit banner split across reads still matches. */
   rawTail: string
   /**
@@ -123,6 +130,9 @@ function stripTerminalControls(text: string): string {
   }
   return result
 }
+
+/** Bound for output held before a view attaches; the oldest output is dropped. */
+const HELD_OUTPUT_MAX = 1_048_576
 
 /** Maximum time a terminated bottom tab ID is kept to guard against racing create IPCs. */
 const CLOSED_BOTTOM_TAB_TTL_MS = 30_000
@@ -220,17 +230,31 @@ export class TerminalService {
     return this.#create(chatId, cwd, shell, false)
   }
 
+  /**
+   * `holdOutput` starts a process before its view exists (agent launches): the
+   * output waits until a create without it, sent by the subscribed view, attaches.
+   */
   createAsync(
     chatId: string,
     cwd: string,
     shell?: ShellSpec | (() => ShellSpec | Promise<ShellSpec>),
+    { holdOutput = false }: { holdOutput?: boolean } = {},
   ): Promise<string> {
     if (this.#quitting)
       return Promise.reject(new AppError('conflict', 'The application is closing.'))
     const existing = this.#sessions.get(chatId)
-    if (existing?.status === 'running') return Promise.resolve(existing.chatId)
+    if (existing?.status === 'running') {
+      if (!holdOutput) this.#releaseHeldOutput(chatId)
+      return Promise.resolve(existing.chatId)
+    }
     const pending = this.#pendingCreates.get(chatId)
-    if (pending) return pending.promise
+    if (pending) {
+      if (holdOutput) return pending.promise
+      return pending.promise.then((id) => {
+        this.#releaseHeldOutput(id)
+        return id
+      })
+    }
     const closedAt = this.#closedBottomTabs.get(chatId)
     if (closedAt !== undefined) {
       this.#closedBottomTabs.delete(chatId)
@@ -255,7 +279,7 @@ export class TerminalService {
       if (this.#quitting) throw new AppError('conflict', 'The application is closing.')
       if (entry.cancelled)
         throw new AppError('conflict', 'The terminal was closed before it started.')
-      return this.#create(chatId, cwd, resolvedShell, true)
+      return this.#create(chatId, cwd, resolvedShell, true, holdOutput)
     })().finally(() => {
       if (this.#pendingCreates.get(chatId) === entry) this.#pendingCreates.delete(chatId)
     })
@@ -268,6 +292,7 @@ export class TerminalService {
     cwd: string,
     shell: ShellSpec | (() => ShellSpec) | undefined,
     validated: boolean,
+    holdOutput = false,
   ): string {
     if (this.#quitting) {
       throw new AppError('conflict', 'The application is closing.')
@@ -327,6 +352,8 @@ export class TerminalService {
       commandName: commandBaseName(shellSpec.file),
       status: 'running',
       exitCode: null,
+      heldOutput: holdOutput ? [] : null,
+      heldLength: 0,
       rawTail: '',
       remote: sshSpec !== null,
       grokExitTimer: null,
@@ -340,9 +367,8 @@ export class TerminalService {
           // this stream, and they are classified, never forwarded.
           session.rawTail = (session.rawTail + data).slice(-GROK_EXIT_TAIL)
         }
-        for (const listener of this.#dataListeners) {
-          listener(chatId, data)
-        }
+        if (session.heldOutput === null) this.#emitData(chatId, data)
+        else this.#holdOutput(session, session.heldOutput, data)
         this.#watchGrokExit(session, data)
       }),
     )
@@ -581,7 +607,25 @@ export class TerminalService {
     return session
   }
 
-  /** One data delivery to every listener (used by the failed-state message). */
+  #holdOutput(session: TerminalSession, held: string[], data: string): void {
+    held.push(data)
+    session.heldLength += data.length
+    while (session.heldLength > HELD_OUTPUT_MAX && held.length > 1) {
+      session.heldLength -= held.shift()?.length ?? 0
+    }
+  }
+
+  /** The view is subscribed: deliver what it missed, then stream live. */
+  #releaseHeldOutput(chatId: string): void {
+    const session = this.#sessions.get(chatId)
+    if (session === undefined || session.heldOutput === null) return
+    const held = session.heldOutput
+    session.heldOutput = null
+    session.heldLength = 0
+    for (const data of held) this.#emitData(chatId, data)
+  }
+
+  /** One data delivery to every listener. */
   #emitData(chatId: string, data: string): void {
     for (const listener of this.#dataListeners) {
       listener(chatId, data)

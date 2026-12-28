@@ -29,7 +29,7 @@ UI font family or size editing, shell prompt/theme editing, operating-system fon
 4. Fonts exposes the active text and icon family names. The user can edit each family, preview representative text and Nerd Font icons, apply valid edits, and restore the default font settings.
 5. Applying font families persists them across app restarts. Custom families refer to fonts installed on the user's computer; explain this requirement beside the inputs. The explicit existing system/generic fallbacks remain available for missing custom fonts.
 6. Applying family or size changes updates existing terminal views and refits the grid without spawning, terminating, reconnecting, or replacing their PTY sessions. Both chat terminals and bottom-panel tabs use the same configuration.
-7. Load bundled symbols before rendering the first meaningful terminal content. Obsolete asynchronous font loads must not apply after a newer selection or after disposal.
+7. Load bundled symbols and every subset of the bundled text font (Latin and Latin Extended) before rendering the first meaningful terminal content, so that letters such as `ł` are measured in their own font and stay on the character grid. Obsolete asynchronous font loads must not apply after a newer selection or after disposal.
 8. Keyboard navigation, Shift+Tab, Escape, focus containment, return of focus on close, and accessible tab/tabpanel relationships work with the new layout.
 
 ## Business rules

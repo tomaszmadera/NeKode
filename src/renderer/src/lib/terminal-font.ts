@@ -34,6 +34,9 @@ export function parseTerminalFontSize(saved: string | null): number {
 export const DEFAULT_TERMINAL_TEXT_FONT = 'Recursive Mono Casual'
 export const DEFAULT_TERMINAL_ICON_FONT = 'Symbols Nerd Font Mono'
 export const TERMINAL_FONT_FAMILIES_STORAGE_KEY = 'nekode.terminal-font-families.v1'
+// One letter per bundled subset (latin, latin-ext). A subset that loads only when
+// its first letter appears makes xterm cache the fallback font's letter width.
+const TERMINAL_TEXT_SAMPLE = 'T\u0142'
 export const TERMINAL_ICON_PREVIEW = '\ue70f \uf07b \ue0a0 \uf017'
 
 export interface TerminalFontFamilies {
@@ -94,7 +97,7 @@ export function loadTerminalFonts(
 ): Promise<void> | null {
   if (typeof document.fonts?.load !== 'function') return null
   return Promise.all([
-    document.fonts.load(`${size}px "${families.text}"`, 'Terminal'),
+    document.fonts.load(`${size}px "${families.text}"`, TERMINAL_TEXT_SAMPLE),
     document.fonts.load(`${size}px "${families.icons}"`, TERMINAL_ICON_PREVIEW),
     document.fonts
       .load(`${size}px "${DEFAULT_TERMINAL_ICON_FONT}"`, TERMINAL_ICON_PREVIEW)

@@ -448,6 +448,7 @@ export function createServices(
       shells.effectiveChoice(state.get(projectShellKey(projectId)), projects.get(projectId)?.path),
   })
   // Both profile launch flows resolve the current execution environment only for a new PTY.
+  // The process starts before its chat view, so its output is held until the view attaches.
   const agentTerminals = {
     create: (chatId: string, cwd: string, command?: ShellSpec) => {
       const projectId = chats.get(chatId)?.projectId ?? null
@@ -456,7 +457,7 @@ export function createServices(
         // The agent executable and argv run on the remote host as positional
         // arguments; there is no local fallback and no remote preflight
         // (spec ssh-projects Behaviour 7).
-        return terminals.createAsync(chatId, cwd, command)
+        return terminals.createAsync(chatId, cwd, command, { holdOutput: true })
       }
       return terminals.createAsync(
         chatId,
@@ -473,6 +474,7 @@ export function createServices(
                 : null
               return prepareWslAgentAsync(cwd, command, choice)
             },
+        { holdOutput: true },
       )
     },
   }

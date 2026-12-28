@@ -113,3 +113,61 @@ describe('asynchronous terminal creation', () => {
     expect(createPty).not.toHaveBeenCalled()
   })
 })
+
+describe('output of a process started before its view', () => {
+  function startHeld() {
+    let emit: (data: string) => void = () => {}
+    const service = new TerminalService({
+      createPty: () => ({
+        pid: 1,
+        write: vi.fn(),
+        resize: vi.fn(),
+        kill: vi.fn(),
+        onData: (listener) => {
+          emit = listener
+          return { dispose: vi.fn() }
+        },
+        onExit: () => ({ dispose: vi.fn() }),
+      }),
+      isDirectory: () => true,
+    })
+    const received: string[] = []
+    service.onData((_chatId, data) => received.push(data))
+    const agent = { file: 'codex', args: [] }
+    const started = service.createAsync('chat', 'D:/project', agent, { holdOutput: true })
+    return { service, received, started, emit: (data: string) => emit(data) }
+  }
+
+  it('delivers the startup output once, in order, when the view attaches', async () => {
+    const { service, received, started, emit } = startHeld()
+    await started
+    emit('\x1b[?1049h')
+    emit('first frame')
+    expect(received).toEqual([])
+
+    await service.createAsync('chat', 'D:/project')
+    emit('live')
+    await service.createAsync('chat', 'D:/project')
+
+    expect(received).toEqual(['\x1b[?1049h', 'first frame', 'live'])
+    service.terminateAll()
+  })
+
+  it('releases the output to a view that attaches while the process still starts', async () => {
+    const { service, received, started, emit } = startHeld()
+    await Promise.all([started, service.createAsync('chat', 'D:/project')])
+    emit('live')
+    expect(received).toEqual(['live'])
+    service.terminateAll()
+  })
+
+  it('keeps only the newest output when no view attaches', async () => {
+    const { service, received, started, emit } = startHeld()
+    await started
+    emit('old')
+    emit('x'.repeat(1_048_576))
+    await service.createAsync('chat', 'D:/project')
+    expect(received).toEqual(['x'.repeat(1_048_576)])
+    service.terminateAll()
+  })
+})

@@ -1,12 +1,32 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
   DEFAULT_TERMINAL_FONT_SIZE,
   isTerminalFontSize,
+  loadTerminalFonts,
   parseTerminalFontFamilies,
   parseTerminalFontSize,
   terminalFontStack,
 } from './terminal-font'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('terminal font loading', () => {
+  it('requests both bundled text subsets before the terminal measures letters', async () => {
+    const load = vi.fn(async (_font: string, _text: string) => [{}])
+    vi.stubGlobal('document', { fonts: { load } })
+
+    await loadTerminalFonts(DEFAULT_TERMINAL_FONT_FAMILIES, 15)
+
+    // The browser fetches a subset only for a character in its unicode-range
+    // (index.css): latin U+0000-00FF, latin-ext U+0100-02BA (Polish letters).
+    const text = load.mock.calls.find(([font]) => font.includes('Recursive Mono Casual'))?.[1]
+    expect(text).toMatch(/[A-Za-z]/)
+    expect(text).toMatch(/[\u0100-\u02ba]/)
+  })
+})
 
 describe('terminal font preferences', () => {
   it.each([
