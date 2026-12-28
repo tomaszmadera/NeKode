@@ -640,6 +640,7 @@ function AppContent({
               projectId={tabProjectId}
               activeChatId={activeChat?.id ?? null}
               chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
+              chatAgentName={activeChat?.agentName ?? null}
               task={activeTask}
               projectTaskProgress={
                 tabProject !== null && activeTab.kind === 'kanban' ? (

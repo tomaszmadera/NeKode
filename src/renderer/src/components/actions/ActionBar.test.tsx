@@ -1359,6 +1359,35 @@ describe('action groups', () => {
     expect(onPromptCommand).toHaveBeenCalledTimes(1)
   })
 
+  it('sends Escape on Stop for an OpenCode chat and Ctrl+C for other agents', async () => {
+    const app = makeAppMock()
+    const props = {
+      app,
+      actions: [],
+      projectId: 'p1',
+      activeChatId: 'c1',
+      chatIsLive: true,
+      onNewTerminal: vi.fn(),
+      onBottomTerminal: vi.fn(),
+      onPromptCommand: vi.fn(),
+      handoffInstruction: DEFAULT_HANDOFF_INSTRUCTION,
+      continueInstruction: DEFAULT_CONTINUE_INSTRUCTION,
+      onResume: vi.fn(),
+      onError: vi.fn(),
+      markdownView: null,
+    }
+    const view = render(<ActionBar {...props} chatAgentName="OpenCode" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', '\x1b'))
+    expect(app.terminals.write).not.toHaveBeenCalledWith('c1', '\x03')
+
+    vi.mocked(app.terminals.write).mockClear()
+    view.rerender(<ActionBar {...props} chatAgentName="Codex" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', '\x03'))
+    expect(app.terminals.write).not.toHaveBeenCalledWith('c1', '\x1b')
+  })
+
   it('writes the configured Continue instruction and submits it once', async () => {
     const app = makeAppMock()
     render(

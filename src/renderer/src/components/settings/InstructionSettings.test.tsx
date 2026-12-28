@@ -87,7 +87,9 @@ describe('InstructionSettings', () => {
     expect(screen.getByText(/does not choose a work item or a work record/)).toBeTruthy()
     expect(screen.getByText(/update the work record and stop/)).toBeTruthy()
     expect(screen.getByText(/start a card from a Kanban board/)).toBeTruthy()
-    expect(screen.getByTestId(TEST_ID.instructionStopNote).textContent).toContain('Ctrl+C')
+    const stopNote = screen.getByTestId(TEST_ID.instructionStopNote).textContent
+    expect(stopNote).toContain('Escape for OpenCode')
+    expect(stopNote).toContain('Ctrl+C otherwise')
     expect((await screen.findByTestId(TEST_ID.instructionsAffectedProjects)).textContent).toBe(
       'Applies to all projects (2): Alpha, Beta',
     )

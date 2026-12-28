@@ -373,7 +373,9 @@ describe('AppSettings dictation shortcut error', () => {
 
     expect(await screen.findByTestId(TEST_ID.instructionHandoffEditor)).not.toBeNull()
     expect(screen.getByTestId(TEST_ID.instructionContinueEditor)).not.toBeNull()
-    expect(screen.getByTestId(TEST_ID.instructionStopNote).textContent).toContain('Ctrl+C')
+    expect(screen.getByTestId(TEST_ID.instructionStopNote).textContent).toContain(
+      'Escape for OpenCode',
+    )
     expect(screen.getByTestId(TEST_ID.instructionStartEditor)).not.toBeNull()
     expect(screen.getByTestId(TEST_ID.instructionResumeEditor)).not.toBeNull()
   })

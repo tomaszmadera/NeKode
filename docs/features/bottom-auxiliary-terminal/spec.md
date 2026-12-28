@@ -68,7 +68,7 @@ Give the developer a full-width auxiliary terminal panel above the status bar, w
 - `region.bottom.open` stores `1` or `0`. `region.bottom.height` stores the pixel height as a decimal string. Both are `app_state` keys.
 - `run_mode` accepts `background`, `new-terminal`, `bottom-terminal`, and `current-terminal` (the last owned by `docs/features/center-layout-tabs-actions/spec.md`). Existing stored modes stay as they are. Each new mode is added by a forward migration; the applied migration that created `actions` is not edited.
 - Action execution stays explicit and user-triggered. Nothing in this feature runs a command at startup or on project switch.
-- Fixed chat prompts and `Stop` (0x03) are unchanged and never target a bottom tab.
+- Fixed chat prompts and `Stop` (its bytes per center-layout Behaviour 11) are unchanged and never target a bottom tab.
 - UI labels are English.
 
 ## Authorization

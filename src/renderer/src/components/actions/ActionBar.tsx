@@ -58,6 +58,12 @@ interface ActionBarProps {
   projectId: string | null
   activeChatId: string | null
   chatIsLive: boolean
+  /**
+   * Launch-time agent display name of the active chat (`ChatInfo.agentName`).
+   * OpenCode 2 binds its interrupt to Escape, while Ctrl+C clears the prompt
+   * or exits the app (center-layout spec Behaviour 11).
+   */
+  chatAgentName?: string | null
   /** Create a new session in the active project. */
   onNewChat?: () => void
   loadAgentProfiles?: (projectId: string) => Promise<AgentProfilesDocument>
@@ -168,6 +174,11 @@ const MORE_ACTIONS_LABEL = 'More actions'
 const NO_TERMINAL = 'Open a terminal to run this action.'
 const NO_BOTTOM_TABS: ReadonlyMap<string, string> = new Map()
 
+/** Stop byte for the active chat's launch identity (center-layout spec Behaviour 11). */
+function stopBytes(agentName: string | null): string {
+  return agentName?.trim().toLowerCase() === 'opencode' ? '\x1b' : '\x03'
+}
+
 function message(error: unknown): string {
   return parseAppErrorPayload(error)?.message ?? 'Action failed.'
 }
@@ -239,6 +250,7 @@ export function ActionBar({
   projectId,
   activeChatId,
   chatIsLive,
+  chatAgentName = null,
   onNewChat,
   loadAgentProfiles,
   onCreateAgentChat,
@@ -449,7 +461,7 @@ export function ActionBar({
     } else if (action === 'resume') {
       onResume()
     } else if (action === 'stop') {
-      void sendFixed('\x03')
+      void sendFixed(stopBytes(chatAgentName))
     } else if (action === 'copy' || action === 'paste') {
       // Copy and Paste act on the chat active at click time through its
       // registered terminal (window-screenshot-terminal-clipboard Behaviour 6-8).

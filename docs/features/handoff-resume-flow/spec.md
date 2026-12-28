@@ -246,6 +246,8 @@ The paired [Kanban amendment](../kanban-adapter-interface/spec.md#task-and-file-
 
 User decision 2026-11-12: Handoff, Resume and Continue instructions are configurable; the current action set stays; Stop stays `Ctrl+C`; no separate "prepare handoff and finish work" action is added. Follow-up user decision 2026-11-12: Handoff and Continue are application-level instructions inherited by every project; Resume keeps its single instruction source in the shared Resume profile (template). No per-project instruction override is stored or offered.
 
+User decision 2026-12-28: Stop sends the active agent's interrupt key from [center-layout-tabs-actions](../center-layout-tabs-actions/spec.md) Behaviour 11: Escape (0x1B) for an OpenCode chat, otherwise Ctrl+C (0x03). This supersedes the Ctrl+C-only wording in the 2026-11-12 decision.
+
 This amendment supersedes the fixed Continue wording in Behaviour 2 and the Non-goals entry "Changes to Stop and Continue fixed actions" only for the Continue text, and the sentence in the NEKODE-142 section that fixes Handoff wording. Handoff delivery, Resume discovery, selection, composition, Kanban launch, addressed-console injection and Stop behavior stay as specified. The fixed command set and toolbar labels stay.
 
 Actors are the local user, the action bar and the running agent. NeKode only sends text. Updating a work record for Handoff and closing a card are the agent's acts. Sending a message never proves a handoff exists.
@@ -271,7 +273,7 @@ Application Settings gains an Instructions tab. It shows one group per action wi
 - Handoff asks the running agent to record transfer context and stop. The agent updates the project's work record, following its configured source convention. The application does not claim a saved handoff, completed task or closed card because it sent the text.
 - Continue asks the running agent to continue the current conversation. It selects no task and no context file and starts no discovery.
 - Resume starts from the context selected by the project's Resume template. The editable control remains the existing template editor; the Instructions tab shows the effective saved instruction and routes there. It is not a second editable Resume prompt.
-- Stop is read-only: it sends `Ctrl+C`, is not configurable, creates no work record and does not close a card.
+- Stop is read-only: it sends the active agent's interrupt key ([center-layout-tabs-actions](../center-layout-tabs-actions/spec.md) Behaviour 11: Escape for OpenCode, otherwise `Ctrl+C`), is not configurable, creates no work record and does not close a card.
 
 Handoff and Continue are multiline text areas. Defaults are the current texts: Handoff `Write a handoff`, Continue `Continue`. Missing or blank stored value means the default. A Reset control restores the default.
 
@@ -319,7 +321,7 @@ Saving requires nonblank text after trimming, no NUL and at most 10,000 characte
 
 ### Acceptance criteria
 
-1. Fresh defaults send `Write a handoff` for Handoff and `Continue` for Continue, keep every existing Resume template prompt and leave Stop as `Ctrl+C`.
+1. Fresh defaults send `Write a handoff` for Handoff and `Continue` for Continue, keep every existing Resume template prompt and leave Stop read-only on the active agent's interrupt key (Escape for OpenCode, otherwise `Ctrl+C`).
 2. Multiline custom Handoff and Continue instructions persist across restart with exact text and reach only the chat active at the click.
 3. Handoff follows the displayed auto-send mode: paste without CR when off, direct send with CR when on. Continue always submits once and does not depend on auto-send.
 4. Application Settings names every registered project affected by a Handoff or Continue change; Project Settings shows each effective text and origin; no project override is created.

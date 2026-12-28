@@ -496,8 +496,9 @@ export function InstructionSettings({
             data-testid={TEST_ID.instructionStopNote}
             className="px-4 py-3 text-[13px] text-ink-muted"
           >
-            Stop sends Ctrl+C to the active chat. It is not configurable, creates no work record and
-            does not close a work item.
+            Stop sends the active agent's interrupt key to the active chat: Escape for OpenCode,
+            Ctrl+C otherwise. It is not configurable, creates no work record and does not close a
+            work item.
           </p>
         </GroupBox>
       </SettingsGroup>

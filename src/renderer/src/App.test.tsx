@@ -1057,9 +1057,9 @@ describe('action row and settings', () => {
     cleanup()
   })
 
-  async function renderSelectedChat(): Promise<void> {
+  async function renderSelectedChat(chat: ChatInfo = chatOne): Promise<void> {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
-    vi.mocked(app.chats.list).mockResolvedValue([chatOne])
+    vi.mocked(app.chats.list).mockResolvedValue([chat])
     vi.mocked(app.state.get).mockImplementation(async (key) =>
       key === APP_STATE_KEY.selectedProjectId
         ? 'p1'
@@ -1118,6 +1118,18 @@ describe('action row and settings', () => {
     )
     expect(mockTerminalInstances[0].paste).toHaveBeenLastCalledWith('Write a handoff')
     await screen.findByTestId(TEST_ID.handoffPicker)
+  })
+
+  it('sends Escape on Stop when the active chat runs OpenCode', async () => {
+    await renderSelectedChat({ ...chatOne, agentName: 'OpenCode' })
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: 'Stop' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('t1', '\x1b'))
+    expect(app.terminals.write).not.toHaveBeenCalledWith('t1', '\x03')
   })
 
   it('delivers configured Handoff and Continue instructions to the selected chat', async () => {

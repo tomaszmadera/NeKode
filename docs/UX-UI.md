@@ -242,7 +242,7 @@ Start, Resume, Handoff and Continue are multiline instructions configured in App
 Handoff     Write a handoff
 Resume      Resume task {taskPath}    ({taskPath} is the context path the project's Work record source found)
 Continue    Continue               + CR (0x0D)
-Stop        Ctrl+C (0x03)
+Stop        Ctrl+C (0x03), or Esc (0x1B) for an OpenCode chat
 ```
 
 The configured text is sent literally; Handoff and Continue support no placeholders. `Stop` is fixed, never sends Ctrl+D (0x04 closes chats), and creates no work record. The four fixed buttons are enabled only while the active chat has a live terminal session.
