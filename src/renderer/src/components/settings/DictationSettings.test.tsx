@@ -625,4 +625,237 @@ describe('DictationSettings', () => {
       'OpenRouter API Key',
     )
   })
+
+  it('preserves unsaved connection fields separately per provider when switching (settings-dictation.provider)', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockElevenLabsSummary, mockOpenRouterSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('elevenlabs')
+    vi.mocked(api.providersGetConfig).mockImplementation(async (id) => {
+      if (id === 'openrouter') return { model: 'openai/whisper-large-v3-turbo' }
+      return { language: 'pl', baseUrl: 'https://api.elevenlabs.io' }
+    })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+
+    render(<DictationSettings api={api} />)
+    const langInput = (await screen.findByTestId('dictation-config-language')) as HTMLInputElement
+    fireEvent.change(langInput, { target: { value: 'en' } })
+    fireEvent.change(screen.getByTestId('secret-input-apiKey'), {
+      target: { value: 'xi-unsaved-draft' },
+    })
+
+    const providerSelect = screen.getByTestId('dictation-provider-select')
+    fireEvent.change(providerSelect, { target: { value: 'openrouter' } })
+    const modelInput = (await screen.findByTestId('dictation-config-model')) as HTMLInputElement
+    fireEvent.change(modelInput, { target: { value: 'openai/gpt-4o-transcribe' } })
+
+    fireEvent.change(providerSelect, { target: { value: 'elevenlabs' } })
+    expect(
+      ((await screen.findByTestId('dictation-config-language')) as HTMLInputElement).value,
+    ).toBe('en')
+    expect((screen.getByTestId('secret-input-apiKey') as HTMLInputElement).value).toBe(
+      'xi-unsaved-draft',
+    )
+
+    fireEvent.change(providerSelect, { target: { value: 'openrouter' } })
+    expect(((await screen.findByTestId('dictation-config-model')) as HTMLInputElement).value).toBe(
+      'openai/gpt-4o-transcribe',
+    )
+  })
+
+  it('shows dots only for short saved keys and clears only the key without saving other unsaved fields (settings-dictation.key)', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockElevenLabsSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('elevenlabs')
+    vi.mocked(api.providersGetConfig)
+      .mockResolvedValueOnce({
+        apiKey: { configured: true, lastFour: '', valid: true },
+        language: 'pl',
+      })
+      .mockResolvedValueOnce({
+        apiKey: { configured: false, lastFour: '', valid: false },
+        language: 'pl',
+      })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+
+    render(<DictationSettings api={api} />)
+    const preview = await screen.findByTestId('secret-preview-apiKey')
+    expect(preview.textContent).toBe('••••••••')
+
+    const langInput = screen.getByTestId('dictation-config-language') as HTMLInputElement
+    fireEvent.change(langInput, { target: { value: 'de' } })
+
+    fireEvent.click(screen.getByTestId('secret-clear-apiKey'))
+    await waitFor(() => {
+      expect(api.providersSetConfig).toHaveBeenCalledWith('elevenlabs', { apiKey: '' })
+    })
+    expect((screen.getByTestId('dictation-config-language') as HTMLInputElement).value).toBe('de')
+    expect(screen.getByTestId('secret-input-apiKey')).toBeTruthy()
+  })
+
+  it('clears connection test result when any connection value changes (settings-dictation.test)', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockElevenLabsSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('elevenlabs')
+    vi.mocked(api.providersGetConfig).mockResolvedValue({
+      language: 'pl',
+      baseUrl: 'https://api.elevenlabs.io',
+    })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+    vi.mocked(api.providersTestConnection).mockResolvedValue({
+      ok: false,
+      message: 'ElevenLabs API key is required.',
+    })
+
+    render(<DictationSettings api={api} />)
+    await screen.findByTestId('dictation-test-connection')
+    fireEvent.click(screen.getByTestId('dictation-test-connection'))
+
+    expect((await screen.findByTestId('dictation-test-error')).textContent).toContain(
+      'ElevenLabs API key is required.',
+    )
+
+    fireEvent.change(screen.getByTestId('dictation-config-language'), {
+      target: { value: 'en' },
+    })
+    expect(screen.queryByTestId('dictation-test-feedback')).toBeNull()
+
+    vi.mocked(api.providersTestConnection).mockResolvedValue({
+      ok: true,
+      message: 'Connected to ElevenLabs (subscription: creator)',
+    })
+    fireEvent.click(screen.getByTestId('dictation-test-connection'))
+    expect(await screen.findByTestId('dictation-test-success')).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId('secret-input-apiKey'), {
+      target: { value: 'xi-edited' },
+    })
+    expect(screen.queryByTestId('dictation-test-feedback')).toBeNull()
+  })
+
+  it('validates Base URL at the field before Save and Test connection and allows empty for default (settings-dictation.address)', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockElevenLabsSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('elevenlabs')
+    vi.mocked(api.providersGetConfig).mockResolvedValue({
+      apiKey: { configured: true, lastFour: '1234', valid: true },
+      language: 'pl',
+      baseUrl: 'https://api.elevenlabs.io',
+    })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+    vi.mocked(api.providersTestConnection).mockResolvedValue({
+      ok: true,
+      message: 'Connected to ElevenLabs',
+    })
+
+    render(<DictationSettings api={api} />)
+    const baseUrlInput = (await screen.findByTestId('dictation-config-baseUrl')) as HTMLInputElement
+
+    fireEvent.change(baseUrlInput, { target: { value: 'ftp://invalid.example' } })
+    fireEvent.click(screen.getByTestId('dictation-save-config'))
+
+    const urlError = await screen.findByTestId('dictation-config-baseUrl-error')
+    expect(urlError.getAttribute('role')).toBe('alert')
+    expect(baseUrlInput.getAttribute('aria-invalid')).toBe('true')
+    expect(baseUrlInput.getAttribute('aria-describedby')).toBe(urlError.id)
+    expect(api.providersSetConfig).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('dictation-test-connection'))
+    expect(api.providersTestConnection).not.toHaveBeenCalled()
+
+    // Empty Base URL means default address: clears error and allows Save and Test
+    fireEvent.change(baseUrlInput, { target: { value: '' } })
+    expect(screen.queryByTestId('dictation-config-baseUrl-error')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('dictation-test-connection'))
+    await waitFor(() => {
+      expect(api.providersTestConnection).toHaveBeenCalledWith(
+        'elevenlabs',
+        expect.objectContaining({ baseUrl: '' }),
+      )
+    })
+
+    fireEvent.click(screen.getByTestId('dictation-save-config'))
+    await waitFor(() => {
+      expect(api.providersSetConfig).toHaveBeenCalledWith(
+        'elevenlabs',
+        expect.objectContaining({ baseUrl: '' }),
+      )
+    })
+  })
+
+  it('clears only the post-processing API key without saving unsaved post-processing edits', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockOpenRouterSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('openrouter')
+    vi.mocked(api.providersGetConfig).mockResolvedValue({ model: 'openai/whisper-large-v3-turbo' })
+    vi.mocked(api.postProcessingGetSettings)
+      .mockResolvedValueOnce({
+        mode: 'external_llm',
+        level: 'light',
+        model: 'openai/gpt-4o-mini',
+        hasApiKey: true,
+      })
+      .mockResolvedValueOnce({
+        mode: 'external_llm',
+        level: 'light',
+        model: 'openai/gpt-4o-mini',
+        hasApiKey: false,
+      })
+
+    render(<DictationSettings api={api} />)
+    const modelInput = (await screen.findByTestId(
+      'dictation-post-processing-model',
+    )) as HTMLInputElement
+    fireEvent.change(modelInput, { target: { value: 'anthropic/claude-3.5-haiku' } })
+    fireEvent.change(screen.getByTestId('dictation-post-processing-level'), {
+      target: { value: 'full' },
+    })
+
+    fireEvent.click(screen.getByTestId('pp-secret-clear'))
+    await waitFor(() => {
+      expect(api.postProcessingSetSettings).toHaveBeenCalledWith({
+        mode: 'external_llm',
+        level: 'light',
+        model: 'openai/gpt-4o-mini',
+        apiKey: '',
+      })
+    })
+    expect((screen.getByTestId('dictation-post-processing-model') as HTMLInputElement).value).toBe(
+      'anthropic/claude-3.5-haiku',
+    )
+  })
+
+  it('ignores stale in-flight connection test results after switching provider', async () => {
+    const api = createDictationApiStub()
+    vi.mocked(api.providersList).mockResolvedValue([mockElevenLabsSummary, mockOpenRouterSummary])
+    vi.mocked(api.getActiveProvider).mockResolvedValue('elevenlabs')
+    vi.mocked(api.providersGetConfig).mockImplementation(async (id) => {
+      if (id === 'openrouter') return { model: 'openai/whisper-large-v3-turbo' }
+      return { language: 'pl', baseUrl: 'https://api.elevenlabs.io' }
+    })
+    vi.mocked(api.postProcessingGetSettings).mockResolvedValue(defaultPpSettings)
+
+    let resolveTest: ((res: { ok: boolean; message: string }) => void) | null = null
+    vi.mocked(api.providersTestConnection).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveTest = resolve
+        }),
+    )
+
+    render(<DictationSettings api={api} />)
+    await screen.findByTestId('dictation-test-connection')
+    fireEvent.click(screen.getByTestId('dictation-test-connection'))
+
+    fireEvent.change(screen.getByTestId('dictation-provider-select'), {
+      target: { value: 'openrouter' },
+    })
+    await screen.findByTestId('dictation-config-model')
+
+    await act(async () => {
+      resolveTest?.({ ok: false, message: 'Stale ElevenLabs error' })
+    })
+
+    expect(screen.queryByTestId('dictation-test-feedback')).toBeNull()
+  })
 })

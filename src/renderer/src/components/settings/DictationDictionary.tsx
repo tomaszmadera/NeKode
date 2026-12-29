@@ -98,8 +98,11 @@ export function DictationDictionary({
   const [formDescription, setFormDescription] = useState('')
   const [formScope, setFormScope] = useState<'global' | 'project'>('global')
   const [formProjectId, setFormProjectId] = useState<string | null>(null)
+  const [termError, setTermError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [formSaving, setFormSaving] = useState(false)
+  const [lastDeleted, setLastDeleted] = useState<DictationDictionaryEntry | null>(null)
+  const [restoring, setRestoring] = useState(false)
 
   // Load projects if not provided
   useEffect(() => {
@@ -213,6 +216,7 @@ export function DictationDictionary({
     setFormDescription('')
     setFormScope(activeTab)
     setFormProjectId(activeTab === 'project' ? selectedProjectId : null)
+    setTermError(null)
     setFormError(null)
     setIsFormOpen(true)
   }
@@ -225,6 +229,7 @@ export function DictationDictionary({
     setFormDescription(entry.description ?? '')
     setFormScope(entry.scope)
     setFormProjectId(entry.projectId)
+    setTermError(null)
     setFormError(null)
     setIsFormOpen(true)
   }
@@ -248,13 +253,47 @@ export function DictationDictionary({
   }
 
   // Delete entry
-  async function handleDelete(id: string) {
+  async function handleDelete(entry: DictationDictionaryEntry) {
     setActionError(null)
     try {
-      await api.dictionaryDelete(id)
-      setEntries((prev) => prev.filter((e) => e.id !== id))
+      await api.dictionaryDelete(entry.id)
+      setEntries((prev) => prev.filter((e) => e.id !== entry.id))
+      setLastDeleted(entry)
     } catch {
       setActionError('The dictionary entry could not be deleted. Try again.')
+    }
+  }
+
+  // Restore last deleted entry
+  async function handleRestore() {
+    if (!lastDeleted || restoring) return
+    setActionError(null)
+    setRestoring(true)
+    try {
+      const restored = await api.dictionaryAdd({
+        term: lastDeleted.term,
+        aliases: lastDeleted.aliases,
+        description: lastDeleted.description,
+        scope: lastDeleted.scope,
+        projectId: lastDeleted.scope === 'project' ? lastDeleted.projectId : null,
+        enabled: lastDeleted.enabled,
+      })
+      setEntries((prev) => [...prev, restored])
+      if (lastDeleted.scope === 'project' && lastDeleted.projectId) {
+        setActiveTab('project')
+        setSelectedProjectId(lastDeleted.projectId)
+      } else if (lastDeleted.scope === 'global') {
+        setActiveTab('global')
+      }
+      setLastDeleted(null)
+    } catch (err) {
+      setActionError(
+        err instanceof Error && err.message.includes('already exists')
+          ? err.message
+          : 'The dictionary entry could not be restored. Try again.',
+      )
+    } finally {
+      setRestoring(false)
     }
   }
 
@@ -263,7 +302,22 @@ export function DictationDictionary({
     e.preventDefault()
     const trimmedTerm = formTerm.trim()
     if (!trimmedTerm) {
-      setFormError('Term is required.')
+      setTermError('Term is required.')
+      setFormError(null)
+      return
+    }
+
+    const targetProjectId = formScope === 'project' ? formProjectId || selectedProjectId : null
+    const duplicate = entries.some(
+      (entry) =>
+        entry.id !== editingId &&
+        entry.scope === formScope &&
+        (formScope === 'global' || entry.projectId === targetProjectId) &&
+        entry.term.toLowerCase() === trimmedTerm.toLowerCase(),
+    )
+    if (duplicate) {
+      setTermError(`A dictionary entry for '${trimmedTerm}' already exists in this scope.`)
+      setFormError(null)
       return
     }
 
@@ -273,6 +327,7 @@ export function DictationDictionary({
       .filter((a) => a.length > 0)
 
     setFormSaving(true)
+    setTermError(null)
     setFormError(null)
 
     try {
@@ -292,7 +347,7 @@ export function DictationDictionary({
           aliases,
           description: formDescription.trim() || null,
           scope: formScope,
-          projectId: formScope === 'project' ? formProjectId || selectedProjectId : null,
+          projectId: targetProjectId,
           enabled: true,
         }
         const created = await api.dictionaryAdd(createInput)
@@ -300,7 +355,12 @@ export function DictationDictionary({
       }
       setIsFormOpen(false)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Failed to save dictionary entry.')
+      const message = err instanceof Error ? err.message : 'Failed to save dictionary entry.'
+      if (/already exists|term/i.test(message)) {
+        setTermError(message)
+      } else {
+        setFormError(message)
+      }
     } finally {
       setFormSaving(false)
     }
@@ -424,6 +484,7 @@ export function DictationDictionary({
         {isFormOpen ? (
           <form
             onSubmit={handleSaveForm}
+            noValidate
             data-testid="dictation-dictionary-form"
             className="space-y-3 rounded-md border border-edge bg-highlight/40 p-3"
           >
@@ -441,11 +502,30 @@ export function DictationDictionary({
                   type="text"
                   data-testid="dictation-dictionary-term-input"
                   value={formTerm}
-                  onChange={(e) => setFormTerm(e.target.value)}
+                  aria-invalid={termError ? 'true' : undefined}
+                  aria-describedby={termError ? 'dictation-form-term-error' : undefined}
+                  onChange={(e) => {
+                    setFormTerm(e.target.value)
+                    setTermError(null)
+                    setFormError(null)
+                  }}
                   placeholder="e.g. Kubernetes, Vitest, NeKode"
-                  className="w-full rounded border border-edge bg-highlight px-2.5 py-1 text-xs text-ink"
+                  className={cn(
+                    'w-full rounded border border-edge bg-highlight px-2.5 py-1 text-xs text-ink',
+                    termError && 'border-error',
+                  )}
                   required
                 />
+                {termError ? (
+                  <p
+                    id="dictation-form-term-error"
+                    role="alert"
+                    data-testid="dictation-dictionary-term-error"
+                    className="mt-1 text-xs text-error"
+                  >
+                    {termError}
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -662,7 +742,7 @@ export function DictationDictionary({
                         <button
                           type="button"
                           data-testid={`dictation-delete-${entry.id}`}
-                          onClick={() => handleDelete(entry.id)}
+                          onClick={() => void handleDelete(entry)}
                           className={cn(
                             'inline-flex h-8 items-center rounded-[6px] px-2 text-xs text-error hover:bg-highlight',
                             focusRing,
@@ -679,6 +759,20 @@ export function DictationDictionary({
           )}
         </div>
       </GroupBox>
+
+      {!loading && !loadFailed && !legacyError && lastDeleted ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="dictation-dictionary-restore"
+            disabled={restoring}
+            onClick={() => void handleRestore()}
+            className={secondaryClass}
+          >
+            Restore {lastDeleted.term}
+          </button>
+        </div>
+      ) : null}
     </section>
   )
 }
