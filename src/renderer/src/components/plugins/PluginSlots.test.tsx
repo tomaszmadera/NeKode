@@ -6,9 +6,13 @@ import {
   PluginTabView,
   pluginTabState,
 } from './PluginSlots'
+import { resetPluginViewActionState } from './PluginView'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetPluginViewActionState()
+})
 
 describe('pluginTabState (spec rules 21, 23)', () => {
   const tab = pluginInfo({ displaySlots: ['tab'] })
@@ -112,6 +116,34 @@ describe('PluginLeftNavigation (spec rule 21)', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Docker: Starting' })).toBeTruthy()
+  })
+
+  it('shows warning mark, unhealthy count and short state in panel headers (plugin-docker.unhealthy, plugin-docker.window)', () => {
+    const unhealthy = pluginInfo({
+      displaySlots: ['leftNavigation', 'rightPanel'],
+      view: {
+        summary: {
+          text: 'Docker 5/8',
+          tone: 'warning',
+          tooltip: '1 unhealthy',
+          short: '5/8 running',
+        },
+        sections: [],
+      },
+    })
+    render(
+      <>
+        <PluginRightPanel api={pluginsApi()} plugins={[unhealthy]} />
+        <PluginLeftNavigation api={pluginsApi()} plugins={[unhealthy]} />
+      </>,
+    )
+    const buttons = screen.getAllByRole('button', { name: 'Docker: 5/8 running (1 unhealthy)' })
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) {
+      expect(button.querySelector('.plugin-warning')).toBeTruthy()
+      expect(button.querySelector('.plugin-dot')).toBeNull()
+      expect(button.textContent).toContain('5/8 running')
+    }
   })
 })
 

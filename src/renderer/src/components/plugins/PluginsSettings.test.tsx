@@ -454,4 +454,44 @@ describe('PluginsSettings', () => {
       expect(saveConfig).toHaveBeenCalledWith('tp-domain', { dataFile: '/path/to/creds.json' }),
     )
   })
+
+  it('shows Saved. with the plugin error next to Save settings when the plugin enters Error (plugin-docker.conflict)', async () => {
+    let push: ((event: { plugins: ReturnType<typeof pluginInfo>[] }) => void) | null = null
+    const dockerPlugin = pluginInfo({
+      configSchema: [
+        { key: 'context', label: 'Docker context', type: 'text' },
+        { key: 'host', label: 'Docker host', type: 'text' },
+      ],
+    })
+    const saveConfig = vi.fn(async () => {
+      push?.({
+        plugins: [
+          {
+            ...dockerPlugin,
+            status: 'error',
+            error: 'Set either Docker context or Docker host, not both.',
+          },
+        ],
+      })
+    })
+    const api = pluginsApi({
+      list: vi.fn().mockResolvedValue([dockerPlugin]),
+      onChanged: vi.fn((callback) => {
+        push = callback
+        return () => {
+          push = null
+        }
+      }),
+      saveConfig,
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    fireEvent.change(screen.getByLabelText('Docker context'), { target: { value: 'ctx' } })
+    fireEvent.change(screen.getByLabelText('Docker host'), {
+      target: { value: 'tcp://localhost:2375' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toBe('Saved. Set either Docker context or Docker host, not both.')
+  })
 })

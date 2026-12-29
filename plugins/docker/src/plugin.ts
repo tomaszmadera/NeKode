@@ -123,9 +123,10 @@ export class DockerPlugin {
       // Spec rule 29: no containers are read until the configuration is fixed.
       this.containers = null
       this.host.publish({
-        summary: { text: 'Docker', tone: 'error' },
+        summary: { text: 'Docker unavailable', tone: 'error', short: 'Unavailable' },
         notice: { text: problem, tone: 'error' },
         sections: [],
+        emptyText: 'Change it in App Settings, Plugins.',
       })
       return
     }

@@ -139,10 +139,12 @@ export function validateView(raw: unknown, allowEditor = false): PluginView {
     }
   }
   if (v.summary !== undefined) {
-    const s = record(v.summary, 'summary', ['text', 'tone', 'tooltip'])
+    const s = record(v.summary, 'summary', ['text', 'tone', 'tooltip', 'short'])
     view.summary = { text: text(s.text, 'summary.text', 40), tone: tone(s.tone, 'summary.tone') }
     const tooltip = optionalText(s.tooltip, 'summary.tooltip', 200)
     if (tooltip !== undefined) view.summary.tooltip = tooltip
+    const short = optionalText(s.short, 'summary.short', 40)
+    if (short !== undefined) view.summary.short = short
   }
   if (v.notice !== undefined) {
     const n = record(v.notice, 'notice', ['text', 'tone'])

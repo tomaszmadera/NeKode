@@ -873,7 +873,13 @@ export function PluginConfigForm({
           Save settings
         </button>
         <span className="text-xs">
-          <SaveStatus saved={saved} error={formError} />
+          {saved && !formError && plugin.status === 'error' && plugin.error ? (
+            <span role="status" className="text-ink-secondary">
+              Saved. <span className="text-error">{plugin.error}</span>
+            </span>
+          ) : (
+            <SaveStatus saved={saved} error={formError} />
+          )}
         </span>
       </div>
     </form>

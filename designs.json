@@ -179,6 +179,14 @@
       "sections": [
         "quick-notes"
       ]
+    },
+    "/plugin-view": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "plugin-view",
+        "plugin-docker"
+      ]
     }
   }
 }

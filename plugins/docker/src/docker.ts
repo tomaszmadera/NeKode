@@ -27,7 +27,7 @@ export interface ViewSection {
 }
 
 export interface View {
-  summary?: { text: string; tone: Tone; tooltip?: string }
+  summary?: { text: string; tone: Tone; tooltip?: string; short?: string }
   notice?: { text: string; tone: Tone }
   sections: ViewSection[]
   emptyText?: string
@@ -225,12 +225,20 @@ export function groupContainers(
   }))
 }
 
-export function summary(containers: Container[]): { text: string; tone: Tone } {
-  if (containers.length === 0) return { text: 'Docker 0', tone: 'neutral' }
+export function summary(containers: Container[]): {
+  text: string
+  tone: Tone
+  tooltip?: string
+  short: string
+} {
+  if (containers.length === 0) return { text: 'Docker 0', tone: 'neutral', short: '0 containers' }
   const running = containers.filter(isRunning).length
+  const unhealthy = containers.filter((container) => health(container) === 'unhealthy').length
   return {
     text: `Docker ${running}/${containers.length}`,
-    tone: running === containers.length ? 'ok' : 'neutral',
+    tone: unhealthy > 0 ? 'warning' : running === containers.length ? 'ok' : 'neutral',
+    ...(unhealthy > 0 ? { tooltip: `${unhealthy} unhealthy` } : {}),
+    short: `${running}/${containers.length} running`,
   }
 }
 
@@ -276,17 +284,25 @@ export function containersView(
   }
 }
 
-export function unavailableView(reason: string): View {
-  return {
-    summary: { text: 'Docker unavailable', tone: 'neutral' },
-    notice: { text: reason, tone: 'neutral' },
-    sections: [],
-  }
-}
-
 export const REASON_CLI_MISSING = 'Docker CLI not found'
 export const REASON_DAEMON_DOWN = 'Docker daemon is not running'
 export const REASON_PERMISSION = 'Permission denied for the Docker socket'
+
+const UNAVAILABLE_HELP: Record<string, string> = {
+  [REASON_CLI_MISSING]: 'Install Docker or add it to PATH. The list loads by itself.',
+  [REASON_DAEMON_DOWN]: 'Start Docker. The list loads by itself.',
+  [REASON_PERMISSION]: 'Add your user to the docker group and sign in again.',
+}
+
+export function unavailableView(reason: string): View {
+  const help = UNAVAILABLE_HELP[reason]
+  return {
+    summary: { text: 'Docker unavailable', tone: 'neutral', short: 'Unavailable' },
+    notice: { text: reason, tone: 'neutral' },
+    sections: [],
+    ...(help ? { emptyText: help } : {}),
+  }
+}
 
 /** Classifies a failed `docker` run into an unavailable reason (spec rule 33), or null. */
 export function unavailableReason(stderr: string): string | null {

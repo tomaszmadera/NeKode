@@ -192,7 +192,7 @@ export interface PluginSection {
 }
 
 export interface PluginView {
-  summary?: { text: string; tone: PluginTone; tooltip?: string }
+  summary?: { text: string; tone: PluginTone; tooltip?: string; short?: string }
   notice?: { text: string; tone: PluginTone }
   sections: PluginSection[]
   emptyText?: string

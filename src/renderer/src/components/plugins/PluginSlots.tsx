@@ -4,6 +4,7 @@ import {
   type PluginSlot,
   type PluginStatus,
   type PluginsApi,
+  type PluginTone,
 } from '@shared/contracts/plugins-contract'
 import { useId, useState } from 'react'
 import { Icon } from '../../lib/icons'
@@ -47,11 +48,56 @@ export function pluginTabState(
   return enablement === 'off' ? 'hidden' : 'shown'
 }
 
-function summaryTone(plugin: PluginInfo): string {
+export function pluginSummaryTone(plugin: PluginInfo): PluginTone {
   return (
     plugin.view?.summary?.tone ??
     (plugin.status === 'error' || plugin.status === 'crashed' ? 'error' : 'neutral')
   )
+}
+
+/** True when a plugin summary carries a warning tooltip (plugin-docker.unhealthy). */
+export function pluginHasWarningMark(plugin: PluginInfo): boolean {
+  const summary = plugin.view?.editor ? undefined : plugin.view?.summary
+  return summary?.tone === 'warning' && Boolean(summary.tooltip)
+}
+
+/** Status dot or warning icon for a plugin trigger or panel header. */
+export function PluginSummaryMark({ plugin }: { plugin: PluginInfo }): React.JSX.Element {
+  const tone = pluginSummaryTone(plugin)
+  if (pluginHasWarningMark(plugin))
+    return <Icon.warning size={12} aria-hidden className={`plugin-warning plugin-tone-${tone}`} />
+  return <span className={`plugin-dot plugin-tone-${tone}`} aria-hidden="true" />
+}
+
+/** Short state shown in side-panel headers (plugin-docker.window). */
+export function pluginHeaderState(plugin: PluginInfo): string {
+  const summary = plugin.view?.editor ? undefined : plugin.view?.summary
+  return summary?.short ?? summary?.text ?? PLUGIN_STATUS_LABEL[plugin.status]
+}
+
+/** Short state shown in the title-bar popover header (plugin-docker.window). */
+export function pluginDialogHeaderState(plugin: PluginInfo): string {
+  const summary = plugin.view?.editor ? undefined : plugin.view?.summary
+  return summary?.short ?? PLUGIN_STATUS_LABEL[plugin.status]
+}
+
+/** Accessible name of a title-bar trigger (plugin-docker.unhealthy). */
+export function pluginTriggerLabel(plugin: PluginInfo): string {
+  const summary = plugin.view?.editor ? undefined : plugin.view?.summary
+  const base = summary?.text
+    ? summary.text.toLowerCase().startsWith(plugin.name.toLowerCase())
+      ? summary.text
+      : `${plugin.name}: ${summary.text}`
+    : `${plugin.name}: ${PLUGIN_STATUS_LABEL[plugin.status]}`
+  return pluginHasWarningMark(plugin) && summary?.tooltip ? `${base} (${summary.tooltip})` : base
+}
+
+/** Accessible name of a panel section header (plugin-docker.unhealthy). */
+function pluginSlotHeadLabel(plugin: PluginInfo): string {
+  const state = pluginHeaderState(plugin)
+  const tooltip = plugin.view?.summary?.tooltip
+  const base = `${plugin.name}: ${state}`
+  return pluginHasWarningMark(plugin) && tooltip ? `${base} (${tooltip})` : base
 }
 
 /**
@@ -71,7 +117,7 @@ function PluginSlotSection({
   const [expanded, setExpanded] = useState(defaultExpanded)
   const bodyId = useId()
   const summary = plugin.view?.summary
-  const state = summary?.text ?? PLUGIN_STATUS_LABEL[plugin.status]
+  const state = pluginHeaderState(plugin)
   return (
     <section className="plugin-slot-section" data-plugin-id={plugin.id} aria-label={plugin.name}>
       <button
@@ -79,7 +125,7 @@ function PluginSlotSection({
         className="plugin-slot-head"
         aria-expanded={expanded}
         aria-controls={bodyId}
-        aria-label={`${plugin.name}: ${state}`}
+        aria-label={pluginSlotHeadLabel(plugin)}
         title={summary?.tooltip ?? plugin.error ?? undefined}
         onClick={() => setExpanded((value) => !value)}
       >
@@ -89,7 +135,7 @@ function PluginSlotSection({
           <Icon.chevronRight size={12} aria-hidden className="shrink-0" />
         )}
         <span className="plugin-slot-name">{plugin.name}</span>
-        <span className={`plugin-dot plugin-tone-${summaryTone(plugin)}`} aria-hidden="true" />
+        <PluginSummaryMark plugin={plugin} />
         <span className="plugin-slot-summary">{state}</span>
       </button>
       {expanded ? (
@@ -158,10 +204,8 @@ export function PluginTabView({
     >
       <header className="plugin-slot-tab-head">
         <h2>{plugin.name}</h2>
-        <span className={`plugin-dot plugin-tone-${summaryTone(plugin)}`} aria-hidden="true" />
-        <span className="plugin-slot-summary">
-          {plugin.view?.summary?.text ?? PLUGIN_STATUS_LABEL[plugin.status]}
-        </span>
+        <PluginSummaryMark plugin={plugin} />
+        <span className="plugin-slot-summary">{pluginHeaderState(plugin)}</span>
       </header>
       <PluginViewBody plugin={plugin} api={api} />
     </section>

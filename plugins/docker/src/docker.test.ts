@@ -17,6 +17,7 @@ import {
   sectionId,
   summary,
   unavailableReason,
+  unavailableView,
 } from './docker'
 
 const line = (overrides: Record<string, string>) =>
@@ -105,10 +106,33 @@ describe('grouping, filter, summary, status', () => {
     expect(filterContainers(list, 'solo').map((c) => c.id)).toEqual(['s1'])
   })
 
-  it('summarizes running over total', () => {
-    expect(summary(list)).toEqual({ text: 'Docker 3/4', tone: 'neutral' })
-    expect(summary(list.slice(1))).toEqual({ text: 'Docker 3/3', tone: 'ok' })
-    expect(summary([])).toEqual({ text: 'Docker 0', tone: 'neutral' })
+  it('summarizes running over total and flags unhealthy containers (plugin-docker.unhealthy, plugin-docker.window)', () => {
+    expect(summary(list)).toEqual({
+      text: 'Docker 3/4',
+      tone: 'neutral',
+      short: '3/4 running',
+    })
+    expect(summary(list.slice(1))).toEqual({
+      text: 'Docker 3/3',
+      tone: 'ok',
+      short: '3/3 running',
+    })
+    expect(summary([])).toEqual({
+      text: 'Docker 0',
+      tone: 'neutral',
+      short: '0 containers',
+    })
+    expect(
+      summary([
+        ...list.slice(1, 3),
+        container({ id: 'u1', name: 'bad', status: 'Up 5 minutes (unhealthy)' }),
+      ]),
+    ).toEqual({
+      text: 'Docker 3/3',
+      tone: 'warning',
+      tooltip: '1 unhealthy',
+      short: '3/3 running',
+    })
   })
 
   it('maps states to tones', () => {
@@ -167,6 +191,21 @@ describe('unavailable reasons', () => {
       REASON_CLI_MISSING,
     )
     expect(unavailableReason('Error response from daemon: something else')).toBeNull()
+  })
+
+  it('includes an actionable recovery sentence in unavailable views (plugin-docker.unavailable)', () => {
+    expect(unavailableView(REASON_CLI_MISSING)).toEqual({
+      summary: { text: 'Docker unavailable', tone: 'neutral', short: 'Unavailable' },
+      notice: { text: REASON_CLI_MISSING, tone: 'neutral' },
+      sections: [],
+      emptyText: 'Install Docker or add it to PATH. The list loads by itself.',
+    })
+    expect(unavailableView(REASON_DAEMON_DOWN).emptyText).toBe(
+      'Start Docker. The list loads by itself.',
+    )
+    expect(unavailableView(REASON_PERMISSION).emptyText).toBe(
+      'Add your user to the docker group and sign in again.',
+    )
   })
 })
 

@@ -49,7 +49,11 @@ describe('DockerPlugin reading', () => {
     expect(calls).toHaveLength(1)
     calls[0].resolve({ exitCode: 0, stdout: PS(), stderr: '' })
     await settle()
-    expect(views.at(-1)?.summary).toEqual({ text: 'Docker 1/1', tone: 'ok' })
+    expect(views.at(-1)?.summary).toEqual({
+      text: 'Docker 1/1',
+      tone: 'ok',
+      short: '1/1 running',
+    })
     await vi.advanceTimersByTimeAsync(4999)
     expect(calls).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
@@ -72,8 +76,13 @@ describe('DockerPlugin reading', () => {
     const { plugin, calls, views, errors } = setup({ context: 'a', host: 'tcp://b:2375' })
     plugin.start()
     expect(calls).toHaveLength(0)
-    expect(errors.at(-1)).toContain('not both')
-    expect(views.at(-1)?.sections).toEqual([])
+    expect(errors.at(-1)).toBe('Set either Docker context or Docker host, not both.')
+    expect(views.at(-1)).toEqual({
+      summary: { text: 'Docker unavailable', tone: 'error', short: 'Unavailable' },
+      notice: { text: 'Set either Docker context or Docker host, not both.', tone: 'error' },
+      sections: [],
+      emptyText: 'Change it in App Settings, Plugins.',
+    })
     plugin.setConfig({ context: 'a' })
     expect(errors.at(-1)).toBeNull()
     expect(calls[0].args.slice(0, 2)).toEqual(['--context', 'a'])
@@ -89,9 +98,10 @@ describe('DockerPlugin reading', () => {
     })
     await settle()
     expect(views.at(-1)).toEqual({
-      summary: { text: 'Docker unavailable', tone: 'neutral' },
+      summary: { text: 'Docker unavailable', tone: 'neutral', short: 'Unavailable' },
       notice: { text: 'Docker daemon is not running', tone: 'neutral' },
       sections: [],
+      emptyText: 'Start Docker. The list loads by itself.',
     })
     await vi.advanceTimersByTimeAsync(5000)
     calls[1].resolve({ exitCode: 0, stdout: PS(), stderr: '' })

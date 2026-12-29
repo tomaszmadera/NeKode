@@ -14,6 +14,7 @@ Let NeKode show and act on information from sources outside its core, through pl
 - NEKODE-207 adds host API 2 and the bundled [Quick notes](../quick-notes/spec.md) plugin.
 - NEKODE-248 adds host API 4: plugin notifications through the [notifications](../notifications/spec.md) system.
 - NEKODE-241 adds host API 5: the `aiProfile` config field and the `ai/run` request, owned by [AI profiles](../ai-profiles/spec.md) rules 18-21.
+- NEKODE-282 (Plane): aligns the shared plugin view and bundled Docker plugin with the `designs` prototype `nekode` at commit `fec7bdbe5814cbf62767e76c3be7284a121bb0a8`, sections `plugin-view` (`plugin-view.item`, `plugin-view.running`, `plugin-view.error`, `plugin-view.shared`, `plugin-view.closed`, `plugin-view.focus`, `plugin-view.result`, `plugin-view.narrow`, `plugin-view.long-names`, `plugin-view.starting`, `plugin-view.crashed`) and `plugin-docker` (`plugin-docker.chip`, `plugin-docker.unhealthy`, `plugin-docker.window`, `plugin-docker.right-panel`, `plugin-docker.left-panel`, `plugin-docker.groups`, `plugin-docker.group-actions`, `plugin-docker.actions`, `plugin-docker.ports`, `plugin-docker.warning`, `plugin-docker.empty`, `plugin-docker.conflict`, `plugin-docker.filter`, `plugin-docker.unavailable`, `plugin-docker.stale`).
 - NEKODE-208 adds host API 3 (domain/headless plugins, `file` config field, 10 MiB line limit for domain plugins, per-request cancellation, main-process domain invocation API), extracts shared process-tree termination (`src/main/services/process-tree.ts`), and adds explicit migration notices for legacy user adapters.
 - [Product requirements](../../product/requirements.md): English UI.
 - [UX/UI](../../UX-UI.md) and [design system](../../references/NeKode-Design-System.md).
@@ -138,30 +139,32 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 ### View model
 
 17. A view contains:
-    - `summary` (optional): `{text, tone, tooltip?}`. `text` has at most 40 characters; `tone` is one of `neutral`, `ok`, `warning`, `error`.
+    - `summary` (optional): `{text, tone, tooltip?, short?}`. `text` and `short` each have at most 40 characters; `tone` is one of `neutral`, `ok`, `warning`, `error`. When `short` is present, slot headers (title-bar popover header and side-panel section headers) display it instead of repeating `summary.text` or showing a generic `Running` status (`plugin-docker.window`). When `tone` is `warning` and `tooltip` is present, title-bar triggers and panel section headers show a warning icon in place of the status dot and append `(<tooltip>)` to their accessible name (`plugin-docker.unhealthy`).
     - `notice` (optional): `{text, tone}` with at most 200 characters, shown above the sections.
     - `sections`: at most 50.
     - `emptyText` (optional): text shown when there are no items.
 
     A section contains:
     - `id`.
-    - `title`: at most 80 characters.
+    - `title`: at most 80 characters. Long section titles wrap onto multiple lines without widening the panel (`plugin-view.long-names`).
     - `actions` (optional).
     - `items`: at most 500 per view in total.
 
-    An item contains:
+    An item contains (`plugin-view.item`):
     - `id`.
-    - `title`: at most 120 characters.
-    - `subtitle` (optional): at most 200 characters.
-    - `status` (optional): `{label, tone}`.
+    - `title`: at most 120 characters. Wraps without widening the panel (`plugin-view.long-names`).
+    - `subtitle` (optional): at most 200 characters. Wraps without widening the panel (`plugin-view.long-names`).
+    - `status` (optional): `{label, tone}`. Rendered as a colored dot followed by the status label (`plugin-view.item`).
     - `badges` (optional): up to 10 entries of `{label, href?}`.
     - `actions` (optional): up to 6 entries of `{id, label, icon?}`. `icon` comes from a fixed list: `play`, `stop`, `restart`, `open`.
     - `busy` (optional boolean).
 
+    In narrow views up to 384 px (`24rem`, side panels and narrow windows), item actions and group actions sit below the item text and group title and wrap to additional rows when needed (`plugin-view.narrow`). While a plugin has no view yet and is starting, the view area shows `Starting…` (with an ellipsis) and headers show `Starting` (`plugin-view.starting`). When crashed, the view area shows the crash reason and headers show `Crashed` (`plugin-view.crashed`).
+
     Ids match `[A-Za-z0-9._:-]{1,128}` and are unique within their parent.
 18. NeKode validates every `view/update`. An invalid view is rejected: the last valid view stays, and the plugin status shows `Invalid view: <reason>`. A `view/update` is never shown partially.
 19. All text renders as plain text. A badge `href` must be an `http:` or `https:` URL. NeKode opens it in the default browser through main after validating it again. Any other scheme rejects the view.
-20. Activating an action sends `action/invoke` for that action's id and its item or section id. While the call runs, NeKode shows the control as busy and ignores repeated activation of the same action and target. A JSON-RPC error shows the error's `message` (at most 200 characters, plain text) next to the item until the next successful action or 10 s pass. The renderer can only invoke action ids present in the current view; main checks this again.
+20. Activating an action sends `action/invoke` for that action's id and its item or section id. While the call runs, the clicked button shows a spinning indicator and is disabled so repeated activation is ignored, and the other actions of the same item and its group also wait (`plugin-view.running`). In-flight state and action errors are shared across every mounted slot of the plugin (`plugin-view.shared`) and survive closing or collapsing a popover or panel so the running indicator or result is visible on reopen (`plugin-view.closed`). A JSON-RPC error shows the error's `message` (at most 200 characters, plain text) next to the item or group until the next successful action or 10 s pass (`plugin-view.error`). When an action completes, a polite live region (`role="status"`) in the slot where the user triggered it announces the result (`plugin-view.result`). When a focused action button disappears after an action updates the view, focus moves to the first action of the same item (for example from `Stop` to `Start`), or to the first action of its group if the item has no remaining actions (`plugin-view.focus`). The renderer can only invoke action ids present in the current view; main checks this again.
 
 ### Host API version 2
 
@@ -241,9 +244,9 @@ The host provides the [Quick notes collection](../quick-notes/spec.md) popover a
 ### Slots and display places
 
 21. Each enabled plugin is shown in the slots chosen in its settings (`Display in`). The initial choice is `defaultSlots`. `Display in` offers the manifest `slots`; each change is saved at once (`saveSlots`) and moves the plugin without a restart. Rendering per slot:
-    - `titleBar`: a no-drag trigger next to the usage toolbar, showing `summary` (or the plugin name without a summary). Activating it opens a popover dialog with `notice` and `sections`. Escape and outside click close it.
-    - `rightPanel`: a collapsible section per plugin in the right panel, below the project files and expanded at first. It needs the three-column layout with the right panel open.
-    - `leftNavigation`: a collapsible section above the left panel footer. Collapsed, it shows the plugin name and `summary`; expanded, the sections.
+    - `titleBar`: a no-drag trigger next to the usage toolbar, showing `summary` (or the plugin name without a summary). Activating it opens a popover dialog below the trigger with `notice`, `sections`, and a header showing `summary.short` (or the plugin status when absent). Escape, the close button, and outside click close it and return focus to the trigger (`plugin-docker.window`).
+    - `rightPanel`: a collapsible section per plugin in the right panel, below the project files and expanded at first, capped at 60% of the panel height (`plugin-docker.right-panel`). It needs the three-column layout with the right panel open.
+    - `leftNavigation`: a collapsible section above the left panel footer, collapsed at first to the plugin name and summary (`summary.short` when present), and capped at 40% of the panel height when expanded (`plugin-docker.left-panel`).
     - `tab`: an `Open <plugin name>` entry in the center tab area. It opens one tab per plugin with the sections. Plugin tabs belong to the selected project's tab strip like file tabs, so the entry needs a selected project. Plugin tabs close per project: a plugin tab in project P closes only when the plugin cannot run in P (invalid, incompatible or duplicate, or globally disabled without an `On` override in P), when the plugin is removed, or when it leaves the `tab` slot. Switching the active project closes no tab. An `Off` override in P keeps the plugin's tabs in P but hides them (rule 23); when the active tab of P is such a hidden plugin tab, the active tab falls back as if that tab were closed (the previously active tab when it is still open, otherwise the terminal-chat tab).
 
 ### Configuration and management
@@ -293,30 +296,30 @@ The host provides the [Quick notes collection](../quick-notes/spec.md) popover a
     - `context`: `text`, optional, a Docker context name.
     - `host`: `text`, optional, a Docker host URL.
 
-    Setting both `context` and `host` is a configuration error shown in plugin status. No containers are read until the user fixes it.
+    Setting both `context` and `host` is a configuration error shown in plugin status (`Error`): the plugin publishes summary `Docker unavailable` (`short: "Unavailable"`, `tone: "error"`), notice `"Set either Docker context or Docker host, not both."` (`tone: "error"`), no sections, and `emptyText: "Change it in App Settings, Plugins."`. In App settings > `Plugins`, saving settings while the plugin reports `Error` shows `Saved.` followed by the plugin's error text next to `Save settings` (`plugin-docker.conflict`). No containers are read until the user fixes it.
 30. Reading:
     - Every `refreshSeconds` while visible, the plugin runs through `host/exec` in `source`: `docker [--context X | --host Y] ps --all --no-trunc --format <template>`. The template writes one JSON object per container with its ID, names, image, state, status, ports and the `com.docker.compose.project` label as its own field (`{{json (.Label "com.docker.compose.project")}}`), because the `Labels` string joins labels with commas and label values can contain commas.
     - It does not start a new read while one is running.
     - When hidden, it stops reading. When visible again, it reads at once.
 31. Display:
-    - Containers are grouped by the label `com.docker.compose.project`. Containers without it go to a section titled `Standalone`, listed last. Groups sort by name.
+    - Containers are grouped by the label `com.docker.compose.project`. Containers without it go to a section titled `Standalone`, listed last. Groups sort by name (`plugin-docker.groups`).
     - Each item shows:
       - title: the container name,
       - subtitle: the image and the Docker status text,
-      - status: the state label, with tone `ok` for running and healthy, `warning` for restarting, paused or unhealthy, and `neutral` otherwise,
-      - badges: published host ports.
+      - status: the state label, with tone `ok` for running and healthy, `warning` for restarting, paused or unhealthy (`plugin-docker.warning`), and `neutral` otherwise,
+      - badges: published host ports (`plugin-docker.ports`).
     - Each published TCP port gets a badge `<port>` linking to `http://localhost:<port>`. Duplicate IPv4 and IPv6 bindings show once.
-    - `filter` keeps containers whose name, image or compose project contains the text, ignoring case.
-    - `summary` is `Docker <running>/<total>` over the filtered containers, with tone `ok` when all are running and `neutral` otherwise. With no containers it is `Docker 0`.
+    - `filter` keeps containers whose name, image or compose project contains the text, ignoring case; when none match, `emptyText` is `No containers match the filter.` (`plugin-docker.filter`).
+    - `summary` is `Docker <running>/<total>` over the filtered containers (`short: "<running>/<total> running"`), with tone `warning` and `tooltip: "<unhealthy> unhealthy"` when at least one container is unhealthy (`plugin-docker.unhealthy`), otherwise `tone: "ok"` when all are running and `neutral` otherwise (`plugin-docker.chip`). With no containers it is `Docker 0` (`short: "0 containers"`, `emptyText: "No containers."`, `plugin-docker.empty`).
 32. Actions:
-    - Items get `Start` when not running, and `Stop` and `Restart` when running.
-    - A compose section gets `Start all`, `Stop all` and `Restart all`, applied to the section's filtered containers with `docker start|stop|restart <ids...>`.
+    - Items get `Start` when not running, and `Stop` and `Restart` when running (`plugin-docker.actions`).
+    - A compose section gets `Start all`, `Stop all` and `Restart all`, applied to the section's filtered containers with `docker start|stop|restart <ids...>`; `Standalone` has no group actions (`plugin-docker.group-actions`).
     - No confirmation.
     - A successful action triggers an immediate read.
     - A failed action returns the Docker error text, shortened to 200 characters.
 33. Unavailable states:
-    - When the Docker CLI is not found, the daemon is not reachable, or access is denied, the plugin publishes summary `Docker unavailable` with tone `neutral`, a `notice` with the reason (`Docker CLI not found`, `Docker daemon is not running`, or `Permission denied for the Docker socket`), and no sections.
-    - Any other failure keeps the last list and shows a `warning` notice `Last refresh failed: <reason>`.
+    - When the Docker CLI is not found, the daemon is not reachable, or access is denied, the plugin publishes summary `Docker unavailable` (`short: "Unavailable"`, `tone: "neutral"`), a `notice` with the reason (`Docker CLI not found`, `Docker daemon is not running`, or `Permission denied for the Docker socket`), no sections, and `emptyText` with an actionable sentence on what to do (`Install Docker or add it to PATH. The list loads by itself.`, `Start Docker. The list loads by itself.`, or `Add your user to the docker group and sign in again.`) (`plugin-docker.unavailable`).
+    - Any other failure keeps the last list and shows a `warning` notice `Last refresh failed: <reason>` (`plugin-docker.stale`).
 
 ## Business rules
 

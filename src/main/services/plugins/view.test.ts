@@ -21,6 +21,7 @@ describe('validateView', () => {
   it('accepts a full view', () => {
     const parsed = validateView(
       view({
+        summary: { text: 'Docker 1/1', tone: 'ok', short: '1/1 running', tooltip: 'ok' },
         notice: { text: 'Last refresh failed', tone: 'warning' },
         emptyText: 'None',
         sections: [
@@ -41,12 +42,16 @@ describe('validateView', () => {
         ],
       }),
     )
+    expect(parsed.summary?.short).toBe('1/1 running')
     expect(parsed.sections[0].items[0].badges?.[0].href).toBe('http://localhost:8080')
   })
 
   it('enforces text limits, tones, ids and counts', () => {
     expect(rejects(view({ summary: { text: 'x'.repeat(41), tone: 'ok' } }))).toContain(
       'summary.text',
+    )
+    expect(rejects(view({ summary: { text: 'x', tone: 'ok', short: 'x'.repeat(41) } }))).toContain(
+      'summary.short',
     )
     expect(rejects(view({ summary: { text: 'x', tone: 'blue' } }))).toContain('summary.tone')
     expect(rejects(view({ notice: { text: 'x'.repeat(201), tone: 'ok' } }))).toContain(

@@ -12,7 +12,7 @@ import { encodeWav } from '../../lib/dictation/wav'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
 import { dictationControl } from '../../test/dictation-control-stub'
 import { PluginTitleBar } from './PluginTitleBar'
-import { ACTION_ERROR_MS } from './PluginView'
+import { ACTION_ERROR_MS, resetPluginViewActionState } from './PluginView'
 import { pluginInfo, pluginsApi } from './plugin-test-fixtures'
 
 const notify = vi.fn<NotificationsApi['show']>(async (input) => ({
@@ -25,6 +25,7 @@ const notify = vi.fn<NotificationsApi['show']>(async (input) => ({
 
 afterEach(() => {
   cleanup()
+  resetPluginViewActionState()
   notify.mockClear()
   restoreClipboard()
   vi.useRealTimers()
@@ -44,7 +45,7 @@ describe('PluginTitleBar', () => {
       />,
     )
     expect(container.querySelectorAll('.plugin-trigger')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Docker: Docker 1/2' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Docker 1/2' })).toBeTruthy()
   })
 
   it('follows shown, not global enablement, for project overrides (rule 23)', () => {
@@ -76,20 +77,49 @@ describe('PluginTitleBar', () => {
 
   it('opens a popover with notice and sections as plain text; Escape closes it', () => {
     render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[pluginInfo()]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
+    const trigger = screen.getByRole('button', { name: 'Docker 1/2' })
+    fireEvent.click(trigger)
     const dialog = screen.getByRole('dialog', { name: 'Docker' })
     expect(dialog.textContent).toContain('<b>not html</b>')
     expect(dialog.querySelector('b')).toBeNull()
     expect(screen.getByRole('region', { name: 'app' })).toBeTruthy()
     fireEvent.keyDown(dialog, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 
-  it('closes on an outside click', () => {
+  it('closes on an outside click and returns focus to the trigger', () => {
     render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[pluginInfo()]} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
+    const trigger = screen.getByRole('button', { name: 'Docker 1/2' })
+    fireEvent.click(trigger)
     fireEvent.mouseDown(document.querySelector('.plugin-backdrop') as Element)
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('shows warning mark, tooltip and unhealthy count in the trigger and short state in the popover header (plugin-docker.unhealthy, plugin-docker.window)', () => {
+    const unhealthy = pluginInfo({
+      view: {
+        summary: {
+          text: 'Docker 5/8',
+          tone: 'warning',
+          tooltip: '1 unhealthy',
+          short: '5/8 running',
+        },
+        sections: [],
+      },
+    })
+    render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[unhealthy]} />)
+    const trigger = screen.getByRole('button', { name: 'Docker 5/8 (1 unhealthy)' })
+    expect(trigger.getAttribute('title')).toBe('1 unhealthy')
+    expect(trigger.querySelector('.plugin-warning')).toBeTruthy()
+    expect(trigger.querySelector('.plugin-dot')).toBeNull()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Docker' })
+    expect(within(dialog).getByText('5/8 running')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close Docker' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 
   it('invokes an action, shows it busy and ignores repeated activation', async () => {
@@ -107,7 +137,7 @@ describe('PluginTitleBar', () => {
         plugins={[pluginInfo()]}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Docker 1/2' }))
     const stop = screen.getByRole('button', { name: 'Stop web' })
     fireEvent.click(stop)
     fireEvent.click(stop)
@@ -132,7 +162,7 @@ describe('PluginTitleBar', () => {
         plugins={[pluginInfo()]}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Docker 1/2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Stop web' }))
     expect((await screen.findByRole('alert')).textContent).toBe('No such container')
     await act(async () => {
@@ -146,7 +176,7 @@ describe('PluginTitleBar', () => {
     render(
       <PluginTitleBar notify={notify} api={pluginsApi({ openLink })} plugins={[pluginInfo()]} />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Docker: Docker 1/2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Docker 1/2' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open http://localhost:8080' }))
     expect(openLink).toHaveBeenCalledWith('docker', 'http://localhost:8080')
   })

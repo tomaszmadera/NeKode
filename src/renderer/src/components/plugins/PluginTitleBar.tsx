@@ -1,6 +1,5 @@
 import type { NotificationsApi } from '@shared/contracts/notifications-contract'
 import {
-  PLUGIN_STATUS_LABEL,
   type PluginInfo,
   type PluginsApi,
   QUICK_NOTES_PLUGIN_ID,
@@ -11,7 +10,12 @@ import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 import { Icon } from '../../lib/icons'
 import { PluginEditorField } from './PluginEditorField'
-import { pluginsInSlot } from './PluginSlots'
+import {
+  PluginSummaryMark,
+  pluginDialogHeaderState,
+  pluginsInSlot,
+  pluginTriggerLabel,
+} from './PluginSlots'
 import { PluginViewBody } from './PluginView'
 import { QuickNotesPanel } from './QuickNotesPanel'
 import { usePluginEditor } from './usePluginEditor'
@@ -140,9 +144,6 @@ function PluginTitleBarItem({
         ? (notes.dictation.status ?? dictationLabel)
         : (dictationError ?? notes.dictation.status ?? 'Dictate note'))
   const summary = plugin?.view?.editor ? undefined : plugin?.view?.summary
-  const tone =
-    summary?.tone ??
-    (plugin?.status === 'error' || plugin?.status === 'crashed' ? 'error' : 'neutral')
   const label = summary?.text ?? plugin?.name
 
   useLayoutEffect(() => {
@@ -218,12 +219,12 @@ function PluginTitleBarItem({
         type="button"
         className="plugin-trigger no-drag"
         title={summary?.tooltip ?? plugin.error ?? undefined}
-        aria-label={`${plugin.name}: ${summary?.text ?? PLUGIN_STATUS_LABEL[plugin.status]}`}
+        aria-label={pluginTriggerLabel(plugin)}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className={`plugin-dot plugin-tone-${tone}`} aria-hidden="true" />
+        <PluginSummaryMark plugin={plugin} />
         <span className="plugin-trigger-text">{label}</span>
         <span aria-hidden="true">⌄</span>
       </button>
@@ -249,7 +250,7 @@ function PluginTitleBarItem({
               >
                 <header>
                   <h2 id={titleId}>{plugin.name}</h2>
-                  <span className="plugin-head-note">{PLUGIN_STATUS_LABEL[plugin.status]}</span>
+                  <span className="plugin-head-note">{pluginDialogHeaderState(plugin)}</span>
                   <button type="button" aria-label={`Close ${plugin.name}`} onClick={close}>
                     ×
                   </button>
