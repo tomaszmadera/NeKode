@@ -322,6 +322,20 @@
 .usage-old .usage-avatar {
   outline: 1px solid var(--color-usage-stale);
 }
+.usage-name-text {
+  display: grid;
+  min-width: 0;
+}
+.usage-name-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-name-age {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--color-ink-secondary, #a3a9bd);
+}
 .usage-message {
   margin: 4px 14px 8px;
   font-size: 11px;

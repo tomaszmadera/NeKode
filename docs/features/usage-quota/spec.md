@@ -842,3 +842,10 @@ P14. Packaging copies `plugins/usage-claude` and `plugins/usage-codex` to `<reso
 ### Risks
 
 - The Personal Data Hub adapter is a user adapter in `<userData>/usage-adapters` owned by the Personal Data Hub repository (U13). It stops running with this change until that repository ships a plugin version; its accounts show the P9 notice meanwhile. The PDH change is task PDH-50 on the Personal Data Hub board.
+
+## Prototype alignment (`designs`, NEKODE-286)
+
+Source: prototype `nekode`, sections `settings-usage` (`/settings/usage`) and `usage-window` (`/usage-window`), commit `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` in `designs.json`.
+
+- Implemented `settings-usage` rules: `settings-usage.switch`, `settings-usage.add`, `settings-usage.test`, `settings-usage.remove`, `settings-usage.pin-lost`, `settings-usage.export` (shows `"Saved"` in footer or export error directly beneath the output file path field).
+- Implemented `usage-window` rules: `usage-window.menu`, `usage-window.refresh`, `usage-window.refresh-limit`, `usage-window.errors`, `usage-window.stale` (shows visible data age such as `"Stale - 2h 0m old"` beneath the limit name with dimmed graphic when reading is older than 60 minutes), `usage-window.empty` (shows `"No usage sources enabled."` and `Configure usage`), `usage-window.configure`.

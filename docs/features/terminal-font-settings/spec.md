@@ -68,3 +68,9 @@ Meaningful preference validation/persistence and apply/reset tests; settings tab
 ## Relevant SDD / ADR
 
 [Design system typography](../../references/NeKode-Design-System.md#6-typography). Update its recorded default font stack to include the bundled icon fallback while preserving its primary pairing.
+
+## Prototype alignment (`designs`, NEKODE-286)
+
+Source: prototype `nekode`, section `settings-fonts`, commit `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (`/settings/fonts` in `designs.json`).
+
+- Implemented rules: `settings-fonts.size`, `settings-fonts.preview`, `settings-fonts.invalid` (shows `"Enter a valid single font family name."` under the field and returns focus to the first invalid input), `settings-fonts.scope`, `settings-fonts.restore`.

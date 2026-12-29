@@ -1185,4 +1185,48 @@ describe('Usage panel', () => {
       screen.getByRole('button', { name: /^Fixture account, ChatGPT 5h, 47%, / }),
     ).toBeDefined()
   })
+  it('shows visible stale age under the limit name for readings older than 60 minutes (usage-window.stale)', async () => {
+    const api = createAppApiStub().usage,
+      s = snapshot(),
+      sub = s.connections[0].subscription
+    if (!sub) throw new Error('Fixture subscription is missing')
+    const now = Date.now()
+    sub.metrics = [
+      {
+        ...sub.metrics[0],
+        id: 'claude-5h',
+        label: 'Claude 5h',
+        usedPercent: 62,
+        observedAt: new Date(now - 60_000).toISOString(),
+      },
+      {
+        ...sub.metrics[0],
+        id: 'claude-weekly',
+        label: 'Claude weekly',
+        usedPercent: 47,
+        observedAt: new Date(now - 120 * 60_000).toISOString(),
+      },
+    ]
+    vi.mocked(api.read).mockResolvedValue(s)
+    render(<UsageToolbar api={api} onConfigure={() => {}} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+    const staleRow = screen.getByRole('button', { name: /Claude weekly, 47%, Stale - 2h 0m old/ })
+    expect(staleRow.classList.contains('usage-old')).toBe(true)
+    const ageEl = staleRow.querySelector('.usage-name-age')
+    expect(ageEl?.textContent).toBe('Stale - 2h 0m old')
+    const freshRow = screen.getByRole('button', { name: /Claude 5h, 62%, Fresh/ })
+    expect(freshRow.querySelector('.usage-name-age')).toBeNull()
+  })
+  it('shows No usage sources enabled and Configure usage when no source is enabled (usage-window.empty)', async () => {
+    const api = createAppApiStub().usage,
+      onConfigure = vi.fn()
+    vi.mocked(api.read).mockResolvedValue({ ...snapshot(), connections: [], pin: null })
+    render(<UsageToolbar api={api} onConfigure={onConfigure} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+    expect(screen.getByText('No usage sources enabled.')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Configure usage' }))
+    expect(onConfigure).toHaveBeenCalledTimes(1)
+  })
 })

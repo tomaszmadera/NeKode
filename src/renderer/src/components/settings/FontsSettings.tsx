@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import {
@@ -41,6 +41,8 @@ export function FontsSettings({
   const [text, setText] = useState(families.text)
   const [icons, setIcons] = useState(families.icons)
   const [validation, setValidation] = useState(false)
+  const textInputRef = useRef<HTMLInputElement | null>(null)
+  const iconsInputRef = useRef<HTMLInputElement | null>(null)
   const textValid = isTerminalFontFamily(text.trim())
   const iconsValid = isTerminalFontFamily(icons.trim())
   const preview = textValid && iconsValid ? { text: text.trim(), icons: icons.trim() } : families
@@ -55,7 +57,15 @@ export function FontsSettings({
       onSubmit={(event) => {
         event.preventDefault()
         setValidation(true)
-        if (textValid && iconsValid) onFamiliesChange({ text: text.trim(), icons: icons.trim() })
+        if (!textValid) {
+          textInputRef.current?.focus()
+          return
+        }
+        if (!iconsValid) {
+          iconsInputRef.current?.focus()
+          return
+        }
+        onFamiliesChange({ text: text.trim(), icons: icons.trim() })
       }}
     >
       <PageIntro
@@ -77,6 +87,7 @@ export function FontsSettings({
           >
             <span className="block">
               <input
+                ref={textInputRef}
                 id="terminal-text-font"
                 value={text}
                 spellCheck={false}
@@ -98,6 +109,7 @@ export function FontsSettings({
           >
             <span className="block">
               <input
+                ref={iconsInputRef}
                 id="terminal-icon-font"
                 value={icons}
                 spellCheck={false}

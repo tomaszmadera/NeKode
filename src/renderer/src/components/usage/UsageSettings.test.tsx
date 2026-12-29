@@ -365,7 +365,12 @@ describe('Usage settings', () => {
     expect(footer.queryByRole('status')).toBeNull()
     vi.mocked(app.usage.saveSettings).mockRejectedValueOnce(new Error('Export file is locked'))
     fireEvent.click(save)
-    expect((await footer.findByRole('alert')).textContent).toContain('Export file is locked')
+    const pathInput = screen.getByRole('textbox', { name: 'Usage export output file' })
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Export file is locked')
+    expect(pathInput.getAttribute('aria-describedby')).toBe(alert.id)
+    expect(pathInput.getAttribute('aria-invalid')).toBe('true')
+    expect(footer.queryByRole('alert')).toBeNull()
   })
   it('shows each usage plugin under Adapters with origin, state, executable and errors (P3)', async () => {
     setup()

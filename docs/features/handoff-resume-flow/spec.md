@@ -471,3 +471,10 @@ Runs once in main, before the first Resume composition or Instructions read of a
 
 - NEKODE-142 and NEKODE-172 sections above.
 - No new ADR.
+
+## Prototype alignment (`designs`, NEKODE-286)
+
+Source: prototype `nekode`, section `settings-instructions`, commit `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (`/settings/instructions` in `designs.json`).
+
+- Implemented rules: `settings-instructions.preview`, `settings-instructions.save`, `settings-instructions.invalid`, `settings-instructions.reset` (restores default immediately, shows `"Default restored"` and `Undo reset` when saved text or draft differed), `settings-instructions.undo-reset` (restores previous saved instruction and unsaved draft; disappears on undo, edit, import, or save), `settings-instructions.import`.
+- Declined rule: `settings-instructions.auto-send` (user decision 2026-12-29: NeKode sends directly to the PTY without its own queue; queuing while busy belongs to the agent CLI).

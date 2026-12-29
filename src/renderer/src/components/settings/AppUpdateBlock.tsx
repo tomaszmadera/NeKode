@@ -1,7 +1,7 @@
 import { isNewerRelease } from '@shared/app-version'
 import type { AppApi, AppUpdateLatest } from '@shared/ipc-contract'
 import type React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { TEST_ID } from '../../lib/test-ids'
 import { GroupBox, SectionLabel, SettingsGroup, secondaryClass } from './settings-ui'
 
@@ -22,31 +22,58 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
   const [status, setStatus] = useState<AppUpdateLatest | null>(
     windows ? null : { canInstall: false, version: null, error: null },
   )
+  const [checking, setChecking] = useState(windows)
+  const [rechecking, setRechecking] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'downloading' | 'starting'>('idle')
   const phaseRef = useRef(phase)
+  const checkRunRef = useRef(0)
+  const updateButtonRef = useRef<HTMLButtonElement | null>(null)
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!windows) return
-    let cancelled = false
-    void app.appUpdate.latest().then(
-      (next) => {
-        if (!cancelled) setStatus(next)
-      },
-      () => {
-        if (!cancelled) {
+  const runCheck = useCallback(
+    (manual: boolean): void => {
+      if (!windows) return
+      const runId = checkRunRef.current + 1
+      checkRunRef.current = runId
+      setChecking(true)
+      setRechecking(manual)
+      setActionError(null)
+      void app.appUpdate.latest().then(
+        (next) => {
+          if (checkRunRef.current !== runId) return
+          setStatus(next)
+          setChecking(false)
+          setRechecking(false)
+        },
+        () => {
+          if (checkRunRef.current !== runId) return
           setStatus({
             canInstall: true,
             version: null,
             error: 'Could not read the latest release.',
           })
-        }
-      },
-    )
+          setChecking(false)
+          setRechecking(false)
+        },
+      )
+    },
+    [app, windows],
+  )
+
+  useEffect(() => {
+    if (!windows) return
+    runCheck(false)
     return () => {
-      cancelled = true
+      checkRunRef.current += 1
     }
-  }, [app, windows])
+  }, [runCheck, windows])
+
+  useEffect(() => {
+    if (phase === 'confirm') {
+      cancelButtonRef.current?.focus()
+    }
+  }, [phase])
 
   function onAsk(): void {
     if (phaseRef.current !== 'idle') return
@@ -59,9 +86,13 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
     if (phaseRef.current !== 'confirm') return
     phaseRef.current = 'idle'
     setPhase('idle')
+    queueMicrotask(() => {
+      updateButtonRef.current?.focus()
+    })
   }
 
-  async function onUpdate(): Promise<void> {
+  async function onUpdate(detail: number): Promise<void> {
+    if (detail > 1) return
     if (phaseRef.current !== 'confirm') return
     phaseRef.current = 'downloading'
     setPhase('downloading')
@@ -78,7 +109,7 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
     }
   }
 
-  const canInstall = status?.canInstall === true
+  const canInstall = !checking && status?.canInstall === true
   const published = status?.version ?? null
   const newer =
     canInstall &&
@@ -87,6 +118,7 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
     isNewerRelease(published, __APP_VERSION__)
   const checkFailed = canInstall && status?.error != null
   const offerUpdate = newer || checkFailed
+  const showCheckAgain = (checkFailed && phase === 'idle') || (rechecking && checking)
 
   return (
     <div id="app-update" data-testid={TEST_ID.appUpdate}>
@@ -96,10 +128,13 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
           <div className="flex items-center justify-between gap-6 px-4 py-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="font-mono text-[13px] font-medium text-ink">v{__APP_VERSION__}</span>
+              {checking ? (
+                <span className="text-xs text-ink-muted">Checking for a newer release...</span>
+              ) : null}
               {canInstall && published !== null ? (
                 <span className="text-xs text-ink-muted">{`Latest release ${published}`}</span>
               ) : null}
-              {status?.error !== null && status?.error !== undefined ? (
+              {!checking && status?.error !== null && status?.error !== undefined ? (
                 <span className="text-xs text-error">{status.error}</span>
               ) : null}
               {canInstall && published !== null && !newer && !checkFailed ? (
@@ -109,7 +144,7 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
                 <span className="text-xs text-ink-muted">
                   Windows may show a SmartScreen warning because the installer is unsigned.
                 </span>
-              ) : status !== null && !canInstall ? (
+              ) : !checking && status !== null && !canInstall ? (
                 <span className="text-xs text-ink-muted">
                   Update from this screen is only for an installed Windows build.
                 </span>
@@ -129,32 +164,54 @@ export function AppUpdateBlock({ app }: AppUpdateBlockProps): React.JSX.Element 
                 <span className="text-xs text-error">{actionError}</span>
               ) : null}
             </div>
-            {offerUpdate ? (
+            {offerUpdate || showCheckAgain ? (
               <div className="flex shrink-0 items-center gap-2">
-                {phase === 'idle' ? (
+                {showCheckAgain ? (
                   <button
                     type="button"
                     className={secondaryClass}
-                    data-testid={TEST_ID.appUpdateButton}
-                    onClick={onAsk}
-                  >
-                    Update
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={secondaryClass}
-                    data-testid={TEST_ID.appUpdateButton}
-                    disabled={phase !== 'confirm'}
+                    disabled={checking}
                     onClick={() => {
-                      void onUpdate()
+                      if (!checking && phaseRef.current === 'idle') runCheck(true)
                     }}
                   >
-                    Close and update
+                    Check again
                   </button>
-                )}
-                {phase === 'confirm' ? (
-                  <button type="button" className={secondaryClass} onClick={onCancel}>
+                ) : null}
+                {offerUpdate ? (
+                  phase === 'idle' ? (
+                    <button
+                      key="ask"
+                      ref={updateButtonRef}
+                      type="button"
+                      className={secondaryClass}
+                      data-testid={TEST_ID.appUpdateButton}
+                      onClick={onAsk}
+                    >
+                      Update
+                    </button>
+                  ) : (
+                    <button
+                      key="confirm"
+                      type="button"
+                      className={secondaryClass}
+                      data-testid={TEST_ID.appUpdateButton}
+                      disabled={phase !== 'confirm'}
+                      onClick={(event) => {
+                        void onUpdate(event.detail)
+                      }}
+                    >
+                      Close and update
+                    </button>
+                  )
+                ) : null}
+                {offerUpdate && phase === 'confirm' ? (
+                  <button
+                    ref={cancelButtonRef}
+                    type="button"
+                    className={secondaryClass}
+                    onClick={onCancel}
+                  >
                     Cancel
                   </button>
                 ) : null}

@@ -8,7 +8,7 @@ import {
 } from '@shared/contracts/action-instructions-contract'
 import type { AppApi, ProjectInfo } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TEST_ID } from '../../lib/test-ids'
 import {
   GroupBox,
@@ -120,8 +120,10 @@ function InstructionEditor({
 }: InstructionEditorProps): React.JSX.Element {
   const [draft, setDraft] = useState(value)
   const [validation, setValidation] = useState<string | null>(null)
-  const [status, setStatus] = useState<'saved' | 'reset' | 'failed' | null>(null)
+  const [status, setStatus] = useState<'saved' | 'reset' | 'restored' | 'failed' | null>(null)
+  const [undoState, setUndoState] = useState<{ saved: string; draft: string } | null>(null)
   const [seenValue, setSeenValue] = useState(value)
+  const resetButtonRef = useRef<HTMLButtonElement | null>(null)
   const editorId = `instruction-${action}`
 
   // The store restores the previous text when a write fails. The draft stays,
@@ -136,6 +138,7 @@ function InstructionEditor({
     setDraft(externalDraft.value)
     setValidation(null)
     setStatus(null)
+    setUndoState(null)
   }, [externalDraft])
 
   // A rejected draft is not what delivery would use, so the preview falls back
@@ -161,6 +164,7 @@ function InstructionEditor({
               setDraft(event.target.value)
               setValidation(null)
               setStatus(null)
+              setUndoState(null)
             }}
           />
           <p className="text-xs text-ink-muted">{placeholderNote}</p>
@@ -187,18 +191,51 @@ function InstructionEditor({
             <SaveStatus
               saved={status !== null}
               error={status === 'failed' ? NOT_SAVED_MESSAGE : null}
-              message={status === 'reset' ? 'Default restored' : 'Saved'}
+              message={
+                status === 'reset'
+                  ? 'Default restored'
+                  : status === 'restored'
+                    ? 'Saved instruction restored'
+                    : 'Saved'
+              }
             />
           }
         >
+          {undoState !== null ? (
+            <button
+              type="button"
+              className={quietClass}
+              aria-label={`Undo reset of ${title} instruction`}
+              onClick={() => {
+                const previous = undoState
+                const result = onSave(previous.saved)
+                setDraft(previous.draft)
+                setValidation(result)
+                setUndoState(null)
+                setStatus(
+                  result === null ? (previous.draft === previous.saved ? 'restored' : null) : null,
+                )
+                resetButtonRef.current?.focus()
+              }}
+            >
+              Undo reset
+            </button>
+          ) : null}
           <button
+            ref={resetButtonRef}
             type="button"
             className={quietClass}
             onClick={() => {
+              const previous = undoState ?? { saved: value, draft }
               onReset()
               setDraft(defaultValue)
               setValidation(null)
               setStatus('reset')
+              setUndoState(
+                previous.saved !== defaultValue || previous.draft !== defaultValue
+                  ? previous
+                  : null,
+              )
             }}
             data-testid={testIds.reset}
           >
@@ -210,6 +247,7 @@ function InstructionEditor({
             onClick={() => {
               const result = onSave(draft)
               setValidation(result)
+              setUndoState(null)
               setStatus(result === null ? 'saved' : null)
             }}
             data-testid={testIds.save}

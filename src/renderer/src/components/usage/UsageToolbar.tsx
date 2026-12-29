@@ -810,7 +810,7 @@ export function UsageToolbar({
                 ) : null}
                 {snapshot.connections.length === 0 ? (
                   <div className="usage-empty">
-                    <p>No usage accounts enabled.</p>
+                    <p>No usage sources enabled.</p>
                     <button
                       type="button"
                       onClick={() => {
@@ -829,11 +829,12 @@ export function UsageToolbar({
                         snapshot.pin?.connectionId === source.connection.id &&
                         snapshot.pin.metricId === metric.id
                       const freshness = usageFreshness(metric, now),
-                        slices = usageSlices(metric, now)
+                        slices = usageSlices(metric, now),
+                        stale = freshness.startsWith('Stale')
                       return (
                         <button
                           type="button"
-                          className={`usage-row ${selected ? 'usage-pinned' : ''} ${freshness.startsWith('Stale') || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
+                          className={`usage-row ${selected ? 'usage-pinned' : ''} ${stale || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
                           key={metric.id}
                           aria-pressed={selected}
                           disabled={metric.state === 'unavailable'}
@@ -848,7 +849,10 @@ export function UsageToolbar({
                             <span className={`usage-avatar ${badge(source, metric, now)}`}>
                               {avatar(source, metric)}
                             </span>
-                            <span>{metric.label}</span>
+                            <span className="usage-name-text">
+                              <span>{metric.label}</span>
+                              {stale ? <span className="usage-name-age">{freshness}</span> : null}
+                            </span>
                           </span>
                           <UsageGraphic metric={metric} now={now} />
                           <strong className={metric.kind === 'balance' ? 'usage-balance' : ''}>

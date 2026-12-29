@@ -211,6 +211,44 @@
       "sections": [
         "recovered-transcript"
       ]
+    },
+    "/settings/fonts": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-fonts"
+      ]
+    },
+    "/settings/instructions": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-instructions"
+      ],
+      "declined": {
+        "settings-instructions.auto-send": "User decision 2026-12-29: NeKode sends directly to the PTY without its own queue; queuing while busy belongs to the agent CLI"
+      }
+    },
+    "/settings/update": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-update"
+      ]
+    },
+    "/settings/usage": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-usage"
+      ]
+    },
+    "/usage-window": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "usage-window"
+      ]
     }
   }
 }

@@ -390,8 +390,10 @@ export function UsageSettings({
               <input
                 id="usage-export-path"
                 aria-label="Usage export output file"
+                aria-describedby={exportError ? 'usage-export-path-error' : undefined}
+                aria-invalid={exportError !== null}
                 disabled={!writeOn}
-                className={monoClass}
+                className={cn(monoClass, exportError !== null && 'border-error')}
                 value={exportDraft.path ?? ''}
                 onChange={(e) => changeExport({ ...exportDraft, path: e.target.value || null })}
               />
@@ -410,6 +412,11 @@ export function UsageSettings({
                 Choose
               </button>
             </div>
+            {exportError ? (
+              <p id="usage-export-path-error" role="alert" className="mt-1 text-xs text-error">
+                {exportError}
+              </p>
+            ) : null}
           </StackedRow>
           <SettingsSwitch
             id="usage-export-replace"
@@ -419,7 +426,7 @@ export function UsageSettings({
             divided
             onChange={(next) => changeExport({ ...exportDraft, replaceExisting: next })}
           />
-          <GroupFooter status={<SaveStatus saved={exportSaved} error={exportError} />}>
+          <GroupFooter status={<SaveStatus saved={exportSaved} error={null} />}>
             <button
               type="button"
               disabled={busy}

@@ -98,3 +98,9 @@ Failures stay in the update block as a short sentence. The app does not quit on 
 
 `docs/architecture/sdd.md` section 18.2. This feature quits the Electron process. It does not add the terminal host described there.
 `docs/features/github-releases/spec.md`.
+
+## Prototype alignment (`designs`, NEKODE-286)
+
+Source: prototype `nekode`, section `settings-update`, commit `fec7bdbe5814cbf62767e76c3be7284a121bb0a8` (`/settings/update` in `designs.json`).
+
+- Implemented rules: `settings-update.checking` (shows `"Checking for a newer release..."` while checking), `settings-update.available`, `settings-update.current`, `settings-update.check-failed` (shows error, `Check again` to retry, and keeps `Update` available), `settings-update.unsupported`, `settings-update.confirm` (shows save-work prompt with `Close and update` and `Cancel`, ignores double click, moves focus to `Cancel` on open and back to `Update` on `Cancel`), `settings-update.progress`, `settings-update.download-failed`.

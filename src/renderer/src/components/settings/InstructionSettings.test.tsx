@@ -300,4 +300,57 @@ describe('InstructionSettings', () => {
     fireEvent.click(toggle)
     expect(onAutoSendChange).toHaveBeenCalledWith(false)
   })
+
+  it('offers Undo reset when resetting changed text and restores saved text and unsaved draft (settings-instructions.reset, settings-instructions.undo-reset)', () => {
+    const onSaveStart = vi.fn().mockReturnValue(null)
+    const onResetStart = vi.fn()
+    const { props, view } = renderSettings(makeApp(), {
+      startInstruction: 'Saved {ref}',
+      onSaveStart,
+      onResetStart,
+    })
+
+    fireEvent.change(screen.getByTestId(TEST_ID.instructionStartEditor), {
+      target: { value: 'Unsaved draft {ref}' },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionStartReset))
+    view.rerender(<InstructionSettings {...props} startInstruction={DEFAULT_START_INSTRUCTION} />)
+
+    expect(onResetStart).toHaveBeenCalledTimes(1)
+    expect(editorValue(TEST_ID.instructionStartEditor)).toBe(DEFAULT_START_INSTRUCTION)
+    expect(screen.getByText('Default restored')).toBeTruthy()
+    const undo = screen.getByRole('button', { name: 'Undo reset of Start instruction' })
+
+    fireEvent.click(undo)
+    view.rerender(<InstructionSettings {...props} startInstruction="Saved {ref}" />)
+
+    expect(onSaveStart).toHaveBeenCalledWith('Saved {ref}')
+    expect(editorValue(TEST_ID.instructionStartEditor)).toBe('Unsaved draft {ref}')
+    expect(screen.queryByRole('button', { name: 'Undo reset of Start instruction' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.instructionStartReset))
+  })
+
+  it('omits Undo reset when already default and hides it after edit or save (settings-instructions.reset, settings-instructions.undo-reset)', () => {
+    renderSettings(makeApp())
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionHandoffReset))
+    expect(screen.getByText('Default restored')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Undo reset of Handoff instruction' })).toBeNull()
+
+    fireEvent.change(screen.getByTestId(TEST_ID.instructionHandoffEditor), {
+      target: { value: 'Custom handoff' },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionHandoffReset))
+    expect(screen.getByRole('button', { name: 'Undo reset of Handoff instruction' })).toBeTruthy()
+
+    fireEvent.change(screen.getByTestId(TEST_ID.instructionHandoffEditor), {
+      target: { value: 'Edited after reset' },
+    })
+    expect(screen.queryByRole('button', { name: 'Undo reset of Handoff instruction' })).toBeNull()
+
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionHandoffReset))
+    expect(screen.getByRole('button', { name: 'Undo reset of Handoff instruction' })).toBeTruthy()
+
+    fireEvent.click(screen.getByTestId(TEST_ID.instructionHandoffSave))
+    expect(screen.queryByRole('button', { name: 'Undo reset of Handoff instruction' })).toBeNull()
+  })
 })
