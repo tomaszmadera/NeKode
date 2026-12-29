@@ -48,7 +48,7 @@ export function IllustratedSurface({
           >
             <ActionIcon size={16} aria-hidden />
             <span>{actionLabel}</span>
-            {actionLabel === 'New Chat' ? <kbd className="artwork-kbd">Ctrl N</kbd> : null}
+            {actionLabel === 'New session' ? <kbd className="artwork-kbd">Ctrl N</kbd> : null}
           </button>
         </div>
       </div>

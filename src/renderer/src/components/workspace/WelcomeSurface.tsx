@@ -37,7 +37,7 @@ export function WelcomeSurface({
     <IllustratedSurface
       testId={TEST_ID.welcomeSurface}
       actionTestId={hasProject ? TEST_ID.startNewChatButton : TEST_ID.welcomeAddProjectButton}
-      actionLabel={hasProject ? 'New Chat' : 'Add project'}
+      actionLabel={hasProject ? 'New session' : 'Add project'}
       onPrimaryAction={hasProject ? onNewChat : onAddProject}
       projectName={projectName}
     />

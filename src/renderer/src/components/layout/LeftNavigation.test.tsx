@@ -205,7 +205,7 @@ describe('LeftNavigation session status indicators', () => {
     fireEvent.click(row)
     expect(props.onSelectChat).toHaveBeenCalledWith('p1', 'task')
     fireEvent.mouseEnter(row)
-    fireEvent.click(screen.getByRole('button', { name: 'Close chat NEKODE-42, Codex' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close session NEKODE-42, Codex' }))
     expect(props.onRequestCloseChat).toHaveBeenCalledWith('task')
   })
 
@@ -401,7 +401,7 @@ describe('LeftNavigation session status indicators', () => {
     }
     render(navigation(props))
     const row = screen.getByTestId(testIdFor.chatRow('t1'))
-    const close = screen.getByRole('button', { name: 'Close chat Chat 1' })
+    const close = screen.getByRole('button', { name: 'Close session Chat 1' })
     expect(row.contains(close)).toBe(false)
     fireEvent.click(close)
     expect(props.onRequestCloseChat).toHaveBeenCalledWith('t1')
@@ -931,7 +931,7 @@ describe('LeftNavigation session tile context menu', () => {
   })
 
   it.each(['Projects', 'Sessions'])(
-    'offers only Rename session and Close chat in %s and closes from the menu',
+    'offers only Rename session and Close session in %s and closes from the menu',
     async (viewName) => {
       const props = {
         ...defaultProps(),
@@ -947,10 +947,10 @@ describe('LeftNavigation session tile context menu', () => {
         within(menu)
           .getAllByRole('menuitem')
           .map((item) => item.textContent),
-      ).toEqual(['Rename session', 'Close chat'])
+      ).toEqual(['Rename session', 'Close session'])
       expect(document.activeElement?.textContent).toBe('Rename session')
       expect(props.loadAgentProfiles).not.toHaveBeenCalled()
-      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Close chat' }))
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Close session' }))
       expect(props.onRequestCloseChat).toHaveBeenCalledWith('c1')
       expect(screen.queryByTestId(TEST_ID.sessionContextMenu)).toBeNull()
     },
@@ -1721,7 +1721,7 @@ describe('LeftNavigation hidden sessions', () => {
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Rename session',
       'Hide session',
-      'Close chat',
+      'Close session',
     ])
   })
 

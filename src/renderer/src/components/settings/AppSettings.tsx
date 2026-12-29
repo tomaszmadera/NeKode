@@ -78,7 +78,7 @@ const SHORTCUT_SECTIONS: Array<{ heading: string; rows: Array<[string, string]> 
   {
     heading: 'Global',
     rows: [
-      ['Ctrl+N', 'Start a new chat in the active project'],
+      ['Ctrl+N', 'Start a new session in the active project'],
       ['Ctrl+Tab', 'Switch to the next chat (across projects, skips hidden sessions)'],
       ['Ctrl+Shift+Tab', 'Switch to the previous chat (across projects, skips hidden sessions)'],
       ['Ctrl+`', 'Show or hide the bottom terminal panel'],

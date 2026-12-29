@@ -497,7 +497,7 @@ export function SessionTile({
           className="nk-chat-close nk-icon-btn"
           tabIndex={rovingTabIndex === undefined ? undefined : -1}
           data-testid={testIdFor.chatClose(chat.id)}
-          aria-label={`Close chat ${identity}`}
+          aria-label={`Close session ${identity}`}
           onClick={onClose}
         >
           <Icon.close size={12} aria-hidden strokeWidth={1.8} />

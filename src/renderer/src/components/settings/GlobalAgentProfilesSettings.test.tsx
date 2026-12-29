@@ -60,9 +60,9 @@ describe('global agent library editor', () => {
   it('saves an explicit empty override and disabling it removes the override on the next edit', async () => {
     const app = harness([alpha])
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
-    expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
-    fireEvent.change(screen.getByLabelText('New Chat arguments'), { target: { value: '  ' } })
+    expect(screen.queryByLabelText('New session arguments')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Override arguments for New session'))
+    fireEvent.change(screen.getByLabelText('New session arguments'), { target: { value: '  ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenCalledWith({
@@ -74,10 +74,10 @@ describe('global agent library editor', () => {
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
     expect(
-      screen.getByLabelText('Override arguments for New Chat').getAttribute('aria-checked'),
+      screen.getByLabelText('Override arguments for New session').getAttribute('aria-checked'),
     ).toBe('true')
-    expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe('')
-    fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
+    expect((screen.getByLabelText('New session arguments') as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByLabelText('Override arguments for New session'))
     fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
       expect(app.agentProfiles.put).toHaveBeenLastCalledWith({
@@ -100,7 +100,7 @@ describe('global agent library editor', () => {
       ]
       const app = harness([{ ...alpha, interactiveArgs }])
       fireEvent.click(await screen.findByRole('button', { name: `${action} Alpha` }))
-      const text = (screen.getByLabelText('New Chat arguments') as HTMLInputElement).value
+      const text = (screen.getByLabelText('New session arguments') as HTMLInputElement).value
       expect(parseAgentArguments(text)).toEqual(interactiveArgs)
       fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
       await waitFor(() =>
@@ -119,11 +119,11 @@ describe('global agent library editor', () => {
     async (value) => {
       const app = harness([alpha])
       fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
-      fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
-      fireEvent.change(screen.getByLabelText('New Chat arguments'), { target: { value } })
+      fireEvent.click(screen.getByLabelText('Override arguments for New session'))
+      fireEvent.change(screen.getByLabelText('New session arguments'), { target: { value } })
       fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
       expect(screen.getByRole('alert').textContent).toBeTruthy()
-      expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe(value)
+      expect((screen.getByLabelText('New session arguments') as HTMLInputElement).value).toBe(value)
       expect(app.agentProfiles.put).not.toHaveBeenCalled()
     },
   )
@@ -371,9 +371,9 @@ describe('global agent library editor', () => {
     const app = harness()
     fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'opencode' } })
-    expect((screen.getByLabelText('New Chat arguments') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('New session arguments') as HTMLInputElement).value).toBe('')
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'claude' } })
-    expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
+    expect(screen.queryByLabelText('New session arguments')).toBeNull()
     fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'opencode' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save AI profile' }))
     await waitFor(() =>
@@ -499,11 +499,11 @@ describe('settings-profiles rules', () => {
   it('save: describes every wrong field, focuses the first and sends nothing', async () => {
     const app = harness()
     fireEvent.click(await screen.findByRole('button', { name: 'Add AI profile' }))
-    fireEvent.click(screen.getByLabelText('Override arguments for New Chat'))
-    type('New Chat arguments', '{prompt}')
+    fireEvent.click(screen.getByLabelText('Override arguments for New session'))
+    type('New session arguments', '{prompt}')
     fireEvent.click(screen.getByLabelText('Headless mode'))
     press('Save AI profile')
-    const labels = ['Name', 'Command', 'New Chat arguments', 'Headless arguments']
+    const labels = ['Name', 'Command', 'New session arguments', 'Headless arguments']
     for (const label of labels) {
       const input = screen.getByLabelText(label)
       expect(input.getAttribute('aria-invalid')).toBe('true')
@@ -563,12 +563,12 @@ describe('settings-profiles rules', () => {
   it('headless-again: both switches bring back the arguments from before', async () => {
     harness([{ ...headless, interactiveArgs: ['--model', 'x'] }])
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
-    type('New Chat arguments', '--model edited')
-    const override = screen.getByLabelText('Override arguments for New Chat')
+    type('New session arguments', '--model edited')
+    const override = screen.getByLabelText('Override arguments for New session')
     fireEvent.click(override)
-    expect(screen.queryByLabelText('New Chat arguments')).toBeNull()
+    expect(screen.queryByLabelText('New session arguments')).toBeNull()
     fireEvent.click(override)
-    expect(value('New Chat arguments')).toBe('--model edited')
+    expect(value('New session arguments')).toBe('--model edited')
     const before = value('Headless arguments')
     fireEvent.click(screen.getByLabelText('Headless mode'))
     await waitFor(() => expect(screen.queryByLabelText('Headless arguments')).toBeNull())

@@ -15,7 +15,7 @@ export function StartNewChatSurface({
     <IllustratedSurface
       testId={TEST_ID.startNewChatState}
       actionTestId={TEST_ID.startNewChatButton}
-      actionLabel="New Chat"
+      actionLabel="New session"
       onPrimaryAction={onStartNewChat}
       projectName={projectName}
     />

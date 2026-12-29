@@ -1983,7 +1983,7 @@ function SessionContextMenu({
               onCloseChat(state.chatId)
             }}
           >
-            Close chat
+            Close session
           </button>
         ) : null}
       </div>
@@ -2054,7 +2054,7 @@ export function NewChatAgentMenu({
   return createPortal(
     <div
       role="menu"
-      aria-label="New chat with agent"
+      aria-label="New session with agent"
       className="no-drag fixed inset-0 z-40"
       onClick={(event) => {
         if (event.target === event.currentTarget) {

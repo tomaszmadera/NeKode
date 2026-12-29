@@ -83,7 +83,7 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 ### Interactive arguments (NEKODE-78)
 
-1. The profile form has an `Override interactive arguments for New Chat` option, off by default for a profile without `interactiveArgs`. When on, it shows one `Interactive arguments` field. The field holds only arguments; the executable comes from `Command`. The help explains that the override applies only to New Chat, replaces the whole argument list and does not contain `{prompt}`.
+1. The profile form has an `Override arguments for New session` option, off by default for a profile without `interactiveArgs`. When on, it shows one `New session arguments` field. The field holds only arguments; the executable comes from `Command`. The help explains that the override applies only to New session, replaces the whole argument list and does not contain `{prompt}`.
 2. The option turned off means no `interactiveArgs`. The option turned on with empty or whitespace text means `interactiveArgs: []`. Turning it off and saving removes the earlier override. The form keeps this distinction while editing and copying.
 3. The field uses the same argv grammar as `Command`: quoting, literal backslashes, empty quoted arguments and the CR/LF encoding stay reversible. Unquoted operators, multi-line input and an unclosed quote are errors. There is no shell execution and no variable expansion.
 4. In the canonical data and the `agentProfiles:put` input, the field has the optional type `string[]`. Its absence is valid, and so is an empty array. `null`, another field type, a non-string element, NUL and any argument that contains `{prompt}` are rejected. Validation covers IPC, the save service and reading saved profiles; a failed read does not become an empty library.
@@ -93,20 +93,20 @@ The decision of 2026-10-14 replaces the per-project storage of profile definitio
 
 ### Settings pages behavior (NEKODE-270)
 
-Rules come from the designs prototype `nekode`, sections `settings-profiles` and `project-profiles`, at `fec7bdbe5814cbf62767e76c3be7284a121bb0a8`. The identifiers name the prototype rules. Rules of these sections that are not listed already hold.
+Rules come from the designs prototype `nekode`, sections `settings-profiles` and `project-profiles`, at `661162ef43eb50d5ad5a1b88e426c91052436cf1`. The identifiers name the prototype rules. Rules of these sections that are not listed already hold.
 
 App Settings > `AI profiles`:
 
-- `settings-profiles.save`: Save AI profile checks Name, Command, New Chat arguments and Headless arguments together. Each wrong field shows its own message below it, is marked invalid and is described by that message; focus moves to the first wrong field and nothing is sent. Editing a field clears its message. After a successful save the list shows `Saved` beside that profile until the next action on the page. A refusal from main stays in the form footer.
+- `settings-profiles.save`: Save AI profile checks Name, Command, New session arguments and Headless arguments together. Each wrong field shows its own message below it, is marked invalid and is described by that message; focus moves to the first wrong field and nothing is sent. Editing a field clears its message. After a successful save the list shows `Saved` beside that profile until the next action on the page. A refusal from main stays in the form footer.
 - `settings-profiles.back`: `Back to AI profiles` with a form that differs from its opening state asks `Discard changes?`. Cancel keeps the form and its content. The form's own Cancel button discards without a question.
-- `settings-profiles.headless-again`: turning Headless mode or the New Chat override off and on again in the same open form brings back the arguments from before. Saving while the option is off still removes them.
+- `settings-profiles.headless-again`: turning Headless mode or `Override arguments for New session` off and on again in the same open form brings back the arguments from before. Saving while the option is off still removes them.
 - `settings-profiles.delete`: the question names the profile and starts with focus on Cancel.
 - `settings-profiles.in-use`: Delete of a profile that is selected anywhere shows the refusal at once, without a question. The same happens when Headless mode is turned off in a saved profile that a headless selection uses: the switch stays on. The refusal names every place together: project chat profiles, App Settings, project overrides and plugins. Main checks again on the actual delete and save.
 
 Project Settings > `AI profiles`:
 
-- `project-profiles.default`: declined for new sessions (user decision 2026-12-26). New Chat opens an empty terminal whether or not the project has a default profile. The default is only preselected in Start and Resume, and the field description says so.
-- `project-profiles.default-off`: clearing the default profile sets None, and Start and Resume preselect the first profile. Differs from the prototype: there is no message about a session without an agent, because every plain New Chat is one.
+- `project-profiles.default`: the saved default task profile is pre-selected in Start and Resume; New session from the empty screen, icons, and Ctrl+N opens an empty terminal regardless of the default profile.
+- `project-profiles.default-off`: clearing the default profile sets None, and Start and Resume preselect the first profile.
 - `project-profiles.manage`: closing App Settings opened with `Manage AI profiles` returns to the same page with the refreshed list and focus on that button.
 - `project-profiles.headless`: the text below the `Headless overrides` heading says that changes apply at once, without Save.
 

@@ -111,7 +111,7 @@ No new persistence, IPC, or stored shape. Existing settings keys and payloads st
 - A missing font family still fails validation and does not save.
 - Font size stops at 8 and 32.
 - A configured dictation key shows the mask. Change and Clear return to the password field. A failed test and a save notice do not appear together.
-- An agent with no New Chat override hides that field until the switch is on.
+- An agent with no New session override hides that field until the switch is on.
 - Usage Write off dims the output file and disables Replace. A removed or invalid adapter still shows its current error text.
 - Escape in the Teach agents dialog closes only that dialog, and does not close it while the write is running.
 - A stored Kanban secret is not echoed into the DOM. After a successful reload it shows Stored again and the typed value is gone.

@@ -67,7 +67,7 @@ export function useChatChords(
       if (projectId === null) {
         // Same contract as the "+ New chat" control (Behaviour 8): the flow
         // cannot run without an active project, so the dead press is noticed.
-        setNotice('Select or add a project before starting a new chat.')
+        setNotice('Select or add a project before starting a new session.')
         return
       }
       void createChatRef.current(projectId)

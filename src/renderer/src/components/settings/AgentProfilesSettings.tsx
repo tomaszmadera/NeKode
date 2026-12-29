@@ -230,9 +230,9 @@ export function AgentProfilesSettings({
               </p>
             ) : null}
             <FieldRow
-              label="Default chat and task profile"
+              label="Default task profile"
               htmlFor="settings-agents-default"
-              description="Preselected in Start and Resume. New Chat opens a terminal without an agent."
+              description="Pre-selected in Start and Resume."
               divided
             >
               <SettingsSelect

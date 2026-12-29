@@ -2,7 +2,7 @@
   "screens": {
     "/sessions": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
       "sections": [
         "session-tile",
         "session-groups",
@@ -32,20 +32,17 @@
     },
     "/settings/ai-profiles": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
       "sections": [
         "settings-profiles"
       ]
     },
     "/project-settings/ai-profiles": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
       "sections": [
         "project-profiles"
-      ],
-      "declined": {
-        "project-profiles.default": "User decision 2026-12-26: New Chat opens an empty terminal; the default profile is only preselected in Start and Resume"
-      }
+      ]
     },
     "/teach-agents": {
       "prototype": "nekode",
@@ -66,13 +63,10 @@
     },
     "/empty-screen": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
       "sections": [
         "empty-screen"
-      ],
-      "declined": {
-        "empty-screen.project": "User decision 2026-12-26: New Chat opens an empty terminal, not the default AI profile"
-      }
+      ]
     },
     "/add-project": {
       "prototype": "nekode",

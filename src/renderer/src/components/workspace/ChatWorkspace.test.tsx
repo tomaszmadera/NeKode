@@ -254,7 +254,9 @@ describe('ChatWorkspace session host', () => {
     expect(screen.queryByTestId(TEST_ID.chatWorkspace)).toBeNull()
     expect(bundle.app.terminals.create).not.toHaveBeenCalled()
     expect(screen.getByRole('heading').textContent).toBe('Welcome to NeKode')
-    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }))
+    const newSessionButton = screen.getByRole('button', { name: 'New session' })
+    expect(newSessionButton.textContent).toContain('Ctrl N')
+    fireEvent.click(newSessionButton)
     expect(props.onStartNewChat).toHaveBeenCalledTimes(1)
     expect(props.onAddProject).not.toHaveBeenCalled()
 

@@ -875,9 +875,9 @@ function AppContent({
             requests the close; this dialog owns the destructive action.
             Cancel / backdrop / Escape keep everything untouched. */
         <ConfirmDialog
-          title="Close chat"
+          title="Close session"
           body={`Close "${closing.chatToClose.name}"? Its terminal session ends and the chat is removed.`}
-          confirmLabel="Close chat"
+          confirmLabel="Close session"
           destructive
           onConfirm={closing.handleCloseChatConfirmed}
           onCancel={closing.cancelCloseChat}

@@ -563,15 +563,15 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
             </StackedRow>
             <SettingsSwitch
               id="agent-override"
-              label="Override arguments for New Chat"
-              description="New Chat only. Kanban keeps using Command."
+              label="Override arguments for New session"
+              description="New session only. Kanban keeps using Command."
               checked={overrideOn}
               disabled={guard.busy}
               divided
               onChange={(next) => switchField('interactiveArguments', next)}
             />
             {form.interactiveArguments !== undefined ? (
-              <StackedRow label="New Chat arguments" htmlFor="agent-interactive" divided>
+              <StackedRow label="New session arguments" htmlFor="agent-interactive" divided>
                 <input
                   {...fieldProps('interactiveArguments', 'agent-interactive-help')}
                   className={cn(
@@ -583,9 +583,10 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                 />
                 <FieldError field="interactiveArguments" errors={fieldErrors} />
                 <p id="agent-interactive-help">
-                  For New Chat only. Replaces all arguments using the same quoting rules as Command,
-                  without {'{prompt}'}. Leave empty to pass no arguments. Uses the executable from
-                  Command; include any required CLI script path here. Kanban keeps using Command.
+                  For New session only. Replaces all arguments using the same quoting rules as
+                  Command, without {'{prompt}'}. Leave empty to pass no arguments. Uses the
+                  executable from Command; include any required CLI script path here. Kanban keeps
+                  using Command.
                 </p>
               </StackedRow>
             ) : null}
@@ -807,7 +808,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                       </code>
                       {profile.interactiveArgs !== undefined ? (
                         <p className="mt-1 break-all text-ink-secondary">
-                          New Chat arguments:{' '}
+                          New session arguments:{' '}
                           {serializeAgentArguments(profile.interactiveArgs) || '(none)'}
                         </p>
                       ) : null}

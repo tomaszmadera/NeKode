@@ -56,11 +56,8 @@ describe('project agent opt-in', () => {
     const checkbox = await screen.findByRole('checkbox', { name: /Enable Alpha/ })
     expect((checkbox as HTMLInputElement).checked).toBe(false)
     expect(screen.getByText('No profiles selected for this project.')).toBeTruthy()
-    expect(
-      screen.getByText(
-        'Preselected in Start and Resume. New Chat opens a terminal without an agent.',
-      ),
-    ).toBeTruthy()
+    expect(screen.getByText('Pre-selected in Start and Resume.')).toBeTruthy()
+    expect(screen.getByRole('combobox', { name: 'Default task profile' })).toBeTruthy()
     expect(screen.queryByLabelText('Command')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add agent' })).toBeNull()
     fireEvent.click(checkbox)

@@ -236,7 +236,7 @@ describe('app settings and themes', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Project Settings$/ }))
     fireEvent.click(screen.getByRole('tab', { name: 'AI profiles' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: /Enable Alpha/ }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Default chat and task profile' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Default task profile' }), {
       target: { value: 'a' },
     })
     const manage = screen.getByRole('button', { name: 'Manage AI profiles' })
@@ -273,7 +273,7 @@ describe('app settings and themes', () => {
     expect(
       (
         within(project).getByRole('combobox', {
-          name: 'Default chat and task profile',
+          name: 'Default task profile',
         }) as HTMLSelectElement
       ).value,
     ).toBe('a')
@@ -1009,7 +1009,7 @@ describe('app settings and themes', () => {
     // No project selected: the dead press is noticed, not swallowed silently.
     fireEvent.keyDown(window, { code: 'KeyN', ctrlKey: true, bubbles: true, cancelable: true })
     const notice = await screen.findByTestId(TEST_ID.actionNotice)
-    expect(notice.textContent).toBe('Select or add a project before starting a new chat.')
+    expect(notice.textContent).toBe('Select or add a project before starting a new session.')
     expect(app.chats.create).not.toHaveBeenCalled()
 
     // The App Settings dialog is a modal: the chord does nothing while open.
@@ -4170,11 +4170,11 @@ describe('project and chat data flow', () => {
     fireEvent.contextMenu(await screen.findByTestId(testIdFor.chatRow('t1')))
     expect(screen.queryByRole('menu', { name: 'Projects' })).toBeNull()
     fireEvent.contextMenu(screen.getByTestId(TEST_ID.newChatButton))
-    expect(screen.getByRole('menu', { name: 'New chat with agent' })).toBeTruthy()
+    expect(screen.getByRole('menu', { name: 'New session with agent' })).toBeTruthy()
     expect(screen.queryByRole('menu', { name: 'Projects' })).toBeNull()
     fireEvent.keyDown(screen.getByTestId(TEST_ID.projectListArea), { key: 'ContextMenu' })
     expect(screen.getByRole('menu', { name: 'Projects' })).toBeTruthy()
-    expect(screen.queryByRole('menu', { name: 'New chat with agent' })).toBeNull()
+    expect(screen.queryByRole('menu', { name: 'New session with agent' })).toBeNull()
     expect(app.chats.create).not.toHaveBeenCalled()
   })
 
