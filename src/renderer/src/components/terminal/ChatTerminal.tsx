@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ActivitySession } from '../../lib/chat-activity'
 import {
   createDraftPasteReadiness,
+  DRAFT_BRACKETED_PASTE_SETTLE_MS,
+  DRAFT_VISIBLE_FALLBACK_SETTLE_MS,
   type DraftPasteReadiness,
 } from '../../lib/draft-paste-readiness'
 import { isNewChatChord } from '../../lib/new-chat-chord'
@@ -243,7 +245,7 @@ export function ChatTerminal({
   const terminalRef = useRef<Terminal | null>(null)
   const [terminalMounted, setTerminalMounted] = useState(false)
   const [startupReady, setStartupReady] = useState(false)
-  const startupReadinessRef = useRef<DraftPasteReadiness | null>(null)
+  const draftReadinessRef = useRef<DraftPasteReadiness | null>(null)
   const writeToTerminalRef = useRef<((data: string) => void) | null>(null)
   const focusTerminal = useCallback((): boolean => {
     const terminal = terminalRef.current
@@ -419,7 +421,7 @@ export function ChatTerminal({
 
     setStartupReady(false)
     // Shell readiness (onShellReady) needs both the created session and the
-    // startup gate; whichever arrives second delivers it, once.
+    // readiness gate; whichever arrives second delivers it, once.
     let sessionCreated = false
     let shellStarted = false
     let shellReadyDelivered = false
@@ -428,16 +430,24 @@ export function ChatTerminal({
       shellReadyDelivered = true
       onShellReadyRef.current?.()
     }
-    const startupReadiness = suppressSpawnRef.current
+    const shellReadiness = suppressSpawnRef.current
       ? null
       : createDraftPasteReadiness(() => {
-          setStartupReady(true)
           shellStarted = true
           deliverShellReady()
         })
-    startupReadinessRef.current = startupReadiness
+    // Draft prompt delivery waits after bracketed paste because some TUIs
+    // (OpenCode) advertise bracketed paste before accepting input (NEKODE-307).
+    const draftReadiness = suppressSpawnRef.current
+      ? null
+      : createDraftPasteReadiness(() => setStartupReady(true), {
+          visibleSettleMs: DRAFT_VISIBLE_FALLBACK_SETTLE_MS,
+          bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+        })
+    draftReadinessRef.current = draftReadiness
     const writeToTerminal = (data: string): void => {
-      startupReadiness?.onChunkWritten(data)
+      shellReadiness?.onChunkWritten(data)
+      draftReadiness?.onChunkWritten(data)
       terminal.write(data)
     }
     writeToTerminalRef.current = writeToTerminal
@@ -661,7 +671,9 @@ export function ChatTerminal({
     }
     const writeParsedSubscription = terminal.onWriteParsed(() => {
       collectPromptBase()
-      startupReadiness?.onWriteParsed(terminal.modes.bracketedPasteMode)
+      const bracketedPasteMode = terminal.modes.bracketedPasteMode
+      shellReadiness?.onWriteParsed(bracketedPasteMode)
+      draftReadiness?.onWriteParsed(bracketedPasteMode)
     })
 
     // PTY-bound data passes through here. User input freezes the prompt base
@@ -941,7 +953,7 @@ export function ChatTerminal({
           onReadyRef.current?.()
           sessionCreated = true
           // A shell-ready consumer is waiting: arm the settle/fallback timers.
-          if (onShellReadyRef.current) startupReadiness?.arm()
+          if (onShellReadyRef.current) shellReadiness?.arm()
           deliverShellReady()
         })
         .catch((error: unknown) => {
@@ -978,8 +990,9 @@ export function ChatTerminal({
     setTerminalMounted(true)
     return () => {
       disposed = true
-      startupReadiness?.dispose()
-      startupReadinessRef.current = null
+      shellReadiness?.dispose()
+      draftReadiness?.dispose()
+      draftReadinessRef.current = null
       writeToTerminalRef.current = null
       activitySession?.dispose()
       cancelSubmitCr?.()
@@ -1058,7 +1071,7 @@ export function ChatTerminal({
   const waitingForStartup = injected?.afterStartup === true && !startupReady
   useEffect(() => {
     if (waitingForStartup) {
-      startupReadinessRef.current?.arm()
+      draftReadinessRef.current?.arm()
     }
   }, [waitingForStartup])
 

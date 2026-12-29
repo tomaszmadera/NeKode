@@ -4,16 +4,21 @@
 // ConPTY, bytes written before the child TUI initializes its console input
 // mode are discarded (measured on agy.exe 1.5.20: ConPTY emits
 // `\x1b[?9001h\x1b[?1004h` at ~40 ms, while agy enables bracketed paste
-// `\x1b[?2004h` at ~215 ms; writes before `\x1b[?2004h` are dropped, writes
-// right after `\x1b[?2004h` land reliably on agy, claude, and codex).
+// `\x1b[?2004h` at ~215 ms; writes before `\x1b[?2004h` are dropped).
+//
+// OpenCode 2.7.0 enables bracketed paste before its input handler accepts
+// input: a paste written right at `\x1b[?2004h` is dropped (measured up to
+// 30-45 ms after the sequence), while one written after a short settle lands.
+// Draft delivery therefore waits a settle window after bracketed paste too.
 //
 // Readiness signals (evaluated after xterm parses incoming PTY output):
 // 1. Bracketed paste enabled (`terminal.modes.bracketedPasteMode === true`):
-//    the TUI has initialized raw input mode and xterm will wrap the paste.
-//    Ready immediately.
+//    the terminal will wrap the paste. With the default
+//    `bracketedPasteSettleMs: 0` this is ready immediately (shell readiness,
+//    NEKODE-220); draft delivery passes a settle window.
 // 2. Visible non-control output (for shells / CLIs that never enable bracketed
-//    paste): ready after a short settle window unless bracketed paste arrives
-//    sooner.
+//    paste): ready after a short settle window. Draft delivery uses a longer
+//    wait so an early startup banner does not beat the TUI's bracketed paste.
 // 3. Fallback timeout: delivers the draft if a fast process already finished
 //    starting before the renderer subscribed, or emits no startup output.
 //
@@ -22,6 +27,15 @@
 
 /** Delay after the first visible output for CLIs that do not enable bracketed paste. */
 export const DRAFT_VISIBLE_SETTLE_MS = 250
+
+/**
+ * Longer visible-output wait for draft launches: agent CLIs can print a
+ * startup banner (OpenCode starts its background server) before the TUI.
+ */
+export const DRAFT_VISIBLE_FALLBACK_SETTLE_MS = 1000
+
+/** Delay after bracketed paste before draft delivery, so the TUI accepts input. */
+export const DRAFT_BRACKETED_PASTE_SETTLE_MS = 250
 
 /** Maximum wait before delivering a draft to a silent or already-started process. */
 export const DRAFT_STARTUP_FALLBACK_MS = 5000
@@ -40,6 +54,8 @@ export interface DraftPasteReadiness {
 export interface DraftPasteReadinessOptions {
   visibleSettleMs?: number
   fallbackMs?: number
+  /** Delay after bracketed paste before readiness; 0 reports immediately. */
+  bracketedPasteSettleMs?: number
 }
 
 /**
@@ -93,10 +109,12 @@ export function createDraftPasteReadiness(
 ): DraftPasteReadiness {
   const visibleSettleMs = options.visibleSettleMs ?? DRAFT_VISIBLE_SETTLE_MS
   const fallbackMs = options.fallbackMs ?? DRAFT_STARTUP_FALLBACK_MS
+  const bracketedPasteSettleMs = options.bracketedPasteSettleMs ?? 0
 
   let done = false
   let armed = false
   let sawVisible = false
+  let sawBracketedPaste = false
   let settleTimer: ReturnType<typeof setTimeout> | null = null
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -118,13 +136,30 @@ export function createDraftPasteReadiness(
     onReady()
   }
 
+  const scheduleSettle = (delayMs: number, reset: boolean): void => {
+    if (done || !armed) return
+    if (settleTimer !== null) {
+      if (!reset) return
+      clearTimeout(settleTimer)
+    }
+    settleTimer = setTimeout(markReady, delayMs)
+  }
+
+  const scheduleVisibleSettle = (): void => {
+    if (sawVisible) {
+      scheduleSettle(visibleSettleMs, false)
+    }
+  }
+
   return {
     arm(): void {
       if (done || armed) return
       armed = true
       fallbackTimer = setTimeout(markReady, fallbackMs)
-      if (sawVisible && settleTimer === null) {
-        settleTimer = setTimeout(markReady, visibleSettleMs)
+      if (sawBracketedPaste && bracketedPasteSettleMs > 0) {
+        scheduleSettle(bracketedPasteSettleMs, false)
+      } else {
+        scheduleVisibleSettle()
       }
     },
 
@@ -138,12 +173,19 @@ export function createDraftPasteReadiness(
     onWriteParsed(bracketedPasteMode: boolean): void {
       if (done) return
       if (bracketedPasteMode) {
-        markReady()
-        return
+        if (bracketedPasteSettleMs <= 0) {
+          markReady()
+          return
+        }
+        if (!sawBracketedPaste) {
+          sawBracketedPaste = true
+          // Restart any visible-output settle so delivery waits for the TUI's
+          // bracketed-paste settle window.
+          scheduleSettle(bracketedPasteSettleMs, true)
+          return
+        }
       }
-      if (armed && sawVisible && settleTimer === null) {
-        settleTimer = setTimeout(markReady, visibleSettleMs)
-      }
+      scheduleVisibleSettle()
     },
 
     dispose(): void {

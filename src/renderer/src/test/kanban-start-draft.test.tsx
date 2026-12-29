@@ -113,8 +113,13 @@ describe('kanban Start without sending', () => {
     expect(
       mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
     ).not.toHaveBeenCalled()
-    // Once the CLI enables bracketed paste mode, the draft is pasted cleanly.
+    // Once the CLI enables bracketed paste mode, the draft waits for a settle
+    // window: OpenCode advertises bracketed paste before its TUI accepts input
+    // (NEKODE-307), and a paste written right away is dropped.
     act(() => emitData('c99', '\x1b[?2004h'))
+    expect(
+      mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
+    ).not.toHaveBeenCalled()
     await waitFor(() => {
       expect(
         mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createDraftPasteReadiness,
+  DRAFT_BRACKETED_PASTE_SETTLE_MS,
   DRAFT_STARTUP_FALLBACK_MS,
+  DRAFT_VISIBLE_FALLBACK_SETTLE_MS,
   DRAFT_VISIBLE_SETTLE_MS,
   hasVisibleTerminalOutput,
 } from './draft-paste-readiness'
@@ -128,5 +130,124 @@ describe('createDraftPasteReadiness', () => {
     vi.advanceTimersByTime(DRAFT_STARTUP_FALLBACK_MS * 2)
     expect(onReady).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('waits a settle window after bracketed paste for draft delivery', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+    gate.arm()
+
+    gate.onChunkWritten('\x1b[?2004h')
+    gate.onWriteParsed(true)
+    expect(onReady).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(DRAFT_BRACKETED_PASTE_SETTLE_MS - 1)
+    expect(onReady).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(1)
+    expect(onReady).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+
+    gate.onChunkWritten('more output')
+    gate.onWriteParsed(true)
+    vi.advanceTimersByTime(DRAFT_STARTUP_FALLBACK_MS * 2)
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it('does not restart the bracketed-paste settle while the TUI keeps drawing', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+    gate.arm()
+
+    gate.onChunkWritten('\x1b[?2004h')
+    gate.onWriteParsed(true)
+    vi.advanceTimersByTime(100)
+    gate.onChunkWritten('frame 1')
+    gate.onWriteParsed(true)
+    vi.advanceTimersByTime(100)
+    gate.onChunkWritten('frame 2')
+    gate.onWriteParsed(true)
+    expect(onReady).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(DRAFT_BRACKETED_PASTE_SETTLE_MS - 200)
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it('restarts the settle from bracketed paste after earlier visible output', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+    gate.arm()
+
+    gate.onChunkWritten('Starting background server...\r\n')
+    gate.onWriteParsed(false)
+    vi.advanceTimersByTime(100)
+    gate.onChunkWritten('\x1b[?2004h')
+    gate.onWriteParsed(true)
+    vi.advanceTimersByTime(100)
+    expect(onReady).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(DRAFT_BRACKETED_PASTE_SETTLE_MS - 100)
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it('starts the bracketed-paste settle on arm when paste mode arrived first', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+
+    gate.onChunkWritten('\x1b[?2004h')
+    gate.onWriteParsed(true)
+    expect(onReady).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+
+    gate.arm()
+    vi.advanceTimersByTime(DRAFT_BRACKETED_PASTE_SETTLE_MS - 1)
+    expect(onReady).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it('waits past a startup banner for the TUI bracketed paste on draft launches', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      visibleSettleMs: DRAFT_VISIBLE_FALLBACK_SETTLE_MS,
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+    gate.arm()
+
+    gate.onChunkWritten('Starting background server...\r\n')
+    gate.onWriteParsed(false)
+    vi.advanceTimersByTime(500)
+    expect(onReady).not.toHaveBeenCalled()
+
+    gate.onChunkWritten('\x1b[?2004h')
+    gate.onWriteParsed(true)
+    vi.advanceTimersByTime(DRAFT_BRACKETED_PASTE_SETTLE_MS - 1)
+    expect(onReady).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onReady).toHaveBeenCalledOnce()
+  })
+
+  it('delivers a draft after the longer visible settle when bracketed paste never arrives', () => {
+    const onReady = vi.fn()
+    const gate = createDraftPasteReadiness(onReady, {
+      visibleSettleMs: DRAFT_VISIBLE_FALLBACK_SETTLE_MS,
+      bracketedPasteSettleMs: DRAFT_BRACKETED_PASTE_SETTLE_MS,
+    })
+    gate.arm()
+
+    gate.onChunkWritten('Agent> ')
+    gate.onWriteParsed(false)
+    vi.advanceTimersByTime(DRAFT_VISIBLE_FALLBACK_SETTLE_MS - 1)
+    expect(onReady).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(onReady).toHaveBeenCalledOnce()
   })
 })

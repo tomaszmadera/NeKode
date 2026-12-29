@@ -5840,7 +5840,12 @@ describe('kanban Resume without sending', () => {
     expect(
       mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
     ).not.toHaveBeenCalled()
+    // The draft waits for a settle window after bracketed paste: OpenCode
+    // advertises bracketed paste before its TUI accepts input (NEKODE-307).
     act(() => emitData('c28', '\x1b[?2004h'))
+    expect(
+      mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
+    ).not.toHaveBeenCalled()
     await waitFor(() => {
       expect(
         mockTerminalInstances.find((terminal) => !terminal.disposed)?.paste,
