@@ -67,7 +67,7 @@ describe('bundled Docker plugin build', () => {
     })
     const published = await view
     expect(messages[0]).toEqual({ jsonrpc: '2.0', id: 1, result: { apiVersion: 1 } })
-    expect(published.summary).toEqual({ text: 'Docker 1/1', tone: 'ok' })
+    expect(published.summary).toEqual({ text: 'Docker 1/1', tone: 'ok', short: '1/1 running' })
     const exit = new Promise<number | null>((resolveExit) => proc.once('exit', resolveExit))
     send({ id: 2, method: 'shutdown' })
     send({ method: 'exit' })
