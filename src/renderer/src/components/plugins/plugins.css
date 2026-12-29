@@ -409,12 +409,9 @@
 .quick-notes > .quick-notes-confirm {
   margin-inline: 0;
 }
-.quick-notes-confirm-preview {
-  margin: -4px 0 8px;
-  color: var(--color-ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.quick-notes-confirm p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
 }
 .quick-notes-message [role="alert"] {
   color: var(--color-error);

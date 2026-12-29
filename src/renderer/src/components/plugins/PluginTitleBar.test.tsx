@@ -399,7 +399,7 @@ describe('Quick notes', () => {
     },
   )
 
-  it('keeps an empty draft available after a failed creation and a read that confirms no note', async () => {
+  it('keeps an unsaved draft available after a failed creation and a read that confirms no note', async () => {
     const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
       if (request.kind === 'list') return { kind: 'list', notes: [], hasMore: false }
       if (request.kind === 'read') return { kind: 'read', note: null }
@@ -410,16 +410,17 @@ describe('Quick notes', () => {
     render(<PluginTitleBar notify={notify} api={api} plugins={[quickNotes()]} />)
     openNotes()
     clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'Draft to retry' } })
     clickNoteButton('Save')
     expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
     fireEvent.click(await screen.findByRole('button', { name: 'Check saved note' }))
     const save = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save' })
     expect(save.disabled).toBe(false)
-    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(true)
 
     clickNoteButton('Back to notes')
-    fireEvent.click(screen.getByText('Untitled note'))
-    expect(field().value).toBe('')
+    fireEvent.click(screen.getByText('Draft to retry'))
+    expect(field().value).toBe('Draft to retry')
     await act(async () => clickNoteButton('Save'))
     const creations = action.mock.calls.flatMap(([, request]) =>
       request.kind === 'create' ? [request] : [],
@@ -782,7 +783,8 @@ describe('Quick notes', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     expect(screen.queryByRole('menu', { name: 'Note' })).toBeNull()
     expect(action.mock.calls.filter(([, request]) => request.kind === 'delete')).toHaveLength(0)
-    expect(screen.getByText('Delete this note and its draft?')).toBeTruthy()
+    expect(screen.getByText('Delete "saved"? This cannot be undone.')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
     await waitFor(() =>
       expect(action).toHaveBeenCalledWith('running-instance', {
@@ -816,6 +818,179 @@ describe('Quick notes', () => {
     const alert = await screen.findByText('The saved note changed.')
     expect(alert.getAttribute('role')).toBe('alert')
     expect(screen.getByRole('button', { name: /^saved/ })).toBeTruthy()
+  })
+
+  it('shows "Note saved." on the list with the new note first after Save or Ctrl+Enter (quick-notes.save)', async () => {
+    const notes: QuickNote[] = [existingNote]
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        return {
+          kind: 'list' as const,
+          notes: notes.map(({ text, ...metadata }) => ({
+            ...metadata,
+            preview: text.split('\n')[0] ?? '',
+          })),
+          hasMore: false,
+        }
+      }
+      if (request.kind === 'create') {
+        const created: QuickNote = {
+          id: request.id,
+          text: request.text,
+          createdAt: Date.now(),
+          revision: 1,
+        }
+        notes.unshift(created)
+        return { kind: 'create', note: created }
+      }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    await screen.findByRole('button', { name: /^saved/ })
+
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'First new note' } })
+    clickNoteButton('Save')
+    expect(await screen.findByText('Note saved.')).toBeTruthy()
+    await waitFor(() => {
+      const items = within(screen.getByRole('list', { name: 'Saved notes' })).getAllByRole('button')
+      expect(items[0].textContent).toContain('First new note')
+    })
+
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'Second via shortcut' } })
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
+    expect(await screen.findByText('Note saved.')).toBeTruthy()
+    await waitFor(() => {
+      const items = within(screen.getByRole('list', { name: 'Saved notes' })).getAllByRole('button')
+      expect(items[0].textContent).toContain('Second via shortcut')
+    })
+  })
+
+  it('disables Save and Ctrl+Enter for empty or whitespace text and drops empty new notes (quick-notes.save-empty)', async () => {
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') return noteList(existingNote)
+      if (request.kind === 'read') return { kind: 'read', note: existingNote }
+      throw new Error('Unexpected request')
+    })
+    const api = pluginsApi({ quickNotes: action })
+    render(<PluginTitleBar notify={notify} api={api} plugins={[quickNotes()]} />)
+    openNotes()
+    await screen.findByRole('button', { name: /^saved/ })
+
+    clickNoteButton('New note')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(0)
+
+    fireEvent.change(field(), { target: { value: '   \n\t  ' } })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
+    fireEvent.keyDown(field(), { key: 'Enter', ctrlKey: true })
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'create')).toHaveLength(0)
+    expect(api.setQuickNotesQuitWarning).toHaveBeenLastCalledWith(false)
+
+    clickNoteButton('Back to notes')
+    expect(screen.queryByText('Untitled note')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Unsaved drafts' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /^saved/ }))
+    const editing = await screen.findByRole('textbox', { name: 'Note' })
+    fireEvent.change(editing, { target: { value: '   ' } })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
+    fireEvent.keyDown(editing, { key: 'Enter', ctrlKey: true })
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'update')).toHaveLength(0)
+  })
+
+  it('truncates the first line to 60 chars and tailors delete copy for saved notes, drafts, and unsaved drafts (quick-notes.delete, quick-notes.delete-draft)', async () => {
+    const longLine = 'A'.repeat(65)
+    const longNote: QuickNote = {
+      id: '30d854cc-4720-42cc-8a11-e50cfe802d37',
+      text: `\n  ${longLine}\nsecond line`,
+      createdAt: 3000,
+      revision: 1,
+    }
+    const action = vi.fn<PluginsApi['quickNotes']>(async (_, request) => {
+      if (request.kind === 'list') {
+        return {
+          kind: 'list' as const,
+          notes: [
+            {
+              id: longNote.id,
+              preview: longLine,
+              revision: longNote.revision,
+              createdAt: longNote.createdAt,
+            },
+          ],
+          hasMore: false,
+        }
+      }
+      if (request.kind === 'read') return { kind: 'read', note: longNote }
+      if (request.kind === 'delete') return { kind: 'delete', id: request.id }
+      throw new Error('Unexpected request')
+    })
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ quickNotes: action })}
+        plugins={[quickNotes()]}
+      />,
+    )
+    openNotes()
+    const row = await screen.findByRole('button', { name: new RegExp(`^${longLine}`) })
+
+    // 1. Saved note without draft (from open editor): truncated to 60 chars, no draft wording, Cancel focused
+    fireEvent.click(row)
+    await screen.findByRole('textbox', { name: 'Note' })
+    clickNoteButton('Delete')
+    expect(screen.getByText(`Delete "${'A'.repeat(60)}…"? This cannot be undone.`)).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    clickNoteButton('Cancel')
+
+    // 2. Saved note with unsaved draft (from open editor and from row menu): says "the note and its draft"
+    fireEvent.change(field(), { target: { value: 'edited draft text' } })
+    clickNoteButton('Delete')
+    expect(
+      screen.getByText(
+        `Delete the note and its draft "${'A'.repeat(60)}…"? This cannot be undone.`,
+      ),
+    ).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    clickNoteButton('Cancel')
+    clickNoteButton('Back to notes')
+
+    const savedWithDraftRow = screen.getByRole('button', { name: new RegExp(`^${longLine}`) })
+    expect(within(savedWithDraftRow).getByText('Draft')).toBeTruthy()
+    fireEvent.contextMenu(savedWithDraftRow)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(
+      screen.getByText(
+        `Delete the note and its draft "${'A'.repeat(60)}…"? This cannot be undone.`,
+      ),
+    ).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    clickNoteButton('Cancel')
+
+    // 3. Never-saved draft (from row menu): says "the draft" and deletes locally without backend delete
+    clickNoteButton('New note')
+    fireEvent.change(field(), { target: { value: 'Never saved draft\nline 2' } })
+    clickNoteButton('Back to notes')
+    const unsavedRow = screen.getByRole('button', { name: /^Never saved draft/ })
+    fireEvent.contextMenu(unsavedRow)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    expect(
+      screen.getByText('Delete the draft "Never saved draft"? This cannot be undone.'),
+    ).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
+    expect(screen.queryByRole('button', { name: /^Never saved draft/ })).toBeNull()
+    expect(action.mock.calls.filter(([, request]) => request.kind === 'delete')).toHaveLength(0)
   })
 })
 

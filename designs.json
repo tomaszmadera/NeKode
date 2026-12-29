@@ -172,6 +172,13 @@
       "sections": [
         "task-board"
       ]
+    },
+    "/quick-notes": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "quick-notes"
+      ]
     }
   }
 }

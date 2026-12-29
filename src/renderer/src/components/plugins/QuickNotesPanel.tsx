@@ -11,11 +11,37 @@ import type { useQuickNotes } from './useQuickNotes'
 type Notes = ReturnType<typeof useQuickNotes>
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const DELETE_PREVIEW_MAX = 60
+
+type DeleteKind = 'saved' | 'saved-with-draft' | 'unsaved-draft'
+
+function firstLine(text: string): string {
+  return (
+    text
+      .split('\n')
+      .find((line) => line.trim().length > 0)
+      ?.trim() || 'Untitled note'
+  )
+}
+
+function deleteQuestion(text: string, kind: DeleteKind): string {
+  const line = firstLine(text)
+  const name =
+    line.length > DELETE_PREVIEW_MAX ? `${line.slice(0, DELETE_PREVIEW_MAX).trimEnd()}…` : line
+  const what =
+    kind === 'unsaved-draft'
+      ? 'the draft '
+      : kind === 'saved-with-draft'
+        ? 'the note and its draft '
+        : ''
+  return `Delete ${what}"${name}"? This cannot be undone.`
+}
 
 interface NoteMenuState {
   id: string
   preview: string
-  revision: number
+  revision: number | null
+  kind: DeleteKind
   x: number
   y: number
 }
@@ -186,6 +212,11 @@ export function QuickNotesPanel({
       ) : notes.notes.length === 0 && notes.otherDrafts.length === 0 ? (
         <p className="quick-notes-message">No notes yet.</p>
       ) : null}
+      {notes.listNotice && (
+        <p className="quick-notes-message" role="status">
+          {notes.listNotice}
+        </p>
+      )}
       {notes.deleteError && (
         <p className="quick-notes-message quick-notes-error" role="alert">
           {notes.deleteError}
@@ -193,8 +224,7 @@ export function QuickNotesPanel({
       )}
       {confirmDelete && (
         <div className="quick-notes-confirm">
-          <p>Delete this note and its draft?</p>
-          <p className="quick-notes-confirm-preview">{confirmDelete.preview || 'Untitled note'}</p>
+          <p>{deleteQuestion(confirmDelete.preview, confirmDelete.kind)}</p>
           <div className="plugin-editor-actions">
             <button
               ref={cancelDelete}
@@ -237,7 +267,14 @@ export function QuickNotesPanel({
                   onContextMenu={(event) => {
                     event.preventDefault()
                     event.stopPropagation()
-                    setMenu({ id, preview, revision, x: event.clientX, y: event.clientY })
+                    setMenu({
+                      id,
+                      preview,
+                      revision,
+                      kind: notes.hasDraft(id) ? 'saved-with-draft' : 'saved',
+                      x: event.clientX,
+                      y: event.clientY,
+                    })
                   }}
                   onMouseDown={(event) => {
                     if (event.button === 1) event.preventDefault()
@@ -273,8 +310,36 @@ export function QuickNotesPanel({
         <ul className="quick-notes-list" aria-label="Unsaved drafts">
           {notes.otherDrafts.map(([id, draft]) => (
             <li key={id}>
-              <button type="button" className="quick-notes-row" onClick={() => notes.select(id)}>
-                <span className="quick-notes-preview">{draft.text.trim() || 'Untitled note'}</span>
+              <button
+                ref={(element) => {
+                  if (element) rowButtons.current.set(id, element)
+                  else rowButtons.current.delete(id)
+                }}
+                type="button"
+                className="quick-notes-row"
+                onClick={() => notes.select(id)}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setMenu({
+                    id,
+                    preview: draft.text,
+                    revision: null,
+                    kind: 'unsaved-draft',
+                    x: event.clientX,
+                    y: event.clientY,
+                  })
+                }}
+                onMouseDown={(event) => {
+                  if (event.button === 1) event.preventDefault()
+                }}
+                onAuxClick={(event) => {
+                  if (event.button !== 1) return
+                  event.preventDefault()
+                  void notes.copyNote(id)
+                }}
+              >
+                <span className="quick-notes-preview">{firstLine(draft.text)}</span>
                 <span className="quick-notes-badge">Draft</span>
               </button>
             </li>
@@ -292,6 +357,7 @@ export function QuickNotesPanel({
               id: menu.id,
               preview: menu.preview,
               revision: menu.revision,
+              kind: menu.kind,
             })
           }
           onClose={() => setMenu(null)}
@@ -461,9 +527,9 @@ function NoteEditor({ notes }: { notes: Notes }) {
           {notes.dictation.status}
         </p>
       )}
-      {confirmDelete ? (
+      {confirmDelete && notes.deleteTarget ? (
         <div className="quick-notes-confirm">
-          <p>Delete this note and its draft?</p>
+          <p>{deleteQuestion(notes.deleteTarget.preview, notes.deleteTarget.kind)}</p>
           <div className="plugin-editor-actions">
             <button
               ref={cancel}

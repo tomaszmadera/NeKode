@@ -57,8 +57,12 @@ interface NoteList {
   error?: string
 }
 
+function hasContent(text: string): boolean {
+  return text.trim().length > 0
+}
+
 function isDirty(draft: Draft): boolean {
-  return draft.text !== (draft.base?.text ?? '')
+  return draft.isNew ? hasContent(draft.text) : draft.text !== (draft.base?.text ?? '')
 }
 
 function isAtRisk(draft: Draft): boolean {
@@ -116,6 +120,7 @@ export function useQuickNotes(
     {},
   )
   const [dictatedNoteSaved, setDictatedNoteSaved] = useState(false)
+  const [listNotice, setListNotice] = useState<string | null>(null)
   /** A start was refused because another dictation runs. */
   const [refused, setRefused] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -148,6 +153,17 @@ export function useQuickNotes(
     draftsRef.current = next
     setDrafts(next)
   }, [])
+
+  const discardEmptyDraft = useCallback(
+    (id: string | null) => {
+      if (!id) return
+      const existing = draftsRef.current.get(id)
+      if (existing?.isNew && !hasContent(existing.text) && !existing.pending && !existing.request) {
+        updateDraft(id, () => null)
+      }
+    },
+    [updateDraft],
+  )
 
   const loadList = useCallback(
     async (instance: string, offset = 0) => {
@@ -210,6 +226,7 @@ export function useQuickNotes(
         if (result.kind === 'delete') {
           updateDraft(id, () => null)
           setSelectedId((selected) => (selected === id ? null : selected))
+          setListNotice('Note deleted.')
         } else if (result.kind === 'read') {
           let saved = false
           updateDraft(id, (draft) => {
@@ -217,11 +234,16 @@ export function useQuickNotes(
             saved = next.saved === true
             return next
           })
-          if (returnToList && saved)
+          if (returnToList && saved) {
             setSelectedId((selected) => (selected === id ? null : selected))
+            setListNotice('Note saved.')
+          }
         } else if (result.kind === 'create' || result.kind === 'update') {
           updateDraft(id, () => fromNote(result.note, instance, true))
-          if (returnToList) setSelectedId((selected) => (selected === id ? null : selected))
+          if (returnToList) {
+            setSelectedId((selected) => (selected === id ? null : selected))
+            setListNotice('Note saved.')
+          }
         }
         if (result.kind !== 'read' || result.note === null || refreshAfterRead)
           void loadList(instance)
@@ -305,13 +327,20 @@ export function useQuickNotes(
   )
 
   const deleteFromList = useCallback(
-    async (id: string, revision: number): Promise<boolean> => {
-      const instance = currentInstance.current
-      if (!instance) return false
+    async (id: string, revision: number | null): Promise<boolean> => {
       const existing = draftsRef.current.get(id)
       if (existing?.request || existing?.pending) return false
       setDeleteError(null)
       setDictatedNoteSaved(false)
+      setListNotice(null)
+      if (revision === null) {
+        if (!existing?.isNew || existing.latest) return false
+        updateDraft(id, () => null)
+        setListNotice('Note deleted.')
+        return true
+      }
+      const instance = currentInstance.current
+      if (!instance) return false
       const outcome = await run(instance, {
         kind: 'delete',
         id,
@@ -323,7 +352,7 @@ export function useQuickNotes(
       }
       return false
     },
-    [run],
+    [run, updateDraft],
   )
 
   const selected = open ? selectedId : null
@@ -332,12 +361,14 @@ export function useQuickNotes(
 
   useEffect(() => {
     if (!open) {
+      discardEmptyDraft(selectedIdRef.current)
       setSelectedId(null)
       setDeleteError(null)
       setDictatedNoteSaved(false)
+      setListNotice(null)
     }
     if (open && instanceId) void loadList(instanceId)
-  }, [open, instanceId, loadList])
+  }, [open, instanceId, loadList, discardEmptyDraft])
 
   useEffect(() => {
     if (selected && instanceId && needsLoad)
@@ -407,6 +438,7 @@ export function useQuickNotes(
     updateDraft(noteId, () => newDraft(true, result.text))
     setSavingDictationId(noteId)
     setDictationFeedback({})
+    setListNotice(null)
     void run(instance, { kind: 'create', id: noteId, text: result.text }).then((outcome) => {
       setSavingDictationId((current) => (current === noteId ? null : current))
       if (outcome === 'ok') {
@@ -466,7 +498,8 @@ export function useQuickNotes(
   const notes = currentList?.notes ?? []
   const visibleIds = new Set(notes.map((note) => note.id))
   const otherDrafts = [...drafts].filter(
-    ([id, draft]) => (draft.isNew || isAtRisk(draft)) && !visibleIds.has(id),
+    ([id, draft]) =>
+      ((draft.isNew && hasContent(draft.text)) || isAtRisk(draft)) && !visibleIds.has(id),
   )
   const request = draft?.request?.instanceId === instanceId ? draft?.request : undefined
   const available = Boolean(instanceId && draft && (draft.isNew || draft.instanceId === instanceId))
@@ -476,12 +509,30 @@ export function useQuickNotes(
     draft?.latest && isDirty(draft) && draft.latest.text !== draft.base?.text,
   )
   const canWrite = Boolean(available && !missing && !request && !draft?.pending)
-  const canSave = Boolean(canWrite && !overLimit && draft && (draft.isNew || isDirty(draft)))
+  const canSave = Boolean(
+    canWrite && !overLimit && draft && hasContent(draft.text) && (draft.isNew || isDirty(draft)),
+  )
+  const canDelete = Boolean(
+    canWrite && !conflict && (draft?.latest || (draft?.isNew && hasContent(draft.text))),
+  )
+  const deleteTarget: {
+    preview: string
+    kind: 'saved' | 'saved-with-draft' | 'unsaved-draft'
+  } | null =
+    draft && canDelete
+      ? draft.isNew && !draft.latest
+        ? { preview: draft.text, kind: 'unsaved-draft' }
+        : {
+            preview: draft.latest?.text ?? draft.base?.text ?? draft.text,
+            kind: isDirty(draft) ? 'saved-with-draft' : 'saved',
+          }
+      : null
   const editorRequest: 'read' | 'save' | null =
     request?.kind === 'read' ? 'read' : request && request.kind !== 'delete' ? 'save' : null
 
   function startDraft(text = ''): void {
     setDictatedNoteSaved(false)
+    setListNotice(null)
     const id = crypto.randomUUID()
     updateDraft(id, () => newDraft(true, text))
     setSelectedId(id)
@@ -492,6 +543,7 @@ export function useQuickNotes(
     otherDrafts,
     loading: Boolean(instanceId && (!currentList || currentList.loading)),
     listError: currentList?.error,
+    listNotice,
     deleteError,
     hasMore: currentList?.hasMore ?? false,
     atRisk: [...drafts.values()].some(isAtRisk) || isOwnDictationBusy || savingDictationId !== null,
@@ -516,6 +568,7 @@ export function useQuickNotes(
         authorizedTake.current = { popoverSession: popoverSession.current }
         setDictationFeedback({})
         setDictatedNoteSaved(false)
+        setListNotice(null)
         void dictation.start({ kind: 'quick-notes' })
       },
       stop() {
@@ -535,13 +588,16 @@ export function useQuickNotes(
     missing,
     changing: Boolean(request),
     waitingForDelete: draft?.pending?.kind === 'delete',
-    canDelete: Boolean(canWrite && draft?.latest && !conflict),
+    canDelete,
+    deleteTarget,
     canCopy: Boolean(missing && draft && isAtRisk(draft)),
     readError: request ? undefined : draft?.feedback,
     editorReady: available && !missing,
     newNote: () => startDraft(),
     back() {
+      discardEmptyDraft(selectedIdRef.current)
       setDictatedNoteSaved(false)
+      setListNotice(null)
       setSelectedId(null)
     },
     copyNote,
@@ -552,6 +608,7 @@ export function useQuickNotes(
     },
     select(id: string) {
       setDictatedNoteSaved(false)
+      setListNotice(null)
       setSelectedId(id)
       const entry = drafts.get(id)
       if (instanceId && (!entry?.isNew || entry.pending))
@@ -565,6 +622,7 @@ export function useQuickNotes(
     },
     refresh() {
       setDeleteError(null)
+      setListNotice(null)
       if (instanceId) void loadList(instanceId)
     },
     loadMore() {
@@ -573,7 +631,15 @@ export function useQuickNotes(
     },
     deleteNote() {
       setDictatedNoteSaved(false)
-      if (instanceId && selected && canWrite && !conflict && draft?.latest)
+      setListNotice(null)
+      if (!selected || !canWrite || conflict || !draft) return
+      if (draft.isNew && !draft.latest) {
+        updateDraft(selected, () => null)
+        setSelectedId(null)
+        setListNotice('Note deleted.')
+        return
+      }
+      if (instanceId && draft.latest)
         void run(instanceId, { kind: 'delete', id: selected, revision: draft.latest.revision })
     },
     editor: {
@@ -587,11 +653,13 @@ export function useQuickNotes(
       canSave,
       change(text: string) {
         setDictatedNoteSaved(false)
+        setListNotice(null)
         if (selected) updateDraft(selected, (current) => ({ ...current, text, saved: false }))
       },
       save(againstLatest = false) {
         if (!canSave || !instanceId || !selected || !draft || (conflict && !againstLatest)) return
         setDictatedNoteSaved(false)
+        setListNotice(null)
         const revision = (againstLatest ? draft.latest : draft.base)?.revision
         if (draft.isNew)
           void run(instanceId, { kind: 'create', id: selected, text: draft.text }, false, true)
