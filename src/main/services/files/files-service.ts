@@ -448,8 +448,10 @@ export class FilesService {
 
   /**
    * The request path relative to the project root, accepted by the same
-   * containment and exclusion rules as `read`. Other services use it instead
-   * of repeating those rules.
+   * containment and exclusion rules as `read`. A directory is not a file:
+   * `read` rejects it, and a diff of it would mix every file under it,
+   * including excluded folders. Other services use this instead of repeating
+   * those rules.
    */
   async projectRelativePath(
     projectId: string,
@@ -458,14 +460,34 @@ export class FilesService {
   ): Promise<string> {
     const projectPath = this.#projectPath(projectId, channel)
     const environment = projectEnvironment(projectPath)
-    const { requestRel } =
-      environment.kind === 'ssh'
-        ? this.#locateRemote(environment.target, relativePath, channel)
-        : await this.#locate(projectPath, relativePath, channel)
+    if (environment.kind === 'ssh') {
+      const located = this.#locateRemote(environment.target, relativePath, channel)
+      const directory = await this.#remoteDirectory(located.adapter, located.remoteTarget)
+      if (located.requestRel === '' || directory) {
+        throw notFound(channel)
+      }
+      return located.requestRel
+    }
+    const { target, requestRel } = await this.#locate(projectPath, relativePath, channel)
     if (requestRel === '') {
       throw notFound(channel)
     }
+    const stats = await this.#fs.stat(target)
+    if (stats === null || !stats.isFile) {
+      throw notFound(channel)
+    }
     return requestRel
+  }
+
+  /**
+   * Whether the remote path is a directory. A failed listing is not one: the
+   * caller then keeps the path and Git degrades a bad read to no changes.
+   */
+  async #remoteDirectory(adapter: FilesRemoteAdapter, remoteTarget: string): Promise<boolean> {
+    const listing = await adapter.list(posix.dirname(remoteTarget))
+    if (listing === null) return false
+    const name = posix.basename(remoteTarget)
+    return listing.entries.some((entry) => entry.name === name && entry.kind === 'directory')
   }
 
   /**

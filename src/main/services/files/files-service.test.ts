@@ -408,6 +408,7 @@ describe('files: contained path for other services (Behaviour 26)', () => {
         [ROOT]: { type: 'dir' },
         [`${ROOT}/src`]: { type: 'dir' },
         [`${ROOT}/src/app.ts`]: { type: 'file', content: encode('x') },
+        [`${ROOT}/alias`]: { type: 'symlink', target: `${ROOT}/src` },
         [`${ROOT}/node_modules`]: { type: 'dir' },
         [`${ROOT}/node_modules/pkg.js`]: { type: 'file', content: encode('x') },
         [`${ROOT}/link-out`]: { type: 'symlink', target: 'D:/outside.txt' },
@@ -429,6 +430,8 @@ describe('files: contained path for other services (Behaviour 26)', () => {
     'node_modules/pkg.js',
     'missing.ts',
     '.',
+    'src',
+    'alias',
   ])('rejects %s like files:read', async (path) => {
     const error = await captureError(() => service.projectRelativePath('p1', path, 'c'))
     expect(error.code).toBe('not_found')
@@ -1263,6 +1266,25 @@ describe('files over SSH', () => {
       language: 'typescript',
     })
     expect(remote.readCalls).toEqual([`${SSH_ROOT_PATH}/src/app.ts`])
+  })
+
+  it('rejects a directory for a contained path and keeps a file', async () => {
+    const remote = createRemote({
+      listings: {
+        [SSH_ROOT_PATH]: [
+          { name: 'src', kind: 'directory' },
+          { name: 'README.md', kind: 'file' },
+        ],
+      },
+    })
+    const { service } = remoteService(remote.adapter)
+    const directory = await captureError(() => service.projectRelativePath('ssh-1', 'src', 'c'))
+    expect(directory.code).toBe('not_found')
+    expect(directory.message).toBe('File not found.')
+    await expect(service.projectRelativePath('ssh-1', 'README.md', 'c')).resolves.toBe('README.md')
+    const unlisted = createRemote({ listings: {} })
+    const { service: blind } = remoteService(unlisted.adapter)
+    await expect(blind.projectRelativePath('ssh-1', 'README.md', 'c')).resolves.toBe('README.md')
   })
 
   it('rejects every local-only action as unsupported with its own channel', async () => {

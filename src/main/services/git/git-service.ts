@@ -334,8 +334,9 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
  * Parses `git diff --unified=0` of one file. Lines are taken by the counts of
  * the hunk header, so file content that looks like a diff header stays
  * content. The CR of a CRLF line and a byte order mark are not part of the
- * text the preview shows. Output without hunks (binary, mode change) or with
- * a broken hunk is `none`.
+ * text the preview shows. Output without hunks (binary, mode change), with a
+ * broken hunk, or with a lone CR inside a line is `none`. Git splits lines
+ * only on LF, while Monaco also splits on that CR, so the marks would shift.
  */
 export function parseGitFileDiff(output: string): GitFileChanges {
   const lines = output.split(LF)
@@ -350,6 +351,8 @@ export function parseGitFileDiff(output: string): GitFileChanges {
       if (line?.startsWith('\\')) continue
       if (line?.[0] !== sign) return null
       const text = line.endsWith(CR) ? line.slice(1, -1) : line.slice(1)
+      // A CR that remains is not the CRLF mark: it sits inside the line.
+      if (text.includes(CR)) return null
       taken.push(firstOfFile && taken.length === 0 ? text.replace(/^\uFEFF/, '') : text)
     }
     return taken

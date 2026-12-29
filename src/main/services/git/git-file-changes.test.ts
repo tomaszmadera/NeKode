@@ -112,6 +112,13 @@ describe('parseGitFileDiff', () => {
       parseGitFileDiff('diff --git a/n b/n\nnew file mode 100644\n@@ -0,0 +1 @@\n+n\n'),
     ).toEqual({ kind: 'added' })
   })
+
+  it('reads a line that contains a lone CR as no changes', () => {
+    // Git keeps `x\ry\rz` as one line. Monaco would split it, so the diff is dropped.
+    expect(parseGitFileDiff(diff('@@ -1 +1,3 @@', '-x\ry\rz', '+x', '+y', '+z'))).toEqual({
+      kind: 'none',
+    })
+  })
 })
 
 describe('parseGitFileState', () => {

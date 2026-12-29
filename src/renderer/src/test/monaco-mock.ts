@@ -188,7 +188,7 @@ export class MockEditor {
   private nextZone = 0
   changeViewZones(
     change: (zones: {
-      addZone: (zone: { afterLineNumber: number }) => string
+      addZone: (zone: { afterLineNumber: number; onDomNodeTop?: (top: number) => void }) => string
       removeZone: (id: string) => void
     }) => void,
   ): void {
@@ -197,6 +197,7 @@ export class MockEditor {
         this.nextZone += 1
         const id = String(this.nextZone)
         this.zones.set(id, zone.afterLineNumber)
+        zone.onDomNodeTop?.(this.getBottomForLineNumber(zone.afterLineNumber))
         return id
       },
       removeZone: (id) => this.zones.delete(id),

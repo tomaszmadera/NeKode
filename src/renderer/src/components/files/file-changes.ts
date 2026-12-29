@@ -59,6 +59,17 @@ function fileLines(content: string): string[] {
 }
 
 /**
+ * A CR that is not the first half of CRLF. Git keeps it inside one line and
+ * Monaco starts a new line there, so the two maps cannot share marks.
+ */
+function hasLoneCr(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) === 13 && text.charCodeAt(index + 1) !== 10) return true
+  }
+  return false
+}
+
+/**
  * The changed part of two versions of a line, widened to whole words. Null when
  * the lines are equal or have little in common.
  */
@@ -103,6 +114,12 @@ export function mergeFileChanges(
       (text, index): ChangeRow => ({ sign: '+', line: index + 1, text, change: 0 }),
     )
     return { rows, added: rows.length, removed: 0 }
+  }
+  if (
+    hasLoneCr(content) ||
+    changes.hunks.some((hunk) => [...hunk.removed, ...hunk.added].some(hasLoneCr))
+  ) {
+    return null
   }
   const rows: ChangeRow[] = []
   let line = 1

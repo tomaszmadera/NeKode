@@ -9,7 +9,7 @@ import {
   mockOptions,
   resetMockMonaco,
 } from '../../test/monaco-mock'
-import { MonacoPreview } from './MonacoPreview'
+import { type EditorFold, MonacoPreview } from './MonacoPreview'
 
 // Read-only preview context menu tests: the host opens the app menu (Copy /
 // Select All) on right-click instead of Monaco's built-in one, Copy writes
@@ -191,5 +191,51 @@ describe('MonacoPreview content refresh (file-preview-window Behaviour 9)', () =
     await waitFor(() => expect(mockEditors).toHaveLength(2))
     expect(mockEditors[0].disposed).toBe(true)
     expect(mockModels[0].disposed).toBe(true)
+  })
+})
+
+describe('a fold button clipped by the editor edge', () => {
+  const fold: EditorFold = {
+    key: 'clip',
+    startLine: 40,
+    endLine: 50,
+    open: false,
+    label: 'Show 10 unchanged lines',
+    onToggle: vi.fn(),
+  }
+
+  beforeEach(() => {
+    mockSetupReject = null
+    resetMockMonaco()
+    fold.onToggle = vi.fn()
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('keeps the mouse click and scrolls the button into view on Tab', async () => {
+    render(<MonacoPreview content={'line\n'.repeat(40)} language={null} folds={[fold]} />)
+    const button = await screen.findByRole('button', { name: 'Show 10 unchanged lines' })
+    const editor = mockEditors[0]
+    const top = Number.parseFloat((button.parentElement as HTMLElement).style.top)
+    expect(top).toBeGreaterThan(editor.getLayoutInfo().height)
+
+    // A scroll while the mouse button is down drops the click, as in the browser.
+    const matches = vi
+      .spyOn(button, 'matches')
+      .mockImplementation((selector) => selector !== ':focus-visible')
+    fireEvent.mouseDown(button)
+    fireEvent.focus(button)
+    if (editor.scrollTop === 0) fireEvent.click(button)
+    expect(fold.onToggle).toHaveBeenCalledTimes(1)
+    expect(editor.scrollTop).toBe(0)
+
+    button.blur()
+    matches.mockImplementation((selector) => selector === ':focus-visible')
+    fireEvent.focus(button)
+    const height = editor.getLayoutInfo().height
+    expect(editor.scrollTop).toBe(editor.getBottomForLineNumber(39) - height / 2)
+    expect(fold.onToggle).toHaveBeenCalledTimes(1)
   })
 })

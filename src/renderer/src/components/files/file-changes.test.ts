@@ -66,6 +66,27 @@ describe('mergeFileChanges (spec Behaviour 26)', () => {
   ])('calls hunks with %s stale', (_name, hunks) => {
     expect(mergeFileChanges('a\nb\n', { kind: 'modified', hunks })).toBe('stale')
   })
+
+  it('shows no changes when the file or a hunk contains a lone CR', () => {
+    // Editing the last Monaco line of `a\rb\nc` does not line up with Git's lines.
+    expect(
+      mergeFileChanges('a\rb\nc\n', {
+        kind: 'modified',
+        hunks: [{ start: 2, removed: ['c'], added: ['C'] }],
+      }),
+    ).toBeNull()
+    // Replacing CR breaks with LF would shift the rows Monaco draws.
+    expect(
+      mergeFileChanges('x\ny\nz\n', {
+        kind: 'modified',
+        hunks: [{ start: 1, removed: ['x\ry\rz'], added: ['x', 'y', 'z'] }],
+      }),
+    ).toBeNull()
+  })
+
+  it('marks every Monaco line of a new file that contains a lone CR', () => {
+    expect(mergeFileChanges('x\ry\rz', { kind: 'added' })).toMatchObject({ added: 3, removed: 0 })
+  })
 })
 
 describe('changedParts', () => {
