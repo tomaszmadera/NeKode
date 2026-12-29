@@ -428,4 +428,70 @@ describe('terminal actions', () => {
     expect(onPasteToTerminal).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).toBeNull()
   })
+
+  it('shows the recovered transcript banner above the prompt bar and keeps it when actions are hidden (recovered-transcript.banner)', () => {
+    const longText = 'Check responsive cards across the whole workspace. '.repeat(5).trim()
+    const longResult = { ...result, text: longText }
+    const props = {
+      onSend: vi.fn(),
+      onPasteToTerminal: vi.fn(),
+      dictationControl: control({ orphanedTranscripts: [longResult] }),
+      chatLabel: () => 'First chat in Demo',
+    }
+    const view = render(<PromptActions {...props} visible={true} />)
+    const banner = screen.getByTestId('orphaned-transcript-banner')
+    const sendButton = screen.getByTestId(TEST_ID.terminalPromptSend)
+    expect(banner.textContent).toContain('Recovered transcript for First chat in Demo')
+    expect(banner.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    )
+    const quote = screen.getByTitle(longText)
+    expect(quote.className).toContain('truncate')
+
+    view.rerender(<PromptActions {...props} visible={false} />)
+    expect(screen.getByTestId('orphaned-transcript-banner').textContent).toContain(
+      'Recovered transcript for First chat in Demo',
+    )
+    expect(screen.queryByTestId(TEST_ID.terminalPromptSend)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.terminalPromptDictation)).toBeNull()
+  })
+
+  it('dismisses the recovered transcript banner without pasting or sending (recovered-transcript.dismiss)', () => {
+    const dismissOrphaned = vi.fn()
+    const onPasteToTerminal = vi.fn()
+    const onSend = vi.fn()
+    render(
+      <PromptActions
+        onSend={onSend}
+        onPasteToTerminal={onPasteToTerminal}
+        dictationControl={control({ orphanedTranscripts: [result], dismissOrphaned })}
+        chatLabel={() => 'First chat in Demo'}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('dismiss-orphaned-banner'))
+    expect(dismissOrphaned).toHaveBeenCalledExactlyOnceWith(result.sessionId)
+    expect(onPasteToTerminal).not.toHaveBeenCalled()
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('keeps the banner and notifies when inserting into a locked session (recovered-transcript.locked)', () => {
+    const dismissOrphaned = vi.fn()
+    const onPasteToTerminal = vi.fn()
+    const onLockedOrphanedInsert = vi.fn()
+    render(
+      <PromptActions
+        onSend={vi.fn()}
+        onPasteToTerminal={onPasteToTerminal}
+        orphanedInsertLocked={true}
+        onLockedOrphanedInsert={onLockedOrphanedInsert}
+        dictationControl={control({ orphanedTranscripts: [result], dismissOrphaned })}
+        chatLabel={() => 'First chat in Demo'}
+      />,
+    )
+    fireEvent.click(screen.getByTestId('insert-orphaned-transcript'))
+    expect(onLockedOrphanedInsert).toHaveBeenCalledOnce()
+    expect(onPasteToTerminal).not.toHaveBeenCalled()
+    expect(dismissOrphaned).not.toHaveBeenCalled()
+    expect(screen.getByTestId('orphaned-transcript-banner')).toBeTruthy()
+  })
 })

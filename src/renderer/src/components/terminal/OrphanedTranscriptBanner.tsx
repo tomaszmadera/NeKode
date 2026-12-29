@@ -22,7 +22,9 @@ export function OrphanedTranscriptBanner({
       className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-info/40 bg-panel px-3 py-1.5 text-xs text-ink"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-semibold text-ink-bright">Recovered transcript for {label}</span>
+        <span className="break-words font-semibold text-ink-bright">
+          Recovered transcript for {label}
+        </span>
         <span className="truncate font-mono text-[11px] text-ink-muted" title={transcript.text}>
           &quot;{transcript.text}&quot;
         </span>

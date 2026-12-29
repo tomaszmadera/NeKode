@@ -1118,4 +1118,64 @@ describe('ChatWorkspace dictation (AC-013)', () => {
     const visible = within(screen.getByTestId(testIdFor.terminalView('t2')))
     expect(visible.getByTestId('orphaned-transcript-banner').textContent).toContain('git status')
   })
+
+  it('keeps the recovered transcript banner visible when terminal actions are hidden (recovered-transcript.banner)', async () => {
+    const bundle = createAppMock()
+    const { view, emit } = await dictateInChatOne(bundle)
+
+    view.rerender(
+      <ChatWorkspace
+        {...workspaceProps(bundle, { chatId: 't2', selectionNonce: 2 })}
+        terminalActionsVisible={false}
+      />,
+    )
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(2))
+    emit()
+
+    const visible = within(screen.getByTestId(testIdFor.terminalView('t2')))
+    expect(visible.getByTestId('orphaned-transcript-banner').textContent).toContain(
+      'Recovered transcript for First chat in Demo',
+    )
+    expect(visible.queryByTestId(TEST_ID.terminalPromptSend)).toBeNull()
+  })
+
+  it('keeps the banner and notifies when inserting while the terminal session is still connecting (recovered-transcript.locked)', async () => {
+    const bundle = createAppMock()
+    let resolveSecondCreate: (() => void) | undefined
+    let createCount = 0
+    vi.mocked(bundle.app.terminals.create).mockImplementation(async (chatId) => {
+      createCount += 1
+      if (createCount === 2) {
+        await new Promise<void>((resolve) => {
+          resolveSecondCreate = resolve
+        })
+      }
+      return chatId
+    })
+    const { view, emit } = await dictateInChatOne(bundle)
+
+    view.rerender(
+      <ChatWorkspace {...workspaceProps(bundle, { chatId: 't2', selectionNonce: 2 })} />,
+    )
+    await waitFor(() => expect(bundle.app.terminals.create).toHaveBeenCalledTimes(2))
+    emit()
+
+    const visible = within(screen.getByTestId(testIdFor.terminalView('t2')))
+    fireEvent.click(visible.getByTestId('insert-orphaned-transcript'))
+
+    expect(mockTerminalInstances[1].paste).not.toHaveBeenCalled()
+    expect(visible.getByTestId('orphaned-transcript-banner')).toBeTruthy()
+    expect(bundle.app.notifications.show).toHaveBeenCalledExactlyOnceWith({
+      kind: 'info',
+      title: 'Recovered transcript',
+      message: 'Sign in or reconnect the session first. The transcript stays here.',
+    })
+
+    if (resolveSecondCreate) resolveSecondCreate()
+    await waitFor(() => {
+      fireEvent.click(visible.getByTestId('insert-orphaned-transcript'))
+      expect(mockTerminalInstances[1].paste).toHaveBeenCalledWith('git status')
+    })
+    expect(screen.queryByTestId('orphaned-transcript-banner')).toBeNull()
+  })
 })

@@ -72,6 +72,10 @@ export interface PromptActionsProps {
   onFocusTerminal?: () => boolean
   /** Available once the terminal view can receive pasted text. */
   onPasteToTerminal?: (text: string) => void
+  /** Blocks inserting a recovered transcript while the session is not connected. */
+  orphanedInsertLocked?: boolean
+  /** Notifies the user when Insert transcript is blocked on a locked session. */
+  onLockedOrphanedInsert?: () => void
   /** Pending text addressed to this console, pasted without submitting. */
   injected?: PromptInjection | null
   /** F8 surface root (spec dictation-hotkey); defaults to the action row. */
@@ -94,6 +98,8 @@ export function PromptActions({
   useDesktopBypass,
   onFocusTerminal,
   onPasteToTerminal,
+  orphanedInsertLocked = false,
+  onLockedOrphanedInsert,
   hotkeyRoot,
   hotkeyEnabled = true,
 }: PromptActionsProps): React.JSX.Element | null {
@@ -195,7 +201,10 @@ export function PromptActions({
   }
 
   function handleInsertOrphaned(transcript: DictationResult): void {
-    if (!onPasteToTerminal) return
+    if (orphanedInsertLocked || !onPasteToTerminal) {
+      onLockedOrphanedInsert?.()
+      return
+    }
     onPasteToTerminal(transcript.text)
     dictationControl?.dismissOrphaned?.(transcript.sessionId)
   }
@@ -307,7 +316,31 @@ export function PromptActions({
     },
   )
 
-  if (!visible) return null
+  const orphanedTranscripts = dictationControl?.orphanedTranscripts ?? []
+  const hasOrphaned = orphanedTranscripts.length > 0
+
+  if (!visible && !hasOrphaned) return null
+
+  const orphanedBanners = orphanedTranscripts.map((orphaned) => {
+    const named = chatLabel?.(orphaned.chatId)?.trim()
+    return (
+      <OrphanedTranscriptBanner
+        key={orphaned.sessionId}
+        transcript={orphaned}
+        label={named && named.length > 0 ? named : orphaned.chatId}
+        onInsert={() => handleInsertOrphaned(orphaned)}
+        onDismiss={() => dictationControl?.dismissOrphaned?.(orphaned.sessionId)}
+      />
+    )
+  })
+
+  if (!visible) {
+    return (
+      <div className="nk-prompt relative flex shrink-0 flex-wrap items-center justify-center gap-2 bg-terminal pt-2">
+        {orphanedBanners}
+      </div>
+    )
+  }
 
   return (
     <form
@@ -332,6 +365,7 @@ export function PromptActions({
         }
       }}
     >
+      {orphanedBanners}
       <div className="nk-prompt-frame relative flex h-control shrink-0 items-stretch overflow-hidden rounded-md border border-control-edge bg-panel focus-within:border-info">
         <div className="flex h-full shrink-0 items-stretch bg-button">
           {dictationButton}
@@ -341,18 +375,6 @@ export function PromptActions({
           {sendButton}
         </div>
       </div>
-      {dictationControl?.orphanedTranscripts?.map((orphaned) => {
-        const named = chatLabel?.(orphaned.chatId)?.trim()
-        return (
-          <OrphanedTranscriptBanner
-            key={orphaned.sessionId}
-            transcript={orphaned}
-            label={named && named.length > 0 ? named : orphaned.chatId}
-            onInsert={() => handleInsertOrphaned(orphaned)}
-            onDismiss={() => dictationControl.dismissOrphaned?.(orphaned.sessionId)}
-          />
-        )
-      })}
       {(focusError ?? activeError) ? (
         <p role="alert" className="w-full text-xs text-error">
           {focusError ?? activeError}

@@ -204,6 +204,13 @@
       "declined": {
         "project-plugins.app-off": "User decision 2026-12-29: project On keeps running a globally disabled plugin while that project is active"
       }
+    },
+    "/recovered-transcript": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "recovered-transcript"
+      ]
     }
   }
 }
