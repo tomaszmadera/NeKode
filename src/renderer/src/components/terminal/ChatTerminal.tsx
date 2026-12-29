@@ -241,6 +241,7 @@ export function ChatTerminal({
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
   const [terminalMounted, setTerminalMounted] = useState(false)
+  const [sessionConnected, setSessionConnected] = useState(false)
   const [startupReady, setStartupReady] = useState(false)
   const startupReadinessRef = useRef<DraftPasteReadiness | null>(null)
   const writeToTerminalRef = useRef<((data: string) => void) | null>(null)
@@ -257,6 +258,15 @@ export function ChatTerminal({
     },
     [focusTerminal],
   )
+  const handleLockedOrphanedInsert = useCallback((): void => {
+    void appRef.current.notifications
+      ?.show({
+        kind: 'info',
+        title: 'Recovered transcript',
+        message: 'Sign in or reconnect the session first. The transcript stays here.',
+      })
+      .catch(() => undefined)
+  }, [])
   // Action-row Copy and Paste (window-screenshot-terminal-clipboard Behaviour
   // 6-8): chat terminals only, addressed by chat id. Unlike the chords, a
   // clipboard failure propagates so the action row can show the notice.
@@ -411,6 +421,7 @@ export function ChatTerminal({
       })
     }
 
+    setSessionConnected(false)
     setStartupReady(false)
     // Shell readiness (onShellReady) needs both the created session and the
     // startup gate; whichever arrives second delivers it, once.
@@ -455,6 +466,7 @@ export function ChatTerminal({
       }
     })
     const unsubscribeExit = appRef.current.terminals.onExit(chatId, (exitCode) => {
+      setSessionConnected(false)
       activitySession?.dispose()
       onExitRef.current(exitCode)
     })
@@ -931,6 +943,7 @@ export function ChatTerminal({
         .create(chatId, cwd)
         .then(() => {
           if (disposed) return
+          setSessionConnected(true)
           fitAndResize()
           onReadyRef.current?.()
           sessionCreated = true
@@ -972,6 +985,7 @@ export function ChatTerminal({
     setTerminalMounted(true)
     return () => {
       disposed = true
+      setSessionConnected(false)
       startupReadiness?.dispose()
       startupReadinessRef.current = null
       writeToTerminalRef.current = null
@@ -1117,6 +1131,8 @@ export function ChatTerminal({
               chatLabel={chatLabel}
               onFocusTerminal={focusTerminal}
               onPasteToTerminal={terminalMounted ? pasteToTerminal : undefined}
+              orphanedInsertLocked={!sessionConnected || suppressSpawn}
+              onLockedOrphanedInsert={handleLockedOrphanedInsert}
               hotkeyRoot={() => canvasRef.current}
               hotkeyEnabled={visible}
               onSend={() => sendRef.current?.('')}
