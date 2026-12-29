@@ -209,9 +209,28 @@ function ProjectPluginForm({
     } catch (reason) {
       const payload = parseAppErrorPayload(reason)
       const message = formatErrorMessage(reason, 'Cannot save the project plugin settings.')
-      if (payload?.detail && fields.some((field) => field.key === payload.detail))
-        setFieldErrors({ [payload.detail]: message })
-      else setFormError(message)
+      const nextErrors: Record<string, string> = {}
+      if (payload?.data) {
+        for (const field of fields) {
+          const entry = payload.data[field.key]
+          if (entry) nextErrors[field.key] = entry
+        }
+      }
+      if (
+        Object.keys(nextErrors).length === 0 &&
+        payload?.detail &&
+        fields.some((field) => field.key === payload.detail)
+      ) {
+        nextErrors[payload.detail] = message
+      }
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors)
+        const firstField = fields.find((field) => field.key in nextErrors)
+        if (firstField)
+          document.getElementById(`plugin-project-${plugin.id}-${firstField.key}`)?.focus()
+      } else {
+        setFormError(message)
+      }
     } finally {
       setSaving(false)
     }

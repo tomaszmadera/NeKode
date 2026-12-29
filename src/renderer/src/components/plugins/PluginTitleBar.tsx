@@ -1,5 +1,6 @@
 import type { NotificationsApi } from '@shared/contracts/notifications-contract'
 import {
+  PLUGIN_STATUS_LABEL,
   type PluginInfo,
   type PluginsApi,
   QUICK_NOTES_PLUGIN_ID,
@@ -99,6 +100,7 @@ function PluginTitleBarItem({
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLElement>(null)
   const titleId = useId()
+  const statusDescriptionId = useId()
   const shown = plugin?.shown === true && plugin.displaySlots.includes('titleBar')
   const editor = usePluginEditor(quickNotes ? undefined : plugin, api)
   const noteInstanceId = shown ? plugin?.quickNotesInstanceId : undefined
@@ -188,6 +190,8 @@ function PluginTitleBarItem({
 
   if (!plugin || !shown) return null
 
+  const quickNotesStatusText = `Plugin status: ${PLUGIN_STATUS_LABEL[plugin.status]}`
+
   return (
     <>
       {quickNotes && (
@@ -218,8 +222,9 @@ function PluginTitleBarItem({
         ref={trigger}
         type="button"
         className="plugin-trigger no-drag"
-        title={summary?.tooltip ?? plugin.error ?? undefined}
-        aria-label={pluginTriggerLabel(plugin)}
+        title={quickNotes ? quickNotesStatusText : (summary?.tooltip ?? plugin.error ?? undefined)}
+        aria-label={quickNotes ? 'Open Quick notes' : pluginTriggerLabel(plugin)}
+        aria-describedby={quickNotes ? statusDescriptionId : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -228,6 +233,11 @@ function PluginTitleBarItem({
         <span className="plugin-trigger-text">{label}</span>
         <span aria-hidden="true">⌄</span>
       </button>
+      {quickNotes ? (
+        <span id={statusDescriptionId} className="sr-only">
+          {quickNotesStatusText}
+        </span>
+      ) : null}
       {open
         ? createPortal(
             <>

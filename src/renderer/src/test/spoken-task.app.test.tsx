@@ -659,7 +659,7 @@ describe('task from the toolbar microphone', () => {
       ])
       await open()
       await failTracker()
-      await click(await screen.findByRole('button', { name: 'Quick notes: Running' }))
+      await click(await screen.findByRole('button', { name: 'Open Quick notes' }))
       expect(screen.getByRole('dialog', { name: 'Quick notes' })).toBeTruthy()
       await openInNewTask()
       expect(screen.queryByRole('dialog', { name: 'Quick notes' })).toBeNull()

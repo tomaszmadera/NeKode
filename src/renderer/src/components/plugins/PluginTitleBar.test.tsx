@@ -192,7 +192,7 @@ function quickNotes(instanceId = 'running-instance') {
 }
 
 function openNotes() {
-  fireEvent.click(screen.getByRole('button', { name: 'Quick notes: Running' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open Quick notes' }))
 }
 
 function clickNoteButton(name: string | RegExp) {
@@ -1569,5 +1569,95 @@ describe('Quick notes dictation', () => {
     fireEvent.click(button)
     expect(refuse).toHaveBeenCalledExactlyOnceWith(reason)
     expect(start).not.toHaveBeenCalled()
+  })
+
+  it('names the Quick notes trigger Open Quick notes with plugin status in tooltip and description (settings-plugins.quick-notes-name)', () => {
+    render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[quickNotes()]} />)
+    const trigger = screen.getByRole('button', { name: 'Open Quick notes' })
+    expect(trigger.title).toBe('Plugin status: Running')
+    const describedBy = trigger.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy as string)?.textContent).toBe(
+      'Plugin status: Running',
+    )
+  })
+
+  it('cancels an in-progress Quick notes dictation when Quick notes is disabled, without cancelling chat dictation (settings-plugins.quick-notes)', () => {
+    const cancel = vi.fn(async () => {})
+    const api = pluginsApi()
+    const ownDictation = dictationControl({
+      state: 'recording',
+      destination: { kind: 'quick-notes' },
+      isRecording: true,
+      isBusy: true,
+      cancel,
+    })
+    const { rerender } = render(
+      <PluginTitleBar
+        notify={notify}
+        api={api}
+        plugins={[quickNotes()]}
+        dictation={ownDictation}
+      />,
+    )
+    expect(screen.getByRole('button', { name: 'Open Quick notes' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Quick notes: Stop dictation' })).toBeTruthy()
+
+    rerender(
+      <PluginTitleBar
+        notify={notify}
+        api={api}
+        plugins={[
+          pluginInfo({
+            id: 'quick-notes',
+            name: 'Quick notes',
+            enabled: false,
+            shown: false,
+            status: 'disabled',
+            view: null,
+          }),
+        ]}
+        dictation={ownDictation}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Open Quick notes' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Quick notes:.*dictat/i })).toBeNull()
+    expect(cancel).toHaveBeenCalledTimes(1)
+
+    // Disabling Quick notes never cancels an active chat dictation.
+    const chatCancel = vi.fn(async () => {})
+    const chatDictation = dictationControl({
+      state: 'recording',
+      destination: { kind: 'chat', chatId: 'chat-1' },
+      isRecording: true,
+      isBusy: true,
+      cancel: chatCancel,
+    })
+    rerender(
+      <PluginTitleBar
+        notify={notify}
+        api={api}
+        plugins={[quickNotes()]}
+        dictation={chatDictation}
+      />,
+    )
+    rerender(
+      <PluginTitleBar
+        notify={notify}
+        api={api}
+        plugins={[
+          pluginInfo({
+            id: 'quick-notes',
+            name: 'Quick notes',
+            enabled: false,
+            shown: false,
+            status: 'disabled',
+            view: null,
+          }),
+        ]}
+        dictation={chatDictation}
+      />,
+    )
+    expect(chatCancel).not.toHaveBeenCalled()
   })
 })

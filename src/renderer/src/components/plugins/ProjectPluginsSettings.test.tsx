@@ -83,7 +83,7 @@ describe('ProjectPluginsSettings', () => {
     expect(within(form).getByText('Saved')).toBeTruthy()
   })
 
-  it('shows a field error from main and keeps the draft', async () => {
+  it('shows errors on every invalid field, focuses the first invalid field and keeps the draft (project-plugins.invalid)', async () => {
     const api = pluginsApi({
       projectOverrides: vi.fn().mockResolvedValue({}),
       saveProjectOverrides: vi.fn().mockRejectedValue({
@@ -91,14 +91,22 @@ describe('ProjectPluginsSettings', () => {
         code: 'validation',
         message: 'Greeting must be text.',
         detail: 'greeting',
+        data: {
+          greeting: 'Greeting must be text.',
+          mode: 'Mode must be one of: a, b.',
+        },
       }),
     })
     render(<ProjectPluginsSettings api={api} projectId="p1" plugins={[scoped]} />)
     const form = await screen.findByRole('form', { name: 'Example project settings' })
+    const greeting = within(form).getByLabelText('Greeting') as HTMLInputElement
     fireEvent.change(within(form).getByLabelText('Compact'), { target: { value: 'on' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Save project settings' }))
     expect(await within(form).findByText('Greeting must be text.')).toBeTruthy()
+    expect(within(form).getByText('Mode must be one of: a, b.')).toBeTruthy()
+    expect(document.activeElement).toBe(greeting)
     expect((within(form).getByLabelText('Compact') as HTMLSelectElement).value).toBe('on')
+    expect(within(form).queryByText('Saved')).toBeNull()
   })
 })
 

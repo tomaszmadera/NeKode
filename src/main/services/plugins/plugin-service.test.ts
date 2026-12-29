@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationService } from '../notifications/notification-service'
 import { PLUGIN_MAX_LINE_BYTES } from './plugin-connection'
 import { PluginService, USAGE_TEST_BASE_URL_ENV } from './plugin-service'
-import { PLUGINS_STATE_KEY, projectPluginsKey } from './plugin-settings'
+import { buildStoredConfig, PLUGINS_STATE_KEY, projectPluginsKey } from './plugin-settings'
 import {
   type FakeChild,
   type FakeSpawner,
@@ -613,6 +613,43 @@ describe('settings', () => {
       expect.objectContaining({ code: 'validation', detail: 'every' }),
     )
     expect(info().config).toEqual({ every: 10 })
+  })
+
+  it('collects validation errors for every invalid field and keeps previous values (settings-plugins.save)', async () => {
+    await startRunning()
+    service.saveConfig('sample', { every: 10, source: 'local' })
+    expect(() =>
+      service.saveConfig('sample', { every: 1, source: 'invalid-env', token: 'x'.repeat(10001) }),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'validation',
+        detail: 'every',
+        data: {
+          every: 'Every must be from 2 to 300.',
+          token: 'Token must be at most 10000 characters.',
+          source: 'Source must be "local" or "wsl:<distribution>".',
+        },
+      }),
+    )
+    expect(info().config).toEqual({ every: 10, source: 'local' })
+  })
+
+  it('reports config error instead of required validation error when encryption is unavailable for a required secret', () => {
+    expect(() =>
+      buildStoredConfig(
+        [{ key: 'token', label: 'Token', type: 'secret', required: true }],
+        { token: 'secret-value' },
+        {},
+        { isEncryptionAvailable: () => false, encryptString: vi.fn(), decryptString: vi.fn() },
+        'plugins:saveConfig',
+      ),
+    ).toThrowError(
+      expect.objectContaining({
+        code: 'config',
+        detail: 'token',
+        message: 'Secret encryption is unavailable. The setting was not saved.',
+      }),
+    )
   })
 
   it('encrypts secrets, masks them for the renderer and sends them decrypted to the plugin', async () => {

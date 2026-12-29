@@ -121,7 +121,8 @@ export function storedEnabled(stored: StoredPluginSettings | undefined): boolean
 /**
  * Validates `input` against the schema and returns the new stored config
  * (spec rule 24). Fields the manifest no longer declares are dropped. Throws
- * an AppError whose `detail` is the failing field key.
+ * an AppError whose `detail` is the first failing field key and whose `data`
+ * maps every failing field key to its validation message.
  */
 export function buildStoredConfig(
   schema: PluginConfigField[],
@@ -135,36 +136,55 @@ export function buildStoredConfig(
     if (!known.has(key))
       throw new AppError('validation', `Unknown plugin setting "${key}".`, channel, undefined, key)
   const next: Record<string, PluginConfigValue> = {}
+  const errors: Record<string, string> = {}
+  const encryptionFailed = new Set<string>()
+  let configError: AppError | null = null
   for (const field of schema) {
-    const fieldError = (message: string) =>
-      new AppError('validation', `${field.label} ${message}.`, channel, undefined, field.key)
+    const recordError = (message: string) => {
+      if (!(field.key in errors)) errors[field.key] = `${field.label} ${message}.`
+    }
     const value = input[field.key]
     if (field.type === 'secret') {
       if (value === undefined) {
         if (typeof previous[field.key] === 'string') next[field.key] = previous[field.key]
       } else if (value !== null && value !== '') {
         const problem = configValueProblem(field, value)
-        if (problem) throw fieldError(problem)
-        if (!safeStorage?.isEncryptionAvailable())
-          throw new AppError(
+        if (problem) {
+          recordError(problem)
+        } else if (!safeStorage?.isEncryptionAvailable()) {
+          encryptionFailed.add(field.key)
+          configError ??= new AppError(
             'config',
             'Secret encryption is unavailable. The setting was not saved.',
             channel,
             undefined,
             field.key,
           )
-        next[field.key] =
-          `${ENCRYPTED}${safeStorage.encryptString(value as string).toString('base64')}`
+        } else {
+          next[field.key] =
+            `${ENCRYPTED}${safeStorage.encryptString(value as string).toString('base64')}`
+        }
       }
     } else if (value !== undefined && value !== null) {
       const problem = configValueProblem(field, value)
-      if (problem) throw fieldError(problem)
-      next[field.key] = value
+      if (problem) recordError(problem)
+      else next[field.key] = value
     }
     const effective = next[field.key] ?? field.default
-    if (field.required && (effective === undefined || effective === ''))
-      throw fieldError('is required')
+    if (
+      field.required &&
+      !(field.key in errors) &&
+      !encryptionFailed.has(field.key) &&
+      (effective === undefined || effective === '')
+    )
+      recordError('is required')
   }
+  const firstEntry = Object.entries(errors)[0]
+  if (firstEntry) {
+    const [firstKey, firstMessage] = firstEntry
+    throw new AppError('validation', firstMessage, channel, undefined, firstKey, errors)
+  }
+  if (configError) throw configError
   return next
 }
 

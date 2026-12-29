@@ -238,7 +238,9 @@ export function PluginsSettings({
         ) : null}
         <GroupBox>
           {plugins.length === 0 ? (
-            <p className="px-4 py-3 text-[13px] text-ink-muted">No plugins found.</p>
+            <p className="px-4 py-3 text-[13px] text-ink-muted">
+              No plugins found. Use Install plugin… to add one.
+            </p>
           ) : (
             plugins.map((plugin, index) => {
               const runnable = RUNNABLE.includes(plugin.status)
@@ -587,6 +589,7 @@ export function PluginConfigForm({
   const [saving, setSaving] = useState(false)
   const [environments, setEnvironments] = useState<PluginEnvironmentOption[] | null>(null)
   const [environmentError, setEnvironmentError] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const needsEnvironments = plugin.configSchema.some((field) => field.type === 'environment')
   // Host API 5: an empty `aiProfile` uses the app Default AI profile (ai-profiles rule 20).
   const aiChoices = useAiProfileChoices(
@@ -641,9 +644,34 @@ export function PluginConfigForm({
     } catch (reason) {
       const payload = parseAppErrorPayload(reason)
       const message = formatErrorMessage(reason, 'Cannot save the settings.')
-      if (payload?.detail && plugin.configSchema.some((field) => field.key === payload.detail))
-        setFieldErrors({ [payload.detail]: message })
-      else setFormError(message)
+      const nextErrors: Record<string, string> = {}
+      if (payload?.data) {
+        for (const field of plugin.configSchema) {
+          const entry = payload.data[field.key]
+          if (entry) nextErrors[field.key] = entry
+        }
+      }
+      if (
+        Object.keys(nextErrors).length === 0 &&
+        payload?.detail &&
+        plugin.configSchema.some((field) => field.key === payload.detail)
+      ) {
+        nextErrors[payload.detail] = message
+      }
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors)
+        const firstField = plugin.configSchema.find((field) => field.key in nextErrors)
+        if (firstField) {
+          const direct = document.getElementById(`plugin-${plugin.id}-${firstField.key}`)
+          const row = Array.from(
+            formRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [],
+          ).find((element) => element.dataset.fieldKey === firstField.key)
+          const fallback = row?.querySelector<HTMLElement>('input, select, button')
+          ;(direct ?? fallback)?.focus()
+        }
+      } else {
+        setFormError(message)
+      }
     } finally {
       setSaving(false)
     }
@@ -826,6 +854,7 @@ export function PluginConfigForm({
 
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-2"
       aria-label={`${plugin.name} settings`}
       // Main validates against configSchema and names the field (spec rule 24).
@@ -840,7 +869,7 @@ export function PluginConfigForm({
           const id = `plugin-${plugin.id}-${field.key}`
           const fieldError = fieldErrors[field.key]
           return (
-            <div key={field.key}>
+            <div key={field.key} data-field-key={field.key}>
               <FieldRow
                 label={`${field.label}${field.required ? ' *' : ''}`}
                 htmlFor={field.type === 'boolean' ? undefined : id}

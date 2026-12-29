@@ -458,6 +458,13 @@ export function useQuickNotes(
 
   const isOwnDictation = dictation?.destination?.kind === 'quick-notes'
   const isOwnDictationBusy = Boolean(dictation?.isBusy && isOwnDictation)
+  useEffect(() => {
+    if (instanceId !== undefined) return
+    if (!isOwnDictationBusy && authorizedTake.current === null) return
+    authorizedTake.current = null
+    setDictationFeedback({})
+    if (isOwnDictationBusy) void dictation?.cancel()
+  }, [dictation, instanceId, isOwnDictationBusy])
   const place = dictation && !isOwnDictationBusy ? dictationPlace(dictation) : null
   const busyReason = place === null ? null : dictationBusyReason(place)
   useEffect(() => {

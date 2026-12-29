@@ -289,6 +289,7 @@ describe('PluginsSettings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Expand Example' }))
     fireEvent.click(screen.getByRole('button', { name: 'Update Example' }))
     const dialog = await screen.findByRole('dialog', { name: 'Update Example 1.1.0?' })
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(prepareUpdate).toHaveBeenCalledWith('example')
     expect(
       within(dialog).getByText(/runs as its own process with your user permissions/),
@@ -357,6 +358,7 @@ describe('PluginsSettings', () => {
     await waitFor(() => expect((install as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(install)
     const dialog = await screen.findByRole('dialog', { name: 'Install Example 1.0.0?' })
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(
       within(dialog).getByText(/runs as its own process with your user permissions/),
     ).toBeTruthy()
@@ -398,6 +400,7 @@ describe('PluginsSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand Example' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove Example' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove Example?' })
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(within(dialog).getByText(/bundled plugin it overrides comes back/)).toBeTruthy()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }))
     expect(api.remove).toHaveBeenCalledWith('example')
@@ -493,5 +496,66 @@ describe('PluginsSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
     const status = await screen.findByRole('status')
     expect(status.textContent).toBe('Saved. Set either Docker context or Docker host, not both.')
+  })
+
+  it('shows the empty-list guidance when no plugins are installed (settings-plugins.empty)', async () => {
+    const api = pluginsApi({ list: vi.fn().mockResolvedValue([]) })
+    render(<PluginsSettings api={api} />)
+    expect(
+      await screen.findByText('No plugins found. Use Install plugin… to add one.'),
+    ).toBeTruthy()
+  })
+
+  it('shows errors on every invalid field and focuses the first invalid field (settings-plugins.save)', async () => {
+    const saveConfig = vi.fn().mockRejectedValue({
+      nekodeAppError: true,
+      code: 'validation',
+      message: 'Refresh interval must be from 2 to 300.',
+      detail: 'refreshSeconds',
+      data: {
+        refreshSeconds: 'Refresh interval must be from 2 to 300.',
+        filter: 'Filter must be at most 200 characters.',
+      },
+    })
+    const api = pluginsApi({
+      saveConfig,
+      list: vi.fn().mockResolvedValue([pluginInfo({ configSchema: SCHEMA })]),
+      environmentOptions: vi.fn().mockResolvedValue([{ value: 'local', label: 'Windows' }]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const form = screen.getByRole('form', { name: 'Docker settings' })
+    const refresh = within(form).getByLabelText('Refresh interval') as HTMLInputElement
+    fireEvent.change(refresh, { target: { value: '1' } })
+    fireEvent.change(within(form).getByLabelText('Filter'), { target: { value: 'x'.repeat(201) } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await within(form).findByText('Refresh interval must be from 2 to 300.')).toBeTruthy()
+    expect(within(form).getByText('Filter must be at most 200 characters.')).toBeTruthy()
+    expect(document.activeElement).toBe(refresh)
+    expect(within(form).queryByText('Saved')).toBeNull()
+  })
+
+  it('focuses the masked secret control when a required secret is the first invalid field (settings-plugins.save)', async () => {
+    const saveConfig = vi.fn().mockRejectedValue({
+      nekodeAppError: true,
+      code: 'validation',
+      message: 'Token is required.',
+      detail: 'token',
+      data: { token: 'Token is required.' },
+    })
+    const api = pluginsApi({
+      saveConfig,
+      list: vi.fn().mockResolvedValue([
+        pluginInfo({
+          configSchema: [{ key: 'token', label: 'Token', type: 'secret', required: true }],
+        }),
+      ]),
+    })
+    render(<PluginsSettings api={api} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Docker' }))
+    const form = screen.getByRole('form', { name: 'Docker settings' })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await within(form).findByText('Token is required.')).toBeTruthy()
+    expect(document.activeElement).toBe(within(form).getByRole('button', { name: 'Change' }))
   })
 })
