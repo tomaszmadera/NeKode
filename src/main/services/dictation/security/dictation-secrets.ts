@@ -85,7 +85,7 @@ export function maskSecret(
   }
 
   const trimmed = plainOrDecryptedSecret.trim()
-  const lastFour = trimmed.length <= 4 ? trimmed : trimmed.slice(-4)
+  const lastFour = trimmed.length > 8 ? trimmed.slice(-4) : ''
   return { configured: true, lastFour, valid }
 }
 

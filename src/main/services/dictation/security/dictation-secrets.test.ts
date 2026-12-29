@@ -132,9 +132,10 @@ describe('dictation-secrets', () => {
       expect(meta).toEqual({ configured: true, lastFour: 'cdef', valid: true })
     })
 
-    it('handles short secrets safely', () => {
-      const meta = maskSecret('abc')
-      expect(meta).toEqual({ configured: true, lastFour: 'abc', valid: true })
+    it('omits lastFour for secrets up to 8 characters so short keys show dots only', () => {
+      expect(maskSecret('abc')).toEqual({ configured: true, lastFour: '', valid: true })
+      expect(maskSecret('12345678')).toEqual({ configured: true, lastFour: '', valid: true })
+      expect(maskSecret('123456789')).toEqual({ configured: true, lastFour: '6789', valid: true })
     })
 
     it('maskSecretMetadata decrypts ciphertext and masks correctly', () => {

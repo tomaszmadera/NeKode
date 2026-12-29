@@ -249,6 +249,13 @@
       "sections": [
         "usage-window"
       ]
+    },
+    "/settings/dictation": {
+      "prototype": "nekode",
+      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "sections": [
+        "settings-dictation"
+      ]
     }
   }
 }

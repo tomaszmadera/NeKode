@@ -5,7 +5,7 @@ import type {
   SttProviderSummary,
 } from '@shared/contracts/dictation-contract'
 import type { AppApi } from '@shared/ipc-contract'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { DesktopDictationSettings } from './DesktopDictationSettings'
@@ -43,6 +43,28 @@ interface SecretMetadata {
   valid?: boolean
 }
 
+interface ProviderDraft {
+  config: Record<string, unknown>
+  editingSecrets: Record<string, boolean>
+  secretInputs: Record<string, string>
+}
+
+const INVALID_BASE_URL_MESSAGE = 'Enter a full http or https address.'
+
+function validateUrlField(value: unknown): string | null {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (!text) return null
+  try {
+    const parsed = new URL(text)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return null
+    }
+  } catch {
+    // Invalid URL syntax
+  }
+  return INVALID_BASE_URL_MESSAGE
+}
+
 function isSecretMetadata(val: unknown): val is SecretMetadata {
   return typeof val === 'object' && val !== null && 'configured' in val
 }
@@ -60,6 +82,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   // Secret editing state: map of fieldKey -> boolean (true if in input mode)
   const [editingSecrets, setEditingSecrets] = useState<Record<string, boolean>>({})
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({})
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const providerDraftsRef = useRef<Record<string, ProviderDraft>>({})
+  const switchSeqRef = useRef(0)
+  const configLoadedRef = useRef(false)
 
   // Connection testing state
   const [testingConnection, setTestingConnection] = useState(false)
@@ -105,9 +131,11 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
           }
         }
         if (chosenId) {
+          configLoadedRef.current = false
           return api.providersGetConfig(chosenId).then((loadedConfig) => {
             if (!disposed) {
               setConfig(loadedConfig ?? {})
+              configLoadedRef.current = true
             }
           })
         }
@@ -134,9 +162,19 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     ? undefined
     : providers.find((p) => p.id === activeProviderId)
 
+  function saveCurrentProviderDraft() {
+    if (!activeProviderId || desktopSelected || !configLoadedRef.current) return
+    providerDraftsRef.current[activeProviderId] = {
+      config,
+      editingSecrets,
+      secretInputs,
+    }
+  }
+
   async function handleMethodChange(value: string) {
     if (value === DESKTOP_SHORTCUT_METHOD) {
       if (!desktopDictation) return
+      saveCurrentProviderDraft()
       await desktopDictation.configure({ enabled: true, confirmed: false })
       return
     }
@@ -161,18 +199,38 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
 
   // Switch provider handler
   async function handleProviderChange(newProviderId: string) {
+    saveCurrentProviderDraft()
+    const seq = ++switchSeqRef.current
     setActiveProviderId(newProviderId)
     setTestResult(null)
+    setTestingConnection(false)
+    setSaving(false)
     setDiscoveredModels([])
-    setEditingSecrets({})
-    setSecretInputs({})
+    setFieldErrors({})
     clearSaveFeedback()
+
+    const existingDraft = providerDraftsRef.current[newProviderId]
+    if (existingDraft) {
+      setConfig(existingDraft.config)
+      setEditingSecrets(existingDraft.editingSecrets)
+      setSecretInputs(existingDraft.secretInputs)
+      configLoadedRef.current = true
+    } else {
+      setConfig({})
+      setEditingSecrets({})
+      setSecretInputs({})
+      configLoadedRef.current = false
+    }
 
     try {
       await api.setActiveProvider(newProviderId)
+      if (existingDraft) return
       const loadedConfig = await api.providersGetConfig(newProviderId)
+      if (switchSeqRef.current !== seq) return
       setConfig(loadedConfig ?? {})
+      configLoadedRef.current = true
     } catch (err) {
+      if (switchSeqRef.current !== seq) return
       setError(err instanceof Error ? err.message : 'Failed to switch provider.')
     }
   }
@@ -180,6 +238,13 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   // Update field in config
   function handleFieldChange(key: string, value: unknown) {
     setConfig((prev) => ({ ...prev, [key]: value }))
+    setFieldErrors((prev) => {
+      if (!(key in prev)) return prev
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+    setTestResult(null)
     clearSaveFeedback()
   }
 
@@ -187,6 +252,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
   function startEditingSecret(key: string) {
     setEditingSecrets((prev) => ({ ...prev, [key]: true }))
     setSecretInputs((prev) => ({ ...prev, [key]: '' }))
+    setTestResult(null)
     clearSaveFeedback()
   }
 
@@ -197,16 +263,37 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       delete next[key]
       return next
     })
+    setTestResult(null)
   }
 
   async function handleClearSecret(key: string) {
+    if (!activeProviderId) return
+    const targetProviderId = activeProviderId
+    const seq = switchSeqRef.current
     clearSaveFeedback()
     setTestResult(null)
     setSaving(true)
     try {
-      await api.providersSetConfig(activeProviderId, { ...config, [key]: '' })
-      const reloaded = await api.providersGetConfig(activeProviderId)
-      setConfig(reloaded ?? {})
+      await api.providersSetConfig(targetProviderId, { [key]: '' })
+      const reloaded = await api.providersGetConfig(targetProviderId)
+      const clearedMeta = reloaded?.[key] ?? { configured: false, lastFour: '', valid: false }
+      if (switchSeqRef.current !== seq) {
+        const draft = providerDraftsRef.current[targetProviderId]
+        if (draft) {
+          const nextSecretInputs = { ...draft.secretInputs }
+          delete nextSecretInputs[key]
+          providerDraftsRef.current[targetProviderId] = {
+            config: { ...draft.config, [key]: clearedMeta },
+            editingSecrets: { ...draft.editingSecrets, [key]: false },
+            secretInputs: nextSecretInputs,
+          }
+        }
+        return
+      }
+      setConfig((prev) => ({
+        ...prev,
+        [key]: clearedMeta,
+      }))
       setEditingSecrets((prev) => ({ ...prev, [key]: false }))
       setSecretInputs((prev) => {
         const next = { ...prev }
@@ -215,19 +302,39 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
       })
       setSaveStatus('Secret cleared.')
     } catch (err) {
+      if (switchSeqRef.current !== seq) return
       setSaveError(err instanceof Error ? err.message : 'Failed to clear secret.')
     } finally {
-      setSaving(false)
+      if (switchSeqRef.current === seq) {
+        setSaving(false)
+      }
     }
+  }
+
+  function validateConnectionUrls(): boolean {
+    const nextErrors: Record<string, string> = {}
+    for (const field of activeProvider?.configSchema ?? []) {
+      if (field.type !== 'url') continue
+      const raw = config[field.key] !== undefined ? config[field.key] : field.defaultValue
+      const message = validateUrlField(raw)
+      if (message) {
+        nextErrors[field.key] = message
+      }
+    }
+    setFieldErrors(nextErrors)
+    return Object.keys(nextErrors).length === 0
   }
 
   // Save current provider configuration
   async function handleSaveConfig() {
     if (!activeProviderId) return
-    setSaving(true)
+    const targetProviderId = activeProviderId
+    const seq = switchSeqRef.current
     setError(null)
     clearSaveFeedback()
     setTestResult(null)
+    if (!validateConnectionUrls()) return
+    setSaving(true)
 
     const payload: Record<string, unknown> = { ...config }
     for (const field of activeProvider?.configSchema ?? []) {
@@ -241,40 +348,53 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     }
 
     try {
-      await api.providersSetConfig(activeProviderId, payload)
+      await api.providersSetConfig(targetProviderId, payload)
+      delete providerDraftsRef.current[targetProviderId]
+      const reloaded = await api.providersGetConfig(targetProviderId)
+      if (switchSeqRef.current !== seq) return
       // Clear plaintext secrets from state immediately
       setSecretInputs({})
       setEditingSecrets({})
       // Reload masked metadata
-      const reloaded = await api.providersGetConfig(activeProviderId)
       setConfig(reloaded ?? {})
+      configLoadedRef.current = true
       setSaveStatus('Saved')
     } catch (err) {
+      if (switchSeqRef.current !== seq) return
       setSaveError(err instanceof Error ? err.message : 'Failed to save configuration.')
     } finally {
-      setSaving(false)
+      if (switchSeqRef.current === seq) {
+        setSaving(false)
+      }
     }
   }
 
   // Test Connection
   async function handleTestConnection() {
     if (!activeProviderId) return
-    setTestingConnection(true)
+    const targetProviderId = activeProviderId
+    const seq = switchSeqRef.current
     setTestResult(null)
     clearSaveFeedback()
+    if (!validateConnectionUrls()) return
+    setTestingConnection(true)
 
     const currentConfig = configWithUnsavedSecrets()
 
     try {
-      const result = await api.providersTestConnection(activeProviderId, currentConfig)
+      const result = await api.providersTestConnection(targetProviderId, currentConfig)
+      if (switchSeqRef.current !== seq) return
       setTestResult(result)
     } catch (err) {
+      if (switchSeqRef.current !== seq) return
       setTestResult({
         ok: false,
         message: err instanceof Error ? err.message : 'Connection test failed.',
       })
     } finally {
-      setTestingConnection(false)
+      if (switchSeqRef.current === seq) {
+        setTestingConnection(false)
+      }
     }
   }
 
@@ -322,9 +442,9 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
     clearPpFeedback()
     try {
       await api.postProcessingSetSettings({
-        mode: ppMode,
-        level: ppLevel,
-        model: ppModel,
+        mode: postProcessing?.mode ?? ppMode,
+        level: postProcessing?.level ?? ppLevel,
+        model: postProcessing?.model ?? ppModel,
         apiKey: '',
       })
       setPpKeyInput('')
@@ -567,6 +687,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                       invalid={connectionFailed}
                       onValueChange={(next) => {
                         setSecretInputs((prev) => ({ ...prev, [field.key]: next }))
+                        setTestResult(null)
                         clearSaveFeedback()
                       }}
                       onEdit={() => startEditingSecret(field.key)}
@@ -581,6 +702,9 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                   </div>
                 )
               }
+
+              const fieldError = fieldErrors[field.key]
+              const fieldErrorId = `${fieldId}-error`
 
               return (
                 <FieldRow
@@ -613,15 +737,29 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                         </button>
                       </div>
                     ) : (
-                      <input
-                        id={fieldId}
-                        type={field.type === 'url' ? 'url' : 'text'}
-                        data-testid={`dictation-config-${field.key}`}
-                        value={(val as string) ?? (field.defaultValue as string) ?? ''}
-                        placeholder={field.placeholder}
-                        onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                        className={textClass}
-                      />
+                      <div className="flex flex-col gap-1">
+                        <input
+                          id={fieldId}
+                          type={field.type === 'url' ? 'url' : 'text'}
+                          data-testid={`dictation-config-${field.key}`}
+                          value={(val as string) ?? (field.defaultValue as string) ?? ''}
+                          placeholder={field.placeholder}
+                          aria-invalid={fieldError ? 'true' : undefined}
+                          aria-describedby={fieldError ? fieldErrorId : undefined}
+                          onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                          className={cn(textClass, fieldError && 'border-error')}
+                        />
+                        {fieldError ? (
+                          <p
+                            id={fieldErrorId}
+                            role="alert"
+                            data-testid={`dictation-config-${field.key}-error`}
+                            className="text-xs text-error"
+                          >
+                            {fieldError}
+                          </p>
+                        ) : null}
+                      </div>
                     )}
                     {field.key === 'model' && discoveredModels.length > 0 ? (
                       <div className="flex items-center gap-2">
