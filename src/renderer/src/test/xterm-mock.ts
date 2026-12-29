@@ -101,6 +101,7 @@ export class MockTerminal {
   }
   written: unknown[] = []
   loadedAddons: unknown[] = []
+  unicode = { activeVersion: '6' }
   disposed = false
   /** `active` starts as the normal buffer; tests swap in an alternate one. */
   buffer: { active: MockBuffer; normal: MockBuffer } = (() => {

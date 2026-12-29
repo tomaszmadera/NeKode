@@ -2,6 +2,7 @@ import type { AppApi } from '@shared/ipc-contract'
 import { emptyGitWorktree } from '@shared/ipc-contract'
 import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import type { ITerminalOptions } from '@xterm/xterm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { terminalClipboardFor } from '../../lib/terminal-clipboard-registry'
@@ -375,13 +376,30 @@ describe('ChatTerminal lifecycle', () => {
     const terminal = mockTerminalInstances[0]
     expect(terminal.open).toHaveBeenCalledTimes(1)
     expect(terminal.openedElement).not.toBeNull()
-    expect(terminal.loadedAddons).toHaveLength(1)
+    expect(terminal.loadedAddons).toContain(mockFitAddonInstances[0])
 
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t1', 'D:/code/demo'))
     await waitFor(() => expect(app.terminals.resize).toHaveBeenCalledWith('t1', 80, 24))
   })
 
-  it('preserves the PTY column on LF when Grok clears successive screen rows', async () => {
+  it.each([
+    {
+      name: 'preserves the PTY column on LF when Grok clears successive screen rows',
+      // Clear a row, LF at the same column, then erase the next row's borders.
+      frame: '\x1b[6;4H|\x1b[6;97H|\x1b[5;4H\x1b[94X\n \x1b[92C ',
+      cols: 100,
+      row: 5,
+      expected: '',
+    },
+    {
+      name: 'keeps Codex rows aligned after wide check marks',
+      // ConPTY wraps at 40 cells without CRLF. Each check mark occupies two cells.
+      frame: `${`  abc✅${' '.repeat(33)}`.repeat(4)}  Raport`,
+      cols: 40,
+      row: 4,
+      expected: '  Raport',
+    },
+  ])('$name', async ({ frame, cols, row, expected }) => {
     const { app, emitData } = createAppMock()
     render(
       <ChatTerminal
@@ -395,10 +413,6 @@ describe('ChatTerminal lifecycle', () => {
       />,
     )
     const view = mockTerminalInstances[0]
-    // Reduced from Grok 1.0.50 output captured through real Windows ConPTY:
-    // clear a row, LF at the same column, then erase the next row's borders.
-    // Treating LF as CRLF leaves the old borders behind between redraws.
-    const frame = '\x1b[6;4H|\x1b[6;97H|\x1b[5;4H\x1b[94X\n \x1b[92C '
     act(() => emitData(frame))
     expect(view.write).toHaveBeenCalledWith(frame)
 
@@ -408,10 +422,16 @@ describe('ChatTerminal lifecycle', () => {
     const canvasContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     const { Terminal } = await vi.importActual<typeof import('@xterm/xterm')>('@xterm/xterm')
     canvasContext.mockRestore()
-    const terminal = new Terminal({ ...(view.options as ITerminalOptions), cols: 100, rows: 30 })
+    const terminal = new Terminal({ ...(view.options as ITerminalOptions), cols, rows: 30 })
     try {
+      for (const addon of view.loadedAddons) {
+        if (addon instanceof Unicode11Addon) terminal.loadAddon(addon)
+      }
+      if (terminal.options.allowProposedApi) {
+        terminal.unicode.activeVersion = view.unicode.activeVersion
+      }
       await new Promise<void>((resolve) => terminal.write(frame, resolve))
-      expect(terminal.buffer.active.getLine(5)?.translateToString(true).trimEnd()).toBe('')
+      expect(terminal.buffer.active.getLine(row)?.translateToString(true).trimEnd()).toBe(expected)
     } finally {
       terminal.dispose()
     }

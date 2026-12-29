@@ -1,4 +1,5 @@
 import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { AppApi } from '@shared/ipc-contract'
@@ -360,6 +361,8 @@ export function ChatTerminal({
     }
 
     const terminal = new Terminal({
+      // xterm 5 gates the Unicode width provider behind the proposed API.
+      allowProposedApi: true,
       // PTY output already owns line endings. A bare LF can move down at
       // the same column during a TUI redraw; adding CR corrupts that frame.
       convertEol: false,
@@ -389,6 +392,9 @@ export function ChatTerminal({
         selectionBackground: themeColor('--color-scrollbar', 'rgb(49 66 95)'),
       },
     })
+    // Match ConPTY's two-cell check marks before parsing any wrapped TUI output.
+    terminal.loadAddon(new Unicode11Addon())
+    terminal.unicode.activeVersion = '11'
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
     terminalRef.current = terminal
