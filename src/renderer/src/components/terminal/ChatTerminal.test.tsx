@@ -128,6 +128,7 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
     files: {
       list: vi.fn().mockResolvedValue([]),
       read: vi.fn().mockResolvedValue({ kind: 'text', content: '', language: null }),
+      openHtml: vi.fn().mockResolvedValue(undefined),
       openExternal: vi.fn().mockResolvedValue(undefined),
       openRoot: vi.fn().mockResolvedValue(undefined),
       showInFolder: vi.fn().mockResolvedValue(undefined),
@@ -336,6 +337,44 @@ describe('ChatTerminal lifecycle', () => {
       expect(notice).toHaveBeenCalledWith('Failed to open the file in a new window.'),
     )
     confirm.mockRestore()
+  })
+
+  it('opens a project HTML link directly through the OS by default', async () => {
+    const { app } = createAppMock()
+    const path = 'D:/repo/index.html'
+    vi.mocked(app.files.classifyTerminalLine).mockResolvedValueOnce({
+      projectId: 'p1',
+      links: [
+        {
+          start: 0,
+          end: path.length,
+          text: path,
+          disposition: 'inside',
+          relativePath: 'index.html',
+          canonicalPath: path,
+          position: null,
+        },
+      ],
+    })
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/repo"
+        projectId="p1"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    const terminal = mockTerminalInstances[0]
+    terminal.buffer.active.rows = [path]
+    const links = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(1, links)
+    await waitFor(() => expect(links).toHaveBeenCalledTimes(1))
+    links.mock.calls[0][0]?.[0]?.activate(new MouseEvent('click'), path)
+    expect(app.files.openHtml).toHaveBeenCalledExactlyOnceWith('p1', 'index.html')
+    expect(app.files.openInWindow).not.toHaveBeenCalled()
   })
 
   it('links a confirmed OSC 8 file across a soft wrap and uses the full label position', async () => {

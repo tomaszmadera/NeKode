@@ -369,6 +369,8 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<FileEntry[]>(IPC_CHANNEL.filesList, projectId, relativePath),
       read: (projectId, relativePath) =>
         invoke<FilePreview>(IPC_CHANNEL.filesRead, projectId, relativePath),
+      openHtml: (projectId, relativePath) =>
+        invoke<void>(IPC_CHANNEL.filesOpenHtml, projectId, relativePath),
       openExternal: (projectId, relativePath) =>
         invoke<void>(IPC_CHANNEL.filesOpenExternal, projectId, relativePath),
       openRoot: (projectId) => invoke<void>(IPC_CHANNEL.filesOpenRoot, projectId),

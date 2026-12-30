@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { TEST_ID, testIdFor } from '../lib/test-ids'
+import { HTML_PREVIEW_STORAGE_KEY } from '../stores/useSettingsStore'
 import { createAppApiStub } from './app-api-stub'
 import { restoreClipboard, stubClipboard } from './clipboard-stub'
 import { resetMockFitAddons } from './fit-addon-mock'
@@ -864,6 +865,34 @@ describe('project files: tree context menu (spec Behaviour 20-24, NEKODE-38)', (
     expect(app.files.openInWindow).toHaveBeenCalledExactlyOnceWith('p1', 'README.md')
     expect(screen.queryByTestId(TEST_ID.fileTreeContextMenu)).toBeNull()
   })
+
+  it.each([undefined, 'window'])(
+    'opens HTML previews using the saved destination %s',
+    async (mode) => {
+      localStorage.removeItem(HTML_PREVIEW_STORAGE_KEY)
+      if (mode !== undefined) localStorage.setItem(HTML_PREVIEW_STORAGE_KEY, mode)
+      try {
+        vi.mocked(app.projects.list).mockResolvedValue([projectA])
+        vi.mocked(app.files.list).mockResolvedValue([
+          { name: 'index.html', relativePath: 'index.html', kind: 'file' },
+        ])
+        render(<App app={app} />)
+        await enterFilesMode()
+        fireEvent.contextMenu(await screen.findByTestId(testIdFor.fileEntry('index.html')))
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Open HTML preview' }))
+
+        if (mode === 'window') {
+          expect(app.files.openInWindow).toHaveBeenCalledExactlyOnceWith('p1', 'index.html')
+          expect(app.files.openHtml).not.toHaveBeenCalled()
+        } else {
+          expect(app.files.openHtml).toHaveBeenCalledExactlyOnceWith('p1', 'index.html')
+          expect(app.files.openInWindow).not.toHaveBeenCalled()
+        }
+      } finally {
+        localStorage.removeItem(HTML_PREVIEW_STORAGE_KEY)
+      }
+    },
+  )
 
   it('surfaces a rejected Open in new window as a notice', async () => {
     await openFiles()

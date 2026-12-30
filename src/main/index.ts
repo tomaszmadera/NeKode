@@ -1,4 +1,5 @@
-import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { PREVIEW_VIEW_QUERY, PREVIEW_WINDOW_ARGUMENT } from '@shared/contracts/preview-contract'
@@ -23,6 +24,7 @@ import {
   allowsRendererClipboard,
 } from './security/media-permissions'
 import { isTrustedRendererUrl } from './security/sender-guard'
+import { startDetached } from './services/app-update/start-detached'
 import { createServices } from './services/create-services'
 import { DesktopShortcutSender, desktopHelperPath } from './services/dictation/desktop-sender'
 import { bundledPluginDirectories } from './services/plugins/manifest'
@@ -323,9 +325,13 @@ function startApplication(): void {
               if (!isSafeExternalUrl(url)) throw new Error('Rejected unsafe plugin link.')
               await shell.openExternal(url)
             },
-            // The single OS-facing action of the project-files feature (spec
-            // Behaviour 11): open with the OS default application. '' = success.
+            // Generic file opens follow the system file association. '' = success.
             openExternal: (absolutePath) => shell.openPath(absolutePath),
+            openHtmlInBrowser: async (absolutePath) => {
+              const browser = await app.getApplicationInfoForProtocol('https://example.com')
+              if (!isAbsolute(browser.path)) throw new Error('Default browser path is unavailable.')
+              await startDetached(spawn, browser.path, [pathToFileURL(absolutePath).href])
+            },
             showInFolder: (absolutePath) => {
               shell.showItemInFolder(absolutePath)
             },

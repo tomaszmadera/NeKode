@@ -141,6 +141,7 @@ function createAppMock(): AppMockBundle {
     files: {
       list: vi.fn().mockResolvedValue([]),
       read: vi.fn().mockResolvedValue({ kind: 'text', content: '', language: null }),
+      openHtml: vi.fn().mockResolvedValue(undefined),
       openExternal: vi.fn().mockResolvedValue(undefined),
       openRoot: vi.fn().mockResolvedValue(undefined),
       showInFolder: vi.fn().mockResolvedValue(undefined),

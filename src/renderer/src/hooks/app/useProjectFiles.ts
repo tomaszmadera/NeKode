@@ -1,3 +1,4 @@
+import { isHtmlFile } from '@shared/html-file'
 import type { FileEntry } from '@shared/ipc-contract'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -17,6 +18,7 @@ import { errorMessage } from '../../lib/app-error-message'
 import { testIdFor } from '../../lib/test-ids'
 import { useChatStore } from '../../stores/useChatStore'
 import { useProjectStore } from '../../stores/useProjectStore'
+import { useSettingsStoreApi } from '../../stores/useSettingsStore'
 import { useTabsStore } from '../../stores/useTabsStore'
 import type { WorkspaceRuntime } from './useWorkspaceRuntime'
 
@@ -72,6 +74,7 @@ function closeTabsAtOrUnder(session: ProjectTabsSession, relativePath: string): 
  * only (Behaviour 14).
  */
 export function useProjectFiles(runtime: WorkspaceRuntime) {
+  const settings = useSettingsStoreApi()
   const { app, setNotice, removedProjectIdsRef, persistSelection, loadChats } = runtime
   const { projects, selectedProjectId, setSelectedProjectId, setExpandedProjectIds } =
     useProjectStore(
@@ -409,11 +412,21 @@ export function useProjectFiles(runtime: WorkspaceRuntime) {
       if (filesProjectId === null) {
         return
       }
-      void app.files.openInWindow(filesProjectId, relativePath).catch((error: unknown) => {
-        setNotice(errorMessage(error, 'Failed to open the file in a new window.'))
+      const inBrowser =
+        isHtmlFile(relativePath) && settings.getState().htmlPreviewMode === 'browser'
+      const open = inBrowser ? app.files.openHtml : app.files.openInWindow
+      void open(filesProjectId, relativePath).catch((error: unknown) => {
+        setNotice(
+          errorMessage(
+            error,
+            inBrowser
+              ? 'Failed to open the HTML preview.'
+              : 'Failed to open the file in a new window.',
+          ),
+        )
       })
     },
-    [app, filesProjectId, setNotice],
+    [app, filesProjectId, setNotice, settings],
   )
 
   const handleFilesCopyRelativePath = useCallback(

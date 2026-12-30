@@ -1,5 +1,6 @@
 import { promises as nodeFs } from 'node:fs'
 import { posix, win32 } from 'node:path'
+import { isHtmlFile } from '@shared/html-file'
 import type { FileEntry, FilePreview } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
@@ -213,6 +214,7 @@ export interface FilesServiceDeps {
    * success and an error description on failure (the Electron contract).
    */
   openExternal: (absolutePath: string) => Promise<string>
+  openHtmlInBrowser: (absolutePath: string) => Promise<void>
   /** Reveals the lexical path in Explorer (shell.showItemInFolder). */
   showInFolder: (absolutePath: string) => void
   /** Moves the lexical path to the Windows Recycle Bin (shell.trashItem). */
@@ -371,6 +373,7 @@ export class FilesService {
   readonly #projects: FilesProjectLookup
   readonly #fs: FilesFsAdapter
   readonly #remote?: (target: SshTarget) => FilesRemoteAdapter
+  readonly #openHtmlInBrowser: (absolutePath: string) => Promise<void>
   readonly #openExternal: (absolutePath: string) => Promise<string>
   readonly #showInFolder: (absolutePath: string) => void
   readonly #trashItem: (absolutePath: string) => Promise<void>
@@ -380,6 +383,7 @@ export class FilesService {
     this.#projects = deps.projects
     this.#fs = deps.fs ?? nodeFsAdapter
     this.#remote = deps.remote
+    this.#openHtmlInBrowser = deps.openHtmlInBrowser
     this.#openExternal = deps.openExternal
     this.#showInFolder = deps.showInFolder
     this.#trashItem = deps.trashItem
@@ -555,6 +559,29 @@ export class FilesService {
       return null
     }
     return `${stats.size}:${stats.mtimeMs}`
+  }
+
+  async openHtml(projectId: string, relativePath: string): Promise<void> {
+    const channel = 'files:openHtml'
+    const projectPath = this.#projectPath(projectId, channel)
+    this.#requireLocal(projectPath, channel)
+    const { target } = await this.#locate(projectPath, relativePath, channel)
+    if (
+      !isHtmlFile(relativePath) ||
+      !isHtmlFile(target) ||
+      !(await this.#fs.stat(target))?.isFile
+    ) {
+      throw notFound(channel)
+    }
+    try {
+      await this.#openHtmlInBrowser(target)
+    } catch {
+      throw new AppError(
+        'unknown',
+        'Failed to open the HTML preview in the default browser.',
+        channel,
+      )
+    }
   }
 
   /** Opens the file with the OS default application (spec Behaviour 11). */

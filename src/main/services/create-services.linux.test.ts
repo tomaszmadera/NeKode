@@ -35,6 +35,7 @@ function setup() {
   return createServices({
     dbPath: ':memory:',
     userDataPath,
+    openHtmlInBrowser: async () => undefined,
     openExternal: async () => '',
     showInFolder: () => undefined,
     trashItem: async () => undefined,

@@ -29,6 +29,8 @@ Let the user read one project file in its own NeKode window next to the main win
 - Editing, saving, or any other write to the file.
 - Git marks, `Changes` and `Wrap` (user decision 2026-12-27): they belong to file tabs, and the narrow `window.preview` bridge stays as it is.
 - Terminals, chats, the left navigation, the action row, the status bar, tabs, or settings in the preview window.
+
+App Settings > General > Files controls the destination of HTML previews for local and WSL projects. By default, `.html` and `.htm` previews open in the system's default browser. The separate NeKode window is available as a device-local setting. Opening source code in the main window from the file tree follows the usual file-tab rules.
 - Remembering the Markdown `Code` / `Preview` choice after the window closes.
 - Opening a directory in a window, or navigating to another file from the window (relative Markdown links are not followed).
 - Persisting preview windows, their size, or their position across app restarts.

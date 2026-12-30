@@ -8,7 +8,7 @@ import { projectEnvironment } from '@shared/project-environment'
 import { isSshProjectPath } from '@shared/ssh-target'
 import { PASTE_IMAGE_MAX_BYTES, PASTE_IMAGE_TOO_LARGE } from '@shared/terminal-image-paste'
 import type React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ActivitySession } from '../../lib/chat-activity'
 import {
   createDraftPasteReadiness,
@@ -33,6 +33,7 @@ import {
 } from '../../lib/terminal-font'
 import { ownsWheel, planWheelScroll } from '../../lib/terminal-wheel'
 import { TEST_ID } from '../../lib/test-ids'
+import { SettingsStoreContext } from '../../stores/useSettingsStore'
 import { themeColor } from '../lib/theme-color'
 import { isBottomPanelChord } from './bottom-panel-chord'
 import { chatSwitchDirection } from './chat-switch-chord'
@@ -245,6 +246,7 @@ export function ChatTerminal({
   showPrompt = true,
   suppressSpawn = false,
 }: ChatTerminalProps): React.JSX.Element {
+  const settings = useContext(SettingsStoreContext)
   const containerRef = useRef<HTMLDivElement | null>(null)
   /** The chat's view: the F8 dictation surface root (console and prompt). */
   const canvasRef = useRef<HTMLDivElement | null>(null)
@@ -422,6 +424,7 @@ export function ChatTerminal({
         projectId,
         () => appRef.current.files,
         (message) => fileLinkErrorRef.current?.(message),
+        () => settings?.getState().htmlPreviewMode === 'window',
       )
     }
 
@@ -1054,7 +1057,7 @@ export function ChatTerminal({
     }
     // Session identity is fixed per mount; the host remounts (new generation)
     // when a dead session must be replaced.
-  }, [chatId, cwd, projectId])
+  }, [chatId, cwd, projectId, settings])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusRequest is a deliberate trigger for a view that is already focused.
   useEffect(() => {

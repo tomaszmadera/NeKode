@@ -829,6 +829,7 @@ describe('preload app api', () => {
     await api.files.classifyTerminalLine('p1', 'file:///D:/repo/a.md', 'a:4')
     await api.files.openHostPath('p1', 'D:/outside.txt')
     await api.files.openRoot('p1')
+    await api.files.openHtml('p1', 'docs/index.html')
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.filesShowInFolder, args: ['p1', 'src/app.ts'] },
       { channel: IPC_CHANNEL.filesTrash, args: ['p1', 'src'] },
@@ -841,6 +842,7 @@ describe('preload app api', () => {
       },
       { channel: IPC_CHANNEL.filesOpenHostPath, args: ['p1', 'D:/outside.txt'] },
       { channel: IPC_CHANNEL.filesOpenRoot, args: ['p1'] },
+      { channel: IPC_CHANNEL.filesOpenHtml, args: ['p1', 'docs/index.html'] },
     ])
   })
 })

@@ -360,6 +360,7 @@ function createHarness(
     files: {
       list: vi.fn(() => Promise.resolve([])),
       read: vi.fn(() => Promise.resolve({ kind: 'text' as const, content: '', language: null })),
+      openHtml: vi.fn(() => Promise.resolve()),
       openExternal: vi.fn(() => Promise.resolve()),
       openRoot: vi.fn(() => Promise.resolve()),
       showInFolder: vi.fn(() => Promise.resolve()),
@@ -589,6 +590,7 @@ describe('registered ipc handlers', () => {
     for (const [channel, args] of [
       [IPC_CHANNEL.filesClassifyTerminalLine, ['p1', 'C:/outside.txt']],
       [IPC_CHANNEL.filesOpenHostPath, ['p1', '/outside.txt']],
+      [IPC_CHANNEL.filesOpenHtml, ['p1', 'index.html']],
     ] as const) {
       expect(() => invoke(channel, [...args], 'https://untrusted.test')).toThrow()
       await invoke(channel, [...args])
@@ -599,6 +601,7 @@ describe('registered ipc handlers', () => {
       undefined,
     )
     expect(services.files.openHostPath).toHaveBeenCalledExactlyOnceWith('p1', '/outside.txt')
+    expect(services.files.openHtml).toHaveBeenCalledExactlyOnceWith('p1', 'index.html')
   })
   it('rejects desktop activation when the owning window is unavailable or unfocused', () => {
     const { invoke, services } = createHarness(null)

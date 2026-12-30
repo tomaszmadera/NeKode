@@ -36,6 +36,7 @@ function setup(overrides: Partial<CreateServicesOptions> = {}) {
   const services = createServices({
     dbPath: ':memory:',
     userDataPath: 'D:/scratch',
+    openHtmlInBrowser: async () => undefined,
     openExternal: async () => '',
     showInFolder: () => undefined,
     trashItem: async () => undefined,

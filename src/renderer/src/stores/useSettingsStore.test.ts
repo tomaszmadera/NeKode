@@ -21,6 +21,7 @@ import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_STORAGE_KEY } from '../lib/theme'
 import {
   CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
   createSettingsStore,
+  HTML_PREVIEW_STORAGE_KEY,
   MASCOT_VISIBLE_STORAGE_KEY,
   SESSION_GROUPS_STORAGE_KEY,
   settingsError,
@@ -74,6 +75,7 @@ describe('settings store: device-local settings', () => {
         TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
         CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
         SESSION_GROUPS_STORAGE_KEY,
+        HTML_PREVIEW_STORAGE_KEY,
       ].sort(),
     )
     expect(state).toMatchObject({
@@ -88,9 +90,20 @@ describe('settings store: device-local settings', () => {
       autoSendHandoff: false,
       chatSwitchEnabled: true,
       sessionGroups: 'line',
+      htmlPreviewMode: 'browser',
       attentionSettings: DEFAULT_ATTENTION_SETTINGS,
     })
     expect(settingsError(state)).toBeNull()
+  })
+
+  it('remembers the HTML preview destination on this device', () => {
+    const persistence = { app: fakeApp(), reportError: vi.fn() }
+    const settings = createSettingsStore(persistence)
+    expect(settings.getState().htmlPreviewMode).toBe('browser')
+    settings.getState().setHtmlPreviewMode('window')
+    expect(createSettingsStore(persistence).getState().htmlPreviewMode).toBe('window')
+    settings.getState().setHtmlPreviewMode('browser')
+    expect(createSettingsStore(persistence).getState().htmlPreviewMode).toBe('browser')
   })
 
   it('writes each change synchronously in the stored format and a new store reads it back', () => {

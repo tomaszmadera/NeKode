@@ -98,6 +98,7 @@ export interface CreateServicesOptions {
    * userData directory (default location of the kanban adapters dir).
    */
   userDataPath: string
+  openHtmlInBrowser: (absolutePath: string) => Promise<void>
   /**
    * OS default-application open (shell.openPath). Resolves '' on success and
    * an error description on failure (the Electron contract).
@@ -367,6 +368,7 @@ export function createServices(
     // The stored path selects the transport: an SSH project gets the remote
     // adapter, a Local or WSL project keeps node:fs (spec Behaviour 10).
     remote: (target) => new SshFilesAdapter(sshClient, target),
+    openHtmlInBrowser: options.openHtmlInBrowser,
     openExternal: options.openExternal,
     showInFolder: options.showInFolder,
     trashItem: options.trashItem,
@@ -871,6 +873,7 @@ export function createServices(
     files: {
       list: (projectId, relativePath) => files.list(projectId, relativePath),
       read: (projectId, relativePath) => files.read(projectId, relativePath),
+      openHtml: (projectId, relativePath) => files.openHtml(projectId, relativePath),
       openExternal: (projectId, relativePath) => files.openExternal(projectId, relativePath),
       openRoot: (projectId) => files.openRoot(projectId),
       showInFolder: (projectId, relativePath) => files.showInFolder(projectId, relativePath),

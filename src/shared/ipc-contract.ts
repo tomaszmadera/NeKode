@@ -213,6 +213,7 @@ export const IPC_CHANNEL = {
   gitSync: 'git:sync',
   filesList: 'files:list',
   filesRead: 'files:read',
+  filesOpenHtml: 'files:openHtml',
   filesOpenExternal: 'files:openExternal',
   filesOpenRoot: 'files:openRoot',
   filesShowInFolder: 'files:showInFolder',
@@ -528,6 +529,8 @@ export interface AppApi {
     list(projectId: string, relativePath: string | null): Promise<FileEntry[]>
     /** Read-only preview classification of one project file. */
     read(projectId: string, relativePath: string): Promise<FilePreview>
+    /** Opens a contained HTML file in the default browser. */
+    openHtml(projectId: string, relativePath: string): Promise<void>
     /** Opens the file with the OS default application (main: shell.openPath). */
     openExternal(projectId: string, relativePath: string): Promise<void>
     /**

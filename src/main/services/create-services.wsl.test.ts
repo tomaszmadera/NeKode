@@ -61,6 +61,7 @@ function setup(path = '\\\\wsl.localhost\\Ubuntu\\home\\user\\Project') {
   const services = createServices({
     dbPath: ':memory:',
     userDataPath: 'D:/scratch',
+    openHtmlInBrowser: async () => undefined,
     openExternal: async () => '',
     showInFolder: () => undefined,
     trashItem: async () => undefined,

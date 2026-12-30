@@ -156,6 +156,8 @@ export function AppSettings({
     onTerminalActionsVisibleChange,
     contextUsageVisible,
     onContextUsageVisibleChange,
+    htmlPreviewMode,
+    onHtmlPreviewModeChange,
     sessionGroups,
     onSessionGroupsChange,
     autoSendHandoff,
@@ -209,6 +211,8 @@ export function AppSettings({
       onTerminalActionsVisibleChange: state.setTerminalActionsVisible,
       contextUsageVisible: state.contextUsageVisible,
       onContextUsageVisibleChange: state.setContextUsageVisible,
+      htmlPreviewMode: state.htmlPreviewMode,
+      onHtmlPreviewModeChange: state.setHtmlPreviewMode,
       sessionGroups: state.sessionGroups,
       onSessionGroupsChange: state.setSessionGroups,
       autoSendHandoff: state.autoSendHandoff,
@@ -346,6 +350,23 @@ export function AppSettings({
                 divided
                 onChange={onContextUsageVisibleChange}
               />
+            </GroupBox>
+          </SettingsGroup>
+          <SettingsGroup label="Files">
+            <SectionLabel title="Files" />
+            <GroupBox>
+              <FieldRow label="Open HTML previews in" htmlFor="app-html-preview">
+                <SettingsSelect
+                  id="app-html-preview"
+                  value={htmlPreviewMode}
+                  onChange={(value) =>
+                    onHtmlPreviewModeChange(value === 'window' ? 'window' : 'browser')
+                  }
+                >
+                  <option value="browser">Default browser</option>
+                  <option value="window">Separate NeKode window</option>
+                </SettingsSelect>
+              </FieldRow>
             </GroupBox>
           </SettingsGroup>
           <GitBranchesSettings projectId={null} />

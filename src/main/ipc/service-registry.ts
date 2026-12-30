@@ -333,6 +333,8 @@ export interface AppServices {
     list(projectId: string, relativePath: string | null): Promise<FileEntry[]>
     /** Read-only preview classification of one project file. */
     read(projectId: string, relativePath: string): Promise<FilePreview>
+    /** Opens a contained HTML file in the default browser. */
+    openHtml(projectId: string, relativePath: string): Promise<void>
     /** Opens the file with the OS default application (main-process only). */
     openExternal(projectId: string, relativePath: string): Promise<void>
     /**

@@ -144,6 +144,7 @@ function createService(
   openExternal?: (path: string) => Promise<string>,
   projectLookup: FilesProjectLookup = projects,
   shell?: {
+    openHtmlInBrowser?: (path: string) => Promise<void>
     showInFolder?: (path: string) => void
     trashItem?: (path: string) => Promise<void>
     platform?: NodeJS.Platform
@@ -152,6 +153,7 @@ function createService(
   return new FilesService({
     projects: projectLookup,
     fs,
+    openHtmlInBrowser: shell?.openHtmlInBrowser ?? (async () => undefined),
     openExternal: openExternal ?? (async () => ''),
     showInFolder: shell?.showInFolder ?? (() => undefined),
     trashItem: shell?.trashItem ?? (async () => undefined),
@@ -590,6 +592,30 @@ describe('files — extension → language mapping', () => {
     })
     const preview = await createService(fs).read('p1', 'app.ts')
     expect(preview).toEqual({ kind: 'text', content: 'const x = 1', language: 'typescript' })
+  })
+})
+
+describe('files:openHtml', () => {
+  it('only hands contained regular HTML files to the default browser opener', async () => {
+    const openHtmlInBrowser = vi.fn(async () => undefined)
+    const fs = createFakeFs({
+      nodes: {
+        [ROOT]: { type: 'dir' },
+        [`${ROOT}/page.HTM`]: { type: 'file', content: encode('<p>Hello</p>') },
+        [`${ROOT}/folder.html`]: { type: 'dir' },
+        [`${ROOT}/notes.txt`]: { type: 'file', content: encode('notes') },
+        [`${ROOT}/alias.html`]: { type: 'symlink', target: `${ROOT}/notes.txt` },
+        [`${ROOT}/outside.html`]: { type: 'symlink', target: 'D:/outside/page.html' },
+        'D:/outside/page.html': { type: 'file', content: encode('<p>Outside</p>') },
+      },
+    })
+    const service = createService(fs, undefined, projects, { openHtmlInBrowser })
+    for (const path of ['folder.html', 'notes.txt', 'alias.html', 'outside.html', 'missing.html']) {
+      const error = await captureError(() => service.openHtml('p1', path))
+      expect(error.code).toBe('not_found')
+    }
+    await service.openHtml('p1', 'page.HTM')
+    expect(openHtmlInBrowser).toHaveBeenCalledExactlyOnceWith(`${ROOT}/page.HTM`)
   })
 })
 
@@ -1149,6 +1175,7 @@ function remoteService(remote: FilesRemoteAdapter): {
     projects: sshProjects,
     fs: createFakeFs({ nodes: {} }),
     remote: () => remote,
+    openHtmlInBrowser: async () => undefined,
     openExternal,
     showInFolder,
     trashItem,
@@ -1262,6 +1289,7 @@ describe('files over SSH', () => {
       },
       fs: createFakeFs({ nodes: {} }),
       remote: () => adapter,
+      openHtmlInBrowser: async () => undefined,
       openExternal: async () => '',
       showInFolder: () => undefined,
       trashItem: async () => undefined,
@@ -1425,6 +1453,7 @@ describe('files over SSH', () => {
     const service = new FilesService({
       projects: sshProjects,
       fs: createFakeFs({ nodes: {} }),
+      openHtmlInBrowser: async () => undefined,
       openExternal: async () => '',
       showInFolder: () => undefined,
       trashItem: async () => undefined,

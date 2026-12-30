@@ -1,3 +1,4 @@
+import { isHtmlFile } from '@shared/html-file'
 import type { AppApi } from '@shared/ipc-contract'
 import {
   type ClassifiedLine,
@@ -186,6 +187,7 @@ export function registerTerminalFileLinks(
   projectId: string,
   files: () => AppApi['files'],
   onError: (message: string) => void,
+  openHtmlInWindow: () => boolean = () => false,
 ): { dispose(): void } {
   let disposed = false
   let latestRequest = 0
@@ -210,7 +212,11 @@ export function registerTerminalFileLinks(
     if (disposed) return
     try {
       if (link.disposition === 'inside' && link.relativePath !== null) {
-        await files().openInWindow(projectId, link.relativePath, link.position ?? undefined)
+        if (isHtmlFile(link.relativePath) && !openHtmlInWindow()) {
+          await files().openHtml(projectId, link.relativePath)
+        } else {
+          await files().openInWindow(projectId, link.relativePath, link.position ?? undefined)
+        }
       } else if (confirmLink(link.text)) {
         await files().openHostPath(projectId, link.canonicalPath)
       }

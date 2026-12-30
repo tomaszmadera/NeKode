@@ -163,6 +163,7 @@ function fakeServices(): AppServices {
     files: {
       list: vi.fn(() => Promise.resolve([])),
       read: vi.fn(() => Promise.resolve({ kind: 'text' as const, content: '', language: null })),
+      openHtml: vi.fn(() => Promise.resolve()),
       openExternal: vi.fn(() => Promise.resolve()),
       openRoot: vi.fn(() => Promise.resolve()),
       showInFolder: vi.fn(() => Promise.resolve()),
@@ -1041,7 +1042,7 @@ describe('ipc payload validation', () => {
     ).toThrow(/absolute path/)
   })
 
-  it.each(['files:read', 'git:fileChanges'])(
+  it.each(['files:read', 'files:openHtml', 'git:fileChanges'])(
     'validates the %s relative path by shape only (containment belongs to the service)',
     (name) => {
       const channels = channelMap()

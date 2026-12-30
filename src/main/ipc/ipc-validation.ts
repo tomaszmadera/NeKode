@@ -984,15 +984,17 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     ),
     serviceChannel(IPC_CHANNEL.gitBranches, ['string'], (args) => services.git.branches(args[0])),
     serviceChannel(IPC_CHANNEL.gitSync, ['string'], (args) => services.git.sync(args[0])),
-    // Project files (spec Data/API): read-only tree listing, preview
-    // classification and the single OS action (openExternal). Relative-path
-    // shape is validated here; containment (`..`, absolute, symlinks leaving
+    // Project files (spec Data/API): relative-path shape is validated here.
+    // Containment (`..`, absolute, symlinks leaving
     // the root) is enforced by the service and surfaces as not_found.
     serviceChannel(IPC_CHANNEL.filesList, ['string', 'relativePath?'], (args) =>
       services.files.list(args[0], args[1] as string | null),
     ),
     serviceChannel(IPC_CHANNEL.filesRead, ['string', 'relativePath'], (args) =>
       services.files.read(args[0], args[1]),
+    ),
+    serviceChannel(IPC_CHANNEL.filesOpenHtml, ['string', 'relativePath'], (args) =>
+      services.files.openHtml(args[0], args[1]),
     ),
     serviceChannel(IPC_CHANNEL.filesOpenExternal, ['string', 'relativePath'], (args) =>
       services.files.openExternal(args[0], args[1]),

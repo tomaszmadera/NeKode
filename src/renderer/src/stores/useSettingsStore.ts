@@ -57,6 +57,9 @@ import {
 export const MASCOT_VISIBLE_STORAGE_KEY = 'nekode.mascot-visible.v1'
 export const TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY = 'nekode.terminal-actions-visible.v1'
 export const CONTEXT_USAGE_VISIBLE_STORAGE_KEY = 'nekode.context-usage-visible.v1'
+export const HTML_PREVIEW_STORAGE_KEY = 'nekode.html-preview.v1'
+export type HtmlPreviewMode = 'browser' | 'window'
+
 export const SESSION_GROUPS_STORAGE_KEY = 'nekode.session-groups.v1'
 
 /** How the Sessions view joins the sessions of one project (spec left-panel). */
@@ -85,6 +88,8 @@ interface SettingsState {
   terminalActionsError: string | null
   contextUsageVisible: boolean
   contextUsageError: string | null
+  htmlPreviewMode: HtmlPreviewMode
+  htmlPreviewError: string | null
   sessionGroups: SessionGroups
   sessionGroupsError: string | null
   mascotVisible: boolean
@@ -142,6 +147,7 @@ interface SettingsActions {
   setTerminalCopyAllNormalBuffer: (enabled: boolean) => void
   setTerminalActionsVisible: (visible: boolean) => void
   setContextUsageVisible: (visible: boolean) => void
+  setHtmlPreviewMode: (mode: HtmlPreviewMode) => void
   setSessionGroups: (groups: SessionGroups) => void
   toggleMascot: () => void
   setAutoSendHandoff: (next: boolean) => void
@@ -270,6 +276,13 @@ function readLocalSettings(): Omit<
   } catch {
     contextUsageError = 'Failed to load the session context usage setting.'
   }
+  let htmlPreviewMode: HtmlPreviewMode = 'browser'
+  let htmlPreviewError: string | null = null
+  try {
+    if (localStorage.getItem(HTML_PREVIEW_STORAGE_KEY) === 'window') htmlPreviewMode = 'window'
+  } catch {
+    htmlPreviewError = 'Failed to load the HTML preview setting.'
+  }
   let sessionGroups: SessionGroups = 'line'
   let sessionGroupsError: string | null = null
   try {
@@ -294,6 +307,8 @@ function readLocalSettings(): Omit<
     terminalActionsError,
     contextUsageVisible,
     contextUsageError,
+    htmlPreviewMode,
+    htmlPreviewError,
     sessionGroups,
     sessionGroupsError,
     mascotVisible,
@@ -310,6 +325,7 @@ export function settingsError(state: SettingsState): string | null {
     state.terminalCopyAllError ??
     state.terminalActionsError ??
     state.contextUsageError ??
+    state.htmlPreviewError ??
     state.sessionGroupsError ??
     state.terminalFontError ??
     state.terminalFontSizeError
@@ -519,6 +535,14 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
           contextUsageVisible: visible,
           contextUsageError: 'Failed to save the session context usage setting.',
         })
+      }
+    },
+    setHtmlPreviewMode: (mode) => {
+      try {
+        localStorage.setItem(HTML_PREVIEW_STORAGE_KEY, mode)
+        set({ htmlPreviewMode: mode, htmlPreviewError: null })
+      } catch {
+        set({ htmlPreviewMode: mode, htmlPreviewError: 'Failed to save the HTML preview setting.' })
       }
     },
     setSessionGroups: (groups) => {

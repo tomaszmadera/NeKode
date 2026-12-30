@@ -1,3 +1,4 @@
+import { isHtmlFile } from '@shared/html-file'
 import type { FileEntry, GitFileStatuses } from '@shared/ipc-contract'
 import type React from 'react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -501,7 +502,7 @@ function FileTreeContextMenu({
             data-testid={TEST_ID.fileTreeOpenInWindow}
             onClick={() => run(onOpenInWindow)}
           >
-            Open in new window
+            {isHtmlFile(state.relativePath) ? 'Open HTML preview' : 'Open in new window'}
           </button>
         ) : null}
         <button
