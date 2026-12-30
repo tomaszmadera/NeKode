@@ -1331,10 +1331,7 @@ export function LeftNavigation({
       <NoticeBanner notice={notice} />
 
       {/* Header (spec §3): Segmented control on left, Add project on right */}
-      <div
-        className="nk-sidebar-header flex shrink-0 items-center justify-between"
-        style={{ padding: '16px 14px 8px 20px' }}
-      >
+      <div className="nk-sidebar-header flex shrink-0 items-center justify-between pt-4 pr-3.5 pb-2 pl-5">
         {/* biome-ignore lint/a11y/useSemanticElements: spec §3.1 requires role="group" and aria-label="Sidebar view" */}
         <div
           role="group"
@@ -1436,14 +1433,8 @@ export function LeftNavigation({
             ) : null}
             <button
               type="button"
-              className="nk-add-project nk-icon-btn flex size-8 shrink-0 items-center justify-center bg-transparent transition-colors duration-fast ease-standard"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                border: '1px solid var(--color-edge)',
-                color: 'var(--color-ink-secondary)',
-              }}
+              className="nk-add-project nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-edge bg-transparent transition-colors duration-fast ease-standard"
+              style={{ color: 'var(--color-ink-secondary)' }}
               data-testid={TEST_ID.addProjectButton}
               aria-label="Add project"
               title="Add Project"

@@ -21,11 +21,11 @@ Let the user pick a visual theme for the NeKode window, and let a theme restyle 
 - Theme membership, labels and layout variant (registry).
 - Token override files per theme.
 - How a theme file may target shell elements beyond tokens (theme hooks).
-- The NeKode Float structure overrides, expressed through theme hooks.
+- The NeKode Float structure overrides and the Midnight shell and settings alignment, expressed through theme hooks.
 
 ## Non-goals
 
-- The dimensions and behaviour of the prototype's tiles, bars and dialogs: a theme changes colors, surfaces, borders and radii.
+- Prototype layout and behaviour outside the Midnight renderer alignment in Behaviour 11.
 - The system fonts of the prototype: NeKode keeps Recursive.
 - Palette changes of NeKode Flat and NeKode Float.
 - Light themes, per-project themes, or user-authored themes.
@@ -50,6 +50,7 @@ Let the user pick a visual theme for the NeKode window, and let a theme restyle 
    - The WSL directory list in Add Project and the bottom panel tab bar are no longer forced transparent; they show their normal `bg-app` background.
    - The Kanban tab icon is colored `#ff7ad9` with a pink drop-shadow glow.
 10. NeKode Flat computed styles do not change.
+11. NeKode Midnight has a 264 px default left panel, a 36 px renderer title strip sized for the existing Windows caption overlay, a 35 px tab strip with the active tab joined to the content frame, and a 27 px status bar with 11 px labels. It uses compact action row and terminal insets. App Settings and Project Settings use the same dialog geometry and shared control styling. Left panel resize bounds and stored widths, the native window frame, terminal fonts, settings interaction, and the enabled primary button gradient stay under their existing contracts.
 
 ## Business rules
 

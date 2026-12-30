@@ -7,12 +7,12 @@ export const focusRing =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 export const selectClass = cn(
-  'h-9 w-full appearance-none rounded-[8px] border border-edge bg-button px-3 pr-9 text-[13px] text-ink',
+  'nk-settings-field nk-settings-select h-9 w-full appearance-none rounded-[8px] border border-edge bg-button px-3 pr-9 text-[13px] text-ink',
   focusRing,
 )
 
 export const textClass = cn(
-  'h-9 w-full rounded-[8px] border border-edge bg-field px-3 text-[13px] text-ink',
+  'nk-settings-field h-9 w-full rounded-[8px] border border-edge bg-field px-3 text-[13px] text-ink',
   focusRing,
 )
 
@@ -46,7 +46,7 @@ export function PageIntro({
   return (
     <div className="flex flex-col gap-1">
       <h2 className="text-lg font-semibold text-project-title">{title}</h2>
-      <p className="text-[13px] text-ink-muted">{description}</p>
+      <p className="nk-settings-help text-[13px] text-ink-muted">{description}</p>
     </div>
   )
 }
@@ -60,7 +60,7 @@ export function SectionLabel({
 }): React.JSX.Element {
   return (
     <div className="flex items-center gap-3">
-      <h3 className="m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
+      <h3 className="nk-settings-help m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
         {title}
       </h3>
       {action}
@@ -101,19 +101,27 @@ export function FieldRow({
   divided?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
-  const text = <span className="text-[13px] font-medium text-ink">{label}</span>
+  const text = <span className="nk-settings-label text-[13px] font-medium text-ink">{label}</span>
   return (
-    <div className={cn(rowGrid, 'grid-cols-[minmax(0,1fr)_280px]', split && divided)}>
+    <div
+      className={cn(
+        rowGrid,
+        'nk-settings-field-row grid-cols-[minmax(0,1fr)_280px]',
+        split && divided,
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         {htmlFor ? <label htmlFor={htmlFor}>{text}</label> : text}
-        {description ? <span className="text-xs text-ink-muted">{description}</span> : null}
+        {description ? (
+          <span className="nk-settings-help text-xs text-ink-muted">{description}</span>
+        ) : null}
       </div>
       {children}
     </div>
   )
 }
 
-/** 38×22 track inside a 36 px hit target. Off uses the border token; on uses accent. */
+/** 38×22 track inside a 36 px hit target. On uses the accent token. */
 export function SwitchControl({
   checked,
   disabled = false,
@@ -143,7 +151,7 @@ export function SwitchControl({
       data-testid={testId}
       onClick={() => onChange(!checked)}
       className={cn(
-        'inline-flex h-9 w-12 shrink-0 items-center justify-center rounded-full',
+        'nk-settings-switch inline-flex h-9 w-12 shrink-0 items-center justify-center rounded-full',
         disabled ? 'cursor-default opacity-40' : 'cursor-pointer',
         focusRing,
       )}
@@ -151,7 +159,7 @@ export function SwitchControl({
       <span
         aria-hidden
         className={cn(
-          'relative h-[22px] w-[38px] rounded-full transition-colors duration-fast',
+          'nk-settings-switch-track relative h-[22px] w-[38px] rounded-full transition-colors duration-fast',
           checked ? 'bg-accent' : 'bg-edge',
         )}
       >
@@ -189,11 +197,11 @@ export function SettingsSwitch({
   return (
     <div className={cn(rowGrid, 'grid-cols-[minmax(0,1fr)_auto]', split && divided)}>
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span id={id} className="text-[13px] font-medium text-ink">
+        <span id={id} className="nk-settings-label text-[13px] font-medium text-ink">
           {label}
         </span>
         {description ? (
-          <span id={descId} className="text-xs text-ink-muted">
+          <span id={descId} className="nk-settings-help text-xs text-ink-muted">
             {description}
           </span>
         ) : null}
@@ -241,11 +249,13 @@ export function StackedRow({
 }): React.JSX.Element {
   return (
     <div className={cn('flex flex-col gap-2 px-4 py-3', split && divided, dimmed && 'opacity-50')}>
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-ink">
+      <label htmlFor={htmlFor} className="nk-settings-label text-[13px] font-medium text-ink">
         {label}
       </label>
       {children}
-      {help ? <div className="text-xs leading-normal text-ink-muted">{help}</div> : null}
+      {help ? (
+        <div className="nk-settings-help text-xs leading-normal text-ink-muted">{help}</div>
+      ) : null}
     </div>
   )
 }

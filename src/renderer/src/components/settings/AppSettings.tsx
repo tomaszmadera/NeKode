@@ -265,7 +265,7 @@ export function AppSettings({
       labelledBy="app-settings-title"
       screenReaderTitle="App Settings"
       leading={<Icon.settings size={16} aria-hidden className="shrink-0 text-ink-secondary" />}
-      title="Settings"
+      title={theme === 'nekode-midnight' ? 'App Settings' : 'Settings'}
       pageLabel={pageLabel}
       closeLabel="Close app settings"
       items={SETTINGS_TABS.map((tab) => ({

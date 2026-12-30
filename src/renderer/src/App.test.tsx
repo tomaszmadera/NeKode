@@ -4745,22 +4745,22 @@ describe('project and chat data flow', () => {
 
     render(<App app={app} />)
     await waitFor(() => expect(app.projects.list).toHaveBeenCalledTimes(1))
-    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('320px')
+    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('264px')
   })
 
   it('resizes the left region by dragging and persists the width only when the drag ends', () => {
     render(<App app={app} />)
     const leftNav = screen.getByTestId(TEST_ID.leftNav)
-    expect((leftNav as HTMLElement).style.width).toBe('320px')
+    expect((leftNav as HTMLElement).style.width).toBe('264px')
 
     const handle = screen.getByTestId(TEST_ID.leftResizeHandle)
     firePointer(handle, 'pointerdown', { clientX: 280 })
-    firePointer(handle, 'pointermove', { clientX: 350 })
+    firePointer(handle, 'pointermove', { clientX: 370 })
     // The live drag follows the pointer; the stored width waits for the release.
     expect((leftNav as HTMLElement).style.width).toBe('340px')
     expect(app.state.set).not.toHaveBeenCalledWith(APP_STATE_KEY.leftRegionWidth, expect.anything())
 
-    firePointer(handle, 'pointerup', { clientX: 350 })
+    firePointer(handle, 'pointerup', { clientX: 370 })
     expect((leftNav as HTMLElement).style.width).toBe('340px')
     expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.leftRegionWidth, '340')
   })
@@ -4874,14 +4874,14 @@ describe('resize persistence refinements (Stage 3 carry-over)', () => {
     render(<App app={app} />)
     const handle = screen.getByTestId(TEST_ID.leftResizeHandle)
     expect(handle.getAttribute('role')).toBe('separator')
-    expect(handle.getAttribute('aria-valuenow')).toBe('320')
+    expect(handle.getAttribute('aria-valuenow')).toBe('264')
 
     fireEvent.keyDown(handle, { key: 'ArrowRight' })
-    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('336px')
-    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.leftRegionWidth, '336')
+    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('280px')
+    expect(app.state.set).toHaveBeenCalledWith(APP_STATE_KEY.leftRegionWidth, '280')
 
     fireEvent.keyDown(handle, { key: 'ArrowLeft' })
-    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('320px')
+    expect(getByTestIdString(TEST_ID.leftNav).style.width).toBe('264px')
   })
 
   it('surfaces state.set rejections in the notice banner (spec Errors)', async () => {

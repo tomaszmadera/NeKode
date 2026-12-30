@@ -77,11 +77,13 @@ describe('theme palettes', () => {
   it.each(overrideFiles)(
     'declares every default token in %s (names match, values may differ)',
     (file) => {
-      const names = tokenNames(readFileSync(join(THEMES_DIR, file), 'utf8'))
-      expect(names.length).toBeGreaterThan(0)
+      const source = readFileSync(join(THEMES_DIR, file), 'utf8')
+      const id = file.slice(0, -'.css'.length)
+      const rootRule = source.match(new RegExp(`^\\[data-theme="${id}"\\]\\s*\\{([^}]*)\\}`, 'm'))
+      expect(rootRule).not.toBeNull()
+      const names = tokenNames(rootRule?.[1] ?? '')
       // A theme override file must cover the full default token surface: a
-      // missing name would silently fall back to the default palette there.
-      // Theme-only structure tokens extend that shared surface.
+      // component-local override cannot supply a missing root token.
       expect(names.filter((name) => !/^--(?:float|midnight)-/.test(name))).toEqual(defaultNames)
     },
   )

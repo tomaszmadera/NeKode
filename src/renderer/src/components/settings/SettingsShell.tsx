@@ -139,7 +139,7 @@ export function SettingsShell({
           aria-label={labelledBy ? undefined : ariaLabel}
           aria-labelledby={labelledBy}
           onKeyDown={handleKeyDown}
-          className="flex h-[min(660px,calc(100%-48px))] w-[min(920px,calc(100%-48px))] flex-col overflow-hidden rounded-[12px] border border-edge bg-dialog shadow-xl"
+          className="nk-settings-shell flex h-[min(660px,calc(100%-48px))] w-[min(920px,calc(100%-48px))] flex-col overflow-hidden rounded-[12px] border border-edge bg-dialog shadow-xl"
         >
           {labelledBy && screenReaderTitle ? (
             <h2 id={labelledBy} className="sr-only">
@@ -175,7 +175,7 @@ export function SettingsShell({
               role="tablist"
               aria-label="Settings sections"
               aria-orientation="vertical"
-              className="flex w-[200px] shrink-0 flex-col gap-0.5 border-r border-edge bg-field px-2.5 py-3"
+              className="nk-settings-navigation flex w-[200px] shrink-0 flex-col gap-0.5 border-r border-edge bg-field px-2.5 py-3"
             >
               {items.map((item, index) => {
                 const selected = item.id === activeId

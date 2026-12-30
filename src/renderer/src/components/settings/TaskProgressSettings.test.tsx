@@ -176,7 +176,7 @@ describe('TaskProgressSettings', () => {
       'Other · other',
     ])
     expect(select().outerHTML).toMatchInlineSnapshot(
-      `"<select id="settings-task-progress-adapter" data-testid="settings-task-progress-adapter-select" class="h-9 w-full appearance-none rounded-[8px] border border-edge bg-button px-3 pr-9 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"><option value="">None</option><option value="nekode-work-record">NeKode work record · nekode-work-record</option><option value="agent-harness">Agent Harness · agent-harness</option><option value="example">Example · example</option><option value="other">Other · other</option></select>"`,
+      `"<select id="settings-task-progress-adapter" data-testid="settings-task-progress-adapter-select" class="nk-settings-field nk-settings-select h-9 w-full appearance-none rounded-[8px] border border-edge bg-button px-3 pr-9 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"><option value="">None</option><option value="nekode-work-record">NeKode work record · nekode-work-record</option><option value="agent-harness">Agent Harness · agent-harness</option><option value="example">Example · example</option><option value="other">Other · other</option></select>"`,
     )
     fireEvent.change(select(), { target: { value: 'nekode-work-record' } })
     expect(screen.queryByRole('button', { name: /template/i })).toBeNull()

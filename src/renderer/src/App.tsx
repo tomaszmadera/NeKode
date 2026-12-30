@@ -257,7 +257,7 @@ function AppContent({
     dropHeldLaunch: launches.dropHeldLaunch,
     setTerminalCwds: terminals.setTerminalCwds,
   })
-  const layout = useLayoutRegions(app, setNotice)
+  const layout = useLayoutRegions(app, setNotice, settings.theme)
   const bottom = useBottomTerminals(runtime)
   const hydrated = useWorkspaceHydration(runtime, {
     restoreRegionSizes: layout.restoreRegionSizes,

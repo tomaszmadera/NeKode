@@ -2,6 +2,7 @@ import { APP_STATE_KEY } from '@shared/ipc-contract'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../../lib/app-error-message'
 import { isLeftPanelChord, isRightPanelChord } from '../../lib/panel-chords'
+import type { ThemeId } from '../../lib/theme'
 import {
   BOTTOM_REGION_SIZE,
   clampRegionSize,
@@ -15,20 +16,12 @@ import type { AppApi, SetNotice } from './useWorkspaceRuntime'
 
 export type WorkspaceLayoutMode = 'two' | 'three'
 
-export function parsePersistedSize(value: string | null, limits: RegionSizeLimits): number {
-  if (value === null || value.trim().length === 0) {
-    return limits.default
-  }
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? clampRegionSize(parsed, limits) : limits.default
-}
-
-/** Null when nobody set a height: the panel then follows the window (`fitBottomRegion`). */
-function parseBottomHeight(value: string | null): number | null {
+/** Null lets the panel follow its current theme or viewport default. */
+function parsePersistedSize(value: string | null, limits: RegionSizeLimits): number | null {
   if (value === null || value.trim().length === 0 || !Number.isFinite(Number(value))) {
     return null
   }
-  return clampRegionSize(Number(value), BOTTOM_REGION_SIZE)
+  return clampRegionSize(Number(value), limits)
 }
 
 function readViewport(): { width: number; height: number } {
@@ -45,8 +38,10 @@ export function parsePanelOpen(value: string | null): boolean {
 }
 
 /** Left and right panel width, layout mode, open flags, and bottom panel height. */
-export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
-  const [leftWidth, setLeftWidth] = useState(LEFT_REGION_SIZE.default)
+export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: ThemeId) {
+  const [chosenLeftWidth, setChosenLeftWidth] = useState<number | null>(null)
+  const leftWidth =
+    chosenLeftWidth ?? (theme === 'nekode-midnight' ? 264 : LEFT_REGION_SIZE.default)
   const [rightWidth, setRightWidth] = useState(RIGHT_REGION_SIZE.default)
   const [chosenBottomHeight, setChosenBottomHeight] = useState<number | null>(null)
   const [viewport, setViewport] = useState(readViewport)
@@ -104,8 +99,8 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
 
   const restoreRegionSizes = useCallback(
     (savedLeftWidth: string | null, savedBottomHeight: string | null): void => {
-      setLeftWidth(parsePersistedSize(savedLeftWidth, LEFT_REGION_SIZE))
-      setChosenBottomHeight(parseBottomHeight(savedBottomHeight))
+      setChosenLeftWidth(parsePersistedSize(savedLeftWidth, LEFT_REGION_SIZE))
+      setChosenBottomHeight(parsePersistedSize(savedBottomHeight, BOTTOM_REGION_SIZE))
     },
     [],
   )
@@ -120,7 +115,9 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
       if (!layoutTouchedRef.current) {
         setModeState(parseWorkspaceLayout(savedLayout))
       }
-      setRightWidth(parsePersistedSize(savedRightWidth, RIGHT_REGION_SIZE))
+      setRightWidth(
+        parsePersistedSize(savedRightWidth, RIGHT_REGION_SIZE) ?? RIGHT_REGION_SIZE.default,
+      )
       if (!leftOpenTouchedRef.current) {
         setLeftOpenState(parsePanelOpen(savedLeftOpen))
       }
@@ -205,7 +202,7 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice) {
     minSize: LEFT_REGION_SIZE.min,
     maxSize: LEFT_REGION_SIZE.max,
     size: leftWidth,
-    onSizeChange: setLeftWidth,
+    onSizeChange: setChosenLeftWidth,
     onResizeEnd: handleLeftResizeEnd,
   })
   const rightRegion = useResizableRegion({

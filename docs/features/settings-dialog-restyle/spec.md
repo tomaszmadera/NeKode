@@ -57,7 +57,7 @@ Every `Save` in both dialogs reacts the same way (NEKODE-261):
 
 ### App Settings
 
-The header is 52 pixels: a gear icon, the breadcrumb Settings then the page name, and the close button. The accessible dialog name stays "App Settings". The close button name stays "Close app settings".
+The header is 52 pixels: a gear icon, the breadcrumb Settings then the page name, and the close button. In [NeKode Midnight](../themes/spec.md) the breadcrumb starts with "App Settings". The accessible dialog name stays "App Settings". The close button name stays "Close app settings".
 
 Checkboxes on these pages become switches for the same setting and default, except the OpenWhispr desktop confirmation.
 
