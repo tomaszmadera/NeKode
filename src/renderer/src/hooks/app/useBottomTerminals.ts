@@ -132,11 +132,25 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     [readCommandState],
   )
 
+  const cancelCheck = useCallback((tabId: string): void => {
+    const checks = commandChecksRef.current
+    const timer = checks.get(tabId)
+    if (timer === undefined) return
+    window.clearTimeout(timer)
+    checks.delete(tabId)
+  }, [])
+
   // Tabs whose shell was seen idle. A shell behind a wrapper process never is,
   // so its `running` says nothing about a typed command (spec Behaviour 20).
   const idleSeenRef = useRef(new Set<string>())
-  /** State of the shell when typing of the current line began. */
-  const lineStartsRef = useRef(new Map<string, Promise<TerminalCommandState>>())
+  /**
+   * State of the shell when typing of the current line began.
+   * `settled` is true once that read has finished, so Enter can tell a result
+   * that arrived before the key from one that can already see the new command.
+   */
+  const lineStartsRef = useRef(
+    new Map<string, { state: Promise<TerminalCommandState>; settled: boolean }>(),
+  )
 
   // Follows a command until its shell is idle again (spec Behaviours 19 and
   // 20). `unknown` and a failed check keep it running; a closed or failed tab
@@ -163,22 +177,34 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
     [scheduleCheck],
   )
 
-  // First input on a line. An earlier command can still run and read this line,
-  // so its state is read now: after Enter the new command would answer too.
+  // First input on a line. A program can have started since the last check
+  // (Start-Sleep 3; python), so every line reads the shell now: after Enter
+  // the new command would answer too.
   const handleLineStarted = useCallback(
     (tabId: string): void => {
       lineStartsRef.current.delete(tabId)
       const tab = findBottomTab(bottomTabsRef.current, tabId)
       if (tab === undefined || tab.commandActive) return
-      if (
-        tab.command !== null ||
-        commandChecksRef.current.has(tabId) ||
-        !idleSeenRef.current.has(tabId)
-      ) {
-        lineStartsRef.current.set(tabId, readCommandState(tabId))
+      const pending: { state: Promise<TerminalCommandState>; settled: boolean } = {
+        state: Promise.resolve<TerminalCommandState>('unknown'),
+        settled: false,
       }
+      // Mark the raw read, not the catch chain. A resolved check finishes on
+      // the next microtask; the catch wrapper would be one microtask later
+      // and Enter would treat a finished read as still in flight.
+      const read = app.terminals.commandState(tabId)
+      void read.then(
+        () => {
+          pending.settled = true
+        },
+        () => {
+          pending.settled = true
+        },
+      )
+      pending.state = read.catch(() => 'unknown' as const)
+      lineStartsRef.current.set(tabId, pending)
     },
-    [readCommandState],
+    [app],
   )
 
   const checkTypedCommand = useCallback(
@@ -210,14 +236,28 @@ export function useBottomTerminals(runtime: WorkspaceRuntime) {
         checkTypedCommand(tabId, command)
         return
       }
-      void lineStart.then((state) => {
-        if (state !== 'idle') return
-        idleSeenRef.current.add(tabId)
-        setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
-        checkTypedCommand(tabId, command)
+      // One microtask lets an already finished read mark itself settled.
+      // A read that is still running can answer only after Enter, so its
+      // `running` may be the command just submitted.
+      void Promise.resolve().then(() => {
+        const finishedBeforeEnter = lineStart.settled
+        void lineStart.state.then((state) => {
+          if (state !== 'idle') {
+            if (!finishedBeforeEnter) {
+              const current = findBottomTab(bottomTabsRef.current, tabId)
+              if (current !== undefined && current.command === null && !current.commandActive) {
+                cancelCheck(tabId)
+              }
+            }
+            return
+          }
+          idleSeenRef.current.add(tabId)
+          setBottomTabs((previous) => endBottomTabCommand(previous, tabId))
+          checkTypedCommand(tabId, command)
+        })
       })
     },
-    [checkTypedCommand],
+    [cancelCheck, checkTypedCommand],
   )
 
   const persistBottomOpen = useCallback(

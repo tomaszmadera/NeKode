@@ -671,12 +671,15 @@ export function ChatTerminal({
     let resetBytePending = false
 
     const freezePromptBase = (): void => {
-      if (!baseFrozen && terminal.buffer.active.type !== 'alternate') onLineStartedRef.current?.()
+      // The alternate buffer belongs to a full-screen program, not the shell
+      // prompt. Freezing on its exit key (q in less) would drop the next command.
+      if (terminal.buffer.active.type === 'alternate') return
+      if (!baseFrozen) onLineStartedRef.current?.()
       baseFrozen = true
     }
 
     const collectPromptBase = (): void => {
-      if (baseFrozen) {
+      if (baseFrozen || terminal.buffer.active.type === 'alternate') {
         return
       }
       promptBase = visibleLine()?.before ?? ''

@@ -683,9 +683,27 @@ describe('bottom auxiliary terminal panel', () => {
     const answer = (state: 'idle' | 'running' | 'unknown') =>
       vi.mocked(app.terminals.commandState).mockResolvedValue(state)
 
+    /** Idle as the line is typed, then still running when the check after Enter reads it. */
+    function commandWillRun(): void {
+      answer('running')
+      vi.mocked(app.terminals.commandState).mockResolvedValueOnce('idle')
+    }
+
+    /** Leaves an alternate-buffer program with one key, then redraws the shell prompt. */
+    function leaveAlternateProgram(terminal: ReturnType<typeof lastBottomTerminal>): void {
+      terminal.buffer.active.type = 'alternate'
+      terminal.buffer.active.rows = ['LESS']
+      terminal.buffer.active.cursorX = 4
+      act(() => terminal.write(''))
+      act(() => terminal.emitInput('q'))
+      terminal.buffer.active.type = 'normal'
+      drawRow('$ ')
+      act(() => terminal.write(''))
+    }
+
     it('names the tab while the command runs, then after the shell again', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'npm run dev')
       expect(name(tabId)).toBe('PowerShell')
       await pass(1200)
@@ -704,7 +722,7 @@ describe('bottom auxiliary terminal panel', () => {
 
     it('takes the next command when the shell was idle as its typing began', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'npm test')
       await pass(1200)
       vi.mocked(app.terminals.commandState).mockResolvedValueOnce('idle')
@@ -718,7 +736,7 @@ describe('bottom auxiliary terminal panel', () => {
       ['a nested shell with the same prompt', '$ ', 3000],
     ])('keeps the name when a line goes to %s', async (_case, prompt, delay) => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'python')
       await pass(delay)
       submit(prompt, 'dir')
@@ -751,7 +769,7 @@ describe('bottom auxiliary terminal panel', () => {
 
     it('says that closing the tab stopped the command, once', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'npm run dev')
       await pass(1200)
       const close = screen.getByTestId(testIdFor.bottomTabClose(tabId))
@@ -766,7 +784,7 @@ describe('bottom auxiliary terminal panel', () => {
 
     it('closes without a message when the command has just finished', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'npm test')
       await pass(1200)
       answer('idle')
@@ -777,7 +795,7 @@ describe('bottom auxiliary terminal panel', () => {
 
     it('waits at most 1 s for the check and cuts a long name to the message limit', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'x'.repeat(400))
       await pass(1200)
       vi.mocked(app.terminals.commandState).mockReturnValue(new Promise(() => undefined))
@@ -790,7 +808,7 @@ describe('bottom auxiliary terminal panel', () => {
 
     it('keeps the tab and shows no message when closing fails', async () => {
       const tabId = await openShell()
-      answer('running')
+      commandWillRun()
       submit('$ ', 'npm run dev')
       await pass(1200)
       vi.mocked(app.terminals.terminate).mockRejectedValue(new Error('denied'))
@@ -798,6 +816,65 @@ describe('bottom auxiliary terminal panel', () => {
       await waitFor(() => expect(app.terminals.terminate).toHaveBeenCalled())
       expect(name(tabId)).toBe('npm run dev')
       expect(app.notifications.show).not.toHaveBeenCalled()
+    })
+
+    it('does not keep a short command name when Enter follows the next key at once', async () => {
+      const tabId = await openShell()
+      const pending: Array<(state: 'idle' | 'running' | 'unknown') => void> = []
+      vi.mocked(app.terminals.commandState).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pending.push(resolve)
+          }),
+      )
+      submit('$ ', 'echo hi')
+      // The shell was idle as that short line began, so its name check is waiting.
+      pending.shift()?.('idle')
+      await pass(0)
+      submit('$ ', 'Get-Date')
+      // The read started by the first key of the new line answers only after
+      // Enter, and it already sees that command.
+      pending.shift()?.('running')
+      await pass(0)
+      await pass(1200)
+      pending.shift()?.('running')
+      await pass(0)
+      expect(name(tabId)).toBe('PowerShell')
+    })
+
+    it('does not name the tab from text typed into a program the 1 s check missed', async () => {
+      const tabId = await openShell()
+      answer('idle')
+      submit('$ ', 'Start-Sleep 3; python')
+      await pass(1200)
+      expect(name(tabId)).toBe('PowerShell')
+      answer('running')
+      submit('>>> ', 'print(1)')
+      await pass(1200)
+      expect(name(tabId)).toBe('PowerShell')
+    })
+
+    it('names the command typed after leaving an alternate-buffer program with one key', async () => {
+      const tabId = await openShell()
+      leaveAlternateProgram(lastBottomTerminal())
+      commandWillRun()
+      submit('$ ', 'npm run dev')
+      await pass(1200)
+      expect(name(tabId)).toBe('npm run dev')
+      fireEvent.click(screen.getByTestId(testIdFor.bottomTabClose(tabId)))
+      await waitFor(() =>
+        expect(app.notifications.show).toHaveBeenCalledWith(stopped('npm run dev')),
+      )
+    })
+
+    it('Ctrl+D still closes an empty line after leaving an alternate-buffer program', async () => {
+      const tabId = await openShell()
+      const terminal = lastBottomTerminal()
+      await waitFor(() => expect(terminal.keyHandler).not.toBeNull())
+      leaveAlternateProgram(terminal)
+      expect(pressBottomKey(terminal, { key: 'd', ctrlKey: true })).toBe(false)
+      await waitFor(() => expect(screen.queryByTestId(testIdFor.bottomTab(tabId))).toBeNull())
+      expect(app.terminals.terminate).toHaveBeenCalledWith(tabId)
     })
   })
 
