@@ -238,7 +238,6 @@ export function ShellTab({
   const effectiveChoice = shells.some((shell) => shell.id === savedChoice) ? savedChoice : 'default'
   const environmentLines =
     environment === null ? null : environmentText(environment, effectiveChoice)
-  const shellOptions = shells.filter((shell) => shell.id !== 'gitbash' || shell.id === savedChoice)
 
   return (
     <div className="flex max-w-[660px] flex-col gap-7">
@@ -304,7 +303,7 @@ export function ShellTab({
                       setSaveError(null)
                     }}
                   >
-                    {shellOptions.map((shell) => (
+                    {shells.map((shell) => (
                       <option key={shell.id} value={shell.id}>
                         {shell.label}
                       </option>

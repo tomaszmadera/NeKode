@@ -88,13 +88,6 @@ const WINDOWS_CANDIDATES: readonly Candidate[] = [
     paths: (env) => [`${env.SystemRoot ?? 'C:\\Windows'}\\System32\\cmd.exe`],
     spec: (path) => ({ file: path, args: [] }),
   },
-  {
-    id: 'gitbash',
-    label: 'Git Bash',
-    shortLabel: 'bash',
-    paths: (env) => [`${env.ProgramFiles ?? 'C:\\Program Files'}\\Git\\bin\\bash.exe`],
-    spec: (path) => ({ file: path, args: ['-i', '-l'] }),
-  },
 ]
 
 export interface ShellServiceOptions {

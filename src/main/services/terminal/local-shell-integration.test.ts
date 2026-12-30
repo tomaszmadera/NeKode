@@ -1,13 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { branchOfFolder } from '@shared/git-branches'
@@ -20,7 +12,8 @@ import { POWERSHELL_INIT_COMMAND, prepareLocalShell } from './local-shell-integr
 const tempDirs: string[] = []
 
 function makeTempDir(prefix = 'nekode-local-shell-'): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix))
+  // Shells may expand a Windows temporary directory's junction or short name.
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), prefix))
   tempDirs.push(dir)
   return dir
 }
@@ -86,18 +79,22 @@ describe('prepareLocalShell', () => {
 
   it('prepares bash login and non-login init files and falls back on temp-root error', () => {
     const temp = makeTempDir()
-    const winLogin = prepareLocalShell(
-      { file: 'C:\\Program Files\\Git\\bin\\bash.exe', args: ['-i', '-l'] },
+    const windowsBash = { file: 'C:\\tools\\bash.exe', args: ['-i', '-l'] }
+    expect(prepareLocalShell(windowsBash, {}, { platform: 'win32', tempRoot: temp })).toEqual({
+      ...windowsBash,
+      env: {},
+    })
+
+    const posixLogin = prepareLocalShell(
+      { file: '/bin/bash', args: ['-i', '-l'] },
       {},
-      { platform: 'win32', tempRoot: temp },
+      { platform: 'linux', tempRoot: temp },
     )
-    expect(winLogin.args).toEqual(['--posix', '-i'])
-    expect(winLogin.env.ENV).toBe(`\${NEKODE_BASH_INIT}`)
-    expect(winLogin.env.NEKODE_BASH_INIT).not.toContain('\\')
-    const winScript = readFileSync(winLogin.env.NEKODE_BASH_INIT, 'utf8')
-    expect(winScript).toContain('/etc/profile')
-    expect(winScript).toContain('pwd -W')
-    expect(winScript).toContain(`rm -rf -- "\${BASH_SOURCE[0]%/*}"`)
+    expect(posixLogin.args).toEqual(['--posix', '-i'])
+    expect(posixLogin.env.ENV).toBe(`\${NEKODE_BASH_INIT}`)
+    const loginScript = readFileSync(posixLogin.env.NEKODE_BASH_INIT, 'utf8')
+    expect(loginScript).toContain('/etc/profile')
+    expect(loginScript).toContain(`rm -rf -- "\${BASH_SOURCE[0]%/*}"`)
 
     const posixNonLogin = prepareLocalShell(
       { file: '/bin/bash', args: [] },
@@ -107,7 +104,6 @@ describe('prepareLocalShell', () => {
     const posixScript = readFileSync(posixNonLogin.args[1], 'utf8')
     expect(posixScript).not.toContain('/etc/bash.bashrc')
     expect(posixScript).toContain('~/.bashrc')
-    expect(posixScript).not.toContain('pwd -W')
     posixNonLogin.cleanup?.()
     expect(existsSync(posixNonLogin.args[1])).toBe(false)
 
@@ -178,8 +174,6 @@ const pwshPath =
   pwshCheck !== null && pwshCheck.status === 0
     ? (pwshCheck.stdout.trim().split(/\r?\n/)[0] ?? null)
     : null
-const gitBashPath = 'C:\\Program Files\\Git\\bin\\bash.exe'
-const hasGitBash = process.platform === 'win32' && existsSync(gitBashPath)
 
 function extractOsc7Paths(output: string): string[] {
   const paths: string[] = []
@@ -209,28 +203,6 @@ function extractOsc7Paths(output: string): string[] {
 }
 
 describe('local shell integration with real Windows shells', { timeout: 20_000 }, () => {
-  it.skipIf(!hasGitBash)('uses cygpath when Windows Bash does not support pwd -W', () => {
-    const prepared = prepareLocalShell(
-      { file: gitBashPath, args: [] },
-      process.env as Record<string, string>,
-      { platform: 'win32', tempRoot: makeTempDir() },
-    )
-    const result = spawnSync(prepared.file, ['--noprofile', '--norc'], {
-      env: prepared.env,
-      input: [
-        `source "${prepared.args[1]}"`,
-        'pwd() { return 1; }',
-        'cygpath() { printf "%s\\n" "E:/worktrees/feature %test"; }',
-        '__nekode_osc7',
-        '',
-      ].join('\n'),
-      encoding: 'utf8',
-      timeout: 15_000,
-    })
-    expect(result.status).toBe(0)
-    expect(extractOsc7Paths(result.stdout)).toEqual(['/E:/worktrees/feature %test'])
-  })
-
   it.skipIf(!hasPowershell5)(
     'PowerShell: wraps custom prompt, preserves $?/$LASTEXITCODE, StrictMode-safe, emits parseable OSC 7',
     () => {
@@ -310,51 +282,6 @@ describe('local shell integration with real Windows shells', { timeout: 20_000 }
       }
       expect(branchOfFolder(git, root, paths[0] as string)).toBe('main')
       expect(branchOfFolder(git, root, paths[1] as string)).toBe('feat/pwsh')
-    },
-  )
-
-  it.skipIf(!hasGitBash)(
-    'Git Bash: sources login profile, removes temp init dir, emits Windows OSC 7 matching worktree',
-    () => {
-      const base = makeTempDir('nekode-gitbash-test-')
-      const home = join(base, 'home')
-      const temp = join(base, 'tmp')
-      const project = join(base, 'proj')
-      const worktree = join(base, 'wt-feat%x')
-      for (const dir of [home, temp, project, worktree]) mkdirSync(dir, { recursive: true })
-      const profileContent = [
-        'if ! shopt -oq posix && [ "$ENV" = user-env ]; then echo PROFILE_LOADED >> "$HOME/ran"; fi',
-        '',
-      ].join('\n')
-      writeFileSync(join(home, '.bash_profile'), profileContent)
-
-      const prepared = prepareLocalShell(
-        { file: gitBashPath, args: ['-i', '-l'] },
-        { ...process.env, HOME: home, ENV: 'user-env' } as Record<string, string>,
-        { platform: 'win32', tempRoot: temp },
-      )
-      const result = spawnSync(prepared.file, prepared.args, {
-        cwd: project,
-        env: prepared.env,
-        input: `eval "$PROMPT_COMMAND"\ncd "${worktree.replaceAll('\\', '/')}"\neval "$PROMPT_COMMAND"\nexit\n`,
-        encoding: 'utf8',
-        timeout: 15_000,
-      })
-      expect(result.status).toBe(0)
-      expect(readFileSync(join(home, 'ran'), 'utf8').trim()).toBe('PROFILE_LOADED')
-      expect(readFileSync(join(home, '.bash_profile'), 'utf8')).toBe(profileContent)
-      expect(readdirSync(temp)).toEqual([])
-
-      const paths = extractOsc7Paths(result.stdout)
-      const git = {
-        folder: project,
-        worktrees: [
-          { path: project, branch: 'main' },
-          { path: worktree, branch: 'feat/gitbash' },
-        ],
-      }
-      expect(paths.some((p) => branchOfFolder(git, project, p) === 'main')).toBe(true)
-      expect(paths.some((p) => branchOfFolder(git, project, p) === 'feat/gitbash')).toBe(true)
     },
   )
 

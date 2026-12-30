@@ -304,7 +304,6 @@ describe('chatLabel (compact chat prefix)', () => {
     'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
     'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
     'C:\\Windows\\System32\\cmd.exe',
-    'C:\\Program Files\\Git\\bin\\bash.exe',
   ]
 
   it('maps each installed candidate to its compact code', () => {
@@ -312,7 +311,6 @@ describe('chatLabel (compact chat prefix)', () => {
     expect(service.chatLabel('powershell')).toBe('PS5')
     expect(service.chatLabel('pwsh')).toBe('PS7')
     expect(service.chatLabel('cmd')).toBe('cmd')
-    expect(service.chatLabel('gitbash')).toBe('bash')
   })
 
   it.skipIf(!isWindowsHost)(

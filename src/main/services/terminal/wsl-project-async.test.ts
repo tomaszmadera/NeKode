@@ -261,7 +261,7 @@ describe('WSL project registration', () => {
   })
 })
 
-const HOST_CHOICES = [null, 'default', 'powershell', 'pwsh', 'gitbash', 'wsl:']
+const HOST_CHOICES = [null, 'default', 'powershell', 'pwsh', 'wsl:']
 
 const AGENT_CASES: Array<{
   name: string

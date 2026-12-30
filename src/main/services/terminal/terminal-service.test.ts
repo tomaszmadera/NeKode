@@ -740,11 +740,11 @@ describe('TerminalService shellIntegration opt-in (spec ssh-session-cwd)', () =>
 
   it('cleans up temporary shell init files if PTY spawn fails', () => {
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    let createdRcPath = ''
+    let createdInitDir: string | undefined
     try {
       const service = new TerminalService({
         createPty: (options) => {
-          createdRcPath = options.args[1] ?? ''
+          createdInitDir = options.env.NEKODE_ZDOTDIR
           throw new Error('ENOENT')
         },
         isDirectory: () => true,
@@ -753,12 +753,12 @@ describe('TerminalService shellIntegration opt-in (spec ssh-session-cwd)', () =>
         service.create(
           'chat-1',
           'D:/code/demo',
-          { file: '/bin/bash', args: [] },
+          { file: '/bin/zsh', args: [] },
           { shellIntegration: true },
         ),
       ).toThrow('Failed to start the terminal process.')
-      expect(createdRcPath).not.toBe('')
-      expect(existsSync(createdRcPath)).toBe(false)
+      expect(createdInitDir).toBeDefined()
+      expect(existsSync(createdInitDir ?? '')).toBe(false)
     } finally {
       errorLog.mockRestore()
     }

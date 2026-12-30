@@ -107,7 +107,7 @@ function prepareCmd(
   return { file: spec.file, args: [], env: nextEnv }
 }
 
-function bashInitContent(isLogin: boolean, isWindows: boolean): string {
+function bashInitContent(isLogin: boolean): string {
   const lines: string[] = ['rm -rf -- "${BASH_SOURCE[0]%/*}"']
   if (isLogin) {
     lines.push(...BASH_LOGIN_ENV_LINES, ...BASH_LOGIN_STARTUP_LINES)
@@ -115,15 +115,9 @@ function bashInitContent(isLogin: boolean, isWindows: boolean): string {
     // Distributions with a system bashrc run it before Bash reads --rcfile.
     lines.push('if [ -r ~/.bashrc ]; then . ~/.bashrc; fi')
   }
-  if (isWindows) {
-    lines.push(
-      '__nekode_osc7() { local __nekode_s=$?; local __nekode_p; __nekode_p=$(pwd -W 2>/dev/null || cygpath -m -- "$PWD" 2>/dev/null); if [ -n "$__nekode_p" ]; then __nekode_p="/${__nekode_p}"; else __nekode_p="$PWD"; fi; printf "\\033]7;file://%s%s\\007" "$HOSTNAME" "${__nekode_p//\\%/%25}"; return "$__nekode_s"; }',
-    )
-  } else {
-    lines.push(
-      '__nekode_osc7() { local __nekode_s=$?; printf "\\033]7;file://%s%s\\007" "$HOSTNAME" "${PWD//\\%/%25}"; return "$__nekode_s"; }',
-    )
-  }
+  lines.push(
+    '__nekode_osc7() { local __nekode_s=$?; printf "\\033]7;file://%s%s\\007" "$HOSTNAME" "${PWD//\\%/%25}"; return "$__nekode_s"; }',
+  )
   lines.push('PROMPT_COMMAND="__nekode_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}"')
   return `${lines.join('\n')}\n`
 }
@@ -131,7 +125,6 @@ function bashInitContent(isLogin: boolean, isWindows: boolean): string {
 function prepareBash(
   spec: ShellSpec,
   env: Record<string, string>,
-  platform: NodeJS.Platform,
   tempRoot: string,
 ): LocalShellPrepared {
   if (!hasOnlyArgs(spec.args, POSIX_ALLOWED_ARGS)) return unchanged(spec, env)
@@ -140,13 +133,12 @@ function prepareBash(
     const isLogin = isLoginArgs(spec.args)
     dir = mkdtempSync(join(tempRoot, 'nekode-bash-'))
     const rcPath = join(dir, 'init.sh')
-    writeFileSync(rcPath, bashInitContent(isLogin, platform === 'win32'), {
+    writeFileSync(rcPath, bashInitContent(isLogin), {
       encoding: 'utf8',
       mode: 0o600,
     })
-    const cliPath = platform === 'win32' ? rcPath.replaceAll('\\', '/') : rcPath
     const nextEnv: Record<string, string> = isLogin
-      ? { ...env, ENV: '${NEKODE_BASH_INIT}', NEKODE_BASH_INIT: cliPath }
+      ? { ...env, ENV: '${NEKODE_BASH_INIT}', NEKODE_BASH_INIT: rcPath }
       : env
     if (isLogin) {
       if (env.ENV === undefined) delete nextEnv.NEKODE_BASH_USER_ENV
@@ -155,7 +147,7 @@ function prepareBash(
     const createdDir = dir
     return {
       file: spec.file,
-      args: isLogin ? ['--posix', '-i'] : ['--rcfile', cliPath, '-i'],
+      args: isLogin ? ['--posix', '-i'] : ['--rcfile', rcPath, '-i'],
       env: nextEnv,
       cleanup: () => {
         try {
@@ -292,8 +284,8 @@ export function prepareLocalShell(
   if (name === 'cmd' && platform === 'win32') {
     return prepareCmd(spec, env, host)
   }
-  if (name === 'bash') {
-    return prepareBash(spec, env, platform, tempRoot)
+  if (name === 'bash' && platform !== 'win32') {
+    return prepareBash(spec, env, tempRoot)
   }
   if (name === 'zsh') {
     return prepareZsh(spec, env, platform, tempRoot)
