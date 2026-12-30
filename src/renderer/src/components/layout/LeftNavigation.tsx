@@ -52,6 +52,8 @@ export type SidebarView = 'projects' | 'sessions'
 export interface LeftNavigationProps {
   sessionStatuses?: Record<string, SessionStatus>
   floating?: boolean
+  drawerOpen?: boolean
+  visible?: boolean
   attentionBadgeEnabled?: boolean
   attentionActiveIndicatorEnabled?: boolean
   terminalTabActive?: boolean
@@ -138,8 +140,11 @@ function StatusCounts({
         <span
           key={status}
           className="nk-project-count"
+          data-status={status}
           title={titled ? `${count} ${SESSION_STATUS_CONFIG[status].label}` : undefined}
-          style={{ color: SESSION_STATUS_CONFIG[status].color }}
+          style={
+            { '--project-count-color': SESSION_STATUS_CONFIG[status].color } as React.CSSProperties
+          }
         >
           <SessionStateMark status={status} />
           {count}
@@ -236,6 +241,8 @@ function resolveChatStatus(
 export function LeftNavigation({
   sessionStatuses,
   floating = true,
+  drawerOpen = false,
+  visible = true,
   attentionBadgeEnabled = true,
   attentionActiveIndicatorEnabled = true,
   terminalTabActive = true,
@@ -307,6 +314,7 @@ export function LeftNavigation({
   const renameSaveTokenRef = useRef(0)
   const sessionTasks = useSessionTasks()
   const contextUsageVisible = useSettingsStore((state) => state.contextUsageVisible)
+  const midnight = useSettingsStore((state) => state.theme === 'nekode-midnight')
   const sessionGroups = useSettingsStore((state) => state.sessionGroups)
   const sshTileTemplate = useSettingsStore((state) => state.sshTileTemplate)
   const mainBranches = useSettingsStore((state) => state.mainBranches)
@@ -317,6 +325,11 @@ export function LeftNavigation({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [newChatMenu, setNewChatMenu] = useState<NewChatMenuState | null>(null)
   const [sessionMenu, setSessionMenu] = useState<SessionMenuState | null>(null)
+  if (!visible && (contextMenu !== null || newChatMenu !== null || sessionMenu !== null)) {
+    setContextMenu(null)
+    setNewChatMenu(null)
+    setSessionMenu(null)
+  }
   const listRef = useRef<HTMLElement>(null)
   const sessionsViewRef = useRef<HTMLButtonElement>(null)
   const hiddenHeadingRef = useRef<HTMLButtonElement>(null)
@@ -327,6 +340,7 @@ export function LeftNavigation({
   /** Last used control of the Projects list, such as `project:<id>` or `chat:<id>`. */
   const [lastUsedProjectStop, setLastUsedProjectStop] = useState<string | null>(null)
   const projectKeysId = useId()
+  const projectsViewRef = useRef<HTMLButtonElement>(null)
   /** Session whose tile (or its X) has focus. */
   const focusedSessionRef = useRef<{ chatId: string; onTile: boolean } | null>(null)
   const releaseFocusRef = useRef<(() => void) | null>(null)
@@ -337,6 +351,7 @@ export function LeftNavigation({
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
+        event.preventDefault()
         setContextMenu(null)
         setNewChatMenu(null)
         setSessionMenu(null)
@@ -867,6 +882,7 @@ export function LeftNavigation({
         attentionVisible={attentionVisible}
         attentionMessage={attentionState?.message}
         recentOutput={activity.has(item.chat.id)}
+        menuOpen={sessionMenu?.chatId === item.chat.id}
         onSelect={() => onSelectChat(item.project.id, item.chat.id)}
         onClose={onRequestCloseChat ? () => onRequestCloseChat(item.chat.id) : undefined}
         onOpenContextMenu={
@@ -916,7 +932,7 @@ export function LeftNavigation({
     const count = hiddenSessions.length
     // Marked under the same condition as an open tile.
     const marksOpen = hiddenHoldsOpenSession && terminalTabActive
-    const counts = countStatuses(hiddenSessions)
+    const counts = countStatuses(hiddenSessions, midnight)
     const name = [
       'Hidden',
       `${count} ${count === 1 ? 'session' : 'sessions'}`,
@@ -977,19 +993,21 @@ export function LeftNavigation({
     const hasBranchLine =
       branches.length > 0 ||
       (awaitingFreshRead.has(project.id) && lastRowsWithBranch.has(project.id))
-    const details = describeProjectRow(sessions, branches)
+    const details = describeProjectRow(sessions, branches, midnight)
     const action = isExpanded ? 'Collapse' : 'Expand'
 
     return (
       <li key={project.id} style={{ listStyle: 'none' }}>
         <section className="nk-project-section" data-expanded={isExpanded}>
-          {/* Project row: 34px, 52px with a branch, rounded (8px) inset tint when active */}
           {/* biome-ignore lint/a11y/noStaticElementInteractions: project row wrapper handles context menu and shortcut gestures */}
           <div
             className="nk-project-row"
             data-testid={testIdFor.projectRow(project.id)}
             data-selected={isSelected ? 'true' : 'false'}
             data-branch={hasBranchLine}
+            data-menu-open={
+              contextMenu?.projectId === project.id || newChatMenu?.projectId === project.id
+            }
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -1003,18 +1021,19 @@ export function LeftNavigation({
                 openContextMenu(project.id, rect.left, rect.bottom)
               }
             }}
-            style={{
-              borderRadius: floating ? 8 : 0,
-              backgroundColor: isSelected
-                ? 'color-mix(in srgb, var(--color-accent) 12%, transparent)'
-                : 'transparent',
-            }}
           >
             {/* Toggle button fills the row */}
             <button
               type="button"
               aria-expanded={isExpanded}
-              aria-label={[`${action} ${project.name}`, details].filter(Boolean).join(', ')}
+              aria-current={isSelected || undefined}
+              aria-label={[
+                `${action} ${project.name}`,
+                details,
+                midnight && (wslLocation ? 'WSL' : sshTarget ? 'SSH' : null),
+              ]
+                .filter(Boolean)
+                .join(', ')}
               title={details || undefined}
               tabIndex={projectTabIndex(`project:${project.id}`)}
               onClick={() => onToggleProject(project.id)}
@@ -1030,8 +1049,8 @@ export function LeftNavigation({
                 height="14"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="var(--color-ink-muted)"
-                strokeWidth="2.2"
+                stroke="currentColor"
+                strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 style={{
@@ -1046,22 +1065,11 @@ export function LeftNavigation({
               {/* 2. Avatar */}
               <span
                 aria-hidden="true"
+                className="nk-project-avatar"
                 data-testid={testIdFor.projectAvatar(project.id)}
                 style={{
-                  width: 22,
-                  height: 22,
-                  minWidth: 22,
-                  borderRadius: floating ? 6 : 0,
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 10,
-                  fontWeight: 700,
                   color: projectColor,
                   backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                  userSelect: 'none',
                 }}
               >
                 {initials}
@@ -1076,42 +1084,13 @@ export function LeftNavigation({
                   event.stopPropagation()
                   onSelectProject(project.id)
                 }}
-                className={
-                  isExpanded || isSelected
-                    ? 'text-project-title'
-                    : 'text-project-title-collapsed hover:text-project-title transition-colors'
-                }
-                style={{
-                  flex: '1 1 0%',
-                  minWidth: 16,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 13,
-                  fontWeight: isExpanded || isSelected ? 700 : 500,
-                  color:
-                    isExpanded || isSelected ? 'var(--color-ink)' : 'var(--color-ink-secondary)',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                }}
+                className="nk-project-identity"
               >
-                <span className="truncate">{project.name}</span>
+                <span className="nk-project-name truncate">{project.name}</span>
                 {wslLocation !== null ? (
                   <span
-                    style={{
-                      borderRadius: floating ? 4 : 0,
-                      border: '1px solid var(--color-edge)',
-                      backgroundColor: 'var(--color-highlight)',
-                      padding: '2px 4px',
-                      marginLeft: 6,
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: 10,
-                      lineHeight: 1,
-                      color: 'var(--color-ink-muted)',
-                      flexShrink: 0,
-                    }}
+                    className="nk-project-env-badge"
+                    data-kind="WSL"
                     title={`WSL: ${wslLocation.distribution}`}
                   >
                     WSL
@@ -1119,18 +1098,8 @@ export function LeftNavigation({
                 ) : null}
                 {sshTarget !== null ? (
                   <span
-                    style={{
-                      borderRadius: floating ? 4 : 0,
-                      border: '1px solid var(--color-edge)',
-                      backgroundColor: 'var(--color-highlight)',
-                      padding: '2px 4px',
-                      marginLeft: 6,
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: 10,
-                      lineHeight: 1,
-                      color: 'var(--color-ink-muted)',
-                      flexShrink: 0,
-                    }}
+                    className="nk-project-env-badge"
+                    data-kind="SSH"
                     title={`SSH: ${sshEnvironmentTarget(sshTarget)}`}
                     data-testid={testIdFor.projectEnvironmentBadge(project.id)}
                   >
@@ -1140,7 +1109,7 @@ export function LeftNavigation({
               </span>
 
               {/* 4. Status counters */}
-              <StatusCounts counts={countStatuses(sessions)} titled={false} />
+              <StatusCounts counts={countStatuses(sessions, midnight)} titled={false} />
 
               {/* 5. Second line: branch outside the main ones */}
               <ProjectBranchLine projectId={project.id} branches={branches} />
@@ -1168,15 +1137,7 @@ export function LeftNavigation({
                 }
               }}
               data-testid={TEST_ID.newChatButton}
-              className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard"
-              style={{
-                width: 32,
-                height: 32,
-                minWidth: 32,
-                flex: 'none',
-                border: 0,
-                borderRadius: 8,
-              }}
+              className="nk-project-row-action nk-icon-btn"
             >
               <svg
                 width="16"
@@ -1184,7 +1145,7 @@ export function LeftNavigation({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth={midnight ? 1.8 : 2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
@@ -1214,15 +1175,7 @@ export function LeftNavigation({
                 onOpenProjectFiles(project.id)
               }}
               data-testid={testIdFor.projectFiles(project.id)}
-              className="nk-project-row-action nk-icon-btn flex size-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-ink-muted transition-colors duration-fast ease-standard disabled:cursor-default disabled:opacity-40"
-              style={{
-                width: 32,
-                height: 32,
-                minWidth: 32,
-                flex: 'none',
-                border: 0,
-                borderRadius: 8,
-              }}
+              className="nk-project-row-action nk-icon-btn"
             >
               <svg
                 width="16"
@@ -1230,7 +1183,7 @@ export function LeftNavigation({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth={midnight ? 1.8 : 2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
@@ -1242,52 +1195,56 @@ export function LeftNavigation({
 
           {isExpanded ? (
             <div>
-              {chats.length > 0 ? (
+              {!midnight && chats.length > 0 ? (
                 <div className="nk-recent-sessions-heading">Recent sessions</div>
               ) : null}
               <div className="nk-project-sessions" data-testid={testIdFor.projectChats(project.id)}>
                 {chats.length > 0 ? (
-                  <ul className="nk-project-session-list">
+                  <ul className="nk-project-session-list" aria-label={`${project.name} sessions`}>
                     {sessions.map((item) => (
                       <li key={item.chat.id}>{renderSession(item)}</li>
                     ))}
                   </ul>
+                ) : midnight ? (
+                  <p className="nk-sidebar-empty">No open sessions</p>
                 ) : null}
-                <button
-                  type="button"
-                  aria-label={`New session in ${project.name}`}
-                  tabIndex={-1}
-                  data-project-stop={`project:${project.id}`}
-                  onClick={() => void onCreateChat(project.id)}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    openNewChatMenu(project.id, event.clientX, event.clientY)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                {!midnight ? (
+                  <button
+                    type="button"
+                    aria-label={`New session in ${project.name}`}
+                    tabIndex={-1}
+                    data-project-stop={`project:${project.id}`}
+                    onClick={() => void onCreateChat(project.id)}
+                    onContextMenu={(event) => {
                       event.preventDefault()
                       event.stopPropagation()
-                      const rect = event.currentTarget.getBoundingClientRect()
-                      openNewChatMenu(project.id, rect.left, rect.bottom)
-                    }
-                  }}
-                  className="nk-new-session-action nk-icon-btn"
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    aria-hidden="true"
+                      openNewChatMenu(project.id, event.clientX, event.clientY)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        openNewChatMenu(project.id, rect.left, rect.bottom)
+                      }
+                    }}
+                    className="nk-new-session-action nk-icon-btn"
                   >
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                  <span>New session</span>
-                </button>
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    <span>New session</span>
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -1327,44 +1284,34 @@ export function LeftNavigation({
   }
 
   return (
-    <div className="nk-projects-pane flex h-full min-h-0 w-full flex-col bg-panel">
+    <div
+      className="nk-projects-pane flex h-full min-h-0 w-full flex-col bg-panel"
+      data-floating={floating}
+    >
       <NoticeBanner notice={notice} />
 
       {/* Header (spec §3): Segmented control on left, Add project on right */}
       <div className="nk-sidebar-header flex shrink-0 items-center justify-between pt-4 pr-3.5 pb-2 pl-5">
         {/* biome-ignore lint/a11y/useSemanticElements: spec §3.1 requires role="group" and aria-label="Sidebar view" */}
-        <div
-          role="group"
-          aria-label="Sidebar view"
-          style={{
-            display: 'flex',
-            gap: 2,
-            padding: 2,
-            borderRadius: floating ? 8 : 0,
-            border: '1px solid var(--color-edge)',
-            backgroundColor: 'var(--color-dialog)',
-          }}
-        >
+        <div role="group" aria-label="Sidebar view" className="nk-sidebar-segmented">
           <button
             type="button"
             aria-pressed={sidebarView === 'projects'}
+            tabIndex={drawerOpen && sidebarView !== 'projects' ? -1 : undefined}
+            ref={projectsViewRef}
             onClick={() => setSidebarView('projects')}
-            data-testid={TEST_ID.projectsHeader}
-            style={{
-              height: 26,
-              padding: '0 10px',
-              gap: 6,
-              border: 0,
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              backgroundColor: sidebarView === 'projects' ? 'var(--color-selected)' : 'transparent',
-              color:
-                sidebarView === 'projects' ? 'var(--color-switch-knob)' : 'var(--color-ink-muted)',
-              cursor: 'pointer',
+            onKeyDown={(event) => {
+              if (
+                !drawerOpen ||
+                (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'End')
+              )
+                return
+              event.preventDefault()
+              setSidebarView('sessions')
+              sessionsViewRef.current?.focus()
             }}
+            data-testid={TEST_ID.projectsHeader}
+            className="nk-sidebar-view"
           >
             Projects
           </button>
@@ -1372,44 +1319,28 @@ export function LeftNavigation({
             ref={sessionsViewRef}
             type="button"
             aria-pressed={sidebarView === 'sessions'}
+            tabIndex={drawerOpen && sidebarView !== 'sessions' ? -1 : undefined}
             onClick={() => setSidebarView('sessions')}
-            style={{
-              height: 26,
-              padding: '0 10px',
-              gap: 6,
-              border: 0,
-              borderRadius: 6,
-              fontSize: 12,
-              fontWeight: 600,
-              display: 'flex',
-              alignItems: 'center',
-              backgroundColor: sidebarView === 'sessions' ? 'var(--color-selected)' : 'transparent',
-              color:
-                sidebarView === 'sessions' ? 'var(--color-switch-knob)' : 'var(--color-ink-muted)',
-              cursor: 'pointer',
+            onKeyDown={(event) => {
+              if (
+                !drawerOpen ||
+                (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home')
+              )
+                return
+              event.preventDefault()
+              setSidebarView('projects')
+              projectsViewRef.current?.focus()
             }}
+            className="nk-sidebar-view"
           >
             <span>Sessions</span>
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-                fontWeight: 500,
-                // Muted ink falls below 4.5:1 on the selected background.
-                color:
-                  sidebarView === 'sessions'
-                    ? 'var(--color-ink-secondary)'
-                    : 'var(--color-ink-muted)',
-              }}
-            >
-              {shownSessions.length}
-            </span>
+            <span className="nk-sidebar-session-count">{shownSessions.length}</span>
           </button>
         </div>
 
         {sidebarView === 'projects' ? (
           <div className="nk-header-actions">
-            {expandedProjectIds.size > 0 ? (
+            {projects.some(({ id }) => expandedProjectIds.has(id)) ? (
               <button
                 type="button"
                 className="nk-collapse-all nk-icon-btn"
@@ -1463,7 +1394,7 @@ export function LeftNavigation({
         tabIndex={-1}
         ref={listRef}
         data-testid={TEST_ID.projectListArea}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="nk-sidebar-list min-h-0 flex-1 overflow-y-auto"
         onFocus={(event) => {
           const wrapper = event.target.closest('.nk-session-wrapper')
           const chatId = wrapper?.querySelector<HTMLElement>('[data-chat-id]')?.dataset.chatId
@@ -1499,14 +1430,7 @@ export function LeftNavigation({
           <ul
             aria-describedby={projects.length === 0 ? undefined : projectKeysId}
             onKeyDown={moveInProjects}
-            style={{
-              listStyle: 'none',
-              margin: 0,
-              padding: '4px 10px 12px 10px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 0,
-            }}
+            className="nk-sidebar-list-content"
             data-testid={TEST_ID.projectList}
           >
             {projects.length === 0 ? (
@@ -1524,11 +1448,12 @@ export function LeftNavigation({
           // biome-ignore lint/a11y/noStaticElementInteractions: moves focus between the tile buttons inside
           <div
             onKeyDown={moveBetweenTiles}
-            style={{ padding: hiddenSessions.length > 0 ? '4px 10px 0' : '4px 10px 12px 10px' }}
+            className="nk-sidebar-list-content"
+            data-has-hidden={hiddenSessions.length > 0}
           >
             {allSessions.length === 0 ? (
-              <p style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-muted)' }}>
-                No active sessions
+              <p className="nk-sidebar-empty">
+                {midnight ? 'No open sessions' : 'No active sessions'}
               </p>
             ) : (
               // Keep the source order (spec left-panel Behaviour). Sorting by
@@ -1699,6 +1624,11 @@ function ProjectsContextMenu({
         if (event.target === event.currentTarget) onClose()
       }}
       onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          onClose()
+        }
         if (event.key === 'Tab') onClose()
         if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) event.preventDefault()
       }}

@@ -8,6 +8,8 @@ export const TEST_ID = {
   previewTitleBar: 'preview-title-bar',
   previewNotice: 'preview-notice',
   leftNav: 'region-left',
+  leftDrawerToggle: 'left-panel-drawer-toggle',
+  leftDrawerOverlay: 'left-panel-drawer-overlay',
   tabStrip: 'tab-strip',
   /** Sideways scrolling part of the tab strip: every tab, without Project Settings. */
   tabScroller: 'tab-scroller',

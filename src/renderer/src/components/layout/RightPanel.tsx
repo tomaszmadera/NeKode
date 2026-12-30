@@ -8,12 +8,14 @@ import { ResizeHandle } from './ResizeHandle'
 export function RightPanel({
   width,
   floating = false,
+  inert = false,
   onResizeStart,
   onResizeNudge,
   children,
 }: {
   width: number
   floating?: boolean
+  inert?: boolean
   onResizeStart: (event: React.PointerEvent<HTMLElement>) => void
   onResizeNudge: (delta: number) => void
   children: React.ReactNode
@@ -25,6 +27,7 @@ export function RightPanel({
         floating ? 'm-2 rounded-[10px] border border-edge' : 'rounded-none border-l border-edge',
       )}
       style={{ width }}
+      inert={inert}
       data-testid={TEST_ID.rightRegion}
     >
       <div className="h-full min-h-0 flex-1">{children}</div>

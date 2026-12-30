@@ -1,0 +1,67 @@
+[
+  {
+    "id": "four",
+    "name": "4 sessions",
+    "longName": "4 sessions for customer order management, accounting and delivery integration",
+    "initials": "4S",
+    "hue": "teal",
+    "color": "#5fd0c8",
+    "favorite": true,
+    "expanded": true,
+    "sessions": [
+      {
+        "id": "working",
+        "name": "Filtry na liście zamówień",
+        "longName": "Filtry na liście zamówień z wybranym magazynem, statusem wysyłki i metodą płatności",
+        "agent": "Claude Code",
+        "sampleState": "working"
+      },
+      {
+        "id": "permission",
+        "name": "Aktualizacja zależności",
+        "agent": "Codex",
+        "sampleState": "waiting"
+      },
+      {
+        "id": "done",
+        "name": "Opis API zamówień",
+        "agent": "Grok",
+        "sampleState": "waiting",
+        "selected": true
+      },
+      {
+        "id": "shell",
+        "name": "Serwer deweloperski",
+        "agent": null,
+        "sampleState": "working",
+        "hidden": true
+      }
+    ]
+  },
+  {
+    "id": "new",
+    "name": "new session",
+    "initials": "NS",
+    "hue": "blue",
+    "color": "#84aae6",
+    "favorite": false,
+    "expanded": false,
+    "sessions": [
+      {
+        "id": "untitled",
+        "name": "Untitled session",
+        "agent": "Claude Code"
+      }
+    ]
+  },
+  {
+    "id": "empty",
+    "name": "no sessions",
+    "initials": "NO",
+    "hue": "green",
+    "color": "#5fd29a",
+    "favorite": false,
+    "expanded": true,
+    "sessions": []
+  }
+]

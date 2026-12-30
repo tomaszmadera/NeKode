@@ -4,17 +4,23 @@ import { SESSION_STATUS_CONFIG, type SessionTileStatus } from './SessionTile'
 
 /** Most important first: a narrow row drops counters from the end. */
 const COUNTED_STATUSES = ['failed', 'waiting', 'running'] as const
+const ALL_STATUSES = [...COUNTED_STATUSES, 'idle'] as const
 
 export interface StatusCount {
   status: SessionTileStatus
   count: number
 }
 
-export function countStatuses(items: Array<{ status: SessionTileStatus }>): StatusCount[] {
-  return COUNTED_STATUSES.map((status) => ({
-    status,
-    count: items.filter((item) => item.status === status).length,
-  })).filter(({ count }) => count > 0)
+export function countStatuses(
+  items: Array<{ status: SessionTileStatus }>,
+  includeIdle: boolean,
+): StatusCount[] {
+  return (includeIdle ? ALL_STATUSES : COUNTED_STATUSES)
+    .map((status) => ({
+      status,
+      count: items.filter((item) => item.status === status).length,
+    }))
+    .filter(({ count }) => count > 0)
 }
 
 export interface SessionBranch {
@@ -65,6 +71,7 @@ function describeBranches(branches: ProjectBranch[]): string[] {
 export function describeProjectRow(
   sessions: Array<{ status: SessionTileStatus; waitingReason?: string }>,
   branches: ProjectBranch[],
+  includeIdle: boolean,
 ): string {
   const count = sessions.length
   const reasons = new Set(
@@ -75,7 +82,7 @@ export function describeProjectRow(
   const reasonText = reasons.size > 0 ? ` (${[...reasons].join(', ')})` : ''
   return [
     ...(count > 0 ? [`${count} open ${count === 1 ? 'session' : 'sessions'}`] : []),
-    ...countStatuses(sessions).map(
+    ...countStatuses(sessions, includeIdle).map(
       (entry) =>
         `${entry.count} ${SESSION_STATUS_CONFIG[entry.status].label}${entry.status === 'waiting' ? reasonText : ''}`,
     ),

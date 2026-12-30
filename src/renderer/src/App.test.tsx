@@ -4026,14 +4026,14 @@ describe('project and chat data flow', () => {
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     const chats = await screen.findByTestId(testIdFor.projectChats('p1'))
-    expect(within(chats).queryByText('No active sessions')).toBeNull()
+    expect(within(chats).getByText('No open sessions')).toBeTruthy()
     expect(screen.queryByText('Recent sessions')).toBeNull()
-    expect(within(chats).getByRole('button', { name: 'New session in Demo' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New session in Demo' })).toBeTruthy()
     expect(within(chats).queryByRole('list')).toBeNull()
     fireEvent.click(await screen.findByTestId(TEST_ID.newChatButton))
     await screen.findByTestId(testIdFor.chatRow('t1'))
-    expect(screen.getByText('Recent sessions')).toBeTruthy()
-    expect(within(chats).queryByText('No active sessions')).toBeNull()
+    expect(screen.queryByText('Recent sessions')).toBeNull()
+    expect(within(chats).queryByText('No open sessions')).toBeNull()
     fireEvent.click(screen.getByTestId(TEST_ID.newChatButton))
     await screen.findByTestId(testIdFor.chatRow('t2'))
 
@@ -4735,6 +4735,77 @@ describe('project and chat data flow', () => {
     })
     expect(app.state.get).toHaveBeenCalledWith(APP_STATE_KEY.leftRegionWidth)
     expect(app.state.get).toHaveBeenCalledWith(APP_STATE_KEY.bottomRegionHeight)
+  })
+
+  it('uses a keyboard-accessible Midnight drawer at 900px and restores the wide panel state', async () => {
+    const originalWidth = window.innerWidth
+    vi.mocked(app.state.get).mockImplementation(async (key) => {
+      if (key === APP_STATE_KEY.leftRegionWidth) return '340'
+      if (key === APP_STATE_KEY.leftRegionOpen) return '0'
+      return null
+    })
+    const resize = (width: number) => {
+      window.innerWidth = width
+      fireEvent.resize(window)
+    }
+
+    try {
+      resize(900)
+      render(<App app={app} />)
+      const drawer = screen.getByTestId(TEST_ID.leftNav)
+      const toggle = screen.getByTestId(TEST_ID.leftDrawerToggle)
+      const projects = within(drawer).getByRole('button', { name: 'Projects' })
+      expect(toggle.getAttribute('aria-controls')).toBe(drawer.id)
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(drawer.closest('[inert]')).toBeTruthy()
+
+      fireEvent.click(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(drawer.closest('[inert]')).toBeNull()
+      expect(document.activeElement).toBe(projects)
+      expect(screen.getByTestId(TEST_ID.centerSurface).closest('[inert]')).toBeTruthy()
+      expect(screen.queryByTestId(TEST_ID.leftResizeHandle)).toBeNull()
+
+      fireEvent.keyDown(projects, { key: 'Tab', shiftKey: true })
+      expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.panelAppVersion))
+      fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' })
+      expect(document.activeElement).toBe(projects)
+      fireEvent.keyDown(projects, { key: 'ArrowRight' })
+      const sessions = within(drawer).getByRole('button', { name: /^Sessions/ })
+      expect(document.activeElement).toBe(sessions)
+      fireEvent.keyDown(sessions, { key: 'Escape' })
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(toggle)
+      expect(screen.getByTestId(TEST_ID.centerSurface).closest('[inert]')).toBeNull()
+
+      fireEvent.keyDown(toggle, { key: 'b', code: 'KeyB', ctrlKey: true })
+      expect(document.activeElement).toBe(sessions)
+      fireEvent.click(screen.getByTestId(TEST_ID.leftDrawerOverlay))
+      expect(document.activeElement).toBe(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+      fireEvent.click(toggle)
+      await waitFor(() => expect(app.state.get).toHaveBeenCalledWith(APP_STATE_KEY.leftRegionOpen))
+      resize(901)
+      expect(screen.queryByTestId(TEST_ID.leftDrawerToggle)).toBeNull()
+      expect(drawer.style.width).toBe('340px')
+      expect(drawer.closest('[inert]')).toBeTruthy()
+      expect(screen.getByTestId(TEST_ID.leftResizeHandle)).toBeTruthy()
+      resize(900)
+      expect(screen.getByTestId(TEST_ID.leftDrawerToggle).getAttribute('aria-expanded')).toBe(
+        'false',
+      )
+      expect(app.state.set).not.toHaveBeenCalledWith(
+        APP_STATE_KEY.leftRegionOpen,
+        expect.anything(),
+      )
+      expect(app.state.set).not.toHaveBeenCalledWith(
+        APP_STATE_KEY.leftRegionWidth,
+        expect.anything(),
+      )
+    } finally {
+      resize(originalWidth)
+    }
   })
 
   it('falls back to default region sizes for unparsable persisted values', async () => {

@@ -1,7 +1,7 @@
 import type { ModalTerminalSession } from '@shared/contracts/actions-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
 import type React from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ActionBar } from './components/actions/ActionBar'
 import { ActionSettings } from './components/actions/ActionSettings'
@@ -258,6 +258,73 @@ function AppContent({
     setTerminalCwds: terminals.setTerminalCwds,
   })
   const layout = useLayoutRegions(app, setNotice, settings.theme)
+  const leftPanelId = useId()
+  const leftPanelRef = useRef<HTMLDivElement>(null)
+  const drawerToggleRef = useRef<HTMLButtonElement>(null)
+  const drawerWasOpen = useRef(false)
+  const drawerOpen = layout.leftDrawer && layout.leftOpen
+  useLayoutEffect(() => {
+    if (drawerOpen) {
+      leftPanelRef.current
+        ?.querySelector<HTMLElement>(
+          `:is(.nk-sidebar-view[aria-pressed="true"], [data-testid="${TEST_ID.filesBackButton}"]):not([inert] *)`,
+        )
+        ?.focus()
+    } else if (drawerWasOpen.current && layout.leftDrawer) {
+      drawerToggleRef.current?.focus()
+    }
+    drawerWasOpen.current = drawerOpen
+  }, [drawerOpen, layout.leftDrawer])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const closeOnEscapeWithoutFocus = (event: KeyboardEvent): void => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        document.activeElement === document.body &&
+        document.querySelector('[aria-modal="true"]') === null
+      ) {
+        event.preventDefault()
+        layout.setLeftOpen(false)
+      }
+    }
+    window.addEventListener('keydown', closeOnEscapeWithoutFocus)
+    return () => window.removeEventListener('keydown', closeOnEscapeWithoutFocus)
+  }, [drawerOpen, layout.setLeftOpen])
+
+  function closeDrawer(restoreFocus: boolean): void {
+    if (!drawerOpen) return
+    drawerWasOpen.current = restoreFocus
+    layout.setLeftOpen(false)
+  }
+
+  function handleDrawerKeyDown(event: React.KeyboardEvent<HTMLElement>): void {
+    if (!drawerOpen || event.defaultPrevented || !(event.target instanceof HTMLElement)) return
+    const panel = leftPanelRef.current
+    if (!panel?.contains(event.target)) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeDrawer(true)
+      return
+    }
+    if (event.key !== 'Tab') return
+    const stops = Array.from(
+      panel.querySelectorAll<HTMLElement>('button, [tabindex], a[href]'),
+    ).filter(
+      (control) =>
+        control.tabIndex >= 0 &&
+        !control.matches(':disabled') &&
+        control.closest('[inert], [hidden]') === null,
+    )
+    const first = stops[0]
+    const last = stops.at(-1)
+    if (event.target === (event.shiftKey ? first : last)) {
+      event.preventDefault()
+      ;(event.shiftKey ? last : first)?.focus()
+    }
+  }
   const bottom = useBottomTerminals(runtime)
   const hydrated = useWorkspaceHydration(runtime, {
     restoreRegionSizes: layout.restoreRegionSizes,
@@ -582,39 +649,91 @@ function AppContent({
         className="nk-title-bar drag-region flex h-10 shrink-0 items-center bg-app px-4"
         data-testid={TEST_ID.titleBar}
       >
-        <AppBrand />
-        {usage.usageEnabled ? (
-          <UsageToolbar
-            api={app.usage}
-            version={usage.usageVersion}
-            onConfigure={appSettings.openUsageSettings}
-          />
+        {layout.leftDrawer ? (
+          <button
+            ref={drawerToggleRef}
+            type="button"
+            className="nk-left-drawer-toggle no-drag"
+            data-testid={TEST_ID.leftDrawerToggle}
+            aria-expanded={drawerOpen}
+            aria-controls={leftPanelId}
+            onClick={() => layout.toggleLeft()}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !drawerOpen) return
+              event.preventDefault()
+              closeDrawer(true)
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            Projects
+          </button>
         ) : null}
-        <PluginTitleBar
-          plugins={plugins.plugins}
-          api={app.plugins}
-          notify={app.notifications.show}
-          dictation={dictationControl}
-          desktopDictation={desktopDictation.control}
-          closeSignal={closePopovers}
-        />
+        <AppBrand />
+        <div className="contents" inert={drawerOpen}>
+          {usage.usageEnabled ? (
+            <UsageToolbar
+              api={app.usage}
+              version={usage.usageVersion}
+              onConfigure={appSettings.openUsageSettings}
+            />
+          ) : null}
+          <PluginTitleBar
+            plugins={plugins.plugins}
+            api={app.plugins}
+            notify={app.notifications.show}
+            dictation={dictationControl}
+            desktopDictation={desktopDictation.control}
+            closeSignal={closePopovers}
+          />
+        </div>
       </div>
       {!layout.leftOpen && !treeInRight ? <NoticeBanner notice={notice} /> : null}
       {/* The hairline under the title bar is owned by the content row
           (border-t, design doc 26.2 convention), not by the strip itself;
           the floating theme drops only the hairline. */}
       <div
+        data-left-drawer={layout.leftDrawer || undefined}
         className={
           floatingTheme
             ? 'nk-workspace-row flex min-h-0 flex-1'
             : 'flex min-h-0 flex-1 border-t border-edge'
         }
       >
-        <div className={layout.leftOpen ? 'contents' : 'hidden'}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the drawer handles Escape and wraps focus between its controls */}
+        <div
+          ref={leftPanelRef}
+          className={layout.leftOpen ? 'contents' : 'hidden'}
+          inert={!layout.leftOpen}
+          onKeyDown={handleDrawerKeyDown}
+          onKeyDownCapture={(event) => {
+            // In the drawer, Escape dismisses it from Files too. Keep the
+            // file tree's own menu dismissal first.
+            if (
+              treeInLeft &&
+              event.key === 'Escape' &&
+              !document.querySelector('[data-testid="file-tree-context-menu"]')
+            ) {
+              handleDrawerKeyDown(event)
+            }
+          }}
+        >
           <LeftPanelTrack
+            id={leftPanelId}
             view={treeInLeft ? 'files' : 'projects'}
             width={layout.leftWidth}
             floating={floatingTheme}
+            drawer={layout.leftDrawer}
             onResizeStart={layout.leftRegion.startResize}
             onResizeNudge={layout.leftRegion.nudge}
             projects={
@@ -622,11 +741,19 @@ function AppContent({
                 terminalTabActive={activeTab.kind === 'terminal'}
                 app={app}
                 floating={floatingTheme}
+                drawerOpen={drawerOpen}
+                visible={layout.leftOpen}
                 attentionBadgeEnabled={settings.attentionSettings.badge}
                 attentionActiveIndicatorEnabled={settings.attentionSettings.activeIndicator}
-                onSelectProject={selection.handleOpenProjectKanban}
+                onSelectProject={(projectId) => {
+                  closeDrawer(false)
+                  selection.handleOpenProjectKanban(projectId)
+                }}
                 onToggleProject={selection.handleToggleProject}
-                onSelectChat={selection.handleSelectChat}
+                onSelectChat={(projectId, chatId) => {
+                  closeDrawer(false)
+                  selection.handleSelectChat(projectId, chatId)
+                }}
                 onAddProject={lifecycle.handleAddProject}
                 onRemoveProject={lifecycle.handleRemoveProject}
                 onToggleFavoriteProject={favorites.toggleFavoriteProject}
@@ -639,8 +766,16 @@ function AppContent({
                 onOpenProjectSettings={(projectId) =>
                   projectSettings.openProjectSettings(projectId, 'shell')
                 }
-                onCreateChat={selection.handleCreateChat}
-                onCreateAgentChat={selection.handleCreateAgentChat}
+                onCreateChat={async (projectId) => {
+                  const created = await selection.handleCreateChat(projectId)
+                  if (created) closeDrawer(false)
+                  return created
+                }}
+                onCreateAgentChat={async (projectId, profileId) => {
+                  const created = await selection.handleCreateAgentChat(projectId, profileId)
+                  if (created) closeDrawer(false)
+                  return created
+                }}
                 loadAgentProfiles={selection.loadAgentProfiles}
                 onConfigureAgents={projectSettings.openAgentsSettings}
                 onRequestCloseChat={closing.handleRequestCloseChat}
@@ -655,177 +790,190 @@ function AppContent({
             files={treeInLeft ? projectFilesPanel(true) : null}
           />
         </div>
-        <CenterTabs
-          app={app}
-          floating={floatingTheme}
-          project={tabProject}
-          chatName={activeChat?.name ?? null}
-          session={tabsSession}
-          homeTabState={homeTabState}
-          bindingsError={kanbanBindingsError}
-          onRetryBindings={kanban.refreshKanbanBindings}
-          markdownViewByKey={markdownViewByKey}
-          wrapFileLines={wrapFileLines}
-          fileRefreshToken={fileRefreshToken}
-          codeAtTopKey={codeAtTopKey}
-          onCodeTopShown={handleCodeTopShown}
-          onFileViewChange={setMarkdownView}
-          onFileTextChange={setFileText}
-          surfaceRef={bottom.centerSurfaceRef}
-          onSelectTab={handleSelectTab}
-          onCloseFile={handleCloseFileTab}
-          onOpenSettings={() => projectSettings.openProjectSettings(tabProjectId, 'shell')}
-          onUseLocalTaskList={kanban.handleUseLocalTaskList}
-          onConnectTracker={handleOpenKanbanSettings}
-          onOpenExternalError={setNotice}
-          onNotice={setNotice}
-          plugins={plugins.plugins}
-          onOpenPlugin={handleOpenPluginTab}
-          onClosePlugin={handleClosePluginTab}
-          actionRow={
-            <ActionBar
-              app={app}
-              actions={actions}
-              fileStatus={actionFiles.find((status) => status.projectId === tabProjectId) ?? null}
-              onReloadActions={reloadActions}
-              projectId={tabProjectId}
-              activeChatId={activeChat?.id ?? null}
-              chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
-              chatAgentName={activeChat?.agentName ?? null}
-              task={activeTask}
-              projectTaskProgress={
-                tabProject !== null && activeTab.kind === 'kanban' ? (
-                  <ProjectTaskProgressButton
-                    key={tabProject.id}
-                    taskProgress={app.taskProgress}
-                    projectId={tabProject.id}
-                    bindingRevision={projectProgressObservation?.bindingRevision ?? 0}
-                    readError={projectProgressObservation?.readError}
-                    onRefresh={() => taskProgress.requestRead(tabProject.id)}
-                    onOpenFile={(relativePath) => openRecordFile(tabProject.id, relativePath)}
-                    onNotice={setNotice}
-                    onOpenSettings={() =>
-                      projectSettings.openProjectSettings(tabProject.id, 'taskProgress')
-                    }
-                  />
-                ) : null
-              }
-              isKanban={homeTabState === 'list'}
-              kanbanControls={kanbanControls}
-              spokenTask={spokenTask}
-              onNewChat={selection.handleStartNewChat}
-              loadAgentProfiles={selection.loadAgentProfiles}
-              onCreateAgentChat={selection.handleCreateAgentChat}
-              onConfigureAgents={projectSettings.openAgentsSettings}
-              onNewTerminal={selection.handleNewTerminalAction}
-              onBottomTerminal={bottom.handleBottomTerminalAction}
-              runningBottomTabs={runningActionTabs(bottom.bottomTabs, tabProjectId)}
-              onShowBottomTab={bottom.revealTab}
-              onModalTerminal={(session, projectId) =>
-                setModalTerminal((current) => current ?? { ...session, projectId })
-              }
-              onPromptCommand={terminals.handlePromptCommand}
-              handoffInstruction={settings.handoffInstruction}
-              continueInstruction={settings.continueInstruction}
-              layout={actionBarLayout}
-              onResume={() => {
-                if (tabProjectId !== null) {
-                  setHandoffPickerOpen(true)
+        {drawerOpen ? (
+          <button
+            type="button"
+            className="nk-left-drawer-overlay"
+            aria-hidden="true"
+            tabIndex={-1}
+            data-testid={TEST_ID.leftDrawerOverlay}
+            onClick={() => closeDrawer(true)}
+          />
+        ) : null}
+        <div className="contents" inert={drawerOpen}>
+          <CenterTabs
+            app={app}
+            floating={floatingTheme}
+            project={tabProject}
+            chatName={activeChat?.name ?? null}
+            session={tabsSession}
+            homeTabState={homeTabState}
+            bindingsError={kanbanBindingsError}
+            onRetryBindings={kanban.refreshKanbanBindings}
+            markdownViewByKey={markdownViewByKey}
+            wrapFileLines={wrapFileLines}
+            fileRefreshToken={fileRefreshToken}
+            codeAtTopKey={codeAtTopKey}
+            onCodeTopShown={handleCodeTopShown}
+            onFileViewChange={setMarkdownView}
+            onFileTextChange={setFileText}
+            surfaceRef={bottom.centerSurfaceRef}
+            onSelectTab={handleSelectTab}
+            onCloseFile={handleCloseFileTab}
+            onOpenSettings={() => projectSettings.openProjectSettings(tabProjectId, 'shell')}
+            onUseLocalTaskList={kanban.handleUseLocalTaskList}
+            onConnectTracker={handleOpenKanbanSettings}
+            onOpenExternalError={setNotice}
+            onNotice={setNotice}
+            plugins={plugins.plugins}
+            onOpenPlugin={handleOpenPluginTab}
+            onClosePlugin={handleClosePluginTab}
+            actionRow={
+              <ActionBar
+                app={app}
+                actions={actions}
+                fileStatus={actionFiles.find((status) => status.projectId === tabProjectId) ?? null}
+                onReloadActions={reloadActions}
+                projectId={tabProjectId}
+                activeChatId={activeChat?.id ?? null}
+                chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
+                chatAgentName={activeChat?.agentName ?? null}
+                task={activeTask}
+                projectTaskProgress={
+                  tabProject !== null && activeTab.kind === 'kanban' ? (
+                    <ProjectTaskProgressButton
+                      key={tabProject.id}
+                      taskProgress={app.taskProgress}
+                      projectId={tabProject.id}
+                      bindingRevision={projectProgressObservation?.bindingRevision ?? 0}
+                      readError={projectProgressObservation?.readError}
+                      onRefresh={() => taskProgress.requestRead(tabProject.id)}
+                      onOpenFile={(relativePath) => openRecordFile(tabProject.id, relativePath)}
+                      onNotice={setNotice}
+                      onOpenSettings={() =>
+                        projectSettings.openProjectSettings(tabProject.id, 'taskProgress')
+                      }
+                    />
+                  ) : null
                 }
-              }}
-              onError={setNotice}
-              markdownView={
-                activeFile !== null && (activeFileIsMarkdown || activeFileChanges !== null)
-                  ? {
-                      mode: activeFileView,
-                      onChange: (mode) => setMarkdownView(activeFile.key, mode),
-                      preview: activeFileIsMarkdown,
-                      changes: activeFileChanges,
-                    }
-                  : null
-              }
-              fileWrap={
-                activeFileText !== undefined && activeFileView !== 'preview'
-                  ? { on: wrapFileLines, onToggle: toggleWrapFileLines }
-                  : null
-              }
-            />
-          }
-          chatSurface={
-            <ChatWorkspace
-              onFileLinkError={setNotice}
-              dictation={desktopDictation.control}
-              dictationControl={dictationControl}
-              app={app}
-              projects={projects}
-              chatsByProject={chat.chatsByProject}
-              chatsLoaded={
-                selectedProjectId !== null && chat.loadedChatProjectIds.has(selectedProjectId)
-              }
-              selectedProjectId={selectedProjectId}
-              selectedChatId={chat.selectedChatId}
-              selectionNonce={chat.selectionNonce}
-              attention={chat.chatAttention}
-              onActivityChange={chat.setChatActivity}
-              onFailedChatsChange={chat.setFailedChatIds}
-              onAttentionChange={chat.setChatAttention}
-              onTerminalTitleChange={chat.setChatTerminalTitle}
-              terminalTitle={(chatId) => chatStoreApi.getState().chatTerminalTitles[chatId]}
-              onReportedCwdChange={chat.setChatReportedCwd}
-              attentionSettings={settings.attentionSettings}
-              terminalCwds={terminals.terminalCwds}
-              terminalFontSize={settings.terminalFontSize}
-              terminalFontFamilies={settings.terminalFontFamilies}
-              terminalCtrlVPaste={settings.terminalCtrlVPaste}
-              terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
-              terminalActionsVisible={settings.terminalActionsVisible}
-              onSessionStatus={terminals.handleSessionStatus}
-              onSessionReady={terminals.handleSessionReady}
-              onChatClosed={closing.handleChatClosed}
-              onStartNewChat={selection.handleStartNewChat}
-              onAddProject={lifecycle.handleAddProject}
-              unopenedProjectName={lifecycle.unopenedProject?.name}
-              onOpenUnopened={lifecycle.handleOpenUnopened}
-              promptInjection={terminals.promptInjection}
-              onPromptInjected={terminals.handlePromptInjected}
-              heldLaunches={launches.heldLaunches}
-              onRetryHeldLaunch={launches.handleRetryHeldLaunch}
-              retryingLaunchChatId={launches.retryingLaunchChatId}
-            />
-          }
-          renderKanban={(activeKanbanProjectId) => (
-            <KanbanSessions
-              app={app}
-              projectIds={
-                new Set(
-                  projects
-                    .filter((project) => kanbanProjectIds.has(project.id))
-                    .map((project) => project.id),
-                )
-              }
-              activeProjectId={activeKanbanProjectId}
-              versions={kanban.kanbanVersions}
-              reloads={kanban.kanbanReloads}
-              localFileProjectIds={localFileProjectIds}
-              subtaskProjectIds={subtaskProjectIds}
-              onUseLocalTaskList={kanban.handleUseLocalTaskList}
-              onConfigure={handleOpenKanbanSettings}
-              onConfigureHandoffs={handleConfigureProjectHandoffs}
-              onStart={launches.handleStartTask}
-              onStartDraft={launches.handleStartTaskDraft}
-              onResume={launches.handleResumeTask}
-              onResumeDraft={launches.handleResumeTaskDraft}
-              onToolbarControls={kanban.handleKanbanToolbarControls}
-              dictation={dictationControl}
-              desktopDictation={desktopDictation.control}
-              spoken={spoken}
-            />
-          )}
-        />
+                isKanban={homeTabState === 'list'}
+                kanbanControls={kanbanControls}
+                spokenTask={spokenTask}
+                onNewChat={selection.handleStartNewChat}
+                loadAgentProfiles={selection.loadAgentProfiles}
+                onCreateAgentChat={selection.handleCreateAgentChat}
+                onConfigureAgents={projectSettings.openAgentsSettings}
+                onNewTerminal={selection.handleNewTerminalAction}
+                onBottomTerminal={bottom.handleBottomTerminalAction}
+                runningBottomTabs={runningActionTabs(bottom.bottomTabs, tabProjectId)}
+                onShowBottomTab={bottom.revealTab}
+                onModalTerminal={(session, projectId) =>
+                  setModalTerminal((current) => current ?? { ...session, projectId })
+                }
+                onPromptCommand={terminals.handlePromptCommand}
+                handoffInstruction={settings.handoffInstruction}
+                continueInstruction={settings.continueInstruction}
+                layout={actionBarLayout}
+                onResume={() => {
+                  if (tabProjectId !== null) {
+                    setHandoffPickerOpen(true)
+                  }
+                }}
+                onError={setNotice}
+                markdownView={
+                  activeFile !== null && (activeFileIsMarkdown || activeFileChanges !== null)
+                    ? {
+                        mode: activeFileView,
+                        onChange: (mode) => setMarkdownView(activeFile.key, mode),
+                        preview: activeFileIsMarkdown,
+                        changes: activeFileChanges,
+                      }
+                    : null
+                }
+                fileWrap={
+                  activeFileText !== undefined && activeFileView !== 'preview'
+                    ? { on: wrapFileLines, onToggle: toggleWrapFileLines }
+                    : null
+                }
+              />
+            }
+            chatSurface={
+              <ChatWorkspace
+                onFileLinkError={setNotice}
+                dictation={desktopDictation.control}
+                dictationControl={dictationControl}
+                app={app}
+                projects={projects}
+                chatsByProject={chat.chatsByProject}
+                chatsLoaded={
+                  selectedProjectId !== null && chat.loadedChatProjectIds.has(selectedProjectId)
+                }
+                selectedProjectId={selectedProjectId}
+                selectedChatId={chat.selectedChatId}
+                selectionNonce={chat.selectionNonce}
+                attention={chat.chatAttention}
+                onActivityChange={chat.setChatActivity}
+                onFailedChatsChange={chat.setFailedChatIds}
+                onAttentionChange={chat.setChatAttention}
+                onTerminalTitleChange={chat.setChatTerminalTitle}
+                terminalTitle={(chatId) => chatStoreApi.getState().chatTerminalTitles[chatId]}
+                onReportedCwdChange={chat.setChatReportedCwd}
+                attentionSettings={settings.attentionSettings}
+                terminalCwds={terminals.terminalCwds}
+                terminalFontSize={settings.terminalFontSize}
+                terminalFontFamilies={settings.terminalFontFamilies}
+                terminalCtrlVPaste={settings.terminalCtrlVPaste}
+                terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
+                terminalActionsVisible={settings.terminalActionsVisible}
+                onSessionStatus={terminals.handleSessionStatus}
+                onSessionReady={terminals.handleSessionReady}
+                onChatClosed={closing.handleChatClosed}
+                onStartNewChat={selection.handleStartNewChat}
+                onAddProject={lifecycle.handleAddProject}
+                unopenedProjectName={lifecycle.unopenedProject?.name}
+                onOpenUnopened={lifecycle.handleOpenUnopened}
+                promptInjection={terminals.promptInjection}
+                onPromptInjected={terminals.handlePromptInjected}
+                heldLaunches={launches.heldLaunches}
+                onRetryHeldLaunch={launches.handleRetryHeldLaunch}
+                retryingLaunchChatId={launches.retryingLaunchChatId}
+              />
+            }
+            renderKanban={(activeKanbanProjectId) => (
+              <KanbanSessions
+                app={app}
+                projectIds={
+                  new Set(
+                    projects
+                      .filter((project) => kanbanProjectIds.has(project.id))
+                      .map((project) => project.id),
+                  )
+                }
+                activeProjectId={activeKanbanProjectId}
+                versions={kanban.kanbanVersions}
+                reloads={kanban.kanbanReloads}
+                localFileProjectIds={localFileProjectIds}
+                subtaskProjectIds={subtaskProjectIds}
+                onUseLocalTaskList={kanban.handleUseLocalTaskList}
+                onConfigure={handleOpenKanbanSettings}
+                onConfigureHandoffs={handleConfigureProjectHandoffs}
+                onStart={launches.handleStartTask}
+                onStartDraft={launches.handleStartTaskDraft}
+                onResume={launches.handleResumeTask}
+                onResumeDraft={launches.handleResumeTaskDraft}
+                onToolbarControls={kanban.handleKanbanToolbarControls}
+                dictation={dictationControl}
+                desktopDictation={desktopDictation.control}
+                spoken={spoken}
+              />
+            )}
+          />
+        </div>
         {layout.mode === 'three' && layout.rightOpen ? (
           <RightPanel
             width={layout.rightWidth}
             floating={floatingTheme}
+            inert={drawerOpen}
             onResizeStart={layout.rightRegion.startResize}
             onResizeNudge={layout.rightRegion.nudge}
           >
@@ -969,61 +1117,63 @@ function AppContent({
           onClose={() => setModalTerminal(null)}
         />
       ) : null}
-      <BottomPanel
-        onFileLinkError={setNotice}
-        app={app}
-        open={bottom.bottomOpen}
-        height={layout.bottomHeight}
-        maxHeight={layout.bottomMaxHeight}
-        activeProjectId={tabProjectId}
-        tabs={allBottomTabs(bottom.bottomTabs)}
-        terminalFontSize={settings.terminalFontSize}
-        terminalFontFamilies={settings.terminalFontFamilies}
-        terminalCtrlVPaste={settings.terminalCtrlVPaste}
-        terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
-        activeTabId={
-          tabProjectId === null
-            ? null
-            : (bottom.bottomTabs.byProject[tabProjectId]?.activeId ?? null)
-        }
-        onNewTerminal={bottom.handleNewBottomTerminal}
-        onSelectTab={(tabId) => {
-          if (tabProjectId !== null) {
-            bottom.selectTab(tabProjectId, tabId)
+      <div className="contents" inert={drawerOpen}>
+        <BottomPanel
+          onFileLinkError={setNotice}
+          app={app}
+          open={bottom.bottomOpen}
+          height={layout.bottomHeight}
+          maxHeight={layout.bottomMaxHeight}
+          activeProjectId={tabProjectId}
+          tabs={allBottomTabs(bottom.bottomTabs)}
+          terminalFontSize={settings.terminalFontSize}
+          terminalFontFamilies={settings.terminalFontFamilies}
+          terminalCtrlVPaste={settings.terminalCtrlVPaste}
+          terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
+          activeTabId={
+            tabProjectId === null
+              ? null
+              : (bottom.bottomTabs.byProject[tabProjectId]?.activeId ?? null)
           }
-        }}
-        onCloseTab={bottom.handleCloseBottomTab}
-        onExit={bottom.handleBottomExit}
-        onSessionReady={bottom.handleBottomSessionReady}
-        onLineStarted={bottom.handleLineStarted}
-        onLineSubmitted={bottom.handleLineSubmitted}
-        onSpawnError={bottom.markSpawnError}
-        onRetry={bottom.retryTab}
-        onOpenSettings={() => projectSettings.openProjectSettings(tabProjectId, 'shell')}
-        onResizeStart={layout.bottomRegion.startResize}
-        onResizeNudge={layout.bottomRegion.nudge}
-        onResizeReset={layout.resetBottomHeight}
-      />
-      {/* Status bar: the very bottom of the window, full width (spec
+          onNewTerminal={bottom.handleNewBottomTerminal}
+          onSelectTab={(tabId) => {
+            if (tabProjectId !== null) {
+              bottom.selectTab(tabProjectId, tabId)
+            }
+          }}
+          onCloseTab={bottom.handleCloseBottomTab}
+          onExit={bottom.handleBottomExit}
+          onSessionReady={bottom.handleBottomSessionReady}
+          onLineStarted={bottom.handleLineStarted}
+          onLineSubmitted={bottom.handleLineSubmitted}
+          onSpawnError={bottom.markSpawnError}
+          onRetry={bottom.retryTab}
+          onOpenSettings={() => projectSettings.openProjectSettings(tabProjectId, 'shell')}
+          onResizeStart={layout.bottomRegion.startResize}
+          onResizeNudge={layout.bottomRegion.nudge}
+          onResizeReset={layout.resetBottomHeight}
+        />
+        {/* Status bar: the very bottom of the window, full width (spec
           Behaviour 18). */}
-      <StatusBar
-        app={app}
-        project={tabProject}
-        refreshTrigger={statusGitRefresh}
-        theme={settings.theme}
-        quickThemeSwitch={settings.quickThemeSwitch}
-        onThemeChange={settings.setTheme}
-        bottomOpen={bottom.bottomOpen}
-        onToggleBottom={bottom.handleToggleBottom}
-        leftOpen={layout.leftOpen}
-        rightOpen={layout.mode === 'three' && layout.rightOpen}
-        onToggleLeft={layout.toggleLeft}
-        onToggleRight={layout.toggleRight}
-        onScreenshotError={setNotice}
-        notificationCenter={
-          <NotificationCenter notifications={notifications} closeSignal={closePopovers} />
-        }
-      />
+        <StatusBar
+          app={app}
+          project={tabProject}
+          refreshTrigger={statusGitRefresh}
+          theme={settings.theme}
+          quickThemeSwitch={settings.quickThemeSwitch}
+          onThemeChange={settings.setTheme}
+          bottomOpen={bottom.bottomOpen}
+          onToggleBottom={bottom.handleToggleBottom}
+          leftOpen={layout.leftOpen}
+          rightOpen={layout.mode === 'three' && layout.rightOpen}
+          onToggleLeft={layout.toggleLeft}
+          onToggleRight={layout.toggleRight}
+          onScreenshotError={setNotice}
+          notificationCenter={
+            <NotificationCenter notifications={notifications} closeSignal={closePopovers} />
+          }
+        />
+      </div>
       <NotificationToasts
         toasts={notifications.toasts}
         actionOf={(id) => notifications.actions.get(id)}

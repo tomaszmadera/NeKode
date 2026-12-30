@@ -75,7 +75,7 @@ export function PanelFooter({
         </button>
         <button
           type="button"
-          className="ml-auto cursor-pointer border-0 bg-transparent p-0 font-mono text-[13px] text-ink-muted select-none hover:text-ink focus-visible:outline focus-visible:outline-info"
+          className="nk-panel-version ml-auto cursor-pointer border-0 bg-transparent p-0 font-mono text-[13px] text-ink-muted select-none hover:text-ink focus-visible:outline focus-visible:outline-info"
           data-testid={TEST_ID.panelAppVersion}
           title={`NeKode v${__APP_VERSION__}`}
           aria-label="Open app settings on the Update tab"

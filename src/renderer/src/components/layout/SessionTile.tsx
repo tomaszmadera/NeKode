@@ -143,6 +143,7 @@ interface SessionTileProps {
   attentionMessage?: string | null
   attentionVisible: boolean
   recentOutput: boolean
+  menuOpen?: boolean
   onSelect: () => void
   onClose?: () => void
   /** Opens the session menu; the parent view decides whether a tile has one. */
@@ -264,6 +265,7 @@ export function SessionTile({
   attentionMessage,
   attentionVisible,
   recentOutput,
+  menuOpen,
   onSelect,
   onClose,
   onOpenContextMenu,
@@ -341,7 +343,11 @@ export function SessionTile({
   )
   const tag =
     environmentBadge !== null ? (
-      <span className="nk-session-env-badge" title={environmentBadge.title}>
+      <span
+        className="nk-session-env-badge"
+        data-kind={environmentBadge.label}
+        title={environmentBadge.title}
+      >
         {environmentBadge.label}
       </span>
     ) : null
@@ -395,7 +401,7 @@ export function SessionTile({
   // TODO(NEKODE-160): ChatInfo has no real last-activity timestamp.
   // The time stays hidden until the session API supplies real telemetry.
   return (
-    <div ref={wrapperRef} className="nk-session-wrapper" style={style}>
+    <div ref={wrapperRef} className="nk-session-wrapper" data-menu-open={menuOpen} style={style}>
       <button
         ref={buttonRef}
         type="button"
@@ -495,6 +501,7 @@ export function SessionTile({
         <button
           type="button"
           className="nk-chat-close nk-icon-btn"
+          title="Close session (Delete)"
           tabIndex={rovingTabIndex === undefined ? undefined : -1}
           data-testid={testIdFor.chatClose(chat.id)}
           aria-label={`Close session ${identity}`}

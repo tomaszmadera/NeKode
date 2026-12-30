@@ -5,6 +5,56 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+.nk-sidebar-segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-edge);
+  background-color: var(--color-dialog);
+}
+.nk-projects-pane[data-floating="true"] .nk-sidebar-segmented {
+  border-radius: 8px;
+}
+.nk-sidebar-view {
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nk-sidebar-view[aria-pressed="true"] {
+  background-color: var(--color-selected);
+  color: var(--color-switch-knob);
+}
+.nk-sidebar-session-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+}
+.nk-sidebar-view[aria-pressed="true"] .nk-sidebar-session-count {
+  color: var(--color-ink-secondary);
+}
+.nk-sidebar-list-content {
+  list-style: none;
+  margin: 0;
+  padding: 4px 10px 12px;
+}
+.nk-sidebar-list-content[data-has-hidden="true"] {
+  padding-bottom: 0;
+}
+.nk-sidebar-empty {
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
 .nk-header-actions {
   display: flex;
   align-items: center;
@@ -41,6 +91,12 @@
   gap: 4px;
   height: 34px;
 }
+.nk-projects-pane[data-floating="true"] .nk-project-row {
+  border-radius: 8px;
+}
+.nk-project-row[data-selected="true"] {
+  background-color: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
 .nk-project-toggle {
   flex: 1 1 0%;
   min-width: 0;
@@ -57,7 +113,64 @@
   cursor: pointer;
 }
 .nk-project-row-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
   margin-top: 1px;
+  border: 0;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--color-ink-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.nk-project-row-action:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.nk-project-toggle .nk-project-chevron {
+  color: var(--color-ink-muted);
+}
+.nk-project-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  font: 700 10px var(--font-mono);
+  user-select: none;
+}
+.nk-projects-pane[data-floating="true"] .nk-project-avatar {
+  border-radius: 6px;
+}
+.nk-project-identity {
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 0%;
+  min-width: 16px;
+  overflow: hidden;
+  color: var(--color-ink-secondary);
+  font: 500 13px var(--font-mono);
+  cursor: pointer;
+}
+.nk-project-toggle:is([aria-expanded="true"], [aria-current="true"]) .nk-project-identity {
+  color: var(--color-ink);
+  font-weight: 700;
+}
+.nk-project-env-badge {
+  flex: none;
+  margin-left: 6px;
+  padding: 2px 4px;
+  border: 1px solid var(--color-edge);
+  background-color: var(--color-highlight);
+  color: var(--color-ink-muted);
+  font: 10px / 1 var(--font-mono);
+}
+.nk-projects-pane[data-floating="true"] .nk-project-env-badge {
+  border-radius: 4px;
 }
 /* With a branch the toggle fills the whole row, so its focus frame and click
    area hold the second line. The two 32px actions stand over its first line:
@@ -422,6 +535,7 @@
   flex: none;
   font: 11px var(--font-mono);
   font-variant-numeric: tabular-nums;
+  color: var(--project-count-color);
 }
 .nk-chat-close {
   position: absolute;

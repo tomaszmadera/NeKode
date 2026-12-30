@@ -467,7 +467,7 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(screen.queryByTestId(TEST_ID.projectContextMenu)).toBeNull()
   })
 
-  it('highlights only the active project and labels its open session list', () => {
+  it('highlights only the active project and identifies each expanded session list', () => {
     const props = {
       ...defaultProps(),
       expandedProjectIds: new Set(['p1', 'p2']),
@@ -479,35 +479,36 @@ describe('LeftNavigation project avatar and initials', () => {
     }
     const view = render(navigation({ ...props }))
 
-    const active = screen.getByTestId(testIdFor.projectRow('p1'))
-    const inactive = screen.getByTestId(testIdFor.projectRow('p2'))
-    expect(active.style.backgroundColor).toContain('12%')
-    expect(inactive.className).not.toContain('bg-selected')
-    expect(screen.getAllByText('Recent sessions')).toHaveLength(2)
-    expect(active.closest('li')?.textContent).toContain('Recent sessions')
-    expect(inactive.closest('li')?.textContent).toContain('Recent sessions')
+    expect(screen.getByTestId(testIdFor.projectToggle('p1')).getAttribute('aria-current')).toBe(
+      'true',
+    )
+    expect(screen.getByTestId(testIdFor.projectToggle('p2')).hasAttribute('aria-current')).toBe(
+      false,
+    )
+    expect(
+      within(screen.getByRole('list', { name: 'NEKODE sessions' })).getByText('Chat 1'),
+    ).toBeTruthy()
+    expect(
+      within(screen.getByRole('list', { name: 'AGENT-HARNESS sessions' })).getByText('Chat 2'),
+    ).toBeTruthy()
+    expect(screen.queryByText('Recent sessions')).toBeNull()
 
-    // Folding the selected project hides its heading. The other open
-    // project keeps the heading because it still has sessions.
     view.rerender(navigation({ ...props, expandedProjectIds: new Set(['p2']) }))
-    expect(screen.getAllByText('Recent sessions')).toHaveLength(1)
-    expect(screen.getByTestId(testIdFor.projectRow('p1')).closest('li')?.textContent).not.toContain(
-      'Recent sessions',
+    expect(screen.queryByRole('list', { name: 'NEKODE sessions' })).toBeNull()
+    expect(screen.getByRole('list', { name: 'AGENT-HARNESS sessions' })).toBeTruthy()
+    expect(screen.getByTestId(testIdFor.projectToggle('p1')).getAttribute('aria-current')).toBe(
+      'true',
     )
-    expect(screen.getByTestId(testIdFor.projectRow('p2')).closest('li')?.textContent).toContain(
-      'Recent sessions',
-    )
-    expect(screen.getByTestId(testIdFor.projectRow('p1')).style.backgroundColor).toContain('12%')
   })
 
-  it('shows only the create action for an empty expanded project, then labels its first session', () => {
+  it('shows the Midnight empty message and creates sessions from the single row action', () => {
     const props = defaultProps()
     const view = render(navigation(props))
     const sessions = screen.getByTestId(testIdFor.projectChats('p1'))
     expect(within(sessions).queryByRole('list')).toBeNull()
-    expect(screen.queryByText('No active sessions')).toBeNull()
+    expect(within(sessions).getByText('No open sessions')).toBeTruthy()
     expect(screen.queryByText('Recent sessions')).toBeNull()
-    fireEvent.click(within(sessions).getByRole('button', { name: 'New session in NEKODE' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New session in NEKODE' }))
     expect(props.onCreateChat).toHaveBeenCalledWith('p1')
 
     view.rerender(
@@ -516,14 +517,15 @@ describe('LeftNavigation project avatar and initials', () => {
         chatsByProject: { p1: [{ id: 't1', projectId: 'p1', name: 'First session' }] },
       }),
     )
-    expect(screen.getByText('Recent sessions')).toBeTruthy()
+    expect(screen.queryByText('Recent sessions')).toBeNull()
+    expect(within(sessions).queryByText('No open sessions')).toBeNull()
     expect(within(sessions).getByRole('list')).toBeTruthy()
     expect(within(sessions).getByText('First session')).toBeTruthy()
 
     view.rerender(navigation(props))
-    expect(screen.queryByText('Recent sessions')).toBeNull()
-    expect(screen.queryByText('No active sessions')).toBeNull()
-    expect(within(sessions).getByRole('button', { name: 'New session in NEKODE' })).toBeTruthy()
+    expect(within(sessions).getByText('No open sessions')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    expect(screen.getByText('No open sessions')).toBeTruthy()
   })
 
   it('dims stale progress and exposes its error in the title and accessible label', () => {
@@ -580,7 +582,7 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(status()).toBe('waiting')
   })
 
-  it('counts running, waiting and failed sessions with the tile marks on every project row', () => {
+  it('counts running, waiting, failed and idle sessions with tile marks on every project row', () => {
     const chatStore = createChatStore()
     chatStore.getState().setFailedChatIds(new Set(['c3', 'c4']))
     const props = {
@@ -606,6 +608,7 @@ describe('LeftNavigation project avatar and initials', () => {
       ['failed', '2'],
       ['waiting', '1'],
       ['running', '1'],
+      ['idle', '1'],
     ])
     view.unmount()
     render(navigation(props, undefined, chatStore))
@@ -613,6 +616,7 @@ describe('LeftNavigation project avatar and initials', () => {
       ['failed', '2'],
       ['waiting', '1'],
       ['running', '1'],
+      ['idle', '1'],
     ])
   })
 
@@ -1192,14 +1196,14 @@ describe('LeftNavigation Projects keyboard', () => {
     expect(stops()).toEqual(['a2'])
     act(() => at(testIdFor.projectFiles('p2')).focus())
     expect(stops()).toEqual(['files p2'])
-    // The X counts as its session, the New session button under the sessions as its project.
+    // The X counts as its session, the row action becomes its own stop.
     act(() => at(testIdFor.chatClose('a1')).focus())
     expect(stops()).toEqual(['a1'])
-    const under = within(at(testIdFor.projectChats('p2'))).getByRole('button', {
+    const newSession = screen.getByRole('button', {
       name: 'New session in AGENT-HARNESS',
     })
-    act(() => under.focus())
-    expect(stops()).toEqual(['p2'])
+    act(() => newSession.focus())
+    expect(stops()).toEqual(['new p2'])
   })
 
   it('gives the stop to the row that hides the open session, else to the first row', () => {
@@ -1293,13 +1297,16 @@ describe('LeftNavigation Projects keyboard', () => {
     expect(stops()).toEqual(['p1'])
   })
 
-  it('keeps the focus on the project when its New session button disappears', () => {
+  it('returns to the project from New session before collapsing its session list', () => {
     projectsKeyboard()
-    const under = within(at(testIdFor.projectChats('p1'))).getByRole('button', {
+    const newSession = screen.getByRole('button', {
       name: 'New session in NEKODE',
     })
-    act(() => under.focus())
-    walk([['ArrowLeft', 'p1']])
+    act(() => newSession.focus())
+    walk([
+      ['ArrowLeft', 'p1'],
+      ['ArrowLeft', 'p1'],
+    ])
     expect(screen.queryByTestId(testIdFor.projectChats('p1'))).toBeNull()
   })
 
@@ -1485,7 +1492,8 @@ describe('LeftNavigation project row', () => {
   it('has no branch line while every session works on a main branch', async () => {
     await row({ sessions: chats('s1') })
     expect(line()).toBeNull()
-    expect(details()).toBe('1 open session')
+    expect(details()).toBe('1 open session, 1 idle')
+    expect(toggle().querySelector('[data-status="idle"]')?.textContent).toBe('1')
   })
 
   it('shows the branch of a session outside the main ones', async () => {
@@ -1494,7 +1502,7 @@ describe('LeftNavigation project row', () => {
       folders: { s2: '/F:/projects/search/src' },
     })
     expect(line()?.textContent).toBe('feat/search')
-    expect(details()).toBe('2 open sessions, branch feat/search')
+    expect(details()).toBe('2 open sessions, 2 idle, branch feat/search')
     expect(app.git.getStatus).not.toHaveBeenCalled()
   })
 
@@ -1526,7 +1534,7 @@ describe('LeftNavigation project row', () => {
     })
     expect(line()?.textContent).toBe('feat/search+1')
     expect(details()).toBe(
-      '3 open sessions, branches feat/search (Search plan, Search tests), docs/api (API description)',
+      '3 open sessions, 3 idle, branches feat/search (Search plan, Search tests), docs/api (API description)',
     )
     act(() => chatStore.setState({ selectedChatId: 'API description' }))
     expect(line()?.textContent).toBe('docs/api+1')
@@ -1553,7 +1561,7 @@ describe('LeftNavigation project row', () => {
       repository: new Error('failed'),
     })
     expect(line()).toBeNull()
-    expect(details()).toBe('1 open session')
+    expect(details()).toBe('1 open session, 1 idle')
     expect(screen.queryByText('Git unavailable')).toBeNull()
   })
 
@@ -1698,20 +1706,20 @@ describe('LeftNavigation hidden sessions', () => {
       sessionStatuses: { a1: 'running', a2: 'running', a3: 'waiting' },
     })
     expect(heading().getAttribute('aria-label')).toBe(
-      'Hidden, 3 sessions, 1 waiting for input, 1 running',
+      'Hidden, 3 sessions, 1 waiting for input, 1 running, 1 idle',
     )
     expect(heading().querySelector('.nk-project-group-count')?.textContent).toBe('3')
     expect(
       Array.from(heading().querySelectorAll('.nk-project-count')).map((item) =>
         item.getAttribute('title'),
       ),
-    ).toEqual(['1 waiting for input', '1 running'])
+    ).toEqual(['1 waiting for input', '1 running', '1 idle'])
   })
 
   it('does not mark the heading while another tab than the terminal is active', () => {
     hiddenNavigation(['a2'], { terminalTabActive: false })
     expect(heading().dataset.holdsOpen).toBe('false')
-    expect(heading().getAttribute('aria-label')).toBe('Hidden, 1 session')
+    expect(heading().getAttribute('aria-label')).toBe('Hidden, 1 session, 1 idle')
     expect(heading().tabIndex).toBe(0)
   })
 

@@ -14,12 +14,14 @@ import { ResizeHandle } from './ResizeHandle'
 export type LeftPanelView = 'projects' | 'files'
 
 interface LeftPanelTrackProps {
+  id?: string
   /** Settled view the track should show. A change runs the paired slide. */
   view: LeftPanelView
   width: number
   /** Floating theme: the slot is a detached rounded card. The views inside
       stay full-bleed so the frame does not travel twice. */
   floating?: boolean
+  drawer?: boolean
   onResizeStart: (event: React.PointerEvent<HTMLElement>) => void
   onResizeNudge: (delta: number) => void
   projects: React.ReactNode
@@ -56,9 +58,11 @@ function transitionDurationMs(node: HTMLElement): number {
 }
 
 export function LeftPanelTrack({
+  id,
   view,
   width,
   floating = false,
+  drawer = false,
   onResizeStart,
   onResizeNudge,
   projects,
@@ -161,11 +165,13 @@ export function LeftPanelTrack({
 
   return (
     <aside
+      id={id}
+      aria-label="Projects and sessions"
       className={cn(
-        'relative min-h-0 shrink-0 overflow-hidden bg-panel',
+        'nk-left-panel relative min-h-0 shrink-0 overflow-hidden bg-panel',
         floating ? 'rounded-[10px] border border-edge' : 'border-r border-edge rounded-none',
       )}
-      style={{ width }}
+      style={{ width: drawer ? undefined : width }}
       data-testid={TEST_ID.leftNav}
       data-slide-state={sliding ? 'sliding' : view === 'files' ? 'open' : 'closed'}
       data-panel-visible={view === 'files' ? 'true' : 'false'}
@@ -205,15 +211,17 @@ export function LeftPanelTrack({
           {showProjects ? projects : null}
         </section>
       </div>
-      <ResizeHandle
-        axis="x"
-        size={width}
-        minSize={LEFT_REGION_SIZE.min}
-        maxSize={LEFT_REGION_SIZE.max}
-        onResizeStart={onResizeStart}
-        onResizeNudge={onResizeNudge}
-        testId={TEST_ID.leftResizeHandle}
-      />
+      {!drawer ? (
+        <ResizeHandle
+          axis="x"
+          size={width}
+          minSize={LEFT_REGION_SIZE.min}
+          maxSize={LEFT_REGION_SIZE.max}
+          onResizeStart={onResizeStart}
+          onResizeNudge={onResizeNudge}
+          testId={TEST_ID.leftResizeHandle}
+        />
+      ) : null}
     </aside>
   )
 }

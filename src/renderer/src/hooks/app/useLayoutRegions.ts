@@ -55,7 +55,11 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: Theme
     viewport,
   )
   const [mode, setModeState] = useState<WorkspaceLayoutMode>('two')
-  const [leftOpen, setLeftOpenState] = useState(true)
+  const [wideLeftOpen, setWideLeftOpen] = useState(true)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const leftDrawer = theme === 'nekode-midnight' && viewport.width <= 900
+  if (!leftDrawer && drawerOpen) setDrawerOpen(false)
+  const leftOpen = leftDrawer ? drawerOpen : wideLeftOpen
   const [rightOpen, setRightOpenState] = useState(true)
   const layoutTouchedRef = useRef(false)
   const leftOpenTouchedRef = useRef(false)
@@ -119,7 +123,7 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: Theme
         parsePersistedSize(savedRightWidth, RIGHT_REGION_SIZE) ?? RIGHT_REGION_SIZE.default,
       )
       if (!leftOpenTouchedRef.current) {
-        setLeftOpenState(parsePanelOpen(savedLeftOpen))
+        setWideLeftOpen(parsePanelOpen(savedLeftOpen))
       }
       if (!rightOpenTouchedRef.current) {
         setRightOpenState(parsePanelOpen(savedRightOpen))
@@ -128,10 +132,15 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: Theme
     [],
   )
 
-  const setLeftOpen = useCallback(
-    (open: boolean): void => {
+  const updateLeftOpen = useCallback(
+    (update: (current: boolean) => boolean): void => {
+      if (leftDrawer) {
+        setDrawerOpen(update)
+        return
+      }
       leftOpenTouchedRef.current = true
-      setLeftOpenState((current) => {
+      setWideLeftOpen((current) => {
+        const open = update(current)
         if (current === open) {
           return current
         }
@@ -139,17 +148,11 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: Theme
         return open
       })
     },
-    [persist],
+    [leftDrawer, persist],
   )
 
-  const toggleLeft = useCallback((): void => {
-    leftOpenTouchedRef.current = true
-    setLeftOpenState((current) => {
-      const next = !current
-      persist(APP_STATE_KEY.leftRegionOpen, next ? '1' : '0', 'Failed to save the left panel.')
-      return next
-    })
-  }, [persist])
+  const setLeftOpen = useCallback((open: boolean) => updateLeftOpen(() => open), [updateLeftOpen])
+  const toggleLeft = useCallback(() => updateLeftOpen((current) => !current), [updateLeftOpen])
 
   const toggleRight = useCallback((): void => {
     const next = !(mode === 'three' && rightOpen)
@@ -225,6 +228,7 @@ export function useLayoutRegions(app: AppApi, setNotice: SetNotice, theme: Theme
 
   return {
     mode,
+    leftDrawer,
     leftOpen,
     rightOpen,
     leftWidth,
