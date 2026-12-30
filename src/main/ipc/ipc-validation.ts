@@ -95,6 +95,7 @@ import {
 import { AppError } from '@shared/ipc-error'
 import { isSafeExternalUrl } from '@shared/safe-url'
 import { validateSshLocation } from '@shared/ssh-target'
+import { MAX_TERMINAL_LINK_TEXT, type TerminalOscSpan } from '@shared/terminal-file-link'
 import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { wslProjectPath } from '@shared/wsl-path'
 import type { z } from 'zod'
@@ -1010,7 +1011,78 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
     ),
     // Parse-only entry: ipc-handlers serves files:openInWindow with the
     // main-owned preview window registry (file-preview-window Behaviour 2-4).
-    serviceChannel(IPC_CHANNEL.filesOpenInWindow, ['string', 'relativePath'], () => undefined),
+    {
+      channel: IPC_CHANNEL.filesOpenInWindow,
+      parse: (args) => {
+        const channel = IPC_CHANNEL.filesOpenInWindow
+        requireArgsWithOptional(args, 2, channel)
+        assertString(args[0], `${channel} project id`)
+        assertRelativePath(args[1], `${channel} path`)
+        if (args.length === 2) return args
+        const position = args[2]
+        if (typeof position !== 'object' || position === null || Array.isArray(position)) {
+          fail(`${channel} position`, 'must be an object')
+        }
+        const { line, column, ...rest } = position as Record<string, unknown>
+        if (Object.keys(rest).length !== 0 || line === undefined) {
+          fail(`${channel} position`, 'must contain line and may contain column')
+        }
+        assertOptionalRevision(line, `${channel} position line`)
+        assertOptionalRevision(column, `${channel} position column`)
+        return [args[0], args[1], { line, column: column ?? 1 }]
+      },
+      invoke: () => undefined,
+    },
+    {
+      channel: IPC_CHANNEL.filesClassifyTerminalLine,
+      parse: (args) => {
+        const channel = IPC_CHANNEL.filesClassifyTerminalLine
+        requireArgsWithOptional(args, 2, channel)
+        assertString(args[0], `${channel} project id`)
+        assertString(args[1], `${channel} text`)
+        const [projectId, text, osc] = args as [string, string, unknown]
+        if (args.length === 3 && typeof osc !== 'string') {
+          if (!Array.isArray(osc) || osc.length > text.length) {
+            fail(channel, 'has invalid OSC ranges')
+          }
+          let previousEnd = 0
+          let urlLength = 0
+          const ranges = osc.map((span: unknown): TerminalOscSpan => {
+            if (span === null || typeof span !== 'object') {
+              fail(channel, 'has an invalid OSC range')
+            }
+            const { start, end, url } = span as TerminalOscSpan
+            if (
+              !Number.isSafeInteger(start) ||
+              !Number.isSafeInteger(end) ||
+              start < previousEnd ||
+              end <= start ||
+              end > text.length ||
+              (url !== undefined && typeof url !== 'string')
+            ) {
+              fail(channel, 'has an invalid OSC range')
+            }
+            previousEnd = end
+            urlLength += url?.length ?? 0
+            if (urlLength > MAX_TERMINAL_LINK_TEXT) {
+              fail(channel, 'has OSC URLs exceeding the line limit')
+            }
+            return { start, end, url }
+          })
+          return [projectId, text, ranges]
+        }
+        return args
+      },
+      invoke: ([projectId, text, label]) =>
+        services.files.classifyTerminalLine(
+          projectId as string,
+          text as string,
+          label as string | TerminalOscSpan[] | undefined,
+        ),
+    },
+    serviceChannel(IPC_CHANNEL.filesOpenHostPath, ['string', 'path'], (args) =>
+      services.files.openHostPath(args[0], args[1]),
+    ),
     // Routed through ipc-handlers: the capture needs the invoking webContents.
     serviceChannel(IPC_CHANNEL.windowCopyScreenshot, [], () => undefined),
     serviceChannel(IPC_CHANNEL.resumeSourcesList, [], () => services.resumeSources.list()),
@@ -1112,6 +1184,16 @@ export function buildValidatedChannels(services: AppServices): ValidatedChannel[
         return args
       },
       invoke: (args) => services.resumeSources.discover(args[0] as string, args[1] as string),
+    },
+    {
+      channel: IPC_CHANNEL.resumeSourcesAvailability,
+      parse: (args) => {
+        requireArgs(args, 2, IPC_CHANNEL.resumeSourcesAvailability)
+        parsePayload(resumeIdSchema, args[0], 'projectId')
+        parsePayload(resumeIdSchema, args[1], 'requestId')
+        return args
+      },
+      invoke: (args) => services.resumeSources.availability(args[0] as string, args[1] as string),
     },
     {
       channel: IPC_CHANNEL.resumeSourcesPrepare,

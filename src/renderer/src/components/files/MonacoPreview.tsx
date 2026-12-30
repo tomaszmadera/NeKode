@@ -1,3 +1,4 @@
+import type { SourcePosition } from '@shared/terminal-file-link'
 import type * as MonacoApi from 'monaco-editor/esm/vs/editor/editor.api'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -59,6 +60,8 @@ interface MonacoPreviewProps {
   startLine?: number | null
   /** The editor stands at `startLine`; the owner can drop the request. */
   onStartShown?: () => void
+  position?: SourcePosition | null
+  onPositionShown?: () => void
   /** Left click beside the text, with the element under the pointer. */
   onGutterClick?: (line: number, element: Element | null) => void
 }
@@ -130,6 +133,8 @@ export function MonacoPreview({
   folds = NO_FOLDS,
   startLine = null,
   onStartShown,
+  position = null,
+  onPositionShown,
   onGutterClick,
 }: MonacoPreviewProps): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -155,6 +160,8 @@ export function MonacoPreview({
   gutterClickRef.current = onGutterClick
   const startShownRef = useRef(onStartShown)
   startShownRef.current = onStartShown
+  const positionShownRef = useRef(onPositionShown)
+  positionShownRef.current = onPositionShown
   const decorationsRef = useRef<MonacoApi.editor.IEditorDecorationsCollection | null>(null)
   /** Element that carries the button of each fold, by fold key. */
   const foldHostsRef = useRef(new Map<string, HTMLDivElement>())
@@ -355,14 +362,27 @@ export function MonacoPreview({
   }, [editor, wrap])
 
   useEffect(() => {
-    if (editor === null || startLine === null) {
+    if (editor === null) return
+    if (position !== null) {
+      const model = editor.getModel()
+      if (model === null) return
+      const lineNumber = Math.min(position.line, model.getLineCount())
+      const column = Math.min(position.column, model.getLineMaxColumn(lineNumber))
+      const caret = { lineNumber, column }
+      editor.setPosition(caret)
+      editor.revealPositionInCenter(caret, SCROLL_IMMEDIATE)
+      editor.focus()
+      positionShownRef.current?.()
+      return
+    }
+    if (startLine === null) {
       return
     }
     editor.setPosition({ lineNumber: startLine, column: 1 })
     editor.revealLineInCenter(startLine, SCROLL_IMMEDIATE)
     editor.focus()
     startShownRef.current?.()
-  }, [editor, startLine])
+  }, [editor, position, startLine])
 
   useEffect(() => {
     const host = hostRef.current

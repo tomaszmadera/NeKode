@@ -4,6 +4,55 @@ import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { describe, expect, it, vi } from 'vitest'
 import { hostPath } from '../test-support/host-path'
 import { buildValidatedChannels, ValidationError } from './ipc-validation'
+
+describe('terminal file IPC payloads', () => {
+  const channels = new Map(
+    buildValidatedChannels(fakeServices()).map((entry) => [entry.channel, entry]),
+  )
+
+  it('accepts a source position only when line and column are positive integers', () => {
+    const parse = channels.get(IPC_CHANNEL.filesOpenInWindow)?.parse
+    expect(parse?.(['p', 'a', { line: 2 }])).toEqual(['p', 'a', { line: 2, column: 1 }])
+    for (const position of [
+      null,
+      [],
+      {},
+      { line: 0 },
+      { line: 1.5 },
+      { line: 1, column: 0 },
+      { line: 1, column: '2' },
+      { line: 1, extra: true },
+    ]) {
+      expect(() => parse?.(['p', 'a', position])).toThrow(ValidationError)
+    }
+    expect(() => parse?.(['p', 'a', { line: 2 }, {}])).toThrow(ValidationError)
+  })
+
+  it('rejects malformed classifier arguments and unsafe absolute paths', () => {
+    const classify = channels.get(IPC_CHANNEL.filesClassifyTerminalLine)?.parse
+    for (const args of [
+      ['p'],
+      [7, 'text'],
+      ['p', 7],
+      ['p', 'text', 7],
+      ['p', 'text', 'label', 'extra'],
+    ]) {
+      expect(() => classify?.(args)).toThrow(ValidationError)
+    }
+    const open = channels.get(IPC_CHANNEL.filesOpenHostPath)?.parse
+    for (const args of [
+      ['p'],
+      [7, '/a'],
+      ['p', '/a', 'extra'],
+      ['p', 'relative'],
+      ['p', '/a/../b'],
+      ['p', '/a\u0000b'],
+    ]) {
+      expect(() => open?.(args)).toThrow(ValidationError)
+    }
+  })
+})
+
 import { notificationsTestStub } from './notifications-test-stub'
 import { pluginsTestStub } from './plugins-test-stub'
 import { resumeSourcesTestStub } from './resume-sources-test-stub'
@@ -118,6 +167,8 @@ function fakeServices(): AppServices {
       openRoot: vi.fn(() => Promise.resolve()),
       showInFolder: vi.fn(() => Promise.resolve()),
       trash: vi.fn(() => Promise.resolve()),
+      classifyTerminalLine: vi.fn(() => Promise.resolve({ projectId: null, links: [] })),
+      openHostPath: vi.fn(() => Promise.resolve()),
     },
     kanban: {
       adaptersList: vi.fn(() => []),
@@ -300,8 +351,11 @@ describe('ipc payload validation', () => {
     for (const bad of [[], [''], ['../template'], ['template-1', 'extra']])
       expect(() => parse(IPC_CHANNEL.resumeSourcesUsage, bad)).toThrow()
     expect(parse(IPC_CHANNEL.resumeSourcesDiscover, ['p1', 'req1'])).toEqual(['p1', 'req1'])
-    for (const bad of [[], ['p1'], ['p1', 'req1', 'extra'], ['../p1', 'req1']])
+    expect(parse(IPC_CHANNEL.resumeSourcesAvailability, ['p1', 'req1'])).toEqual(['p1', 'req1'])
+    for (const bad of [[], ['p1'], ['p1', 'req1', 'extra'], ['../p1', 'req1'], ['p1', '../req1']]) {
       expect(() => parse(IPC_CHANNEL.resumeSourcesDiscover, bad)).toThrow()
+      expect(() => parse(IPC_CHANNEL.resumeSourcesAvailability, bad)).toThrow()
+    }
     expect(parse(IPC_CHANNEL.resumeSourcesPrepare, ['p1', 'tok-1', 'req1'])).toEqual([
       'p1',
       'tok-1',

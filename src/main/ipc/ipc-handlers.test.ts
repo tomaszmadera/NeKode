@@ -364,6 +364,8 @@ function createHarness(
       openRoot: vi.fn(() => Promise.resolve()),
       showInFolder: vi.fn(() => Promise.resolve()),
       trash: vi.fn(() => Promise.resolve()),
+      classifyTerminalLine: vi.fn(() => Promise.resolve({ projectId: null, links: [] })),
+      openHostPath: vi.fn(() => Promise.resolve()),
     },
     kanban: {
       adaptersList: vi.fn(() => []),
@@ -578,11 +580,49 @@ describe('registered ipc handlers', () => {
     expect(openPreviewWindow).not.toHaveBeenCalled()
     await invoke(IPC_CHANNEL.filesOpenInWindow, ['p1', 'docs/spec.md'])
     expect(openPreviewWindow).toHaveBeenCalledExactlyOnceWith('p1', 'docs/spec.md')
+    await invoke(IPC_CHANNEL.filesOpenInWindow, ['p1', 'docs/spec.md', { line: 7 }])
+    expect(openPreviewWindow).toHaveBeenLastCalledWith('p1', 'docs/spec.md', { line: 7, column: 1 })
+  })
+
+  it('rejects terminal filesystem channels from untrusted senders and routes them for the main window', async () => {
+    const { invoke, services } = createHarness()
+    for (const [channel, args] of [
+      [IPC_CHANNEL.filesClassifyTerminalLine, ['p1', 'C:/outside.txt']],
+      [IPC_CHANNEL.filesOpenHostPath, ['p1', '/outside.txt']],
+    ] as const) {
+      expect(() => invoke(channel, [...args], 'https://untrusted.test')).toThrow()
+      await invoke(channel, [...args])
+    }
+    expect(services.files.classifyTerminalLine).toHaveBeenCalledExactlyOnceWith(
+      'p1',
+      'C:/outside.txt',
+      undefined,
+    )
+    expect(services.files.openHostPath).toHaveBeenCalledExactlyOnceWith('p1', '/outside.txt')
   })
   it('rejects desktop activation when the owning window is unavailable or unfocused', () => {
     const { invoke, services } = createHarness(null)
     expect(() => invoke(IPC_CHANNEL.dictationDesktopActivate, [])).toThrow('owning NeKode window')
     expect(services.dictation.desktopActivate).not.toHaveBeenCalled()
+  })
+
+  it('accepts sorted OSC ranges and rejects overlapping or out-of-bounds ranges', async () => {
+    const { invoke, services } = createHarness()
+    const channel = IPC_CHANNEL.filesClassifyTerminalLine
+    const ranges = [{ start: 1, end: 2, url: 'file:///C:/test.md' }]
+    await invoke(channel, ['p1', 'abc', ranges])
+    expect(services.files.classifyTerminalLine).toHaveBeenCalledExactlyOnceWith('p1', 'abc', ranges)
+    for (const invalid of [
+      [
+        { start: 0, end: 2 },
+        { start: 1, end: 3 },
+      ],
+      [{ start: 1, end: 4 }],
+      [{ start: 1.5, end: 3 }],
+    ]) {
+      expect(() => invoke(channel, ['p1', 'abc', invalid])).toThrow('invalid OSC range')
+    }
+    expect(services.files.classifyTerminalLine).toHaveBeenCalledTimes(1)
   })
   it('guards desktop dispatch and uses only the main-derived window identity', async () => {
     const { invoke, services } = createHarness()

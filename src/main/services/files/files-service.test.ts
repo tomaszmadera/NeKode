@@ -80,7 +80,7 @@ function createFakeFs(options: FakeFsOptions): FilesFsAdapter & {
       readdirCalls.push(dirPath)
       const node = nodes.get(dirPath)
       if (node === undefined || node.type !== 'dir') {
-        throw new Error(`ENOENT: ${dirPath}`)
+        throw Object.assign(new Error(`ENOENT: ${dirPath}`), { code: 'ENOENT' })
       }
       const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
       const entries: Array<{ name: string; kind: 'file' | 'directory' | 'symlink' }> = []
@@ -633,6 +633,116 @@ describe('files:openExternal', () => {
     )
     expect(error.code).toBe('not_found')
     expect(openExternal).not.toHaveBeenCalled()
+  })
+})
+
+describe('terminal file open', () => {
+  it('resolves WSL parent components in the registered distro before classifying a file', async () => {
+    const root = '//wsl.localhost/Ubuntu/home/me/app'
+    const lexicalFile = `${root}/document.txt`
+    const resolvedFile = `${root}/linked-parent/document.txt`
+    const fs = createFakeFs({
+      nodes: {
+        [root]: { type: 'dir' },
+        [lexicalFile]: { type: 'file', content: encode('unrelated') },
+        [resolvedFile]: { type: 'file', content: encode('actual target') },
+      },
+    })
+    const ordinaryRealpath = fs.realpath
+    const realpath = vi.fn<FilesFsAdapter['realpath']>(async (path, location) =>
+      location === undefined
+        ? ordinaryRealpath(path)
+        : location.linuxPath === '/home/me/app/link/..'
+          ? `${root}/linked-parent`
+          : null,
+    )
+    const service = createService(
+      { ...fs, realpath },
+      undefined,
+      {
+        get: () => ({ path: root }),
+      },
+      { platform: 'win32' },
+    )
+    await expect(
+      service.classifyTerminalLine('p1', '/home/me/app/missing/../document.txt'),
+    ).resolves.toMatchObject({ links: [] })
+    await expect(
+      service.classifyTerminalLine('p1', '/home/me/app/link/../document.txt'),
+    ).resolves.toMatchObject({
+      links: [{ relativePath: 'linked-parent/document.txt', canonicalPath: resolvedFile }],
+    })
+    expect(realpath).toHaveBeenCalledWith(`${root}/link/..`, {
+      distribution: 'Ubuntu',
+      linuxPath: '/home/me/app/link/..',
+    })
+  })
+
+  it('probes regular files, resolves links and rechecks the outside path before OS open', async () => {
+    const outside = 'C:/outside.txt'
+    const symlink = `${ROOT}/link-out`
+    const inside = `${ROOT}/inside.txt`
+    const openExternal = vi.fn(async () => '')
+    const fs = createFakeFs({
+      nodes: {
+        [ROOT]: { type: 'dir' },
+        [inside]: { type: 'file', content: encode('inside') },
+        [outside]: { type: 'file', content: encode('outside') },
+        [symlink]: { type: 'symlink', target: outside },
+      },
+    })
+    const service = createService(fs, openExternal, projects, { platform: 'win32' })
+    await expect(
+      service.classifyTerminalLine('p1', `${inside}:7 ${symlink}`),
+    ).resolves.toMatchObject({
+      projectId: 'p1',
+      links: [
+        { disposition: 'inside', relativePath: 'inside.txt', position: { line: 7, column: 1 } },
+        { disposition: 'outside', canonicalPath: outside },
+      ],
+    })
+    for (const rejected of [inside, ROOT, `${ROOT}/missing.txt`]) {
+      await expect(service.openHostPath('p1', rejected)).rejects.toMatchObject({
+        code: 'not_found',
+      })
+    }
+    expect(openExternal).not.toHaveBeenCalled()
+    await service.openHostPath('p1', symlink)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(outside)
+  })
+
+  it('uses the previewable alias for an in-project file whose canonical name is excluded', async () => {
+    const canonical = `${ROOT}/node_modules/document.txt`
+    const alias = `${ROOT}/document.txt`
+    const fs = createFakeFs({
+      nodes: {
+        [ROOT]: { type: 'dir' },
+        [canonical]: { type: 'file', content: encode('document') },
+        [alias]: { type: 'symlink', target: canonical },
+      },
+    })
+    const service = createService(fs, undefined, projects, { platform: 'win32' })
+    await expect(service.classifyTerminalLine('p1', alias)).resolves.toMatchObject({
+      links: [{ disposition: 'inside', relativePath: 'document.txt', canonicalPath: canonical }],
+    })
+    await expect(service.read('p1', 'document.txt')).resolves.toMatchObject({ kind: 'text' })
+    await expect(service.openHostPath('p1', alias)).rejects.toMatchObject({ code: 'not_found' })
+  })
+
+  it('keeps an existing link when another candidate directory has a symlink loop', async () => {
+    const path = `${ROOT}/a.md`
+    const loop = `${ROOT}/loop`
+    const fs = createFakeFs({
+      nodes: { [ROOT]: { type: 'dir' }, [path]: { type: 'file', content: encode('a') } },
+    })
+    const readdir = vi.fn<FilesFsAdapter['readdir']>(async (folder) => {
+      if (folder === loop) throw Object.assign(new Error('symlink loop'), { code: 'ELOOP' })
+      return fs.readdir(folder)
+    })
+    const service = createService({ ...fs, readdir }, undefined, projects, { platform: 'win32' })
+    const result = await service.classifyTerminalLine('p1', `${path} ${loop}/child`)
+    expect(readdir).toHaveBeenCalledWith(loop)
+    expect(result.links).toMatchObject([{ text: path }])
   })
 })
 

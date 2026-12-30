@@ -1,5 +1,6 @@
 import type { FilePreview } from '@shared/contracts/files-contract'
 import type { PreviewApi } from '@shared/contracts/preview-contract'
+import type { SourcePosition } from '@shared/terminal-file-link'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID } from '../lib/test-ids'
@@ -7,8 +8,10 @@ import { THEME_STORAGE_KEY } from '../lib/theme'
 import { PreviewApp } from './PreviewApp'
 
 vi.mock('../components/files/MonacoPreview', () => ({
-  MonacoPreview: ({ content }: { content: string }) => (
-    <pre data-testid="file-preview-monaco">{content}</pre>
+  MonacoPreview: ({ content, position }: { content: string; position?: SourcePosition }) => (
+    <pre data-testid="file-preview-monaco" data-position={JSON.stringify(position)}>
+      {content}
+    </pre>
   ),
 }))
 
@@ -38,6 +41,7 @@ type Read = () => Promise<FilePreview>
 
 function createPreviewStub(reads: Read[], relativePath = 'docs/spec.md') {
   const listeners = new Set<() => void>()
+  const revealListeners = new Set<(position: SourcePosition) => void>()
   const queue = [...reads]
   const api: PreviewApi = {
     target: vi.fn(async () => ({
@@ -56,13 +60,24 @@ function createPreviewStub(reads: Read[], relativePath = 'docs/spec.md') {
         listeners.delete(listener)
       }
     }),
+    onReveal: (listener) => {
+      revealListeners.add(listener)
+      return () => {
+        revealListeners.delete(listener)
+      }
+    },
   }
   function change(): void {
     act(() => {
       for (const listener of listeners) listener()
     })
   }
-  return { api, change, listeners }
+  function reveal(position: SourcePosition): void {
+    act(() => {
+      for (const listener of revealListeners) listener(position)
+    })
+  }
+  return { api, change, listeners, reveal }
 }
 
 const text =
@@ -77,6 +92,25 @@ describe('PreviewApp', () => {
   })
   afterEach(() => {
     cleanup()
+  })
+
+  it('opens positioned Markdown in Code and reveals a later position after switching views', async () => {
+    const { api, reveal } = createPreviewStub([text('one\ntwo')])
+    vi.mocked(api.target).mockResolvedValueOnce({
+      projectName: 'Demo',
+      relativePath: 'docs/spec.md',
+      fileName: 'spec.md',
+      position: { line: 2, column: 3 },
+    })
+    render(<PreviewApp preview={api} />)
+    const editor = await screen.findByTestId('file-preview-monaco')
+    expect(editor.getAttribute('data-position')).toBe('{"line":2,"column":3}')
+    fireEvent.click(screen.getByTestId(TEST_ID.fileMarkdownPreview))
+    expect(screen.queryByTestId('file-preview-monaco')).toBeNull()
+    reveal({ line: 1, column: 2 })
+    expect((await screen.findByTestId('file-preview-monaco')).getAttribute('data-position')).toBe(
+      '{"line":1,"column":2}',
+    )
   })
 
   it('shows the file identity in the strip and renders Markdown', async () => {

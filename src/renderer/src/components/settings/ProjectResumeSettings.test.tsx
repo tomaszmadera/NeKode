@@ -516,4 +516,47 @@ describe('ProjectResumeSettings', () => {
       (await screen.findByTestId(TEST_ID.settingsWorkRecordTeachCurrentHidden)).textContent,
     ).toBe('The current file cannot be shown.')
   })
+
+  it('keeps an unavailable bound source in the list after None until save', async () => {
+    const app = createAppApiStub()
+    vi.mocked(app.resumeSources.list).mockResolvedValue({
+      revision: 1,
+      templates: [
+        {
+          id: 'local-progress',
+          revision: 1,
+          name: 'Local work record',
+          source: {
+            kind: 'files',
+            directory: 'work',
+            pattern: 'progress.md',
+            recursive: true,
+            identity: 'parent',
+          },
+        },
+      ],
+    })
+    vi.mocked(app.resumeSources.binding).mockResolvedValue({
+      projectId: 'p1',
+      templateId: 'gone-source',
+    })
+    render(<ProjectResumeSettings app={app} projectId="p1" />)
+
+    const select = (await screen.findByRole('combobox')) as HTMLSelectElement
+    expect(screen.getByRole('option', { name: 'gone-source (unavailable)' })).toBeTruthy()
+
+    fireEvent.change(select, { target: { value: '' } })
+    expect(select.value).toBe('')
+    expect(screen.getByRole('option', { name: 'gone-source (unavailable)' })).toBeTruthy()
+
+    fireEvent.change(select, { target: { value: 'gone-source' } })
+    expect(select.value).toBe('gone-source')
+
+    fireEvent.change(select, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(app.resumeSources.bind).toHaveBeenCalledWith('p1', null))
+    await waitFor(() =>
+      expect(screen.queryByRole('option', { name: 'gone-source (unavailable)' })).toBeNull(),
+    )
+  })
 })

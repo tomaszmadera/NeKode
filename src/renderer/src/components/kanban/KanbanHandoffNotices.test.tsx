@@ -91,7 +91,7 @@ describe('useHandoffAvailability', () => {
           resolveBinding = yes
         }),
     )
-    const discover = vi.fn(
+    const availability = vi.fn(
       () =>
         new Promise<ResumeSourceDiscovery>((yes) => {
           resolveDiscovery = yes
@@ -105,7 +105,7 @@ describe('useHandoffAvailability', () => {
       }
     })
     const app = {
-      resumeSources: { binding, discover, onChanged },
+      resumeSources: { binding, availability, onChanged },
     } as unknown as AppApi
     const { result } = renderHook(() => useHandoffAvailability(app, 'p1'))
     const items = [
@@ -123,8 +123,8 @@ describe('useHandoffAvailability', () => {
       resolveBinding({ projectId: 'p1', templateId: 'tmpl-1' })
     })
 
-    expect(discover).toHaveBeenCalledTimes(1)
-    expect(discover).toHaveBeenCalledWith('p1', expect.stringMatching(/^kanban-avail-/))
+    expect(availability).toHaveBeenCalledTimes(1)
+    expect(availability).toHaveBeenCalledWith('p1', expect.stringMatching(/^kanban-avail-/))
 
     await act(async () => {
       resolveDiscovery({
@@ -165,11 +165,11 @@ describe('useHandoffAvailability', () => {
   it('project-work-record.save and .none: a changed binding repeats the check for the shown items', async () => {
     let notify: () => void = () => undefined
     const binding = vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' })
-    const discover = vi.fn().mockResolvedValue({ candidates: [{ id: 'nk-1' }], rejections: [] })
+    const availability = vi.fn().mockResolvedValue({ candidates: [{ id: 'nk-1' }], rejections: [] })
     const app = {
       resumeSources: {
         binding,
-        discover,
+        availability,
         onChanged: vi.fn((callback: () => void) => {
           notify = callback
           return () => undefined
@@ -197,9 +197,9 @@ describe('useHandoffAvailability', () => {
 
   it('sets not-configured when no template is bound', async () => {
     const binding = vi.fn().mockResolvedValue({ projectId: 'p1', templateId: null })
-    const discover = vi.fn()
+    const availability = vi.fn()
     const app = {
-      resumeSources: { binding, discover, onChanged: vi.fn() },
+      resumeSources: { binding, availability, onChanged: vi.fn() },
     } as unknown as AppApi
     const { result } = renderHook(() => useHandoffAvailability(app, 'p1'))
 
@@ -207,12 +207,12 @@ describe('useHandoffAvailability', () => {
       await result.current.load([{ itemId: 'a', ref: 'A' }])
     })
     expect(result.current.phase).toBe('not-configured')
-    expect(discover).not.toHaveBeenCalled()
+    expect(availability).not.toHaveBeenCalled()
   })
 
   it('reports the typed error and ignores a result that a reset made stale', async () => {
     const binding = vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' })
-    const discover = vi
+    const availability = vi
       .fn()
       .mockRejectedValueOnce({ nekodeAppError: true, code: 'network', message: 'Offline' })
       .mockResolvedValueOnce({
@@ -223,7 +223,7 @@ describe('useHandoffAvailability', () => {
         rejections: [],
       })
     const app = {
-      resumeSources: { binding, discover, onChanged: vi.fn() },
+      resumeSources: { binding, availability, onChanged: vi.fn() },
     } as unknown as AppApi
     const { result } = renderHook(() => useHandoffAvailability(app, 'p1'))
 

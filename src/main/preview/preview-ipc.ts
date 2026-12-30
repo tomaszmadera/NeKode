@@ -12,6 +12,7 @@ import type { BoundPreview } from './preview-windows'
 export interface PreviewIpcDeps {
   /** The file bound to a preview window's webContents, or null. */
   targetFor(webContentsId: number): BoundPreview | null
+  markRendererReady(webContentsId: number): void
   read(projectId: string, relativePath: string): Promise<FilePreview>
   openExternal(projectId: string, relativePath: string): Promise<void>
 }
@@ -34,10 +35,10 @@ function boundTarget(
 }
 
 export function registerPreviewIpcHandlers(ipcMain: IpcMain, deps: PreviewIpcDeps): void {
-  function handle(channel: string, run: (target: BoundPreview) => unknown): void {
+  function handle(channel: string, run: (target: BoundPreview, senderId: number) => unknown): void {
     ipcMain.handle(channel, async (event: IpcMainInvokeEvent) => {
       try {
-        return await run(boundTarget(event, deps, channel))
+        return await run(boundTarget(event, deps, channel), event.sender.id)
       } catch (error) {
         if (!(error instanceof AppError)) {
           console.error(`[ipc] ${channel} failed:`, error)
@@ -47,14 +48,15 @@ export function registerPreviewIpcHandlers(ipcMain: IpcMain, deps: PreviewIpcDep
     })
   }
 
-  handle(
-    PREVIEW_CHANNEL.target,
-    (target): PreviewTarget => ({
+  handle(PREVIEW_CHANNEL.target, (target, senderId): PreviewTarget => {
+    deps.markRendererReady(senderId)
+    return {
       projectName: target.projectName,
       relativePath: target.relativePath,
       fileName: target.fileName,
-    }),
-  )
+      ...(target.position === undefined ? {} : { position: target.position }),
+    }
+  })
   handle(PREVIEW_CHANNEL.read, (target) => deps.read(target.projectId, target.relativePath))
   handle(PREVIEW_CHANNEL.openExternal, (target) =>
     deps.openExternal(target.projectId, target.relativePath),

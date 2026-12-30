@@ -71,6 +71,7 @@ function appMock(): AppApi {
     resumeSources: {
       binding: vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' }),
       discover: vi.fn().mockResolvedValue(EMPTY_DISCOVERY),
+      cancel: vi.fn().mockResolvedValue(undefined),
       prepare: vi.fn().mockResolvedValue('Resume from candidate prompt'),
     },
     kanban: {
@@ -312,6 +313,7 @@ describe('TaskResumeModal', () => {
           profileId: profile.id,
           attemptId: expect.any(String),
           mode: 'resume',
+          selection: { origin: 'kanban', token: 'tok-nekode-28-stage-2' },
           prompt: 'Resume from candidate prompt',
         })
       })
@@ -349,6 +351,7 @@ describe('TaskResumeModal', () => {
         profileId: profile.id,
         attemptId: expect.any(String),
         mode: 'resume-draft',
+        selection: { origin: 'kanban', token: 'tok-nekode-28-stage-2' },
         prompt: 'Resume from candidate prompt',
       })
     })
@@ -369,6 +372,39 @@ describe('TaskResumeModal', () => {
     expect(screen.getByRole('dialog', { name: 'Resume task' })).toBeTruthy()
     expect(screen.queryByTestId(TEST_ID.kanbanResumeDraftHint)).toBeNull()
     expect(screen.getByTestId(TEST_ID.kanbanResumeConfirm).textContent).toBe('Resume')
+  })
+
+  it('requires an explicit owner for copies and launches the chosen token', async () => {
+    const app = appMock()
+    vi.mocked(app.resumeSources.discover).mockResolvedValue(
+      discovery({
+        candidates: ['main', 'linked'].map((directory) =>
+          candidate('nekode-28', {
+            token: directory,
+            worktree: { directory, linked: directory === 'linked' },
+          }),
+        ),
+      }),
+    )
+    render(
+      <TaskResumeModal
+        app={app}
+        projectId="p1"
+        item={item}
+        onCancel={vi.fn()}
+        onConfigureHandoffs={vi.fn()}
+      />,
+    )
+    const select = await screen.findByRole('combobox', { name: 'Worktree' })
+    const confirm = screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    fireEvent.change(select, { target: { value: 'linked' } })
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(app.kanban.launchTask).toHaveBeenCalledWith(
+        expect.objectContaining({ selection: { origin: 'kanban', token: 'linked' } }),
+      ),
+    )
   })
 
   it('blocks ambiguous matches and names every conflicting identity and path', async () => {
@@ -430,6 +466,9 @@ describe('TaskResumeModal', () => {
     fireEvent.click(confirm)
     expect(app.resumeSources.prepare).not.toHaveBeenCalled()
     await waitFor(() => expect(app.resumeSources.discover).toHaveBeenCalledTimes(2))
+    expect(app.resumeSources.cancel).toHaveBeenCalledWith(
+      vi.mocked(app.resumeSources.discover).mock.calls[0][1],
+    )
     await act(async () => {
       resolveScan(discovery({ candidates: [candidate('nekode-28'), candidate('nekode-28-other')] }))
     })
@@ -689,6 +728,28 @@ describe('TaskResumeModal task-launch rules', () => {
     expect(screen.getByTestId(TEST_ID.kanbanResumeContext).textContent).toContain(
       `Updated ${new Date(100).toLocaleString()}`,
     )
+    await waitFor(() =>
+      expect((screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    )
+  })
+
+  it('task-launch.blocked: a reason taller than 12rem scrolls in the block and Resume stays enabled', async () => {
+    const reason = Array.from(
+      { length: 12 },
+      (_, index) => `Line ${index + 1} of the blocked reason.`,
+    ).join('\n')
+    const app = appMock()
+    vi.mocked(app.resumeSources.discover).mockResolvedValue(
+      discovery({ candidates: [candidate('nekode-28', { status: 'blocked' })] }),
+    )
+    open(app, vi.fn(), blockedTaskSnapshot('nekode-28', reason))
+    const block = await screen.findByTestId(TEST_ID.kanbanResumeBlocked)
+    expect(block.textContent).toBe(`Blocked: ${reason}`)
+    expect(block.classList.contains('max-h-48')).toBe(true)
+    expect(block.classList.contains('overflow-y-auto')).toBe(true)
+    expect(block.classList.contains('whitespace-pre-wrap')).toBe(true)
     await waitFor(() =>
       expect((screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement).disabled).toBe(
         false,

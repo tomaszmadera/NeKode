@@ -1,3 +1,4 @@
+import type { SourcePosition } from '../terminal-file-link'
 import type { FilePreview } from './files-contract'
 
 // File preview window bridge (docs/features/file-preview-window/spec.md
@@ -11,6 +12,7 @@ export const PREVIEW_CHANNEL = {
   openExternal: 'preview:openExternal',
   /** Main to preview window: the bound file changed on disk (or vanished/returned). */
   changed: 'preview:changed',
+  reveal: 'preview:reveal',
 } as const
 
 /**
@@ -26,6 +28,7 @@ export interface PreviewTarget {
   projectName: string
   relativePath: string
   fileName: string
+  position?: SourcePosition
 }
 
 /** `window.preview` in a preview window (src/preload/preview-api.ts). */
@@ -35,4 +38,5 @@ export interface PreviewApi {
   openExternal(): Promise<void>
   /** Subscribes to change notices; returns the unsubscribe function. */
   onChanged(listener: () => void): () => void
+  onReveal(listener: (position: SourcePosition) => void): () => void
 }

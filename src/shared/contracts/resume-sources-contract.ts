@@ -54,7 +54,15 @@ export interface ResumeSourcePut {
   source: ResumeSource
 }
 
+export interface ResumeWorktree {
+  directory: string
+  branch?: string
+  linked: boolean
+}
+
 export interface ResumeSourceCandidate {
+  worktree?: ResumeWorktree
+  ownerPath?: string
   id: string
   title: string
   path: string
@@ -114,6 +122,7 @@ export interface ResumeSourceBinding {
 }
 
 export interface ResumeDiscoveryCandidate {
+  worktree?: ResumeWorktree
   token: string
   id: string
   title: string
@@ -132,6 +141,11 @@ export interface ResumeSourceDiscovery {
   revision: number
   candidates: ResumeDiscoveryCandidate[]
   rejections: Array<{ path: string; reason: string }>
+}
+
+export interface ResumeSourceAvailability {
+  candidates: Array<{ id: string }>
+  rejections: ResumeSourceDiscovery['rejections']
 }
 
 /** Instructions use project-relative forward slashes; lists keep runtime display separators. */

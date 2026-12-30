@@ -194,6 +194,23 @@ describe('MonacoPreview content refresh (file-preview-window Behaviour 9)', () =
   })
 })
 
+it('clamps a preview source position to the last line and its last column', async () => {
+  const shown = vi.fn()
+  render(
+    <MonacoPreview
+      content={'first\nend'}
+      language={null}
+      position={{ line: 99, column: 99 }}
+      onPositionShown={shown}
+    />,
+  )
+  await waitFor(() => expect(shown).toHaveBeenCalledTimes(1))
+  const editor = mockEditors.at(-1)
+  expect(editor?.position).toEqual({ lineNumber: 2, column: 4 })
+  expect(editor?.revealedLine).toBe(2)
+  expect(editor?.focused).toBe(true)
+})
+
 describe('a fold button clipped by the editor edge', () => {
   const fold: EditorFold = {
     key: 'clip',

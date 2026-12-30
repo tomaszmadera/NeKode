@@ -183,7 +183,7 @@
   overflow-wrap: anywhere;
 }
 @container (max-width: 24rem) {
-  .plugin-actions {
+  .plugin-section-head .plugin-actions {
     flex-basis: 100%;
   }
   .plugin-section-head {

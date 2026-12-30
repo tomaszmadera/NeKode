@@ -35,7 +35,7 @@ describe('useProjectBranches', () => {
     const { hook, read, settle } = setup(['p1'])
     await settle()
     expect(read()).toEqual(['p1'])
-    expect(hook.result.current).toEqual({ p1: on('p1') })
+    expect(hook.result.current.branches).toEqual({ p1: on('p1') })
     hook.rerender({ ids: ['p1', 'p2'] })
     await settle()
     expect(read()).toEqual(['p2'])
@@ -74,7 +74,7 @@ describe('useProjectBranches', () => {
     await settle()
     expect(read()).toEqual(['p1', 'p2'])
     await act(async () => finish(on('late')))
-    expect(hook.result.current).toEqual({ p1: on('late'), p2: on('p2') })
+    expect(hook.result.current.branches).toEqual({ p1: on('late'), p2: on('p2') })
   })
 
   it('drops a read that ends after its project left the list', async () => {
@@ -90,7 +90,57 @@ describe('useProjectBranches', () => {
     hook.rerender({ ids: ['p2'] })
     await settle()
     await act(async () => finish(on('late')))
-    expect(hook.result.current).toEqual({ p2: on('p2') })
+    expect(hook.result.current.branches).toEqual({ p2: on('p2') })
+  })
+
+  it('hides a returning project branch through its new read and keeps the others', async () => {
+    const { hook, branches, settle } = setup(['p1', 'p2'])
+    await settle()
+    let finish: (value: GitBranches) => void = () => undefined
+    branches.mockImplementationOnce(
+      () =>
+        new Promise<GitBranches>((resolve) => {
+          finish = resolve
+        }),
+    )
+    hook.rerender({ ids: ['p2'] })
+    hook.rerender({ ids: ['p1', 'p2'] })
+    expect(branches.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2', 'p1'])
+    expect(hook.result.current.branches).toEqual({ p2: on('p2') })
+    expect(hook.result.current.awaitingFreshRead).toEqual(new Set(['p1']))
+    await act(async () => finish(on('fresh')))
+    expect(hook.result.current.branches).toEqual({ p1: on('fresh'), p2: on('p2') })
+    expect(hook.result.current.awaitingFreshRead.size).toBe(0)
+  })
+
+  it('starts a new read when the returning project still has a read in flight', async () => {
+    const { hook, branches } = setup(['p1'])
+    let finishOld: (value: GitBranches) => void = () => undefined
+    let finishNew: (value: GitBranches) => void = () => undefined
+    await act(async () => undefined)
+    branches
+      .mockImplementationOnce(
+        () =>
+          new Promise<GitBranches>((resolve) => {
+            finishOld = resolve
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<GitBranches>((resolve) => {
+            finishNew = resolve
+          }),
+      )
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    hook.rerender({ ids: [] })
+    hook.rerender({ ids: ['p1'] })
+    expect(branches).toHaveBeenCalledTimes(2)
+    await act(async () => finishOld(on('stale')))
+    expect(branches).toHaveBeenCalledTimes(3)
+    expect(hook.result.current.branches).toEqual({})
+    expect(hook.result.current.awaitingFreshRead).toEqual(new Set(['p1']))
+    await act(async () => finishNew(on('fresh')))
+    expect(hook.result.current.branches).toEqual({ p1: on('fresh') })
   })
 
   it('removes the data of a project whose read fails, also without the channel', async () => {
@@ -101,11 +151,11 @@ describe('useProjectBranches', () => {
       return on(id)
     })
     await act(async () => window.dispatchEvent(new Event('focus')))
-    expect(hook.result.current).toEqual({ p2: on('p2') })
+    expect(hook.result.current.branches).toEqual({ p2: on('p2') })
 
     // A preload from before the channel existed.
     const old = renderHook(() => useProjectBranches({ git: {} } as unknown as AppApi, ['p1']))
     await settle()
-    expect(old.result.current).toEqual({})
+    expect(old.result.current.branches).toEqual({})
   })
 })

@@ -1571,6 +1571,36 @@ describe('LeftNavigation project row', () => {
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(app.git.branches).toHaveBeenCalledTimes(1)
   })
+
+  it('reserves the branch line without showing its old name on return from Sessions', async () => {
+    const { app } = await row({
+      repository: {
+        ...REPOSITORY,
+        worktrees: [{ path: REPOSITORY.folder, branch: 'feat/old' }],
+      },
+    })
+    const projectRow = () => screen.getByTestId(testIdFor.projectRow('p1'))
+    expect(projectRow().dataset.branch).toBe('true')
+    expect(line()?.textContent).toBe('feat/old')
+
+    let finish: (value: GitBranches) => void = () => undefined
+    vi.mocked(app.git.branches).mockImplementation((id) =>
+      id === 'p1'
+        ? new Promise((resolve) => {
+            finish = resolve
+          })
+        : Promise.resolve({ folder: null, worktrees: [] }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Projects/ }))
+
+    expect(projectRow().dataset.branch).toBe('true')
+    expect(line()).toBeNull()
+    expect(toggle().getAttribute('aria-label')).not.toContain('feat/old')
+    await act(async () => finish(REPOSITORY))
+    expect(projectRow().dataset.branch).toBe('false')
+    expect(line()).toBeNull()
+  })
 })
 
 // Session titles (docs/features/session-titles/spec.md): label priority,

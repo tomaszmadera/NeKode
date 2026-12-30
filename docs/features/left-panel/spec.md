@@ -89,6 +89,8 @@ Source: section `project-row` of the prototype `nekode` at designs revision `fec
 37. ArrowUp, ArrowDown, Home and End move between the visible rows: sections, projects and sessions (`arrows`). ArrowRight expands a project or section; on an expanded project it goes to New session, then to File tree, and on an expanded section to its first project. ArrowLeft goes back the same way, collapses, then goes one level up: from a session to its project, from a project to its section (`side-arrows`). A disabled File tree is skipped. Keys with a modifier and keys in the rename field keep their meaning.
 38. App Settings > Shortcuts has the group `Projects and Sessions lists` with the arrows, Home, End and Delete. The screen reader description of the Projects list says that the right arrow leads to New session and File tree (`keys-help`).
 
+A project that returns to the list of projects queried for Git data waits for a new read. If its row previously showed a branch, it keeps the 52px height with a blank second line until the read finishes. The earlier branch name is absent from both hover text and the accessible name. Projects that stay on the list keep showing their branch during refresh.
+
 A failed or missing Git read gives no branch line and does not prevent navigation. A detached HEAD is not a branch and gives no line. A failed read of a stored list uses the next list (App Settings, then the default) and shows the error in its settings page; a failed write keeps the previous list and shows the error under the field.
 
 ## Business rules

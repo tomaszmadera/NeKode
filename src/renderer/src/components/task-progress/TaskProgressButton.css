@@ -108,6 +108,11 @@
   background: var(--color-panel);
 }
 
+/* The title button is already visible inside the sticky header. */
+.task-progress-session-panel[data-title-on-top] > .task-progress-header > button {
+  scroll-margin-top: calc(-1 * var(--task-progress-title-height));
+}
+
 .task-progress-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

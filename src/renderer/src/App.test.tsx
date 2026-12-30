@@ -5801,6 +5801,10 @@ describe('kanban Resume without sending', () => {
       ],
       rejections: [],
     })
+    vi.mocked(app.resumeSources.availability).mockResolvedValue({
+      candidates: [{ id: 'NEKODE-28' }],
+      rejections: [],
+    })
     vi.mocked(app.resumeSources.prepare).mockResolvedValue(PROMPT)
     vi.mocked(app.kanban.launchTask).mockResolvedValue({
       chat: {
@@ -5904,23 +5908,11 @@ describe('kanban task resume — removing the project', () => {
       projectId: 'p1',
       templateId: 'tmpl-1',
     })
-    vi.mocked(app.resumeSources.discover)
-      .mockResolvedValueOnce({
-        projectId: 'p1',
-        templateId: 'tmpl-1',
-        revision: 1,
-        candidates: [
-          {
-            id: 'NEKODE-28',
-            title: 'nekode-28.md',
-            displayPath: 'h/nekode-28.md',
-            modifiedAt: new Date(1).toISOString(),
-            token: 'tok-28',
-          },
-        ],
-        rejections: [],
-      })
-      .mockReturnValue(scan.promise)
+    vi.mocked(app.resumeSources.availability).mockResolvedValue({
+      candidates: [{ id: 'NEKODE-28' }],
+      rejections: [],
+    })
+    vi.mocked(app.resumeSources.discover).mockReturnValue(scan.promise)
 
     render(<App app={app} />)
     // Select the project (its subtree expands), then open its Kanban board.
@@ -5930,7 +5922,7 @@ describe('kanban task resume — removing the project', () => {
     // Open the Resume modal for the project's item.
     fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemResume('NEKODE-28')))
     await screen.findByTestId(TEST_ID.kanbanResumeDialog)
-    expect(app.resumeSources.discover).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(app.resumeSources.discover).toHaveBeenCalledTimes(1))
 
     // Remove the project while the scan is still pending (spec Bledy i
     // wyscigi: removing the project before confirmation invalidates it).

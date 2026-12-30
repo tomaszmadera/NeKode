@@ -377,6 +377,8 @@ describe('SessionTaskProgressPanel', () => {
     fireEvent.scroll(panel)
     expect(panel.hasAttribute('data-title-on-top')).toBe(false)
     headerHeight = 40
+    fireEvent.scroll(panel)
+    expect(panel.hasAttribute('data-title-on-top')).toBe(true)
     panelHeight = 47
     fireEvent(window, new Event('resize'))
     expect(panel.hasAttribute('data-title-on-top')).toBe(false)

@@ -243,9 +243,10 @@ function createPreviewBrowserWindow(target: BoundPreview): PreviewWindowHandle {
         window.close()
       }
     },
-    send: (channel) => {
+    send: (channel, position) => {
       if (!window.isDestroyed()) {
-        window.webContents.send(channel)
+        if (position === undefined) window.webContents.send(channel)
+        else window.webContents.send(channel, position)
       }
     },
     onClosed: (listener) => {
@@ -363,12 +364,14 @@ function startApplication(): void {
             )
           registerPreviewIpcHandlers(ipcMain, {
             targetFor: (webContentsId) => previews.targetFor(webContentsId),
+            markRendererReady: (webContentsId) => previews.markRendererReady(webContentsId),
             read: (projectId, relativePath) => services.files.read(projectId, relativePath),
             openExternal: (projectId, relativePath) =>
               services.files.openExternal(projectId, relativePath),
           })
           registerAppIpcHandlers(ipcMain, services, {
-            openPreviewWindow: (projectId, relativePath) => previews.open(projectId, relativePath),
+            openPreviewWindow: (projectId, relativePath, position) =>
+              previews.open(projectId, relativePath, position),
             isPreviewSender: (webContentsId) => previews.targetFor(webContentsId) !== null,
             desktopWindow: (event) => {
               const window = BrowserWindow.fromWebContents(event.sender)

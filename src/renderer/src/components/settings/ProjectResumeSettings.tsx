@@ -374,8 +374,9 @@ export function ProjectResumeSettings({
                   }}
                 >
                   <option value="">None (Unconfigured)</option>
-                  {selectedTemplateId !== '' && !selected ? (
-                    <option value={selectedTemplateId}>{selectedTemplateId} (unavailable)</option>
+                  {boundTemplateId !== '' &&
+                  !templates.some((template) => template.id === boundTemplateId) ? (
+                    <option value={boundTemplateId}>{boundTemplateId} (unavailable)</option>
                   ) : null}
                   {templates.map((template) => (
                     <option key={template.id} value={template.id}>

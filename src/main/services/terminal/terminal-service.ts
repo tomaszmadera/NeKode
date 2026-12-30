@@ -5,6 +5,7 @@ import type { TerminalCommandState, Unsubscribe } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import { SSH_CD_FAILED_EXIT, sshFailure } from '../ssh/ssh-client'
+import { prepareLocalShell } from './local-shell-integration'
 import { prepareSshTerminal, type SshTerminalDeps } from './ssh-terminal'
 import { prepareWslTerminal, validateWslExecutable, validateWslExecutableAsync } from './wsl'
 
@@ -226,8 +227,13 @@ export class TerminalService {
    * Main resolves the project's stored choice; absent means the service
    * default (platform default, unchanged).
    */
-  create(chatId: string, cwd: string, shell?: ShellSpec | (() => ShellSpec)): string {
-    return this.#create(chatId, cwd, shell, false)
+  create(
+    chatId: string,
+    cwd: string,
+    shell?: ShellSpec | (() => ShellSpec),
+    { shellIntegration = false }: { shellIntegration?: boolean } = {},
+  ): string {
+    return this.#create(chatId, cwd, shell, false, false, shellIntegration)
   }
 
   /**
@@ -238,7 +244,10 @@ export class TerminalService {
     chatId: string,
     cwd: string,
     shell?: ShellSpec | (() => ShellSpec | Promise<ShellSpec>),
-    { holdOutput = false }: { holdOutput?: boolean } = {},
+    {
+      holdOutput = false,
+      shellIntegration = false,
+    }: { holdOutput?: boolean; shellIntegration?: boolean } = {},
   ): Promise<string> {
     if (this.#quitting)
       return Promise.reject(new AppError('conflict', 'The application is closing.'))
@@ -279,7 +288,7 @@ export class TerminalService {
       if (this.#quitting) throw new AppError('conflict', 'The application is closing.')
       if (entry.cancelled)
         throw new AppError('conflict', 'The terminal was closed before it started.')
-      return this.#create(chatId, cwd, resolvedShell, true, holdOutput)
+      return this.#create(chatId, cwd, resolvedShell, true, holdOutput, shellIntegration)
     })().finally(() => {
       if (this.#pendingCreates.get(chatId) === entry) this.#pendingCreates.delete(chatId)
     })
@@ -293,6 +302,7 @@ export class TerminalService {
     shell: ShellSpec | (() => ShellSpec) | undefined,
     validated: boolean,
     holdOutput = false,
+    shellIntegration = false,
   ): string {
     if (this.#quitting) {
       throw new AppError('conflict', 'The application is closing.')
@@ -324,11 +334,19 @@ export class TerminalService {
     const sshTarget = environment.kind === 'ssh' ? environment.target : null
     const sshSpec =
       sshTarget === null ? null : prepareSshTerminal(sshTarget, this.#ssh, resolvedShell)
-    const wsl = sshSpec === null ? prepareWslTerminal(cwd, resolvedShell) : null
+    const wsl =
+      sshSpec === null ? prepareWslTerminal(cwd, resolvedShell, { shellIntegration }) : null
     if (sshSpec === null && resolvedShell !== undefined && !validated) {
       validateWslExecutable(cwd, resolvedShell)
     }
-    const shellSpec = sshSpec ?? wsl ?? resolvedShell ?? this.#shell
+    const baseSpec = sshSpec ?? wsl ?? resolvedShell ?? this.#shell
+    const baseEnv = { ...process.env } as Record<string, string>
+    const localPrepared =
+      sshSpec === null && wsl === null && shellIntegration
+        ? prepareLocalShell(baseSpec, baseEnv)
+        : null
+    const shellSpec = localPrepared ?? baseSpec
+    const spawnEnv = localPrepared?.env ?? baseEnv
     let pty: PtyProcessLike
     try {
       pty = this.#createPty({
@@ -337,9 +355,10 @@ export class TerminalService {
         cwd: sshSpec?.cwd ?? wsl?.cwd ?? cwd,
         cols: this.#cols,
         rows: this.#rows,
-        env: { ...process.env } as Record<string, string>,
+        env: spawnEnv,
       })
     } catch {
+      localPrepared?.cleanup?.()
       // A node-pty error can carry the command line. Task launch puts the
       // prompt in argv, so the log stays a fixed string.
       console.error('[terminal] failed to spawn PTY')

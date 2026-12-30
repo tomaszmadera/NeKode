@@ -80,7 +80,7 @@ interface ActionBarProps {
   runningBottomTabs?: ReadonlyMap<string, string>
   /** Shows and focuses the bottom tab of a running action. */
   onShowBottomTab?: (projectId: string, tabId: string) => void
-  onModalTerminal?: (session: ModalTerminalSession) => void
+  onModalTerminal?: (session: ModalTerminalSession, projectId: string | null) => void
   /**
    * Handoff/Resume delivery (spec handoff-resume-flow Behaviour 3): the host
    * pastes the command into the active console, or sends it straight to the
@@ -588,7 +588,7 @@ export function ActionBar({
       if (state.bottomTabId !== undefined && projectId !== null) {
         onBottomTerminal(state, projectId, action)
       }
-      if (state.modalTerminal !== undefined) onModalTerminal?.(state.modalTerminal)
+      if (state.modalTerminal !== undefined) onModalTerminal?.(state.modalTerminal, projectId)
       if (state.activeTerminal) {
         if (targetChatId === null || state.terminalCommand === undefined) {
           onError(NO_TERMINAL)

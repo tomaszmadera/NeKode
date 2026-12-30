@@ -15,6 +15,7 @@ export function resumeSourcesTestStub(): AppServices['resumeSources'] {
     bind: vi.fn((projectId: string, templateId: string | null) => ({ projectId, templateId })),
     binding: vi.fn((projectId: string) => ({ projectId, templateId: null })),
     usage: vi.fn((templateId: string) => ({ templateId, projects: [] })),
+    availability: vi.fn(async () => ({ candidates: [], rejections: [] })),
     discover: vi.fn(async () => ({
       projectId: 'p',
       templateId: 't',

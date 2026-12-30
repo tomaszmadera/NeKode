@@ -1,3 +1,4 @@
+import type { ILinkProvider } from '@xterm/xterm'
 import { vi } from 'vitest'
 
 // Module-boundary mock for @xterm/xterm (jsdom cannot host a real xterm
@@ -15,6 +16,7 @@ export class MockBufferLine {
   constructor(
     private readonly text: string,
     readonly isWrapped = false,
+    private readonly oscIds: readonly number[] = [],
   ) {}
 
   /**
@@ -53,6 +55,8 @@ export class MockBufferLine {
     return {
       getChars: () => this.text[x],
       getWidth: () => 1,
+      hasExtendedAttrs: () => (this.oscIds[x] ? 1 : 0),
+      extended: { urlId: this.oscIds[x] ?? 0 },
       isDim: () => 0,
       isItalic: () => 0,
       isFgPalette: () => false,
@@ -62,11 +66,15 @@ export class MockBufferLine {
 }
 
 export class MockBuffer {
+  getNullCell(): undefined {
+    return undefined
+  }
   /** Normal buffer by default; tests flip `type` to 'alternate' (vim/htop). */
   type: 'normal' | 'alternate' = 'normal'
   /** Absolute row indices; `baseY + cursorY` is the cursor row. */
   rows: string[] = ['']
   wrappedRows = new Set<number>()
+  oscIdsByRow = new Map<number, readonly number[]>()
   baseY = 0
   cursorX = 0
   cursorY = 0
@@ -83,11 +91,22 @@ export class MockBuffer {
     while (this.rows.length <= y) {
       this.rows.push('')
     }
-    return new MockBufferLine(this.rows[y], this.wrappedRows.has(y))
+    return new MockBufferLine(this.rows[y], this.wrappedRows.has(y), this.oscIdsByRow.get(y))
   }
 }
 
 export class MockTerminal {
+  oscUrls = new Map<number, { uri: string }>()
+  _core = { _oscLinkService: { getLinkData: (id: number) => this.oscUrls.get(id) } }
+  linkProvider: ILinkProvider | null = null
+  registerLinkProvider(provider: ILinkProvider): { dispose(): void } {
+    this.linkProvider = provider
+    return {
+      dispose: () => {
+        this.linkProvider = null
+      },
+    }
+  }
   cols = 80
   rows = 24
   options: unknown

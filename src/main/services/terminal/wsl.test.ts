@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { WSL_DEFAULT_SHELL_SCRIPT, WSL_EXPLICIT_SHELL_SCRIPT } from '../ssh/ssh-shell-integration'
 import { prepareWslTerminal, requireWslSupport, validateWslExecutable, wslSupported } from './wsl'
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }))
@@ -110,6 +111,101 @@ describe('WSL invocation boundary', () => {
     expect(() =>
       prepareWslTerminal('\\\\wsl$\\Ubuntu\\home\\user', { file: 'powershell.exe', args: [] }),
     ).toThrow(/Linux executable/)
+  })
+
+  it('injects OSC 7 shell integration for WSL chat shells only when shellIntegration is enabled', () => {
+    expect(
+      prepareWslTerminal('\\\\wsl$\\Ubuntu\\home\\user\\proj', undefined, {
+        shellIntegration: true,
+      }),
+    ).toEqual({
+      file: 'wsl.exe',
+      args: [
+        '--distribution',
+        'Ubuntu',
+        '--cd',
+        '/home/user/proj',
+        '--exec',
+        '/bin/sh',
+        '-c',
+        WSL_DEFAULT_SHELL_SCRIPT,
+        'nekode',
+      ],
+      cwd: process.cwd(),
+    })
+
+    for (const shell of ['/bin/bash', '/usr/bin/zsh', '/usr/bin/fish']) {
+      expect(
+        prepareWslTerminal(
+          '\\\\wsl$\\Ubuntu\\home\\user\\proj',
+          { file: shell, args: [] },
+          { shellIntegration: true },
+        ),
+      ).toEqual({
+        file: 'wsl.exe',
+        args: [
+          '--distribution',
+          'Ubuntu',
+          '--cd',
+          '/home/user/proj',
+          '--exec',
+          'bash',
+          '-lc',
+          WSL_EXPLICIT_SHELL_SCRIPT,
+          'bash',
+          shell,
+        ],
+        cwd: process.cwd(),
+      })
+    }
+
+    // Other shells or commands with args stay unchanged even with shellIntegration.
+    expect(
+      prepareWslTerminal(
+        '\\\\wsl$\\Ubuntu\\home\\user\\proj',
+        { file: '/bin/sh', args: [] },
+        { shellIntegration: true },
+      ),
+    ).toEqual({
+      file: 'wsl.exe',
+      args: [
+        '--distribution',
+        'Ubuntu',
+        '--cd',
+        '/home/user/proj',
+        '--exec',
+        'bash',
+        '-lc',
+        'exec "$@"',
+        'bash',
+        '/bin/sh',
+      ],
+      cwd: process.cwd(),
+    })
+    expect(
+      prepareWslTerminal(
+        '\\\\wsl$\\Ubuntu\\home\\user\\proj',
+        { file: '/bin/bash', args: ['-c', 'echo hi'] },
+        { shellIntegration: true },
+      ),
+    ).toEqual({
+      file: 'wsl.exe',
+      args: [
+        '--distribution',
+        'Ubuntu',
+        '--cd',
+        '/home/user/proj',
+        '--exec',
+        'bash',
+        '-lc',
+        'exec "$@"',
+        'bash',
+        '/bin/bash',
+        '-c',
+        'echo hi',
+      ],
+      cwd: process.cwd(),
+    })
   })
 })
 

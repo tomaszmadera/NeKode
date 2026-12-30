@@ -169,6 +169,31 @@ function valuesPayload(
 }
 
 /**
+ * Local view after main has accepted a save. An empty non-secret is removed,
+ * matching setConfig, so a missing value compares as the manifest default
+ * rather than as "". A secret in the payload counts as stored and leaves the
+ * form. A failed reload keeps this view; a successful one replaces it.
+ */
+function savedView(
+  schema: KanbanConfigField[],
+  stored: StoredValues,
+  secretKeys: ReadonlySet<string>,
+  payload: Record<string, string>,
+): { stored: StoredValues; values: Record<string, string>; secretKeys: ReadonlySet<string> } {
+  const nextStored: StoredValues = { ...stored }
+  const nextSecrets = new Set(secretKeys)
+  for (const field of schema) {
+    if (field.type === 'secret') {
+      if (field.key in payload) nextSecrets.add(field.key)
+      continue
+    }
+    if (payload[field.key] === '') delete nextStored[field.key]
+    else if (payload[field.key] !== undefined) nextStored[field.key] = payload[field.key]
+  }
+  return { stored: nextStored, values: initialValues(nextStored, schema), secretKeys: nextSecrets }
+}
+
+/**
  * Whether saving `payload` for the bound adapter gives it other values than
  * the stored ones. Main never returns a stored secret, so a typed one cannot
  * be compared and counts as a change.
@@ -488,14 +513,12 @@ export function KanbanSettings({
         adapterId !== persistedAdapterId || valuesChanged(schema, payload, storedValues),
       )
       setPersistedAdapterId(adapterId)
-      // Main holds these now; the reload below may fail.
-      setStoredValues((previous) => {
-        const next = { ...previous }
-        for (const field of schema) {
-          if (field.type !== 'secret') next[field.key] = payload[field.key]
-        }
-        return next
-      })
+      // Main holds these now; the reload below may fail without undoing the save.
+      const view = savedView(schema, storedValues, secretKeys, payload)
+      setStoredValues(view.stored)
+      setSecretKeys(view.secretKeys)
+      setEditingSecrets(new Set())
+      setValues(view.values)
       setSavedState('saved')
       try {
         // Refresh the stored-secret view: a typed secret now reads "stored" and

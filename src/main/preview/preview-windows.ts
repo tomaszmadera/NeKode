@@ -1,4 +1,5 @@
 import { PREVIEW_CHANNEL, type PreviewTarget } from '@shared/contracts/preview-contract'
+import type { SourcePosition } from '@shared/terminal-file-link'
 
 // Main-owned registry of read-only file preview windows
 // (docs/features/file-preview-window/spec.md). Electron-free: index.ts
@@ -12,7 +13,7 @@ export interface PreviewWindowHandle {
   /** Restores a minimized window and focuses it. */
   focus(): void
   close(): void
-  send(channel: string): void
+  send(channel: string, position?: SourcePosition): void
   /** Called once when the window is closed (by the user or by close()). */
   onClosed(listener: () => void): void
 }
@@ -40,8 +41,15 @@ interface Entry {
   timer: unknown
   last: string | null
   checking: boolean
+  rendererReady: boolean
+  pendingReveal?: SourcePosition
   /** The previous check threw; a failure streak is logged once. */
   failing: boolean
+}
+
+interface PendingOpen {
+  position?: SourcePosition
+  promise: Promise<void>
 }
 
 const DEFAULT_INTERVAL_MS = 1000
@@ -55,7 +63,7 @@ export class PreviewWindows {
   readonly #byKey = new Map<string, Entry>()
   readonly #byWebContents = new Map<number, Entry>()
   /** Opens in flight per key, so a double click never creates two windows. */
-  readonly #opening = new Map<string, Promise<void>>()
+  readonly #opening = new Map<string, PendingOpen>()
   /** Incremented by closeAll; an open started before it creates no window. */
   #generation = 0
 
@@ -64,22 +72,30 @@ export class PreviewWindows {
   }
 
   /** Opens the window of one file, or focuses the one already open (Behaviour 2-4). */
-  open(projectId: string, relativePath: string): Promise<void> {
+  open(projectId: string, relativePath: string, position?: SourcePosition): Promise<void> {
     const key = keyOf(projectId, relativePath)
     const existing = this.#byKey.get(key)
     if (existing) {
       existing.window.focus()
+      if (position !== undefined) {
+        if (existing.rendererReady) existing.window.send(PREVIEW_CHANNEL.reveal, position)
+        else existing.pendingReveal = position
+      }
       return Promise.resolve()
     }
     const pending = this.#opening.get(key)
     if (pending) {
-      return pending
+      if (position !== undefined) pending.position = position
+      return pending.promise
     }
-    const opening = this.#create(key, projectId, relativePath).finally(() => {
-      this.#opening.delete(key)
-    })
+    const opening: PendingOpen = {
+      position,
+      promise: this.#create(key, projectId, relativePath).finally(() => {
+        if (this.#opening.get(key) === opening) this.#opening.delete(key)
+      }),
+    }
     this.#opening.set(key, opening)
-    return opening
+    return opening.promise
   }
 
   /** The file bound to a preview window, or null for any other sender. */
@@ -87,11 +103,24 @@ export class PreviewWindows {
     return this.#byWebContents.get(webContentsId)?.target ?? null
   }
 
+  /** The preview subscribes to reveal notices before requesting its target. */
+  markRendererReady(webContentsId: number): void {
+    const entry = this.#byWebContents.get(webContentsId)
+    if (entry === undefined) return
+    entry.rendererReady = true
+    if (entry.pendingReveal !== undefined) {
+      const position = entry.pendingReveal
+      entry.pendingReveal = undefined
+      entry.window.send(PREVIEW_CHANNEL.reveal, position)
+    }
+  }
+
   /** Closes every preview window (main window closed, Behaviour 11). */
   closeAll(): void {
     // Opens still awaiting their target or fingerprint belong to the closed
     // main window and must not create a window afterwards.
     this.#generation += 1
+    this.#opening.clear()
     for (const entry of [...this.#byKey.values()]) {
       entry.window.close()
     }
@@ -108,6 +137,8 @@ export class PreviewWindows {
     if (generation !== this.#generation) {
       return
     }
+    const position = this.#opening.get(key)?.position
+    if (position !== undefined) target.position = position
     const window = this.#deps.createWindow(target)
     const entry: Entry = {
       key,
@@ -116,6 +147,7 @@ export class PreviewWindows {
       timer: null,
       last,
       checking: false,
+      rendererReady: false,
       failing: false,
     }
     entry.timer = this.#deps.setInterval(() => {

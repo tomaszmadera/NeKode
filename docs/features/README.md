@@ -38,12 +38,13 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [chat-terminal-activity](chat-terminal-activity/spec.md) | Chat terminal activity | Delivered |
 | [ci-pipeline](ci-pipeline/spec.md) | CI: automatic verification on GitHub Actions | Delivered |
 | [dictation-provider-architecture](dictation-provider-architecture/spec.md) | Dictation provider architecture | Not delivered (parent contract); the OpenWhispr specialization ships desktop V1 |
-| [file-preview-window](file-preview-window/spec.md) | File preview window | Delivered (NEKODE-149) |
+| [file-preview-window](file-preview-window/spec.md) | File preview window | Delivered in part (read-only window from the file tree, NEKODE-149; opening at a source line is not delivered, NEKODE-289) |
 | [global-agent-profiles](global-agent-profiles/spec.md) | Global agent profiles and project opt-in | Delivered |
 | [handoff-resume-flow](handoff-resume-flow/spec.md) | Handoff/Resume flow | Delivered |
 | [in-app-update](in-app-update/spec.md) | In-app update | Delivered (quiet Windows update from App Settings) |
 | [kanban-adapter-interface](kanban-adapter-interface/spec.md) | Kanban adapter interface | Delivered (adapter-backed board); drag-and-drop and the UX-UI 26-30 visual design remain later work |
 | [local-task-workflow](local-task-workflow/spec.md) | Local work items and work records | Delivered in part (local board and work record workflow; the optional integration's board backend still requires upstream work) |
+| [local-verification](local-verification/spec.md) | Local verification resource limits | Not delivered |
 | [markdown-mermaid-diagrams](markdown-mermaid-diagrams/spec.md) | Markdown preview: Mermaid diagrams | Delivered |
 | [mvp-core-shell](mvp-core-shell/spec.md) | NeKode MVP Core Shell - first vertical slice | Delivered |
 | [new-chat-agent-menu](new-chat-agent-menu/spec.md) | New chat agent profile menu | Delivered |
@@ -61,10 +62,11 @@ Keep the status line and the table row in sync: when a delivery state changes, u
 | [session-labels](session-labels/spec.md) | Session labels and app names | Delivered |
 | [session-titles](session-titles/spec.md) | Session titles: terminal title and manual rename | Delivered (NEKODE-215) |
 | [ssh-session-tile-format](ssh-session-tile-format/spec.md) | SSH session tile format: configurable second line | Delivered (NEKODE-221) |
-| [ssh-session-cwd](ssh-session-cwd/spec.md) | SSH session working directory on the tile (OSC 7 shell hook) | Draft |
+| [ssh-session-cwd](ssh-session-cwd/spec.md) | Session working directory reporting for SSH, local and WSL chats (OSC 7 shell hook) | Draft |
 | [ssh-terminal-image-paste](ssh-terminal-image-paste/spec.md) | SSH terminal image paste: upload a clipboard image and paste its remote path | Draft (NEKODE-251) |
 | [ssh-projects](ssh-projects/spec.md) | SSH projects: opening a project on a remote host | Delivered (registration, terminals, agent launches, remote files, read-only Git and typed errors; transport ADR: [ssh-project-transport](../architecture/ssh-project-transport.md)) |
 | [task-progress-adapters](task-progress-adapters/spec.md) | Step progress przez adaptery | Delivered (NEKODE-81; bundled adapters and vocabulary amended by NEKODE-192) |
+| [terminal-file-links](terminal-file-links/spec.md) | Terminal file links | Not delivered (NEKODE-289) |
 | [terminal-font-settings](terminal-font-settings/spec.md) | Terminal font settings | Delivered |
 | [test-suite-simplification](test-suite-simplification/spec.md) | Test suite audit and simplification | Delivered |
 | [themes](themes/spec.md) | Themes | Delivered |

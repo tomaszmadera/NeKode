@@ -517,10 +517,45 @@ export function LeftNavigation({
     )
   }
 
-  const projectBranches = useProjectBranches(
+  const branchProjects = projects.filter(readsBranches)
+  const { branches: projectBranches, awaitingFreshRead } = useProjectBranches(
     app,
-    projects.filter(readsBranches).map(({ id }) => id),
+    branchProjects.map(({ id }) => id),
   )
+  const rowBranches = new Map<string, ProjectBranch[]>()
+  for (const { id, path } of branchProjects) {
+    const git = projectBranches[id]
+    if (git === undefined) continue
+    rowBranches.set(
+      id,
+      branchesOutsideMain(
+        allSessions
+          .filter((item) => item.project.id === id)
+          .map((item) => ({
+            label: item.label,
+            branch: branchOfFolder(git, path, reportedCwds[item.chat.id]),
+            open: item.isChatSelected,
+          })),
+        branchOfFolder(git, path),
+        resolveMainBranches(projectMainBranches[id], mainBranches),
+      ),
+    )
+  }
+  const [lastRowsWithBranch, setLastRowsWithBranch] = useState<ReadonlySet<string>>(new Set())
+  useLayoutEffect(() => {
+    const next = new Set(lastRowsWithBranch)
+    for (const { id } of branchProjects) {
+      if (awaitingFreshRead.has(id)) continue
+      if ((rowBranches.get(id)?.length ?? 0) > 0) next.add(id)
+      else next.delete(id)
+    }
+    if (
+      next.size !== lastRowsWithBranch.size ||
+      [...next].some((id) => !lastRowsWithBranch.has(id))
+    ) {
+      setLastRowsWithBranch(next)
+    }
+  }, [awaitingFreshRead, branchProjects, lastRowsWithBranch, rowBranches])
 
   /** The control itself, or the row that hides it; null when it is gone. */
   function visibleProjectStop(stop: string): string | null {
@@ -938,20 +973,10 @@ export function LeftNavigation({
     const sshTarget = environment.kind === 'ssh' ? environment.target : null
 
     const sessions = allSessions.filter((item) => item.project.id === project.id)
-    // The last read of a project that is no longer read would go stale.
-    const git = readsBranches(project) ? projectBranches[project.id] : undefined
-    const branches =
-      git === undefined
-        ? []
-        : branchesOutsideMain(
-            sessions.map((item) => ({
-              label: item.label,
-              branch: branchOfFolder(git, project.path, reportedCwds[item.chat.id]),
-              open: item.isChatSelected,
-            })),
-            branchOfFolder(git, project.path),
-            resolveMainBranches(projectMainBranches[project.id], mainBranches),
-          )
+    const branches = rowBranches.get(project.id) ?? []
+    const hasBranchLine =
+      branches.length > 0 ||
+      (awaitingFreshRead.has(project.id) && lastRowsWithBranch.has(project.id))
     const details = describeProjectRow(sessions, branches)
     const action = isExpanded ? 'Collapse' : 'Expand'
 
@@ -964,7 +989,7 @@ export function LeftNavigation({
             className="nk-project-row"
             data-testid={testIdFor.projectRow(project.id)}
             data-selected={isSelected ? 'true' : 'false'}
-            data-branch={branches.length > 0}
+            data-branch={hasBranchLine}
             onContextMenu={(event) => {
               event.preventDefault()
               event.stopPropagation()

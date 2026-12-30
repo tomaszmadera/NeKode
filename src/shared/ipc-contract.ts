@@ -64,6 +64,7 @@ import type {
 } from './contracts/kanban-contract'
 import type { ProjectInfo, SshProjectInput } from './contracts/projects-contract'
 import type {
+  ResumeSourceAvailability,
   ResumeSourceBinding,
   ResumeSourceDiscovery,
   ResumeSourceLibrary,
@@ -80,6 +81,7 @@ import type {
   TaskProgressSnapshot,
   TaskProgressTestResult,
 } from './contracts/task-progress-contract'
+import type { ClassifiedLine, SourcePositionInput, TerminalOscSpan } from './terminal-file-link'
 
 export * from './contracts/actions-contract'
 export * from './contracts/agent-profiles-contract'
@@ -216,6 +218,8 @@ export const IPC_CHANNEL = {
   filesShowInFolder: 'files:showInFolder',
   filesTrash: 'files:trash',
   filesOpenInWindow: 'files:openInWindow',
+  filesClassifyTerminalLine: 'files:classifyTerminalLine',
+  filesOpenHostPath: 'files:openHostPath',
   /** Copies an image of the invoking main window to the clipboard (window-screenshot-terminal-clipboard). */
   windowCopyScreenshot: 'window:copyScreenshot',
   actionsList: 'actions:list',
@@ -241,6 +245,7 @@ export const IPC_CHANNEL = {
   resumeSourcesBinding: 'resumeSources:binding',
   resumeSourcesUsage: 'resumeSources:usage',
   resumeSourcesDiscover: 'resumeSources:discover',
+  resumeSourcesAvailability: 'resumeSources:availability',
   resumeSourcesPrepare: 'resumeSources:prepare',
   resumeSourcesImportLegacy: 'resumeSources:importLegacy',
   resumeSourcesSkillPreview: 'resumeSources:skillPreview',
@@ -546,7 +551,19 @@ export interface AppApi {
      * already open for it (file-preview-window Behaviour 2-4). A directory or
      * a path outside the project: not_found.
      */
-    openInWindow(projectId: string, relativePath: string): Promise<void>
+    openInWindow(
+      projectId: string,
+      relativePath: string,
+      position?: SourcePositionInput,
+    ): Promise<void>
+    /** Confirm existing files on a logical terminal line or in an OSC 8 file URL. */
+    classifyTerminalLine(
+      projectId: string,
+      text: string,
+      osc?: string | TerminalOscSpan[],
+    ): Promise<ClassifiedLine>
+    /** Open an existing regular file outside the terminal's project after confirmation. */
+    openHostPath(projectId: string, absolutePath: string): Promise<void>
   }
   actions: {
     /**
@@ -612,6 +629,7 @@ export interface AppApi {
     /** Registered projects using this template, read-only (NEKODE-172). */
     usage(templateId: string): Promise<ResumeSourceUsage>
     discover(projectId: string, requestId: string): Promise<ResumeSourceDiscovery>
+    availability(projectId: string, requestId: string): Promise<ResumeSourceAvailability>
     prepare(projectId: string, token: string, requestId: string): Promise<string>
     importLegacy(): Promise<string | null>
     /**

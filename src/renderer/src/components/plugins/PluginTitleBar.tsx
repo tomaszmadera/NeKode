@@ -183,6 +183,24 @@ function PluginTitleBarItem({
     if (!dialog.current?.contains(document.activeElement)) dialog.current?.focus()
   }, [open, shown])
 
+  // Disabling the focused action button blurs it to the document, so Escape
+  // never reaches the dialog handler. A bubble listener still loses to a
+  // nested capture handler such as the Quick notes menu.
+  useEffect(() => {
+    if (!open || !shown) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target
+      if (target instanceof Element && target.closest('.plugin-panel')) return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+      trigger.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, shown])
+
   function close(): void {
     setOpen(false)
     trigger.current?.focus()

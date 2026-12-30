@@ -16,6 +16,7 @@ import { ChatTerminal } from './ChatTerminal'
 // switch) so the PTY and xterm scrollback survive. The host owns the tab list.
 
 interface BottomPanelProps {
+  onFileLinkError?: (message: string) => void
   app: AppApi
   open: boolean
   height: number
@@ -48,6 +49,7 @@ interface BottomPanelProps {
 }
 
 export function BottomPanel({
+  onFileLinkError,
   app,
   open,
   height,
@@ -193,6 +195,8 @@ export function BottomPanel({
               <ChatTerminal
                 app={app}
                 chatId={tab.id}
+                projectId={tab.projectId}
+                onFileLinkError={onFileLinkError}
                 cwd={tab.cwd}
                 visible={visible}
                 focused={visible}

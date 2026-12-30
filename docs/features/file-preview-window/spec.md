@@ -1,6 +1,6 @@
 # File preview window
 
-Status: Delivered (read-only file preview window from the file tree, NEKODE-149).
+Status: Delivered in part (read-only file preview window from the file tree, NEKODE-149; opening at a source line is not delivered, NEKODE-289).
 Path: `docs/features/file-preview-window/spec.md`.
 
 This file is the behavioral contract for the feature. Agents implement from it. Do not put execution progress, file checklists, or architecture history here.
@@ -15,6 +15,7 @@ Let the user read one project file in its own NeKode window next to the main win
 - `docs/features/project-files-view/spec.md`: file tree context menu (Behaviour 20) and the read-only preview classification (Behaviour 6-7, 10).
 - `docs/features/markdown-mermaid-diagrams/spec.md`: Markdown and Mermaid rendering reused by the window.
 - `docs/architecture/sdd.md` §6: the renderer owns no OS capabilities and IPC verifies the calling frame.
+- `docs/features/terminal-file-links/spec.md` (NEKODE-289): a terminal click may open this window at a source line. Which paths open the window is owned there.
 
 ## Scope
 
@@ -48,6 +49,13 @@ Let the user read one project file in its own NeKode window next to the main win
 12. Removing the project from NeKode while its preview window is open leaves the window open; its next read fails with the not-found state.
 13. A preview window's renderer cannot open new windows and cannot navigate away from the preview document. Safe external links in rendered Markdown open in the OS browser through the same allowlist as the main window.
 14. For a Markdown file (`.md` or `.markdown`, same rule as a file tab) the right end of the strip, before the OS caption buttons, shows the same `Code` / `Preview` switch as the main window action row. The switch is not a drag area. The window opens in `Preview`. `Code` shows the file in read-only Monaco with the Markdown language; `Preview` renders it. The choice applies to that window only, survives refreshes from Behaviour 9 and 10, and is not stored: a reopened window starts in `Preview`. A non-Markdown file has no switch.
+15. An open may include a source position `{ line, column }`. `line` is an integer of at least 1. `column`, when sent, is an integer of at least 1; when it is omitted, the window uses column 1. The file-tree command sends no position. Main delivers the position to the bound window. The preview renderer never chooses a path or a position.
+    - A new Markdown window opens in `Code` when a position is present and in `Preview` when it is not (Behaviour 14).
+    - A new window for other text places the read-only Monaco caret at that line and column.
+    - A too-large or binary file shows the existing fallback and ignores the position.
+    - A line past the end of the file reveals the last line. A column past the end of the line reveals the end of that line.
+    - Opening a file that already has a window still focuses that one window (Behaviour 4). With a position, the window reveals it, and a Markdown window switches to `Code`. Without a position, the window only focuses: the mode and the scroll stay as they are.
+    - The position is not stored. A later open from the file tree, which sends none, focuses the existing window and does not reset it. A window opened again after it was closed starts from Behaviour 14.
 
 ## Business rules
 
@@ -65,14 +73,15 @@ The user acts locally; there is no account model. The trust rules are:
 
 ## Data / API
 
-- New main-window channel `files:openInWindow(projectId, relativePath): Promise<void>` on `window.app.files`, validated like `files:read`.
+- New main-window channel `files:openInWindow(projectId, relativePath, position?): Promise<void>` on `window.app.files`, validated like `files:read`. `position` is optional `{ line: number, column?: number }`. Omitted, it is the file-tree call. A `line` or `column` below 1 is rejected and no window opens.
 - One preload file serves both window kinds. Main creates preview windows with the `webPreferences.additionalArguments` flag `--nekode-file-preview`; with that flag the preload exposes only `window.preview` and no `window.app`, and without it only `window.app`. The renderer cannot set the flag. A second preload entry was not used: electron-vite 5.0.0 `isolatedEntries` (needed so sandboxed preloads share no chunk) fails in non-TTY builds such as CI.
 - `window.preview` in preview windows:
-  - `target(): Promise<{ projectName: string; relativePath: string; fileName: string }>`
+  - `target(): Promise<{ projectName: string; relativePath: string; fileName: string; position?: { line: number; column: number } }>` (`position` is present when the open that created the window included one, with `column` at least 1)
   - `read(): Promise<FilePreview>` (same `FilePreview` contract as `files:read`)
   - `openExternal(): Promise<void>` (same behaviour as `files:openExternal` for the bound file)
   - `onChanged(listener: () => void): () => void` (subscription to the main change notice; returns an unsubscribe function)
-- Channels: `preview:target`, `preview:read`, `preview:openExternal` (invoke) and `preview:changed` (main to preview window send). Errors use the existing `AppError` transport payload.
+  - `onReveal(listener: (position: { line: number; column: number }) => void): () => void` (a later open of the same file included a position; returns an unsubscribe function)
+- Channels: `preview:target`, `preview:read`, `preview:openExternal` (invoke), `preview:changed` and `preview:reveal` (main to preview window send). Errors use the existing `AppError` transport payload. `preview:reveal` carries the position from Behaviour 15.
 - The preview document is the renderer `index.html` loaded with the query `?view=file-preview`. The renderer entry renders the preview root instead of the main app when it sees that query.
 - Change detection compares `size` and `mtimeMs` from a `stat` of the contained path. It polls instead of using `fs.watch`, so it behaves the same for Windows paths and WSL `\\wsl$` paths and for editors that replace files by rename.
 - No persistence. The theme comes from the same `localStorage` key the main window writes; the window listens for the `storage` event.
@@ -86,6 +95,7 @@ The user acts locally; there is no account model. The trust rules are:
 - Two different files of the same project: two independent windows.
 - The same relative path in two projects: two windows, keyed by project id.
 - The main window reloads in development: preview windows stay open and keep working.
+- A position line is past the end of the file: the window reveals the last line (Behaviour 15).
 
 ## Errors
 
@@ -94,6 +104,7 @@ The user acts locally; there is no account model. The trust rules are:
 - A failed `stat` during polling counts as "file missing" (Behaviour 10). It is not logged on every poll.
 - A failed `Open externally` shows an inline notice in the preview window.
 - An IPC call from an untrusted sender is rejected with the existing `validation` error.
+- A `files:openInWindow` position with `line` or `column` below 1 is rejected with the existing `validation` error and opens no window.
 
 ## Acceptance criteria
 
@@ -107,6 +118,7 @@ The user acts locally; there is no account model. The trust rules are:
 8. From a preview window, calling any existing `window.app` channel is impossible (no `window.app` object), and an IPC invoke of an existing channel with the preview document as sender is rejected by main.
 9. A preview channel invoked by the main window is rejected.
 10. A preview window for `README.md` shows `Code` / `Preview` with `Preview` active; `Code` shows the source in read-only Monaco, and an edit on disk keeps the `Code` view. A preview window for a `.ts` file shows no switch.
+11. Opening `README.md` with line 12 opens the window in `Code` with that line in view. Opening it again without a position focuses the window and leaves `Code` and the scroll. Opening `README.md` from the file tree, with no position, still starts in `Preview`.
 
 ## Required tests
 
@@ -116,7 +128,8 @@ The user acts locally; there is no account model. The trust rules are:
 - Main (Vitest): the preview clipboard permission allows only `clipboard-sanitized-write` from a main frame.
 - Main (Vitest): the change poller notifies on size or mtime change, notifies once when the file disappears and again when it returns, and stops on close.
 - Main (Vitest): preview channels reject unregistered senders and resolve the bound file only; `files:openInWindow` rejects paths outside the project like `files:read`; the existing sender guard rejects the `?view=file-preview` URL.
-- Preload (Vitest): `window.preview` exposes exactly `target`, `read`, `openExternal`, `onChanged`; the bridge selection gives a preview window only `window.preview` and the main window only `window.app`.
+- Preload (Vitest): `window.preview` exposes exactly `target`, `read`, `openExternal`, `onChanged`, `onReveal`; the bridge selection gives a preview window only `window.preview` and the main window only `window.app`.
+- Renderer (Vitest): a position on `target()` opens Markdown in `Code` at that line, a later `onReveal` moves the caret, and a file-tree open with no position still starts Markdown in `Preview` (Behaviour 15, acceptance criterion 11).
 - E2E smoke (`electron-e2e`) when the recorded command is available: open a preview window from the tree and see the content.
 
 ## Relevant SDD / ADR

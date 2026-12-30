@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { createBottomTabId } from '@shared/bottom-tab-id'
 import { AppError } from '@shared/ipc-error'
 import { describe, expect, it, vi } from 'vitest'
@@ -719,6 +720,47 @@ describe('command state (bottom-auxiliary-terminal Behaviour 19)', () => {
       expect(log).toHaveBeenCalledOnce()
     } finally {
       log.mockRestore()
+    }
+  })
+})
+
+describe('TerminalService shellIntegration opt-in (spec ssh-session-cwd)', () => {
+  it('applies local shell integration only when shellIntegration is true', () => {
+    const { service, spawn } = createHarness()
+    const pwsh = { file: 'powershell.exe', args: ['-NoLogo'] }
+    service.create('chat-1', 'D:/code/demo', pwsh, { shellIntegration: true })
+    service.create('bottom:p1:tab', 'D:/code/demo', pwsh)
+    service.create('agent-1', 'D:/code/demo', pwsh)
+
+    expect(spawn.mock.calls[0]?.[0].args).toContain('-NoExit')
+    expect(spawn.mock.calls[0]?.[0].args).toContain('-Command')
+    expect(spawn.mock.calls[1]?.[0].args).toEqual(['-NoLogo'])
+    expect(spawn.mock.calls[2]?.[0].args).toEqual(['-NoLogo'])
+  })
+
+  it('cleans up temporary shell init files if PTY spawn fails', () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let createdRcPath = ''
+    try {
+      const service = new TerminalService({
+        createPty: (options) => {
+          createdRcPath = options.args[1] ?? ''
+          throw new Error('ENOENT')
+        },
+        isDirectory: () => true,
+      })
+      expect(() =>
+        service.create(
+          'chat-1',
+          'D:/code/demo',
+          { file: '/bin/bash', args: [] },
+          { shellIntegration: true },
+        ),
+      ).toThrow('Failed to start the terminal process.')
+      expect(createdRcPath).not.toBe('')
+      expect(existsSync(createdRcPath)).toBe(false)
+    } finally {
+      errorLog.mockRestore()
     }
   })
 })

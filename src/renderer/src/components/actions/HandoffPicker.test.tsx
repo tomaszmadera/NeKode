@@ -8,7 +8,7 @@ import { HandoffPicker } from './HandoffPicker'
 
 afterEach(cleanup)
 
-function setup() {
+function setup(linked = false) {
   const app = createAppApiStub()
   vi.mocked(app.resumeSources.binding).mockResolvedValue({
     projectId: 'p1',
@@ -21,6 +21,7 @@ function setup() {
     candidates: [
       {
         token: 'tok-a',
+        ...(linked && { worktree: { directory: '/other', linked } }),
         id: 'a',
         title: 'a.md',
         displayPath: 'handoffs/a.md',
@@ -51,6 +52,77 @@ function deferred<T>() {
 }
 
 describe('Resume prompt selection', () => {
+  it('releases the stale scan on retry and keeps the selected profile for the new confirmation', async () => {
+    const { app, props } = setup(true)
+    vi.mocked(app.agentProfiles.get).mockResolvedValue({
+      profiles: [
+        { id: 'default', name: 'Default', executable: 'fixture', args: ['{prompt}'] },
+        { id: 'chosen', name: 'Chosen', executable: 'fixture', args: ['{prompt}'] },
+      ],
+      defaultId: 'default',
+    })
+    vi.mocked(app.resumeSources.prepare).mockRejectedValueOnce(
+      new AppError('conflict', 'The selected record changed.'),
+    )
+    render(<HandoffPicker {...props} autoSend />)
+    fireEvent.click(await screen.findByTestId(TEST_ID.handoffPickerEntry))
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'chosen' } })
+    fireEvent.click(screen.getByText('Start and send'))
+    expect((await screen.findByRole('alert')).textContent).toBe('The selected record changed.')
+    fireEvent.click(screen.getByText('Retry'))
+    fireEvent.click(await screen.findByTestId(TEST_ID.handoffPickerEntry))
+    expect((await screen.findByRole<HTMLSelectElement>('combobox')).value).toBe('chosen')
+    expect(app.resumeSources.cancel).toHaveBeenCalledWith(
+      vi.mocked(app.resumeSources.discover).mock.calls[0][1],
+    )
+    expect(app.kanban.launchTask).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Start and send'))
+    await waitFor(() =>
+      expect(app.kanban.launchTask).toHaveBeenCalledWith(
+        expect.objectContaining({ profileId: 'chosen' }),
+      ),
+    )
+  })
+
+  it.each([true, false])(
+    'confirms a linked profile and respects auto-send %s',
+    async (autoSend) => {
+      const { app, props } = setup(true)
+      vi.mocked(app.agentProfiles.get).mockResolvedValue({
+        profiles: [{ id: 'p', name: 'Fixture', executable: 'fixture', args: ['{prompt}'] }],
+        defaultId: 'p',
+      })
+      vi.mocked(app.resumeSources.prepare).mockResolvedValue('Resume task /other/task.md')
+      const launch = deferred<Awaited<ReturnType<typeof app.kanban.launchTask>>>()
+      vi.mocked(app.kanban.launchTask).mockReturnValue(launch.promise)
+      const onLaunched = vi.fn()
+      render(<HandoffPicker {...props} autoSend={autoSend} onLaunched={onLaunched} />)
+      fireEvent.click(await screen.findByTestId(TEST_ID.handoffPickerEntry))
+      const confirm = await screen.findByText(autoSend ? 'Start and send' : 'Start with draft')
+      expect(app.kanban.launchTask).not.toHaveBeenCalled()
+      fireEvent.click(confirm)
+      await waitFor(() =>
+        expect(app.kanban.launchTask).toHaveBeenCalledWith(
+          expect.objectContaining({
+            profileId: 'p',
+            mode: autoSend ? 'resume' : 'resume-draft',
+            selection: { origin: 'picker', token: 'tok-a' },
+          }),
+        ),
+      )
+      fireEvent.click(screen.getByLabelText('Close handoff picker'))
+      expect(props.onClose).not.toHaveBeenCalled()
+      await act(async () =>
+        launch.resolve({
+          delivered: false,
+          chat: { id: 'c', projectId: 'p1', name: 'Fixture' },
+        }),
+      )
+      expect(onLaunched).toHaveBeenCalledOnce()
+      expect(props.onClose).toHaveBeenCalledOnce()
+      expect(props.onPick).not.toHaveBeenCalled()
+    },
+  )
   it('composes on selection only, suppresses duplicates, and delivers the prepared prompt unchanged', async () => {
     const { app, props } = setup()
     const response = deferred<string>()

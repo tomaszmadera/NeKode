@@ -150,6 +150,34 @@ describe('PluginTitleBar', () => {
     expect(invokeAction).toHaveBeenLastCalledWith('docker', 'stop-all', 'project:app')
   })
 
+  it('closes on Escape while a disabled action button has blurred to the document', async () => {
+    let finish: () => void = () => undefined
+    const invokeAction = vi.fn(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined)
+        }),
+    )
+    render(
+      <PluginTitleBar
+        notify={notify}
+        api={pluginsApi({ invokeAction })}
+        plugins={[pluginInfo()]}
+      />,
+    )
+    const trigger = screen.getByRole('button', { name: 'Docker 1/2' })
+    fireEvent.click(trigger)
+    const stop = screen.getByRole('button', { name: 'Stop web' })
+    stop.focus()
+    fireEvent.click(stop)
+    await waitFor(() => expect((stop as HTMLButtonElement).disabled).toBe(true))
+    // A disabled focused control blurs to the document, so Escape is targeted there.
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    await act(async () => finish())
+  })
+
   it('shows an action error next to the item for 10 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const invokeAction = vi

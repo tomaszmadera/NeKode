@@ -49,8 +49,9 @@ export function pluginTabState(
 }
 
 export function pluginSummaryTone(plugin: PluginInfo): PluginTone {
+  const summary = plugin.view?.editor ? undefined : plugin.view?.summary
   return (
-    plugin.view?.summary?.tone ??
+    summary?.tone ??
     (plugin.status === 'error' || plugin.status === 'crashed' ? 'error' : 'neutral')
   )
 }

@@ -1,7 +1,9 @@
 import { execFile, execFileSync } from 'node:child_process'
+import { posix } from 'node:path'
 import { AppError } from '@shared/ipc-error'
 import { projectWslLocation } from '@shared/project-environment'
 import { type WslLocation, wslProjectPath } from '@shared/wsl-path'
+import { WSL_DEFAULT_SHELL_SCRIPT, WSL_EXPLICIT_SHELL_SCRIPT } from '../ssh/ssh-shell-integration'
 import type { ShellSpec } from './shell-service'
 import { runWslAsync } from './wsl-async'
 
@@ -229,24 +231,45 @@ function assertLinuxExecutable(file: string): void {
   }
 }
 
+const WSL_INTEGRATED_SHELLS = new Set(['bash', 'zsh', 'fish'])
+
+export interface WslTerminalOptions {
+  /** Inject OSC 7 CWD reporting for interactive chat shells (spec ssh-session-cwd Invariant 3). */
+  shellIntegration?: boolean
+}
+
 /** Bare names resolve through the login-shell Linux PATH; Windows executables are rejected. */
 export function prepareWslTerminal(
   path: string | WslLocation,
   shell?: ShellSpec,
+  options?: WslTerminalOptions,
 ): { file: string; args: string[]; cwd: string } | null {
   const location = typeof path === 'string' ? projectWslLocation(path) : path
   if (location === null) return null
-  return wslTerminalSpec(location, shell)
+  return wslTerminalSpec(location, shell, options?.shellIntegration === true)
 }
 
-function wslTerminalSpec(location: WslLocation, shell?: ShellSpec) {
+function wslTerminalSpec(location: WslLocation, shell?: ShellSpec, shellIntegration = false) {
   const args = ['--distribution', location.distribution, '--cd', location.linuxPath]
-  if (shell !== undefined && !(shell.file === 'wsl.exe' && shell.args.length === 0)) {
-    assertLinuxExecutable(shell.file)
-    // A bash login shell loads ~/.profile, so user-installed CLIs (~/.local/bin)
-    // resolve. The command and its args stay separate argv: bash never parses them.
-    args.push('--exec', 'bash', '-lc', 'exec "$@"', 'bash', shell.file, ...shell.args)
+  const isDefault = shell === undefined || (shell.file === 'wsl.exe' && shell.args.length === 0)
+  if (isDefault) {
+    if (shellIntegration) {
+      args.push('--exec', '/bin/sh', '-c', WSL_DEFAULT_SHELL_SCRIPT, 'nekode')
+    }
+    return { file: 'wsl.exe', args, cwd: process.cwd() }
   }
+  assertLinuxExecutable(shell.file)
+  if (
+    shellIntegration &&
+    shell.args.length === 0 &&
+    WSL_INTEGRATED_SHELLS.has(posix.basename(shell.file))
+  ) {
+    args.push('--exec', 'bash', '-lc', WSL_EXPLICIT_SHELL_SCRIPT, 'bash', shell.file)
+    return { file: 'wsl.exe', args, cwd: process.cwd() }
+  }
+  // A bash login shell loads ~/.profile, so user-installed CLIs (~/.local/bin)
+  // resolve. The command and its args stay separate argv: bash never parses them.
+  args.push('--exec', 'bash', '-lc', 'exec "$@"', 'bash', shell.file, ...shell.args)
   return { file: 'wsl.exe', args, cwd: process.cwd() }
 }
 

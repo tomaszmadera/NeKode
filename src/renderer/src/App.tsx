@@ -131,7 +131,9 @@ function AppContent({
     useNotifications(app.notifications),
   )
   const appSettings = useAppSettingsDialog()
-  const [modalTerminal, setModalTerminal] = useState<ModalTerminalSession | null>(null)
+  const [modalTerminal, setModalTerminal] = useState<
+    (ModalTerminalSession & { projectId: string | null }) | null
+  >(null)
   const settingsStore = useSettingsStoreApi()
   const settings = useSettingsStore(
     useShallow((state) => ({
@@ -719,7 +721,9 @@ function AppContent({
               onBottomTerminal={bottom.handleBottomTerminalAction}
               runningBottomTabs={runningActionTabs(bottom.bottomTabs, tabProjectId)}
               onShowBottomTab={bottom.revealTab}
-              onModalTerminal={(session) => setModalTerminal((current) => current ?? session)}
+              onModalTerminal={(session, projectId) =>
+                setModalTerminal((current) => current ?? { ...session, projectId })
+              }
               onPromptCommand={terminals.handlePromptCommand}
               handoffInstruction={settings.handoffInstruction}
               continueInstruction={settings.continueInstruction}
@@ -749,6 +753,7 @@ function AppContent({
           }
           chatSurface={
             <ChatWorkspace
+              onFileLinkError={setNotice}
               dictation={desktopDictation.control}
               dictationControl={dictationControl}
               app={app}
@@ -929,6 +934,8 @@ function AppContent({
       ) : null}
       {handoffPickerOpen && tabProjectId !== null ? (
         <HandoffPicker
+          autoSend={settings.autoSendHandoff}
+          onLaunched={(result) => launches.handleTaskLaunched(tabProjectId, result)}
           key={`${tabProjectId}:${chat.selectedChatId}`}
           app={app}
           projectId={tabProjectId}
@@ -954,6 +961,7 @@ function AppContent({
           key={modalTerminal.id}
           app={app}
           session={modalTerminal}
+          projectId={modalTerminal.projectId}
           terminalFontSize={settings.terminalFontSize}
           terminalFontFamilies={settings.terminalFontFamilies}
           terminalCtrlVPaste={settings.terminalCtrlVPaste}
@@ -962,6 +970,7 @@ function AppContent({
         />
       ) : null}
       <BottomPanel
+        onFileLinkError={setNotice}
         app={app}
         open={bottom.bottomOpen}
         height={layout.bottomHeight}

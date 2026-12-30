@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   PluginLeftNavigation,
   PluginRightPanel,
+  PluginSummaryMark,
   PluginTabView,
+  pluginSummaryTone,
   pluginTabState,
 } from './PluginSlots'
 import { resetPluginViewActionState } from './PluginView'
@@ -39,6 +41,47 @@ describe('pluginTabState (spec rules 21, 23)', () => {
       expect(pluginTabState({ ...tab, status }, 'p1')).toBe('closed')
     // A crashed or failing plugin keeps its tab.
     expect(pluginTabState({ ...tab, status: 'crashed' }, 'p1')).toBe('shown')
+  })
+})
+
+describe('pluginSummaryTone', () => {
+  const editor = {
+    id: 'note',
+    label: 'Note',
+    saveActionId: 'save',
+    text: '',
+    revision: 0,
+  }
+  const summary = {
+    text: 'Docker 5/8',
+    tone: 'warning' as const,
+    tooltip: '1 unhealthy',
+    short: '5/8 running',
+  }
+
+  it('ignores summary when the view has an editor and still uses status', () => {
+    const withEditor = pluginInfo({
+      view: { summary, sections: [], editor },
+    })
+    const withoutEditor = pluginInfo({
+      view: { summary, sections: [] },
+    })
+    expect(pluginSummaryTone(withEditor)).toBe('neutral')
+    expect(pluginSummaryTone(withoutEditor)).toBe('warning')
+    expect(
+      pluginSummaryTone(
+        pluginInfo({
+          status: 'error',
+          view: { summary: { text: 'saved', tone: 'ok' }, sections: [], editor },
+        }),
+      ),
+    ).toBe('error')
+
+    const { rerender } = render(<PluginSummaryMark plugin={withEditor} />)
+    expect(document.querySelector('.plugin-dot.plugin-tone-neutral')).toBeTruthy()
+    expect(document.querySelector('.plugin-warning')).toBeNull()
+    rerender(<PluginSummaryMark plugin={withoutEditor} />)
+    expect(document.querySelector('.plugin-warning.plugin-tone-warning')).toBeTruthy()
   })
 })
 

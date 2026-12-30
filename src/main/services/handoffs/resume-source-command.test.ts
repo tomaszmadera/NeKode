@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync, lstatSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -601,6 +602,83 @@ describe('Resume command sources', () => {
     await expect(removed).rejects.toThrow(/cancelled/)
     await service.shutdown()
   })
+
+  it('resolves repeated Harness IDs against registered worktree owners only', async () => {
+    const project = join(root, 'main')
+    const linked = join(root, 'linked tree')
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root })
+    git('init', '-q', project)
+    git(
+      '-C',
+      project,
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '--allow-empty',
+      '--no-gpg-sign',
+      '-qm',
+      'fixture',
+    )
+    git('-C', project, 'worktree', 'add', '-q', '--detach', linked)
+    await mkdir(join(project, '.agents/scripts'), { recursive: true })
+    await writeFile(join(project, '.agents/scripts/taskctl'), '')
+    for (const dir of [project, linked]) await writeFile(join(dir, 'task.txt'), dir)
+    const row = (owner_root: string) => ({
+      id: 'same',
+      title: 'Task',
+      path: 'task.txt',
+      owner_root,
+      canonical_path: join(owner_root, 'task.txt'),
+      status: 'active',
+      current_phase: 'Phase 1',
+      current_step: 'Phase 1.1',
+      next_action: 'Continue',
+      awaiting_resumption: false,
+    })
+    const discover = (...tasks: ReturnType<typeof row>[]) =>
+      discoverResumeCommand(project, HARNESS_RESUME_SOURCE, signal(), async () => ({
+        success: true,
+        tasks,
+      }))
+    const rows = await discover(row(project), row(linked))
+    expect(rows.map((r) => r.displayPath)).toContain(join(linked, 'task.txt'))
+    await expect(discover(row(project), row(project))).rejects.toThrow(/duplicate/)
+    await expect(discover(row(root))).rejects.toThrow(/worktree/)
+    await expect(discover({ ...row(linked), path: join(project, 'task.txt') })).rejects.toThrow(
+      /outside/,
+    )
+    if (process.platform === 'win32') {
+      await expect(discover(row(String.raw`\\wsl.localhost\Ubuntu\home\owner`))).rejects.toThrow(
+        /runtime boundary/,
+      )
+    }
+    const values = new Map<string, string>()
+    const service = new ResumeSourcesService({
+      projects: { get: () => ({ path: project }) },
+      state: { get: (key) => values.get(key) ?? null, set: (key, value) => values.set(key, value) },
+      runCommand: async () => ({ success: true, tasks: [row(linked)] }),
+    })
+    service.bind('p', 'agent-harness')
+    const { candidates } = await service.discover('p', 'list')
+    const token = candidates[0].token
+    await service.availability('p', 'board-refresh')
+    await service.discover('p', 'another-picker')
+    const prompt = await service.prepare('p', token, 'prepare')
+    const retry = () => service.launchDirectory('p', token, 'attempt', 'same', true, prompt)
+    expect(await retry()).toBe(linked)
+    service.cancel('list')
+    await expect(
+      service.launchDirectory('p', token, 'new-attempt', 'same', true, prompt),
+    ).rejects.toThrow(/expired/)
+    expect(await retry()).toBe(linked)
+    git('-C', project, 'worktree', 'move', linked, join(root, 'moved'))
+    await mkdir(linked)
+    await writeFile(join(linked, 'task.txt'), linked)
+    await expect(retry()).rejects.toThrow(/registered Git worktree/)
+    await service.shutdown()
+  }, 30000)
 
   it('consumes captured real Harness output and accepts archived unfinished and interrupted records', async () => {
     // Captured read-only taskctl list --json, agent-harness e342c90, 2026-10-29.

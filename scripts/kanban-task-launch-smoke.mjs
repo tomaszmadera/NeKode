@@ -3,7 +3,7 @@
 // Resume over a real handoff file written into the project, so the Resume
 // prompt's path is the project-relative form.
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -136,7 +136,8 @@ const projectDir = join(scratch, 'project')
 const outFile = join(scratch, 'fixture-out.json')
 mkdirSync(userData, { recursive: true })
 mkdirSync(projectDir, { recursive: true })
-mkdirSync(join(userData, 'kanban-adapters', 'fixture'), { recursive: true })
+const pluginDir = join(userData, 'plugins', 'fixture')
+mkdirSync(pluginDir, { recursive: true })
 
 // A real handoff directory inside the project: the Resume prompt path is the
 // project-relative form and the file exists for the matcher scan.
@@ -147,19 +148,12 @@ writeFileSync(
   '---\nwork_item_ref: SMK-1\n---\n\n# Smoke handoff\n\nReconcile with the repository.\n',
 )
 
-const adapterScript = join(scratch, 'adapter.mjs')
+const adapterScript = join(pluginDir, 'adapter.mjs')
 const fixtureScript = join(scratch, 'fixture.mjs')
 writeFileSync(
   adapterScript,
-  `import { readFileSync } from 'node:fs'
-const request = JSON.parse(readFileSync(0, 'utf8'))
-if (request.action !== 'getItem' || request.params?.ref !== 'SMK-1') {
-  process.stdout.write(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'missing item' } }))
-  process.exit(1)
-}
-process.stdout.write(JSON.stringify({
-  ok: true,
-  data: {
+  `import { createInterface } from 'node:readline'
+const item = {
     ref: 'SMK-1',
     id: 'native-smoke',
     title: 'Smoke launch',
@@ -171,8 +165,14 @@ process.stdout.write(JSON.stringify({
     assignee: null,
     url: ${JSON.stringify(itemUrl)},
     updatedAt: null,
-  },
-}))
+}
+for await (const line of createInterface({input:process.stdin})) {
+  const {method,id}=JSON.parse(line)
+  if(method==='exit') break
+  if(id===undefined) continue
+  const result=method==='initialize'?{apiVersion:3}:method==='kanban/getItem'?item:null
+  console.log(JSON.stringify({jsonrpc:'2.0',id,result}))
+}
 `,
 )
 writeFileSync(
@@ -185,12 +185,16 @@ if (out) writeFileSync(out, payload)
 `,
 )
 writeFileSync(
-  join(userData, 'kanban-adapters', 'fixture', 'adapter.json'),
+  join(pluginDir, 'plugin.json'),
   JSON.stringify({
     id: 'fixture',
     name: 'Fixture',
-    protocolVersion: 1,
-    invocation: { command: nodeExe, args: [adapterScript] },
+    version: '1.0.0',
+    apiVersion: 3,
+    slots: [],
+    capabilities: ['kanban'],
+    kanban: { configSchema: [] },
+    invocation: { command: nodeExe, args: ['adapter.mjs'] },
     configSchema: [],
   }),
 )
@@ -237,6 +241,12 @@ try {
     }
   }
   await waitForApp(pageCall)
+  const enabled = await pageCall('Runtime.evaluate', {
+    expression: "window.app.plugins.setEnabled('fixture',true)",
+    awaitPromise: true,
+    returnByValue: true,
+  })
+  if (enabled.exceptionDetails) throw new Error(JSON.stringify(enabled.exceptionDetails))
   await waitForDatabase(join(userData, 'nekode.db'))
 
   const db = new DatabaseSync(join(userData, 'nekode.db'))
@@ -380,7 +390,7 @@ try {
     throw new Error(`prepare rejected: ${JSON.stringify(prepCall.exceptionDetails)}`)
   }
   const resumePrompt = prepCall.result?.value
-  const expectedFilePrompt = `Resume from ${join('handoffs', 'smk-1-handoff.md')}`
+  const expectedFilePrompt = 'Resume from handoffs/smk-1-handoff.md'
   if (resumePrompt !== expectedFilePrompt) {
     throw new Error(`unexpected prepared prompt: ${resumePrompt}`)
   }
@@ -472,6 +482,24 @@ try {
   const harnessScriptsDir = join(projectDir, '.agents', 'scripts')
   mkdirSync(harnessScriptsDir, { recursive: true })
   const mockTaskctl = join(harnessScriptsDir, 'taskctl')
+  const linkedDir = join(scratch, 'linked worktree')
+  const git = (...args) => execFileSync('git', args, { cwd: projectDir })
+  git('init', '-q')
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=test@example.org',
+    'commit',
+    '--allow-empty',
+    '--no-gpg-sign',
+    '-qm',
+    'fixture',
+  )
+  git('worktree', 'add', '--detach', '-q', linkedDir)
+  mkdirSync(join(linkedDir, '.agents/tasks/smk-1'), { recursive: true })
+  writeFileSync(join(linkedDir, '.agents/tasks/smk-1/task.md'), 'Linked task')
+  writeFileSync(join(linkedDir, 'other.md'), 'Linked only')
   writeFileSync(
     mockTaskctl,
     `import sys, json
@@ -479,15 +507,20 @@ if '--json' in sys.argv:
     print(json.dumps({
         "success": True,
         "tasks": [{
-            "id": "SMK-1",
+            "id": task_id,
+            "owner_root": owner,
             "title": "Smoke task in harness",
-            "path": ".agents/tasks/smk-1/task.md",
+            "path": "other.md" if task_id == "other" else ".agents/tasks/smk-1/task.md",
             "status": "active",
             "current_phase": "implementation",
             "current_step": "verification",
             "next_action": "run tests",
             "awaiting_resumption": True
-        }]
+        } for owner,task_id in ${JSON.stringify([
+          [projectDir, 'SMK-1'],
+          [linkedDir, 'SMK-1'],
+          [linkedDir, 'other'],
+        ])}]
     }))
 `,
   )
@@ -511,7 +544,9 @@ if '--json' in sys.argv:
     )
   }
   const harnessScan = harnessScanCall.result?.value
-  const harnessCandidate = harnessScan.candidates?.find((entry) => entry.id === 'SMK-1')
+  const harnessCandidate = harnessScan.candidates?.find(
+    (entry) => entry.id === 'SMK-1' && !entry.worktree.linked,
+  )
   if (!harnessCandidate) {
     throw new Error(`harness candidate SMK-1 not found: ${JSON.stringify(harnessScan)}`)
   }
@@ -527,7 +562,7 @@ if '--json' in sys.argv:
   }
   const harnessPrompt = harnessPrep.result?.value
   // The default instruction applies again after the saved one is cleared (no restart).
-  const expectedHarnessPrompt = `Resume task ${join('.agents', 'tasks', 'smk-1', 'task.md')}`
+  const expectedHarnessPrompt = 'Resume task .agents/tasks/smk-1/task.md'
   if (harnessPrompt !== expectedHarnessPrompt) {
     throw new Error(`unexpected harness prompt: ${harnessPrompt}`)
   }
@@ -540,6 +575,7 @@ if '--json' in sys.argv:
       ref: 'SMK-1',
       profileId: 'prof-smoke',
       attemptId: 'attempt-smoke-resume-harness',
+      selection: { origin: 'kanban', token: harnessCandidate.token },
       mode: 'resume',
       prompt: harnessPrompt,
     })}).then((result) => ({ name: result.chat.name, delivered: result.delivered }))`,
@@ -569,6 +605,56 @@ if '--json' in sys.argv:
     throw new Error(`unexpected harness argv: ${harnessPrinted}`)
   }
   process.stdout.write(`Harness resume: ${harnessPrinted}\n`)
+  if (resolve(harnessParsed.cwd) !== resolve(projectDir)) throw new Error('Wrong local owner')
+  for (const [id, origin, mode] of [
+    ['SMK-1', 'kanban', 'resume'],
+    ['other', 'picker', 'resume-draft'],
+  ]) {
+    const row = harnessScan.candidates.find((c) => c.id === id && c.worktree.linked)
+    if (!row) throw new Error('Missing worktree record')
+    rmSync(outFile, { force: true })
+    const input = {
+      projectId,
+      itemId: origin === 'picker' ? id : 'native-smoke',
+      ref: id,
+      profileId: 'prof-smoke',
+      attemptId: `linked-${id}`,
+      mode,
+      selection: { origin, token: row.token },
+    }
+    const launched = await pageCall('Runtime.evaluate', {
+      expression: `(async()=>{const input=${JSON.stringify(input)}
+        input.prompt=await window.app.resumeSources.prepare(input.projectId,input.selection.token,input.attemptId)
+        return window.app.kanban.launchTask(input)})()`,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    if (!launched.result?.value?.delivered) throw new Error(JSON.stringify(launched))
+    let printed
+    for (let i = 0; i < 50; i++) {
+      try {
+        printed = JSON.parse(readFileSync(outFile, 'utf8'))
+        break
+      } catch {
+        await sleep(100)
+      }
+    }
+    const expected =
+      'Resume task ' +
+      join(linkedDir, id === 'other' ? 'other.md' : '.agents/tasks/smk-1/task.md').replaceAll(
+        '\\',
+        '/',
+      )
+    if (
+      !printed ||
+      resolve(printed.cwd) !== resolve(linkedDir) ||
+      (mode === 'resume'
+        ? printed.argv[1] !== expected
+        : launched.result.value.draftPrompt !== expected || printed.argv.includes(expected))
+    )
+      throw new Error(`Wrong worktree process or prompt: ${JSON.stringify(printed)}`)
+    console.log('Worktree launch passed', origin, mode, printed.cwd)
+  }
 
   // 4. Start remains fully functional after Resume source failure:
   const brokenTemplate = {

@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { AppApi } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import { projectEnvironment } from '@shared/project-environment'
 import { isSshProjectPath } from '@shared/ssh-target'
 import { PASTE_IMAGE_MAX_BYTES, PASTE_IMAGE_TOO_LARGE } from '@shared/terminal-image-paste'
 import type React from 'react'
@@ -39,6 +40,7 @@ import { type CursorLine, decideCtrlDAction } from './ctrl-d-gate'
 import { PromptActions, type PromptInjection, type UnifiedDictationControl } from './PromptActions'
 import { readSubmittedLine } from './submitted-line'
 import { TerminalContextMenu } from './TerminalContextMenu'
+import { confirmOscLink, registerTerminalFileLinks } from './terminal-file-links'
 
 interface Clipboard {
   writeText(text: string): Promise<void>
@@ -75,6 +77,8 @@ interface ChatTerminalProps {
   chatLabel?: (chatId: string) => string
   app: AppApi
   chatId: string
+  projectId?: string | null
+  onFileLinkError?: (message: string) => void
   /** Project directory; becomes the PTY cwd on first attach. */
   cwd: string
   /** Whether this view is the selected terminal (chat or bottom tab). */
@@ -213,6 +217,8 @@ export function ChatTerminal({
   dictationControl,
   chatLabel,
   chatId,
+  projectId,
+  onFileLinkError,
   cwd,
   visible,
   focused = false,
@@ -243,6 +249,8 @@ export function ChatTerminal({
   /** The chat's view: the F8 dictation surface root (console and prompt). */
   const canvasRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
+  const fileLinkErrorRef = useRef(onFileLinkError)
+  fileLinkErrorRef.current = onFileLinkError
   const [terminalMounted, setTerminalMounted] = useState(false)
   const [sessionConnected, setSessionConnected] = useState(false)
   const [startupReady, setStartupReady] = useState(false)
@@ -372,6 +380,10 @@ export function ChatTerminal({
       return
     }
 
+    const environment = projectEnvironment(cwd)
+    const fileLinksEnabled =
+      projectId != null && (environment.kind === 'local' || environment.kind === 'wsl')
+    let fileLinks: ReturnType<typeof registerTerminalFileLinks> | undefined
     const terminal = new Terminal({
       // xterm 5 gates the Unicode width provider behind the proposed API.
       allowProposedApi: true,
@@ -379,14 +391,7 @@ export function ChatTerminal({
       // the same column during a TUI redraw; adding CR corrupts that frame.
       convertEol: false,
       linkHandler: {
-        activate: (_event, url) => {
-          const confirmed = window.confirm(
-            `Do you want to navigate to ${url}?\n\nWARNING: This link could potentially be dangerous`,
-          )
-          if (!confirmed) return
-          // Electron's external link handler needs the URL in the initial open request.
-          window.open(url, '_blank', 'noopener,noreferrer')
-        },
+        activate: (_event, url) => confirmOscLink(url),
       },
       cursorBlink: true,
       fontSize: initialFontSizeRef.current,
@@ -411,6 +416,14 @@ export function ChatTerminal({
     terminal.loadAddon(fitAddon)
     terminalRef.current = terminal
     terminal.open(container)
+    if (fileLinksEnabled) {
+      fileLinks = registerTerminalFileLinks(
+        terminal,
+        projectId,
+        () => appRef.current.files,
+        (message) => fileLinkErrorRef.current?.(message),
+      )
+    }
 
     function fitAndResize(): void {
       // Zero-sized (hidden or not yet laid out) containers must not fit; the
@@ -1036,11 +1049,12 @@ export function ChatTerminal({
       unsubscribeOsc99.dispose()
       writeParsedSubscription.dispose()
       inputSubscription.dispose()
+      fileLinks?.dispose()
       terminal.dispose()
     }
     // Session identity is fixed per mount; the host remounts (new generation)
     // when a dead session must be replaced.
-  }, [chatId, cwd])
+  }, [chatId, cwd, projectId])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focusRequest is a deliberate trigger for a view that is already focused.
   useEffect(() => {

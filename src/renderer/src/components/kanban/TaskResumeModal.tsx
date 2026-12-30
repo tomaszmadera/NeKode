@@ -67,6 +67,7 @@ export function TaskResumeModal({
   const openRef = useRef(true)
   const busyRef = useRef(false)
   const generation = useRef(0)
+  const discoveryId = useRef<string | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error' | 'not-configured'>('loading')
   const [result, setResult] = useState<ResumeSourceDiscovery | null>(null)
   const resultRef = useRef<ResumeSourceDiscovery | null>(null)
@@ -80,8 +81,13 @@ export function TaskResumeModal({
   const [profileError, setProfileError] = useState<string | null>(null)
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
 
+  const [ownerToken, setOwnerToken] = useState('')
   const runScan = useCallback(async (): Promise<void> => {
-    const requestGeneration = generation.current
+    setOwnerToken('')
+    const requestGeneration = ++generation.current
+    const previous = discoveryId.current
+    discoveryId.current = null
+    if (previous !== null) void app.resumeSources.cancel(previous).catch(() => undefined)
     setError(null)
     setScanning(true)
     if (resultRef.current === null) {
@@ -98,6 +104,7 @@ export function TaskResumeModal({
         return
       }
       const requestId = `resume-modal-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      discoveryId.current = requestId
       const next = await app.resumeSources.discover(projectId, requestId)
       if (requestGeneration !== generation.current || !openRef.current) {
         return
@@ -128,7 +135,13 @@ export function TaskResumeModal({
 
   useEffect(() => {
     void runScan()
-  }, [runScan])
+    return () => {
+      generation.current += 1
+      const requestId = discoveryId.current
+      discoveryId.current = null
+      if (requestId !== null) void app.resumeSources.cancel(requestId).catch(() => undefined)
+    }
+  }, [app, runScan])
 
   useEffect(() => {
     let active = true
@@ -180,7 +193,9 @@ export function TaskResumeModal({
     try {
       const requestId = `resume-prep-${Date.now()}-${Math.random().toString(36).slice(2)}`
       const prompt = await app.resumeSources.prepare(projectId, chosen.token, requestId)
+      if (!openRef.current) return
       const input: KanbanLaunchTaskInput = {
+        selection: { origin: 'kanban', token: chosen.token },
         projectId,
         itemId: item.id,
         ref: item.ref,
@@ -208,7 +223,18 @@ export function TaskResumeModal({
     result === null
       ? []
       : result.candidates.filter((candidate) => matchesResumeCandidateRef(item.ref, candidate.id))
-  const chosen = options.length === 1 ? options[0] : null
+  const copies =
+    options.length > 1 &&
+    options.every(
+      (option) => option.worktree && option.id.toLowerCase() === options[0].id.toLowerCase(),
+    ) &&
+    new Set(options.map((option) => option.worktree?.directory)).size === options.length
+  const chosen =
+    options.length === 1
+      ? options[0]
+      : copies
+        ? (options.find((o) => o.token === ownerToken) ?? null)
+        : null
   const blocked = chosen === null ? null : blockedRecordText(chosen, taskSnapshot)
   const canConfirm =
     phase === 'ready' &&
@@ -308,6 +334,24 @@ export function TaskResumeModal({
                   })}
                 </ul>
               ) : null}
+              {copies && (
+                <label className="mt-3 block text-sm">
+                  Worktree
+                  <select
+                    className="mt-1 w-full bg-group"
+                    value={ownerToken}
+                    disabled={scanning || busy}
+                    onChange={(event) => setOwnerToken(event.target.value)}
+                  >
+                    <option value="">Choose a worktree</option>
+                    {options.map((option) => (
+                      <option key={option.token} value={option.token}>
+                        {option.worktree?.branch} {option.worktree?.directory}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {options.length === 0 ? (
                 <p
                   className="mt-3 text-[12.6px] text-ink-secondary"
@@ -321,10 +365,15 @@ export function TaskResumeModal({
                   data-testid={TEST_ID.kanbanResumeContext}
                 >
                   <p>Work record: {chosen.id}</p>
+                  {chosen.worktree && (
+                    <p>
+                      {chosen.worktree.branch} {chosen.worktree.directory}
+                    </p>
+                  )}
                   <p className="whitespace-pre-wrap">{chosen.displayPath}</p>
                   {blocked !== null ? (
                     <p
-                      className="whitespace-pre-wrap text-warning"
+                      className="max-h-48 overflow-y-auto whitespace-pre-wrap text-warning"
                       data-testid={TEST_ID.kanbanResumeBlocked}
                     >
                       {blocked}
@@ -332,7 +381,7 @@ export function TaskResumeModal({
                   ) : null}
                   <p>Updated {new Date(chosen.modifiedAt).toLocaleString()}</p>
                 </div>
-              ) : (
+              ) : copies ? null : (
                 <div
                   className="mt-3 min-w-0 break-words text-[12.6px] text-warning"
                   role="alert"

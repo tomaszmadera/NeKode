@@ -257,7 +257,7 @@ function appWith(listBoard: AppApi['kanban']['listBoard']): AppApi {
     },
     resumeSources: {
       binding: vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' }),
-      discover: vi.fn(async () => ({
+      availability: vi.fn(async () => ({
         projectId: 'p1',
         templateId: 'tmpl-1',
         revision: 1,
@@ -630,7 +630,7 @@ describe('live title filtering (NEKODE-117)', () => {
     expect(document.activeElement).toBe(search)
     expect(screen.getAllByTestId(/^kanban-item-NK-/)).toHaveLength(500)
     expect(listBoard).toHaveBeenCalledTimes(1)
-    expect(app.resumeSources.discover).toHaveBeenCalledTimes(1)
+    expect(app.resumeSources.availability).toHaveBeenCalledTimes(1)
   })
 
   it('reveals collapsed matches, counts and sorts results, then restores the saved collapse state', async () => {
@@ -1049,7 +1049,7 @@ describe('kanban work item controls (task launch navigation)', () => {
       },
       resumeSources: {
         binding: vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' }),
-        discover: vi.fn().mockResolvedValue({
+        availability: vi.fn().mockResolvedValue({
           projectId: 'p1',
           templateId: 'tmpl-1',
           revision: 1,
@@ -1411,21 +1411,21 @@ describe('kanban item copy menu', () => {
 describe('kanban handoff availability', () => {
   function appWithAvailability(
     listBoard: AppApi['kanban']['listBoard'],
-    discover: AppApi['resumeSources']['discover'],
+    availability: AppApi['resumeSources']['availability'],
     binding?: AppApi['resumeSources']['binding'],
   ): AppApi {
     return {
       kanban: { listBoard, getComments: vi.fn().mockResolvedValue([]) },
       resumeSources: {
         binding: binding ?? vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' }),
-        discover,
+        availability,
         onChanged: vi.fn(),
       },
     } as unknown as AppApi
   }
 
   it('disables Start only for items with Resume and re-enables it after handoff removal', async () => {
-    const discover = vi
+    const availability = vi
       .fn()
       .mockResolvedValueOnce({
         projectId: 'p1',
@@ -1451,7 +1451,7 @@ describe('kanban handoff availability', () => {
       })
     const onStart = vi.fn()
     const onResume = vi.fn()
-    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), discover)
+    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), availability)
     render(
       <KanbanBoard
         app={app}
@@ -1537,7 +1537,7 @@ describe('kanban handoff availability', () => {
   })
 
   it('shows a directory read error with Retry and keeps the board', async () => {
-    const discover = vi
+    const availability = vi
       .fn()
       .mockRejectedValueOnce(new Error('Handoff directory not found: D:/nowhere'))
       .mockResolvedValueOnce({
@@ -1555,7 +1555,7 @@ describe('kanban handoff availability', () => {
         ],
         rejections: [],
       })
-    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), discover)
+    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), availability)
     render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} />)
     const notice = await screen.findByTestId(TEST_ID.kanbanHandoffError)
     expect(notice.textContent).toContain('Handoff directory not found: D:/nowhere')
@@ -1563,7 +1563,7 @@ describe('kanban handoff availability', () => {
     expect(screen.getByTestId(testIdFor.kanbanItem('NK-1'))).toBeTruthy()
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanHandoffRetry))
     expect(await screen.findByTestId(testIdFor.kanbanItemResume('NK-1'))).toBeTruthy()
-    expect(discover).toHaveBeenCalledTimes(2)
+    expect(availability).toHaveBeenCalledTimes(2)
   })
 
   it('treats a ready scan with no candidate as an empty state, not an error', async () => {
@@ -1638,14 +1638,14 @@ describe('kanban handoff availability', () => {
 
   it('never restores Resume from a late response after the project changes', async () => {
     const stale = deferred<ResumeSourceDiscovery>()
-    const discover = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValueOnce({
+    const availability = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValueOnce({
       projectId: 'p2',
       templateId: 'tmpl-1',
       revision: 1,
       candidates: [],
       rejections: [],
     })
-    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), discover)
+    const app = appWithAvailability(vi.fn().mockResolvedValue(richBoard()), availability)
     const ui = render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} />)
     await screen.findByTestId(testIdFor.kanbanItem('NK-1'))
     ui.rerender(<KanbanBoard app={app} projectId="p2" onConfigure={vi.fn()} />)
@@ -1671,17 +1671,17 @@ describe('kanban handoff availability', () => {
 
   it('coalesces parallel triggers of the same check into one request', async () => {
     const pending = deferred<ResumeSourceDiscovery>()
-    const discover = vi.fn(() => pending.promise)
+    const availability = vi.fn(() => pending.promise)
     const listBoard = vi.fn().mockResolvedValue(richBoard())
-    const app = appWithAvailability(listBoard, discover)
+    const app = appWithAvailability(listBoard, availability)
     render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} active />)
     await screen.findByTestId(testIdFor.kanbanItem('NK-1'))
-    expect(discover).toHaveBeenCalledTimes(1)
+    expect(availability).toHaveBeenCalledTimes(1)
     // Refresh re-loads the board with the same item set while the first check
     // is still in flight: the availability request is coalesced.
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
     await waitFor(() => expect(listBoard).toHaveBeenCalledTimes(2))
-    expect(discover).toHaveBeenCalledTimes(1)
+    expect(availability).toHaveBeenCalledTimes(1)
     await act(async () =>
       pending.resolve({
         projectId: 'p1',
@@ -2775,7 +2775,7 @@ describe('kanban Start context menu (NEKODE-99)', () => {
       },
       resumeSources: {
         binding: vi.fn().mockResolvedValue({ projectId: 'p1', templateId: 'tmpl-1' }),
-        discover: vi.fn().mockResolvedValue({
+        availability: vi.fn().mockResolvedValue({
           projectId: 'p1',
           templateId: 'tmpl-1',
           revision: 1,
@@ -2964,10 +2964,7 @@ describe('kanban Start context menu (NEKODE-99)', () => {
     )
     fireEvent.click(await screen.findByTestId(testIdFor.kanbanResumeOptions('NK-1')))
     expect(screen.getByTestId(TEST_ID.kanbanResumeMenu)).toBeTruthy()
-    vi.mocked(app.resumeSources.discover).mockResolvedValue({
-      projectId: 'p1',
-      templateId: 'tmpl-1',
-      revision: 2,
+    vi.mocked(app.resumeSources.availability).mockResolvedValue({
       candidates: [],
       rejections: [],
     })

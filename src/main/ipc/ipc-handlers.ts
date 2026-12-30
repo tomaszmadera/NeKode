@@ -15,6 +15,7 @@ import {
   type TaskProgressChangedEvent,
 } from '@shared/ipc-contract'
 import { AppError, type AppErrorPayload, toTransportError } from '@shared/ipc-error'
+import type { SourcePosition } from '@shared/terminal-file-link'
 import { dialog, type IpcMain, type IpcMainInvokeEvent } from 'electron'
 import { type InvokeSenderInfo, isTrustedSender } from '../security/sender-guard'
 import { type CapturableContents, copyWindowScreenshot } from '../window/window-screenshot'
@@ -56,7 +57,11 @@ export interface RegisterHandlersOptions {
    * Opens or focuses the read-only preview window of one project file
    * (file-preview-window Behaviour 2-4). Main validates the path.
    */
-  openPreviewWindow?: (projectId: string, relativePath: string) => Promise<void>
+  openPreviewWindow?: (
+    projectId: string,
+    relativePath: string,
+    position?: SourcePosition,
+  ) => Promise<void>
   /**
    * True for the webContents of a file preview window. Those windows never
    * reach the main-window channels, even when their URL would pass the URL
@@ -238,7 +243,11 @@ export function registerAppIpcHandlers(
   handle(IPC_CHANNEL.filesOpenInWindow, (payload) => {
     const entry = validated.get(IPC_CHANNEL.filesOpenInWindow)
     if (!entry) throw new AppError('validation', 'Preview window validation is unavailable.')
-    const [projectId, relativePath] = entry.parse(payload) as [string, string]
+    const [projectId, relativePath, position] = entry.parse(payload) as [
+      string,
+      string,
+      SourcePosition?,
+    ]
     if (!options.openPreviewWindow) {
       throw new AppError(
         'validation',
@@ -246,7 +255,9 @@ export function registerAppIpcHandlers(
         IPC_CHANNEL.filesOpenInWindow,
       )
     }
-    return options.openPreviewWindow(projectId, relativePath)
+    return position === undefined
+      ? options.openPreviewWindow(projectId, relativePath)
+      : options.openPreviewWindow(projectId, relativePath, position)
   })
 
   // window:copyScreenshot captures the invoking window: the sender guard has

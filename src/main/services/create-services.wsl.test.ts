@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isWindowsHost } from '../test-support/host-path'
 import { createServices } from './create-services'
 import { KanbanService } from './kanban/kanban-service'
+import { WSL_DEFAULT_SHELL_SCRIPT, WSL_EXPLICIT_SHELL_SCRIPT } from './ssh/ssh-shell-integration'
 import { createNodePty } from './terminal/node-pty-factory'
 import { listWslDirectoriesAsync, listWslDistributionsAsync, runWsl } from './terminal/wsl'
 import { runWslAsync } from './terminal/wsl-async'
@@ -317,18 +318,32 @@ describe.skipIf(!isWindowsHost)('WSL service wiring', () => {
         expect(createNodePty).toHaveBeenCalledExactlyOnceWith(
           expect.objectContaining({
             file: 'wsl.exe',
-            args: [
-              '--distribution',
-              'Ubuntu',
-              '--cd',
-              '/home/user/Project',
-              '--exec',
-              'bash',
-              '-lc',
-              'exec "$@"',
-              'bash',
-              '/bin/fish',
-            ],
+            args:
+              kind === 'chat'
+                ? [
+                    '--distribution',
+                    'Ubuntu',
+                    '--cd',
+                    '/home/user/Project',
+                    '--exec',
+                    'bash',
+                    '-lc',
+                    WSL_EXPLICIT_SHELL_SCRIPT,
+                    'bash',
+                    '/bin/fish',
+                  ]
+                : [
+                    '--distribution',
+                    'Ubuntu',
+                    '--cd',
+                    '/home/user/Project',
+                    '--exec',
+                    'bash',
+                    '-lc',
+                    'exec "$@"',
+                    'bash',
+                    '/bin/fish',
+                  ],
           }),
         )
         expect(runWslAsync).toHaveBeenCalledWith('Ubuntu', expect.arrayContaining(['/bin/fish']))
@@ -395,13 +410,28 @@ describe.skipIf(!isWindowsHost)('WSL service wiring', () => {
     const calls = vi
       .mocked(createNodePty)
       .mock.calls.map(([options]) => ({ file: options.file, args: options.args, cwd: options.cwd }))
-    expect(calls).toEqual(
-      Array.from({ length: 2 }, () => ({
+    expect(calls).toEqual([
+      {
+        file: 'wsl.exe',
+        args: [
+          '--distribution',
+          'Ubuntu',
+          '--cd',
+          '/home/user/Project',
+          '--exec',
+          '/bin/sh',
+          '-c',
+          WSL_DEFAULT_SHELL_SCRIPT,
+          'nekode',
+        ],
+        cwd: process.cwd(),
+      },
+      {
         file: 'wsl.exe',
         args: ['--distribution', 'Ubuntu', '--cd', '/home/user/Project'],
         cwd: process.cwd(),
-      })),
-    )
+      },
+    ])
     expect(() => services.terminals.create(`bottom:${project.id}:tab2`, 'D:/host')).toThrow(
       /project distribution/,
     )

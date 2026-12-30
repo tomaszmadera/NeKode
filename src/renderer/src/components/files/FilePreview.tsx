@@ -55,6 +55,8 @@ interface FilePreviewProps {
   /** A request to show Code from its first line; `onCodeTopShown` ends it. */
   codeAtTop?: boolean
   onCodeTopShown?: () => void
+  codePosition?: SourcePosition | null
+  onCodePositionShown?: () => void
   /** Clicking a mark opens Changes; vanished changes return to Code. */
   onViewChange?: (key: string, mode: FileViewMode) => void
   /** Reports whether the file shows text, and its changes, to the action row. */
@@ -106,6 +108,8 @@ export function FilePreview({
   wrap = false,
   codeAtTop = false,
   onCodeTopShown,
+  codePosition,
+  onCodePositionShown,
   onViewChange,
   onTextChange,
   onOpenExternalError,
@@ -201,6 +205,9 @@ export function FilePreview({
   useEffect(() => {
     if (codeAtTop && settledWithoutCode) onCodeTopShown?.()
   }, [codeAtTop, settledWithoutCode, onCodeTopShown])
+  useEffect(() => {
+    if (codePosition != null && settledWithoutCode) onCodePositionShown?.()
+  }, [codePosition, settledWithoutCode, onCodePositionShown])
 
   // Changes that are gone return the tab to Code for good (Behaviour 29).
   const changesGone =
@@ -287,6 +294,8 @@ export function FilePreview({
                 wrap={wrap}
                 startAtTop={codeAtTop}
                 onStartShown={onCodeTopShown}
+                position={codePosition}
+                onPositionShown={onCodePositionShown}
                 onOpenChange={handleOpenChange}
               />
             )}
@@ -324,3 +333,5 @@ function FallbackState({
     </div>
   )
 }
+
+import type { SourcePosition } from '@shared/terminal-file-link'

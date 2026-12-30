@@ -4,7 +4,24 @@ import type { FileEntry, FilePreview } from '@shared/ipc-contract'
 import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import type { SshTarget } from '@shared/ssh-target'
+import {
+  type ClassifiedLine,
+  MAX_TERMINAL_LINK_TEXT,
+  type TerminalOscSpan,
+} from '@shared/terminal-file-link'
+import type { WslLocation } from '@shared/wsl-path'
 import { joinProjectPath } from '../project-path'
+import { runWslAsync } from '../terminal/wsl-async'
+import {
+  type ClassifyDeps,
+  classifyTerminalFileUrl,
+  classifyTerminalLine,
+  containmentOf,
+  hasExcludedDirectory,
+  isContained,
+  type PathProbeResult,
+  spellingsFor,
+} from './terminal-file-classify'
 
 // Project file listing and read-only preview classification (spec Data/API,
 // Business rules). The renderer never touches the filesystem: every listing
@@ -178,7 +195,7 @@ export interface FilesFsAdapter {
    * Canonical path (symlinks resolved); null when the path does not resolve.
    * Throws only when the operating system refuses access to it.
    */
-  realpath(path: string): Promise<string | null>
+  realpath(path: string, wslLocation?: WslLocation): Promise<string | null>
   readFile(path: string): Promise<Uint8Array>
 }
 
@@ -249,18 +266,6 @@ function unsupportedSsh(channel: string): AppError {
 
 function toPosix(path: string): string {
   return path.replace(/\\/g, '/')
-}
-
-/**
- * Canonical containment: the target equals the root or sits below it. Drive
- * roots carry a trailing separator ('D:/') while child paths do not, so both
- * sides are compared stripped ('D:', '' for '/'); a bare POSIX root strips to
- * '' and the resulting '/' prefix keeps every absolute path contained.
- */
-function isContained(root: string, target: string): boolean {
-  const rootPrefix = root.replace(/\/+$/, '')
-  const targetPrefix = target.replace(/\/+$/, '')
-  return targetPrefix === rootPrefix || targetPrefix.startsWith(`${rootPrefix}/`)
 }
 
 /** Absolute inputs are rejected up front: requests are project-relative only. */
@@ -334,7 +339,22 @@ const nodeFsAdapter: FilesFsAdapter = {
       return null
     }
   },
-  async realpath(path) {
+  async realpath(path, wslLocation) {
+    if (wslLocation !== undefined) {
+      try {
+        const result = await runWslAsync(wslLocation.distribution, [
+          'realpath',
+          '-e',
+          '-z',
+          '--',
+          wslLocation.linuxPath,
+        ])
+        if (!result.startsWith('/') || !result.endsWith('\0')) return null
+        return `//wsl.localhost/${wslLocation.distribution}${result.slice(0, -1)}`
+      } catch {
+        return null
+      }
+    }
     try {
       return await nodeFs.realpath(path)
     } catch (error) {
@@ -549,6 +569,135 @@ export class FilesService {
     }
   }
 
+  async classifyTerminalLine(
+    projectId: string,
+    text: string,
+    osc?: string | TerminalOscSpan[],
+  ): Promise<ClassifiedLine> {
+    if (
+      text.length > MAX_TERMINAL_LINK_TEXT ||
+      (typeof osc === 'string' && osc.length > MAX_TERMINAL_LINK_TEXT)
+    ) {
+      return { projectId: null, links: [] }
+    }
+    const deps = await this.#terminalDeps(projectId)
+    if (deps === null) return { projectId: null, links: [] }
+    return typeof osc === 'string'
+      ? classifyTerminalFileUrl(text, osc, deps)
+      : classifyTerminalLine(text, deps, osc)
+  }
+
+  /** Rechecks the target and containment immediately before asking the OS to open it. */
+  async openHostPath(projectId: string, absolutePath: string): Promise<void> {
+    const channel = 'files:openHostPath'
+    const deps = await this.#terminalDeps(projectId)
+    if (deps === null) throw notFound(channel)
+    const [spelling] = spellingsFor(absolutePath, deps.projectPath)
+    if (spelling === undefined) throw notFound(channel)
+    const { kind, canonical } = await deps.probe(spelling)
+    if (
+      kind !== 'file' ||
+      canonical === undefined ||
+      containmentOf(canonical, spelling, deps).disposition !== 'outside'
+    ) {
+      throw notFound(channel)
+    }
+    const failure = await this.#openExternal(canonical)
+    if (failure !== '') {
+      throw new AppError('unknown', 'Failed to open the file externally.', channel)
+    }
+  }
+
+  async #terminalDeps(projectId: string): Promise<ClassifyDeps | null> {
+    const project = this.#projects.get(projectId)
+    if (project === null) return null
+    const environment = projectEnvironment(project.path)
+    if (environment.kind === 'ssh' || environment.kind === 'malformed') return null
+    const wslDirectories = new Map<string, Promise<string | null>>()
+    return {
+      projectId,
+      projectPath: project.path,
+      projectCanonical: await this.#realpath(toPosix(project.path)),
+      excludedDirectoryNames: EXCLUDED_DIRECTORY_NAMES,
+      listFileNames: async (directory) => {
+        if (this.#platform !== 'win32' && !directory.startsWith('/')) return []
+        try {
+          const distribution = environment.kind === 'wsl' ? environment.distribution : null
+          const resolved = await this.#resolveWslParent(directory, distribution, wslDirectories)
+          if (resolved === null) return []
+          const folder = /^(?:[a-z]:)?\/$/i.test(resolved) ? resolved : resolved.replace(/\/$/, '')
+          const entries = await this.#fs.readdir(folder)
+          return entries.filter(({ kind }) => kind !== 'directory').map(({ name }) => name)
+        } catch (error) {
+          const code = (error as { code?: unknown } | null)?.code
+          if (
+            code === 'ENOENT' ||
+            code === 'ENOTDIR' ||
+            code === 'ELOOP' ||
+            code === 'ENAMETOOLONG' ||
+            code === 'EINVAL'
+          )
+            return []
+          if (isPermissionError(error)) return null
+          throw error
+        }
+      },
+      probe: (path) =>
+        this.#probeTerminalFile(
+          path,
+          environment.kind === 'wsl' ? environment.distribution : null,
+          wslDirectories,
+        ),
+    }
+  }
+
+  async #probeTerminalFile(
+    path: string,
+    distribution: string | null,
+    wslDirectories: Map<string, Promise<string | null>>,
+  ): Promise<PathProbeResult> {
+    if (this.#platform !== 'win32' && !path.startsWith('/')) return { kind: 'missing' }
+    let canonical: string | null
+    try {
+      const resolved = await this.#resolveWslParent(path, distribution, wslDirectories)
+      if (resolved === null) return { kind: 'missing' }
+      canonical = await this.#fs.realpath(resolved)
+    } catch (error) {
+      if (isPermissionError(error)) return { kind: 'denied' }
+      throw error
+    }
+    if (canonical === null) return { kind: 'missing' }
+    const stats = await this.#fs.stat(canonical)
+    if (stats?.isFile) return { kind: 'file', canonical }
+    if (stats?.isDirectory) return { kind: 'directory' }
+    return { kind: 'missing' }
+  }
+
+  async #resolveWslParent(
+    path: string,
+    distribution: string | null,
+    wslDirectories: Map<string, Promise<string | null>>,
+  ): Promise<string | null> {
+    const wslRoot = distribution === null ? null : `//wsl.localhost/${distribution}/`
+    const linuxPath =
+      wslRoot !== null && path.startsWith(wslRoot) ? path.slice(wslRoot.length - 1) : null
+    // Win32 collapses these components lexically. Linux must first resolve
+    // each directory or symlink preceding a parent component.
+    const components = linuxPath?.match(/^(.*\/\.{1,2})(\/.*)?$/s)
+    if (distribution === null || components == null) return path
+    const directory = components[1]
+    let resolving = wslDirectories.get(directory)
+    if (resolving === undefined) {
+      resolving = this.#fs.realpath(`//wsl.localhost/${distribution}${directory}`, {
+        distribution,
+        linuxPath: directory,
+      })
+      wslDirectories.set(directory, resolving)
+    }
+    const resolved = await resolving
+    return resolved === null ? null : resolved.replace(/\/$/, '') + (components[2] ?? '')
+  }
+
   /**
    * Opens the registered project root directory in the OS file manager.
    * The root is a registered project id lookup, so no path traversal is
@@ -706,11 +855,8 @@ export class FilesService {
       throw notFound(channel)
     }
     const requestRel = posix.relative(root, remoteTarget)
-    const segments = requestRel === '' ? [] : requestRel.split('/')
-    for (const segment of segments.slice(0, -1)) {
-      if (EXCLUDED_DIRECTORY_NAMES.has(segment.toLowerCase())) {
-        throw notFound(channel)
-      }
+    if (hasExcludedDirectory(requestRel, EXCLUDED_DIRECTORY_NAMES)) {
+      throw notFound(channel)
     }
     return { adapter, root, remoteTarget, requestRel }
   }

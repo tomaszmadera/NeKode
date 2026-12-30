@@ -27,22 +27,37 @@ function writeLines(lines: readonly string[], target: string): string {
   return `printf "%s\\n" ${lines.map(quoted).join(' ')} > ${target}`
 }
 
-/**
- * Bash init file, read by `bash --rcfile <file> -i`. It deletes itself first,
- * then reproduces login startup: /etc/profile and the first readable of the
- * three personal profiles, then prepends the hook to PROMPT_COMMAND. The hook
- * returns the status it found, so the user's own PROMPT_COMMAND entries still
- * see the last command's `$?`.
- */
-export const BASH_INIT_LINES = [
-  'rm -f -- "${BASH_SOURCE[0]}"',
+export const BASH_LOGIN_STARTUP_LINES = [
   'if [ -r /etc/profile ]; then . /etc/profile; fi',
   'for __nekode_f in ~/.bash_profile ~/.bash_login ~/.profile; do if [ -r "$__nekode_f" ]; then . "$__nekode_f"; break; fi; done; unset __nekode_f',
+] as const
+
+const BASH_PROMPT_LINES = [
   '__nekode_osc7() { local __nekode_s=$?; printf "\\033]7;file://%s%s\\007" "$HOSTNAME" "${PWD//\\%/%25}"; return "$__nekode_s"; }',
   'PROMPT_COMMAND="__nekode_osc7${PROMPT_COMMAND:+;$PROMPT_COMMAND}"',
 ] as const
 
+/** Bash startup for SSH: clean up, load login profiles and prepend the OSC 7 hook. */
+export const BASH_INIT_LINES = [
+  'rm -f -- "${BASH_SOURCE[0]}"',
+  ...BASH_LOGIN_STARTUP_LINES,
+  ...BASH_PROMPT_LINES,
+] as const
+
+// POSIX startup runs only ENV. Leave that mode before sourcing the login profiles.
+export const BASH_LOGIN_ENV_LINES = [
+  'set +o posix',
+  'if [ "${NEKODE_BASH_USER_ENV+x}" ]; then export ENV="$NEKODE_BASH_USER_ENV"; else unset ENV; fi',
+  'unset NEKODE_BASH_INIT NEKODE_BASH_USER_ENV',
+] as const
+
 const ZSH_STARTUP_FILES = ['.zshenv', '.zprofile', '.zshrc', '.zlogin'] as const
+
+const ZSH_CLEANUP_LINES = [
+  'rm -rf -- "$NEKODE_ZDOTDIR"',
+  'if [[ "$NEKODE_USER_ZDOTDIR" == "$HOME" ]]; then unset ZDOTDIR; else ZDOTDIR="$NEKODE_USER_ZDOTDIR"; fi',
+  'unset NEKODE_ZDOTDIR NEKODE_USER_ZDOTDIR',
+] as const
 
 /** Sources the user's copy of one zsh startup file, keeping its ZDOTDIR change. */
 function zshSourceUser(name: string): string[] {
@@ -63,12 +78,7 @@ export const ZSH_INIT_FILES: Readonly<Record<(typeof ZSH_STARTUP_FILES)[number],
     '__nekode_osc7() { printf "\\033]7;file://%s%s\\007" "$HOST" "${PWD//\\%/%25}"; }',
     'autoload -Uz add-zsh-hook && add-zsh-hook precmd __nekode_osc7',
   ],
-  '.zlogin': [
-    ...zshSourceUser('.zlogin'),
-    'rm -rf -- "$NEKODE_ZDOTDIR"',
-    'if [[ "$NEKODE_USER_ZDOTDIR" == "$HOME" ]]; then unset ZDOTDIR; else ZDOTDIR="$NEKODE_USER_ZDOTDIR"; fi',
-    'unset NEKODE_ZDOTDIR NEKODE_USER_ZDOTDIR',
-  ],
+  '.zlogin': [...zshSourceUser('.zlogin'), ...ZSH_CLEANUP_LINES],
 }
 
 /**
@@ -100,10 +110,69 @@ const ZSH_BRANCH = [
 
 const FISH_BRANCH = `fish) exec "$SHELL" -l -C "${FISH_INIT_COMMAND}";;`
 
+const POSIX_SHELL_CASE = `case "\${SHELL##*/}" in ${BASH_BRANCH} ${ZSH_BRANCH} ${FISH_BRANCH} esac;`
+
+const WSL_BASH_LOGIN_BRANCH = [
+  `bash) if f=$(umask 077 && mktemp ${TEMP}/nekode-bash.XXXXXX); then`,
+  `if ${writeLines([...BASH_LOGIN_ENV_LINES, ...BASH_INIT_LINES], '"$f"')}; then`,
+  'if [ "${ENV+x}" ]; then export NEKODE_BASH_USER_ENV="$ENV"; else unset NEKODE_BASH_USER_ENV; fi;',
+  'NEKODE_BASH_INIT="$f" ENV=\'${NEKODE_BASH_INIT}\' exec "$SHELL" --posix -i; fi;',
+  'rm -f -- "$f";',
+  'fi;;',
+].join(' ')
+
+const WSL_BASH_INTERACTIVE_LINES = [
+  'rm -f -- "${BASH_SOURCE[0]}"',
+  'if [ -r ~/.bashrc ]; then . ~/.bashrc; fi',
+  ...BASH_PROMPT_LINES,
+]
+
+const WSL_EXPLICIT_BASH_BRANCH = [
+  `bash) if f=$(umask 077 && mktemp ${TEMP}/nekode-bash.XXXXXX); then`,
+  `if ${writeLines(WSL_BASH_INTERACTIVE_LINES, '"$f"')}; then exec "$1" --rcfile "$f" -i; fi;`,
+  'rm -f -- "$f";',
+  'fi;;',
+].join(' ')
+
+const WSL_EXPLICIT_ZSH_BRANCH = [
+  `zsh) if d=$(umask 077 && mktemp -d ${TEMP}/nekode-zsh.XXXXXX); then`,
+  `if ${writeLines(ZSH_INIT_FILES['.zshenv'], '"$d/.zshenv"')} && ${writeLines([...ZSH_INIT_FILES['.zshrc'], ...ZSH_CLEANUP_LINES], '"$d/.zshrc"')}; then`,
+  'NEKODE_USER_ZDOTDIR="${ZDOTDIR:-$HOME}"; NEKODE_ZDOTDIR="$d"; ZDOTDIR="$d";',
+  'export NEKODE_USER_ZDOTDIR NEKODE_ZDOTDIR ZDOTDIR;',
+  'exec "$1";',
+  'fi;',
+  'rm -rf -- "$d";',
+  'fi;;',
+].join(' ')
+
+const WSL_EXPLICIT_FISH_BRANCH = `fish) exec "$1" -C "${FISH_INIT_COMMAND}";;`
+
 /** The remote login shell form (spec ssh-projects Behaviour 6, ssh-session-cwd Invariant 1). */
 export const LOGIN_SHELL_SCRIPT = [
   `cd "$1" || exit ${CD_FAILED_EXIT};`,
   'if test -z "$SHELL"; then exec /bin/sh -l; fi;',
-  `case "\${SHELL##*/}" in ${BASH_BRANCH} ${ZSH_BRANCH} ${FISH_BRANCH} esac;`,
+  POSIX_SHELL_CASE,
   'exec "$SHELL" -l',
+].join(' ')
+
+/**
+ * WSL distribution default login shell with OSC 7 reporting (spec
+ * ssh-session-cwd Invariant 3). `wsl.exe --cd` already sets the directory.
+ */
+export const WSL_DEFAULT_SHELL_SCRIPT = [
+  'if test -z "$SHELL"; then exec /bin/sh -l; fi;',
+  `case "\${SHELL##*/}" in ${WSL_BASH_LOGIN_BRANCH} ${ZSH_BRANCH} ${FISH_BRANCH} esac;`,
+  'exec "$SHELL" -l',
+].join(' ')
+
+/**
+ * WSL explicit Linux shell (`$1`) with OSC 7 reporting. The outer Bash login
+ * shell has already loaded the user's login environment.
+ */
+export const WSL_EXPLICIT_SHELL_SCRIPT = [
+  'case "${1##*/}" in',
+  WSL_EXPLICIT_BASH_BRANCH,
+  WSL_EXPLICIT_ZSH_BRANCH,
+  WSL_EXPLICIT_FISH_BRANCH,
+  'esac; exec "$1"',
 ].join(' ')

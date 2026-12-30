@@ -32,6 +32,8 @@ export function CodeView({
   wrap,
   startAtTop,
   onStartShown,
+  position,
+  onPositionShown,
   onOpenChange,
 }: {
   content: string
@@ -41,6 +43,8 @@ export function CodeView({
   /** Goes to line 1 with the keyboard focus, also in an open, scrolled editor. */
   startAtTop: boolean
   onStartShown?: () => void
+  position?: SourcePosition | null
+  onPositionShown?: () => void
   onOpenChange: (change: number) => void
 }): React.JSX.Element {
   const marks = useMemo(() => (changes === null ? NO_MARKS : gutterMarks(changes.rows)), [changes])
@@ -61,7 +65,11 @@ export function CodeView({
       decorations={decorations}
       startLine={startAtTop ? 1 : null}
       onStartShown={onStartShown}
+      position={position}
+      onPositionShown={onPositionShown}
       onGutterClick={handleGutterClick}
     />
   )
 }
+
+import type { SourcePosition } from '@shared/terminal-file-link'

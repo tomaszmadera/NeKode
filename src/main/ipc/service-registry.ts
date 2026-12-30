@@ -48,6 +48,7 @@ import type {
   KanbanSkillPreview,
   KanbanUpdatePatch,
   ProjectInfo,
+  ResumeSourceAvailability,
   ResumeSourceBinding,
   ResumeSourceDiscovery,
   ResumeSourceLibrary,
@@ -69,6 +70,7 @@ import type {
   WorkItem,
   WorkRecordSkillPreview,
 } from '@shared/ipc-contract'
+import type { ClassifiedLine, TerminalOscSpan } from '@shared/terminal-file-link'
 
 /**
  * The window request that owns a cancellable headless run: the sender's
@@ -340,6 +342,12 @@ export interface AppServices {
     openRoot(projectId: string): Promise<void>
     showInFolder(projectId: string, relativePath: string): Promise<void>
     trash(projectId: string, relativePath: string): Promise<void>
+    classifyTerminalLine(
+      projectId: string,
+      text: string,
+      osc?: string | TerminalOscSpan[],
+    ): Promise<ClassifiedLine>
+    openHostPath(projectId: string, absolutePath: string): Promise<void>
   }
   resumeSources: {
     list(): ResumeSourceLibrary
@@ -359,6 +367,7 @@ export interface AppServices {
     binding(projectId: string): ResumeSourceBinding
     usage(templateId: string): ResumeSourceUsage
     discover(projectId: string, requestId: string): Promise<ResumeSourceDiscovery>
+    availability(projectId: string, requestId: string): Promise<ResumeSourceAvailability>
     prepare(projectId: string, token: string, requestId: string): Promise<string>
     importLegacy(): Promise<string | null>
     /** Work record `Teach agents` preview: text, current file, and write token. */

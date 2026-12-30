@@ -44,6 +44,16 @@ const taskSchema = z.object({
   awaiting_resumption: z.boolean().optional(),
 })
 const envelopeSchema = z.object({ success: z.literal(true), tasks: z.array(taskSchema) })
+const harnessEnvelope = envelopeSchema.extend({
+  complete: z.literal(true).optional(),
+  tasks: z.array(
+    taskSchema.extend({
+      owner_root: nonblank.optional(),
+      canonical_path: nonblank.optional(),
+      branch: nonblank.nullish(),
+    }),
+  ),
+})
 /** The producer's own failed payload: taskctl list --json exits 2 with this on stdout. */
 const failureSchema = z.object({
   success: z.literal(false),
@@ -368,6 +378,42 @@ export async function runResumeCommand(
   }
 }
 
+async function registeredOwners(root: string, signal: AbortSignal) {
+  const context = resumePathContext(root)
+  const invocation = resumeCommandInvocation(
+    root,
+    'git',
+    ['worktree', 'list', '--porcelain', '-z'],
+    false,
+  )
+  try {
+    const { stdout } = await run(invocation.file, invocation.args, {
+      cwd: invocation.cwd,
+      signal,
+      windowsHide: true,
+      encoding: 'utf8',
+    })
+    const owners = new Set<string>()
+    for (const block of stdout.split('\0\0')) {
+      const [line, ...fields] = block.split('\0')
+      if (
+        !line.startsWith('worktree ') ||
+        fields.includes('bare') ||
+        fields.some((field) => field.startsWith('prunable'))
+      )
+        continue
+      owners.add(context.pathIdentity(context.filesystem(line.slice(9))))
+    }
+    return owners
+  } catch {
+    checkResumeCancelled(signal)
+    throw new AppError(
+      'config',
+      'Cannot verify registered Git worktrees. Check Git and refresh Resume.',
+    )
+  }
+}
+
 export async function discoverResumeCommand(
   projectPath: string,
   source: ResumeCommandSource,
@@ -390,7 +436,11 @@ export async function discoverResumeCommand(
       )
     }
   }
-  const response = envelopeSchema.safeParse(await runner(projectPath, source, signal))
+  const payload = await runner(projectPath, source, signal)
+  const response =
+    source.protocol === 'agent-harness'
+      ? harnessEnvelope.safeParse(payload)
+      : envelopeSchema.safeParse(payload)
   if (!response.success)
     throw new AppError(
       'config',
@@ -404,7 +454,16 @@ export async function discoverResumeCommand(
     const candidates: ResumeSourceCandidate[] = []
     const root = await realpath(projectPath)
     const canonicalContext = resumePathContext(root)
-    for (const task of response.data.tasks) {
+    const checkRuntime = (path: string) => {
+      const distribution = resumePathContext(path).wsl?.distribution.toLowerCase()
+      if (distribution !== context.wsl?.distribution.toLowerCase())
+        throw new AppError('config', 'Resume worktree crosses the project runtime boundary.')
+    }
+    checkRuntime(root)
+    let registrations: Set<string> | undefined
+    const rows: z.output<typeof harnessEnvelope>['tasks'] = response.data.tasks
+    for (const row of rows) {
+      const { owner_root, canonical_path, branch, ...task } = row
       checkResumeCancelled(signal)
       if (
         source.protocol === 'agent-harness' &&
@@ -418,15 +477,46 @@ export async function discoverResumeCommand(
           'config',
           'Incompatible Agent Harness task metadata. Update Agent Harness; only unfinished active or blocked tasks are accepted.',
         )
-      const path = context.filesystem(task.path)
-      if (!context.contains(projectPath, path))
+      if (owner_root && !context.absolute(owner_root))
+        throw new AppError('config', 'Expected an absolute worktree owner.')
+      const owner = owner_root ? context.filesystem(owner_root) : projectPath
+      checkRuntime(owner)
+      const ownerKey = context.pathIdentity(owner)
+      const linked =
+        ownerKey !== context.pathIdentity(projectPath) &&
+        ownerKey !== canonicalContext.pathIdentity(root)
+      if (linked) {
+        registrations ??= await registeredOwners(root, signal)
+        if (!registrations.has(ownerKey))
+          throw new AppError(
+            'config',
+            'Resume owner is not a registered Git worktree. Refresh the list.',
+          )
+      }
+      const ownerContext = resumePathContext(owner)
+      const path = ownerContext.filesystem(task.path)
+      if (!ownerContext.contains(owner, path))
         throw new AppError('config', 'Resume discovery reported a path outside the project.')
       try {
+        const ownerPath = linked ? await realpath(owner) : root
+        checkRuntime(ownerPath)
+        if (linked && context.pathIdentity(ownerPath) !== ownerKey)
+          throw new AppError('config', 'Registered worktree changed. Refresh Resume.')
         const canonical = await realpath(path)
-        if (!canonicalContext.contains(root, canonical))
+        checkRuntime(canonical)
+        if (!canonicalContext.contains(ownerPath, canonical))
           throw new AppError('config', 'Resume discovery reported a path outside the project.')
-        const identity = task.id.toLowerCase()
+        const identity = JSON.stringify([
+          canonicalContext.pathIdentity(ownerPath),
+          task.id.toLowerCase(),
+        ])
         const pathIdentity = canonicalContext.pathIdentity(canonical)
+        if (
+          canonical_path &&
+          (!context.absolute(canonical_path) ||
+            context.pathIdentity(context.filesystem(canonical_path)) !== pathIdentity)
+        )
+          throw new AppError('config', 'Resume canonical path disagrees with the worktree record.')
         if (ids.has(identity) || paths.has(pathIdentity))
           throw new AppError(
             'config',
@@ -438,7 +528,17 @@ export async function discoverResumeCommand(
         candidates.push({
           ...task,
           path: canonical,
-          displayPath: canonicalContext.display(canonical),
+          ...(owner_root && {
+            ownerPath,
+            worktree: {
+              directory: ownerContext.wsl?.linuxPath ?? ownerPath,
+              branch: branch ?? undefined,
+              linked,
+            },
+          }),
+          displayPath: linked
+            ? (resumePathContext(canonical).wsl?.linuxPath ?? canonical)
+            : canonicalContext.display(canonical),
           modifiedAt,
         })
       } catch (error) {
@@ -450,7 +550,7 @@ export async function discoverResumeCommand(
         )
       }
     }
-    candidates.sort((a, b) => a.id.localeCompare(b.id))
+    candidates.sort((a, b) => a.id.localeCompare(b.id) || a.path.localeCompare(b.path))
     return candidates
   }, signal)
 }

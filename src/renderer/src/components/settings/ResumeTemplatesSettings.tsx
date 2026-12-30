@@ -772,6 +772,11 @@ export function ResumeTemplatesSettings({
                         <p>
                           {row.title} ({row.id})
                         </p>
+                        {row.worktree && (
+                          <p className="break-all">
+                            {row.worktree.branch} {row.worktree.directory}
+                          </p>
+                        )}
                         <p className="break-all font-mono text-xs text-ink-secondary">
                           {row.displayPath}
                         </p>

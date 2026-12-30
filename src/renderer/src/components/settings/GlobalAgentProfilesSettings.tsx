@@ -176,6 +176,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   const [error, setError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [headlessRefusal, setHeadlessRefusal] = useState<string | null>(null)
+  const [checkingHeadless, setCheckingHeadless] = useState(false)
   const [openedShape, setOpenedShape] = useState('')
   const [discarding, setDiscarding] = useState(false)
   // Arguments from before their switch went off; back when it goes on again.
@@ -248,6 +249,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   /** Starts a page action: earlier results disappear and a pending check no longer applies. */
   function begin(): number {
     action.current += 1
+    setCheckingHeadless(false)
     setError(null)
     setNote(null)
     return action.current
@@ -299,8 +301,10 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
     const started = begin()
     setHeadlessRefusal(null)
     if (!on && savedProfile?.headlessArgs !== undefined) {
+      setCheckingHeadless(true)
       const refusal = await removalRefusal(savedProfile.id, 'headless')
       if (action.current !== started) return
+      setCheckingHeadless(false)
       if (refusal !== null) {
         setHeadlessRefusal(refusal)
         return
@@ -402,7 +406,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
   }
 
   async function save(): Promise<void> {
-    if (form === null || guard.inFlight()) return
+    if (form === null || checkingHeadless || guard.inFlight()) return
     begin()
     const wrong = checkForm(form)
     setFieldErrors(wrong)
@@ -595,7 +599,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               label="Headless mode"
               description="One prompt in, plain text out, without a terminal. For app features, projects and plugins that select this profile."
               checked={headlessOn}
-              disabled={busy}
+              disabled={busy || checkingHeadless}
               divided
               onChange={(next) => void switchHeadless(next)}
             />
@@ -694,7 +698,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || checkingHeadless}
                 className={primaryClass}
                 onClick={() => void save()}
               >

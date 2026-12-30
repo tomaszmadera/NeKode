@@ -1,9 +1,10 @@
 import type { AppApi } from '@shared/ipc-contract'
 import { emptyGitWorktree } from '@shared/ipc-contract'
+import type { ClassifiedLine } from '@shared/terminal-file-link'
 import { PASTE_IMAGE_MAX_BYTES } from '@shared/terminal-image-paste'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
-import type { ITerminalOptions } from '@xterm/xterm'
+import type { ILink, ITerminalOptions } from '@xterm/xterm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { terminalClipboardFor } from '../../lib/terminal-clipboard-registry'
 import { TEST_ID } from '../../lib/test-ids'
@@ -17,6 +18,7 @@ import {
   setMockScreenHeight,
 } from '../../test/xterm-mock'
 import { ChatTerminal, PASTE_ERROR_NOTICE_MS } from './ChatTerminal'
+import { registerTerminalFileLinks } from './terminal-file-links'
 
 // xterm.js is mocked at the module boundary (no real canvas in jsdom); these
 // tests assert NeKode's own wiring: mount → attach → lazy spawn, data/write/exit
@@ -131,6 +133,8 @@ function createAppMock(options: { createError?: unknown } = {}): AppMockBundle {
       showInFolder: vi.fn().mockResolvedValue(undefined),
       trash: vi.fn().mockResolvedValue(undefined),
       openInWindow: vi.fn().mockResolvedValue(undefined),
+      classifyTerminalLine: vi.fn().mockResolvedValue({ projectId: null, links: [] }),
+      openHostPath: vi.fn().mockResolvedValue(undefined),
     },
     kanban: {
       adaptersList: vi.fn().mockResolvedValue([]),
@@ -217,6 +221,289 @@ describe('ChatTerminal lifecycle', () => {
       confirm.mockRestore()
       open.mockRestore()
     }
+  })
+
+  it('links one file across a soft wrap only after main confirms it', async () => {
+    const { app } = createAppMock()
+    const confirm = vi.spyOn(window, 'confirm')
+    let finish!: (value: ClassifiedLine) => void
+    vi.mocked(app.files.classifyTerminalLine).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/repo"
+        projectId="p1"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    const terminal = mockTerminalInstances[0]
+    terminal.cols = 8
+    terminal.buffer.active.rows = ['D:/repo/', 'a.md:7:2']
+    const starts = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(2, starts)
+    expect(starts).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(app.files.classifyTerminalLine).not.toHaveBeenCalled()
+
+    terminal.buffer.active.wrappedRows.add(1)
+    const links = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(2, links)
+    expect(links).not.toHaveBeenCalled()
+    expect(app.files.classifyTerminalLine).toHaveBeenCalledExactlyOnceWith(
+      'p1',
+      'D:/repo/a.md:7:2',
+      undefined,
+    )
+    finish({
+      projectId: 'p1',
+      links: [
+        {
+          start: 0,
+          end: 16,
+          text: 'D:/repo/a.md:7:2',
+          disposition: 'inside',
+          relativePath: 'a.md',
+          canonicalPath: 'D:/repo/a.md',
+          position: { line: 7, column: 2 },
+        },
+      ],
+    })
+    await waitFor(() => expect(links).toHaveBeenCalledTimes(1))
+    const link = links.mock.calls[0][0]?.[0]
+    expect(link?.range).toEqual({ start: { x: 1, y: 1 }, end: { x: 8, y: 2 } })
+    link?.activate(new MouseEvent('click'), link.text)
+    expect(app.files.openInWindow).toHaveBeenCalledExactlyOnceWith('p1', 'a.md', {
+      line: 7,
+      column: 2,
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    terminal.linkProvider?.provideLinks(1, vi.fn())
+    expect(app.files.classifyTerminalLine).toHaveBeenCalledTimes(1)
+    confirm.mockRestore()
+  })
+
+  it('confirms an outside terminal file and reports a failed open', async () => {
+    const { app } = createAppMock()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const notice = vi.fn()
+    const path = 'D:/outside.txt'
+    vi.mocked(app.files.classifyTerminalLine).mockResolvedValueOnce({
+      projectId: 'p1',
+      links: [
+        {
+          start: 0,
+          end: path.length,
+          text: path,
+          disposition: 'outside',
+          relativePath: null,
+          canonicalPath: path,
+          position: null,
+        },
+      ],
+    })
+    vi.mocked(app.files.openHostPath).mockRejectedValueOnce(new Error('OS open failed'))
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/repo"
+        projectId="p1"
+        visible
+        onFileLinkError={notice}
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    const terminal = mockTerminalInstances[0]
+    terminal.buffer.active.rows = [path]
+    const links = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(1, links)
+    await waitFor(() => expect(links).toHaveBeenCalledTimes(1))
+    const link = links.mock.calls[0][0]?.[0]
+    const click = new MouseEvent('click')
+    link?.activate(click, link.text)
+    expect(app.files.openHostPath).not.toHaveBeenCalled()
+    link?.activate(click, link.text)
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining(path))
+    expect(app.files.openHostPath).toHaveBeenCalledExactlyOnceWith('p1', path)
+    await waitFor(() =>
+      expect(notice).toHaveBeenCalledWith('Failed to open the file in a new window.'),
+    )
+    confirm.mockRestore()
+  })
+
+  it('links a confirmed OSC 8 file across a soft wrap and uses the full label position', async () => {
+    const { app } = createAppMock()
+    const confirm = vi.spyOn(window, 'confirm')
+    const open = vi.spyOn(window, 'open')
+    const url = 'file:///D:/repo/a.md'
+    const label = 'a.md:4:2'
+    vi.mocked(app.files.classifyTerminalLine).mockResolvedValueOnce({
+      projectId: 'p1',
+      links: [
+        {
+          start: 0,
+          end: label.length,
+          text: label,
+          disposition: 'inside',
+          relativePath: 'a.md',
+          canonicalPath: 'D:/repo/a.md',
+          position: { line: 4, column: 2 },
+        },
+      ],
+    })
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/repo"
+        projectId="p1"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    const terminal = mockTerminalInstances[0]
+    terminal.cols = 5
+    terminal.buffer.active.rows = ['a.md:', '4:2']
+    terminal.buffer.active.wrappedRows.add(1)
+    terminal.buffer.active.oscIdsByRow.set(0, [1, 1, 1, 1, 1])
+    terminal.buffer.active.oscIdsByRow.set(1, [1, 1, 1])
+    terminal.oscUrls.set(1, { uri: url })
+    const { linkHandler } = terminal.options as ITerminalOptions
+    expect(linkHandler?.allowNonHttpProtocols).toBeFalsy()
+    const links = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(1, links)
+    expect(links).not.toHaveBeenCalled()
+    await waitFor(() => expect(links).toHaveBeenCalledTimes(1))
+    const link = links.mock.calls[0][0]?.[0]
+    expect(link?.range).toEqual({
+      start: { x: 1, y: 1 },
+      end: { x: 3, y: 2 },
+    })
+    link?.activate(new MouseEvent('click'), label)
+    await waitFor(() =>
+      expect(app.files.openInWindow).toHaveBeenCalledExactlyOnceWith('p1', 'a.md', {
+        line: 4,
+        column: 2,
+      }),
+    )
+    expect(app.files.classifyTerminalLine).toHaveBeenCalledExactlyOnceWith('p1', label, [
+      { start: 0, end: label.length, url },
+    ])
+    expect(confirm).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    confirm.mockRestore()
+    open.mockRestore()
+  })
+
+  it('keeps an existing plain file adjacent to an unconfirmed OSC 8 file', async () => {
+    const { app } = createAppMock()
+    const plain = 'D:/repo/report'
+    const label = '.txt'
+    const other = 'D:/repo/other.md'
+    const text = plain + label + other
+    const url = 'file:///D:/repo/missing.md'
+    vi.mocked(app.files.classifyTerminalLine).mockImplementation(async (_projectId, source) => ({
+      projectId: 'p1',
+      links:
+        source === url
+          ? []
+          : [plain, other].map((path) => {
+              const start = source.indexOf(path)
+              return {
+                start,
+                end: start + path.length,
+                text: path,
+                disposition: 'inside',
+                relativePath: path.slice('D:/repo/'.length),
+                canonicalPath: path,
+                position: null,
+              }
+            }),
+    }))
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/repo"
+        projectId="p1"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    const terminal = mockTerminalInstances[0]
+    terminal.buffer.active.rows = [text]
+    terminal.buffer.active.oscIdsByRow.set(
+      0,
+      Array.from(text, (_char, index) =>
+        index >= plain.length && index < plain.length + label.length ? 1 : 0,
+      ),
+    )
+    terminal.oscUrls.set(1, { uri: url })
+    const links = vi.fn<(links: ILink[] | undefined) => void>()
+    terminal.linkProvider?.provideLinks(1, links)
+    await waitFor(() =>
+      expect(links).toHaveBeenCalledExactlyOnceWith([
+        expect.objectContaining({ text: plain }),
+        expect.objectContaining({ text: other }),
+      ]),
+    )
+    expect(app.files.classifyTerminalLine).toHaveBeenCalledExactlyOnceWith('p1', text, [
+      { start: plain.length, end: plain.length + label.length, url },
+    ])
+  })
+
+  it('prevents real xterm from automatically underlining OSC 8 file cells', async () => {
+    const { Terminal } = await vi.importActual<typeof import('@xterm/xterm')>('@xterm/xterm')
+    const { app } = createAppMock()
+    const terminal = new Terminal({ allowProposedApi: true })
+    const links = registerTerminalFileLinks(terminal, 'p1', () => app.files, vi.fn())
+    const osc = (url: string) => `\x1b]8;;${url}\x07`
+    try {
+      await new Promise<void>((done) =>
+        terminal.write(
+          `${osc('file:///D:/repo/missing.md')}A\x1b[31mB${osc('')}` +
+            `${osc('https://example.com')}C${osc('')}D`,
+          done,
+        ),
+      )
+      const line = terminal.buffer.active.getLine(0)
+      expect(line?.translateToString(true)).toBe('ABCD')
+      expect([0, 1, 2, 3].map((index) => Boolean(line?.getCell(index)?.isUnderline()))).toEqual([
+        false,
+        false,
+        true,
+        false,
+      ])
+    } finally {
+      links.dispose()
+      terminal.dispose()
+    }
+  })
+
+  it('does not register plain terminal file links for an SSH project', () => {
+    const { app } = createAppMock()
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="ssh://host/home/me/repo"
+        projectId="p1"
+        visible
+        onExit={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    expect(mockTerminalInstances[0].linkProvider).toBeNull()
+    expect(app.files.classifyTerminalLine).not.toHaveBeenCalled()
   })
 
   it('changes font size without replacing the xterm view, stream or PTY', () => {

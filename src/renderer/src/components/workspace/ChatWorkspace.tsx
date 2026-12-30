@@ -52,6 +52,7 @@ function recoveredTranscriptLabel(
 }
 
 interface SessionRecord {
+  projectId: string
   /** Bumped when a failed session is replaced by a fresh one (remount key). */
   generation: number
   status: 'running' | 'error'
@@ -61,6 +62,7 @@ interface SessionRecord {
 }
 
 interface ChatWorkspaceProps {
+  onFileLinkError?: (message: string) => void
   dictation?: import('../../hooks/useDesktopDictation').DesktopDictationControl
   dictationControl?: UseDictationReturn
   app: AppApi
@@ -169,11 +171,12 @@ interface ChatWorkspaceProps {
   retryingLaunchChatId?: string | null
 }
 
-function freshRecord(cwd: string): SessionRecord {
-  return { generation: 0, status: 'running', errorMessage: null, cwd }
+function freshRecord(cwd: string, projectId: string): SessionRecord {
+  return { generation: 0, status: 'running', errorMessage: null, cwd, projectId }
 }
 
 export function ChatWorkspace({
+  onFileLinkError,
   dictation,
   dictationControl: externalDictationControl,
   app,
@@ -255,11 +258,18 @@ export function ChatWorkspace({
   // Chats whose exit already started the close flow (guards duplicate exits).
   const closingChatIdsRef = useRef<Set<string>>(new Set())
 
-  // Attention state (chat attention badge spec) is host-owned; the workspace
-  // reads the fresh copy through a ref so signal/clear callbacks never act on
-  // a stale render snapshot.
+  // Several terminals can signal before the host renders the next snapshot.
+  // Make each change visible to the next callback immediately.
   const attentionRef = useRef(attention)
   attentionRef.current = attention
+  const publishAttention = useCallback(
+    (next: Record<string, ChatAttention>) => {
+      if (next === attentionRef.current) return
+      attentionRef.current = next
+      onAttentionChange(next)
+    },
+    [onAttentionChange],
+  )
   const selectedChatIdRef = useRef(selectedChatId)
   selectedChatIdRef.current = selectedChatId
   // Latest attention settings without re-subscribing the signal path.
@@ -282,7 +292,7 @@ export function ChatWorkspace({
       const isActiveChat = selectedChatIdRef.current === chatId
       if (isActiveChat) {
         if (attentionSettingsRef.current.activeIndicator) {
-          onAttentionChange(markAttention(attentionRef.current, chatId, message))
+          publishAttention(markAttention(attentionRef.current, chatId, message))
         }
         if (attentionSettingsRef.current.activeChime) {
           playAttentionChime()
@@ -292,21 +302,18 @@ export function ChatWorkspace({
       if (attentionSettingsRef.current.chime) {
         playAttentionChime()
       }
-      onAttentionChange(markAttention(attentionRef.current, chatId, message))
+      publishAttention(markAttention(attentionRef.current, chatId, message))
     },
-    [onAttentionChange],
+    [publishAttention],
   )
 
   /** Clearing: on chat selection (AC5) and on any delivered input (AC6).
    * Reports only real changes — an unchanged state is not a report. */
   const clearChatAttention = useCallback(
     (chatId: string): void => {
-      const cleared = clearAttention(attentionRef.current, chatId)
-      if (cleared !== attentionRef.current) {
-        onAttentionChange(cleared)
-      }
+      publishAttention(clearAttention(attentionRef.current, chatId))
     },
-    [onAttentionChange],
+    [publishAttention],
   )
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null
@@ -366,7 +373,7 @@ export function ChatWorkspace({
     setSessions((previous) => {
       const existing = previous[selectedChatId]
       if (existing === undefined) {
-        const created = freshRecord(cwd)
+        const created = freshRecord(cwd, project.id)
         if (held !== undefined) {
           return {
             ...previous,
@@ -386,7 +393,7 @@ export function ChatWorkspace({
       // Failed session re-selected: replace it with a fresh process (and view).
       return {
         ...previous,
-        [selectedChatId]: { ...freshRecord(cwd), generation: existing.generation + 1 },
+        [selectedChatId]: { ...freshRecord(cwd, project.id), generation: existing.generation + 1 },
       }
     })
   }, [selectedChatId, selectionNonce])
@@ -414,10 +421,8 @@ export function ChatWorkspace({
       Object.values(chatsByProject).some((chats) => chats.some((chat) => chat.id === chatId)),
     )
     // Report only real changes: identity means nothing was pruned.
-    if (pruned !== attentionRef.current) {
-      onAttentionChange(pruned)
-    }
-  }, [chatsByProject, onAttentionChange])
+    publishAttention(pruned)
+  }, [chatsByProject, publishAttention])
 
   // A cleared hold remounts that chat so the view can attach to the profile
   // process. A new hold marks an existing session failed without spawning.
@@ -438,7 +443,10 @@ export function ChatWorkspace({
         if (record === undefined) {
           continue
         }
-        next[chatId] = { ...freshRecord(record.cwd), generation: record.generation + 1 }
+        next[chatId] = {
+          ...freshRecord(record.cwd, record.projectId),
+          generation: record.generation + 1,
+        }
         changed = true
       }
       for (const [chatId, held] of Object.entries(heldLaunches)) {
@@ -505,7 +513,7 @@ export function ChatWorkspace({
         const generation = (evictedRecord?.generation ?? 0) + 1
         return {
           ...previous,
-          [chatId]: { ...freshRecord(cwd), generation },
+          [chatId]: { ...freshRecord(cwd, info.project.id), generation },
         }
       })
     }
@@ -541,7 +549,10 @@ export function ChatWorkspace({
       }
       return {
         ...previous,
-        [chatId]: { ...freshRecord(existing.cwd), generation: existing.generation + 1 },
+        [chatId]: {
+          ...freshRecord(existing.cwd, existing.projectId),
+          generation: existing.generation + 1,
+        },
       }
     })
   }, [])
@@ -587,6 +598,8 @@ export function ChatWorkspace({
                 }
                 app={app}
                 chatId={chatId}
+                projectId={record.projectId}
+                onFileLinkError={onFileLinkError}
                 cwd={record.cwd}
                 visible={chatId === selectedChatId}
                 focused={chatId === selectedChatId}

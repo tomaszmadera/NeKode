@@ -1,5 +1,19 @@
 # Handoff/Resume flow: reusable sources, prompts and console delivery
 
+## Agent Harness worktree selection
+
+For repository-wide Agent Harness inventories, these rules supersede project-only path resolution, ID-only uniqueness and the [Kanban ambiguity rule](../kanban-adapter-interface/spec.md#modal-and-launch) for copies across distinct registered worktrees.
+
+1. Main resolves each record against its canonical owner. A task ID may occur once per owner. Show every copy in Resume and source Test, with its owner directory and branch when available. The directory distinguishes detached or identically labelled trees. Preserve current ID comparison and use owner path to break ties. Legacy rows without owner metadata remain project-local. Generic commands and file sources retain their existing rules.
+2. Verify an external owner against Git registrations for the selected repository in its runtime, independently of command output. Require the resolved regular file to stay within that owner and agree with any reported canonical path. Reject conflicting paths, duplicate identities within one owner, unregistered owners, runtime crossings and incomplete inventories with an actionable diagnostic. A malformed inventory authorizes no launch.
+3. Keep the owner, identity, canonical file, fingerprint and source revision bound to an opaque selection in main. Revalidate before delivery and any undelivered retry. A changed or removed selection requires refresh. A renderer-provided path cannot choose a working directory. Use an absolute runtime-native task path for a linked owner so the agent can resolve the selected copy unambiguously.
+4. The action picker preserves addressed-console delivery for project-local records. For another owner, identify the new session and destination before confirmation, allow profile selection and launch in that directory. Respect paste versus auto-send and deliver once. Leave the existing console running.
+5. Kanban automatically uses a unique match. For copies of the same ID across owners, require an explicit owner choice without a default. Refresh clears that choice. Other ambiguities remain blocking. Launch both draft and send modes in the selected directory while retaining the original project and card association.
+
+### Verification sources
+
+Use a temporary Git repository with two registered worktrees. Give both the same relative record and ID with distinguishable contents, and add a record unique to the linked tree. Assert each picker choice against the actual process working directory and received task path. Cover stale tokens, owner removal, path escapes, same-owner duplicates, single-tree compatibility and generic source isolation in permanent regression tests. Exercise both entry points in Electron with a local recording agent.
+
 Status: Delivered (work record sources, application instructions, console delivery and Kanban integration; vocabulary amended by NEKODE-192).
 Resume template amendment (NEKODE-83): specification and plan approved on 2026-10-17.
 NEKODE-142 amendment below: specification and three-stage plan approved by the user on 2026-10-29; Stage 3 completed. Legacy handoff directory setting and old handoff matcher decommissioned.
@@ -212,7 +226,9 @@ Resume opens a lazily loaded Resume task picker for the active project and chat.
 
 The action-bar picker chooses among tasks/files returned by that single template. Kanban already identifies the task and therefore automatically uses its unique matching context, showing its identity/path as read-only information. Missing or multiple matches block launch, with a visible diagnostic for ambiguity, as defined by the [Kanban modal contract](../kanban-adapter-interface/spec.md#modal-and-launch). Kanban has no source or candidate selector.
 
-Discovery uses the saved source, not the old `project.handoffDir:<projectId>` key. It returns metadata and opaque selection tokens, never file bodies. Selection triggers fresh source validation and verifies the chosen identity, path and content fingerprint before composing a prompt. A changed, moved, completed, missing or unreadable selection requires refresh and delivers nothing. The fingerprint covers the selected file bytes and relevant entry metadata, not unrelated task files. Binding/template revision and request generation are part of the selection token. Invalid or superseded tokens never deliver text.
+Discovery uses the saved source, not the old `project.handoffDir:<projectId>` key. Each selector receives its own metadata and opaque selection tokens. Refresh and close release only that selector's tokens. Tokens expire 15 minutes after the scan completes. The board calls `resumeSources.availability` for record IDs and rejection notices without issuing selection tokens.
+
+Confirmation checks the project and source binding, record identity, path, working directory and file fingerprint. Kanban and linked-worktree launches recheck the selection before creating a session. A changed, moved, completed, missing or unreadable selection requires refresh and delivers nothing. The selector keeps the chosen agent profile across refresh and requires a new confirmation. Each token can prepare one prompt and authorize one launch attempt.
 
 Source limits are 30 seconds per discovery, 10 MiB stdout for command sources, 1 MiB per selected file, and at most 10,000 visited entries for file traversal. Exceeding a limit is an explicit error, never a silently truncated success. File text must be valid UTF-8. Discovery reports directory errors. The [local task workflow](../local-task-workflow/spec.md#edge-cases-and-errors) defines when its work-record directory can be absent. Individual rejected files have visible reasons while valid file candidates remain available. A command failure rejects the inventory as a whole, matching Harness validation. Cancellation and project removal terminate owned child processes. Local Windows, Linux and Windows-hosted WSL projects preserve their existing runtime boundaries; a WSL source and its prompt paths use that distribution's Linux paths, not UNC paths. NeKode running on Linux does not gain Windows-hosted WSL support.
 

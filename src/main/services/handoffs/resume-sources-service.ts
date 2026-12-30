@@ -12,9 +12,11 @@ import {
   isLocalProgressResumeSource,
   LOCAL_PROGRESS_RESUME_SOURCE_ID,
   localProgressResumeTemplate,
+  matchesResumeCandidateRef,
   projectResumeTemplateKey,
   RESUME_SOURCES_STATE_KEY,
   type ResumeDiscoveryCandidate,
+  type ResumeSourceAvailability,
   type ResumeSourceBinding,
   type ResumeSourceCandidate,
   type ResumeSourceDiscovery,
@@ -40,6 +42,15 @@ import { discoverResumeCommand, type runResumeCommand } from './resume-source-co
 import { checkResumeCancelled, discoverResumeFiles } from './resume-source-files'
 
 export const RESUME_DISCOVERY_TIMEOUT_MS = 30000
+const RESUME_SELECTION_TTL_MS = 15 * 60 * 1000
+
+interface ResumeSelectionRecord {
+  candidate: ResumeSourceCandidate
+  fingerprint: string
+  consumed: boolean
+  attemptId?: string
+  authorized?: boolean
+}
 
 interface ResumeSourcesDeps {
   state: { get(key: string): string | null; set(key: string, value: string): void }
@@ -78,12 +89,12 @@ function skillSourceFor(template: ResumeSourceTemplate): WorkRecordSkillSource {
   }
 }
 
-async function computeFileHash(path: string, signal: AbortSignal): Promise<string> {
+async function computeFileFingerprint(path: string, signal: AbortSignal): Promise<string> {
   checkResumeCancelled(signal)
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
   try {
     checkResumeCancelled(signal)
-    const stat = await file.stat()
+    const stat = await file.stat({ bigint: true })
     if (!stat.isFile()) throw new AppError('config', 'Expected a regular readable file.')
     if (stat.size > 1024 * 1024) throw new AppError('config', 'File exceeds the 1 MiB limit.')
     const bytes = Buffer.alloc(1024 * 1024 + 1)
@@ -100,7 +111,8 @@ async function computeFileHash(path: string, signal: AbortSignal): Promise<strin
     } catch {
       throw new AppError('config', 'File is not valid UTF-8.')
     }
-    return createHash('sha256').update(bytes.subarray(0, size)).digest('hex')
+    const digest = createHash('sha256').update(bytes.subarray(0, size)).digest('hex')
+    return `${stat.dev}:${stat.ino}:${digest}`
   } finally {
     await file.close()
   }
@@ -136,23 +148,17 @@ export class ResumeSourcesService {
     { controller: AbortController; templateId: string; projectId: string; completed: Promise<void> }
   >()
   readonly #bindingRevisions = new Map<string, number>()
-  readonly #projectInventories = new Map<
+  readonly #selections = new Map<
     string,
     {
       projectId: string
       templateId: string
       templateRevision: number
       bindingRevision: number
-      generation: number
-      records: Map<
-        string,
-        {
-          token: string
-          candidate: ResumeSourceCandidate
-          contentHash: string
-          consumed: boolean
-        }
-      >
+      projectPath: string
+      expiry: ReturnType<typeof setTimeout>
+      closed: boolean
+      records: Map<string, ResumeSelectionRecord>
     }
   >()
 
@@ -175,7 +181,6 @@ export class ResumeSourcesService {
     const revision = templateId === null ? this.#revisionOrFirst() : this.list().revision
     const currentRev = this.#bindingRevisions.get(projectId) ?? 0
     this.#bindingRevisions.set(projectId, currentRev + 1)
-    this.#projectInventories.delete(projectId)
     this.#deps.state.set(projectResumeTemplateKey(projectId), templateId ?? '')
     // An open board rereads which tasks have a work record. None names the source it left.
     const affected = templateId ?? previous
@@ -556,6 +561,25 @@ export class ResumeSourcesService {
     }
   }
 
+  async availability(projectId: string, requestId: string): Promise<ResumeSourceAvailability> {
+    const { templateId } = this.binding(projectId)
+    const template = this.list().templates.find((row) => row.id === templateId)
+    if (!template) throw new AppError('not_found', 'No Resume template is configured.')
+    const revision = this.#bindingRevisions.get(projectId)
+    const { candidates, rejections } = await this.test(
+      template.id,
+      projectId,
+      template.revision,
+      requestId,
+    )
+    if (
+      revision !== this.#bindingRevisions.get(projectId) ||
+      this.binding(projectId).templateId !== template.id
+    )
+      throw new AppError('conflict', 'Project Resume configuration has changed.')
+    return { candidates: candidates.map(({ id }) => ({ id })), rejections }
+  }
+
   async discover(projectId: string, requestId: string): Promise<ResumeSourceDiscovery> {
     if (this.#stopping) throw new AppError('conflict', 'Resume discovery is shutting down.')
     const project = this.#deps.projects.get(projectId)
@@ -565,8 +589,9 @@ export class ResumeSourcesService {
       throw new AppError('not_found', 'No Resume template is configured for this project.')
     const template = this.list().templates.find((row) => row.id === templateId)
     if (template === undefined) throw new AppError('not_found', 'Resume template not found.')
-    if (this.#requests.has(requestId))
+    if (this.#requests.has(requestId) || this.#selections.has(requestId))
       throw new AppError('conflict', 'This Resume discovery request is already running.')
+    const bindingRevision = this.#bindingRevisions.get(projectId) ?? 0
     const controller = new AbortController()
     let finish!: () => void
     const completed = new Promise<void>((resolve) => {
@@ -600,24 +625,15 @@ export class ResumeSourcesService {
       if (this.#deps.projects.get(projectId)?.path !== project.path)
         throw new AppError('conflict', 'Project changed. Test again.')
       const currentTemplate = this.#template(this.list(), template.id, template.revision)
-      const records = new Map<
-        string,
-        {
-          token: string
-          candidate: ResumeSourceCandidate
-          contentHash: string
-          consumed: boolean
-        }
-      >()
+      const records = new Map<string, ResumeSelectionRecord>()
       const candidates: ResumeDiscoveryCandidate[] = []
       for (const candidate of inventory.candidates) {
         checkResumeCancelled(controller.signal)
         const token = randomUUID()
-        const contentHash = await computeFileHash(candidate.path, controller.signal)
+        const fingerprint = await computeFileFingerprint(candidate.path, controller.signal)
         records.set(token, {
-          token,
           candidate,
-          contentHash,
+          fingerprint,
           consumed: false,
         })
         candidates.push({
@@ -625,6 +641,7 @@ export class ResumeSourcesService {
           id: candidate.id,
           title: candidate.title,
           displayPath: candidate.displayPath,
+          worktree: candidate.worktree,
           modifiedAt: candidate.modifiedAt,
           status: candidate.status,
           current_phase: candidate.current_phase,
@@ -633,13 +650,24 @@ export class ResumeSourcesService {
           awaiting_resumption: candidate.awaiting_resumption,
         })
       }
-      const bindingRevision = this.#bindingRevisions.get(projectId) ?? 0
-      this.#projectInventories.set(projectId, {
+      checkResumeCancelled(controller.signal)
+      if (
+        bindingRevision !== (this.#bindingRevisions.get(projectId) ?? 0) ||
+        this.binding(projectId).templateId !== template.id ||
+        this.#deps.projects.get(projectId)?.path !== project.path
+      )
+        throw new AppError('conflict', 'Project Resume configuration has changed. Refresh Resume.')
+      this.#template(this.list(), template.id, template.revision)
+      const expiry = setTimeout(() => this.#releaseSelection(requestId), RESUME_SELECTION_TTL_MS)
+      expiry.unref()
+      this.#selections.set(requestId, {
         projectId,
         templateId: currentTemplate.id,
         templateRevision: currentTemplate.revision,
         bindingRevision,
-        generation: (this.#projectInventories.get(projectId)?.generation ?? 0) + 1,
+        projectPath: project.path,
+        expiry,
+        closed: false,
         records,
       })
       return {
@@ -656,7 +684,54 @@ export class ResumeSourcesService {
     }
   }
 
-  async prepare(projectId: string, token: string, _requestId: string): Promise<string> {
+  async prepare(projectId: string, token: string, requestId: string): Promise<string> {
+    const candidate = await this.#validateSelection(projectId, token, requestId)
+    return formatResumePrompt(this.#resumeInstruction(), candidate.displayPath)
+  }
+
+  #findSelection(projectId: string, token: string, attemptId?: string) {
+    for (const [id, inventory] of this.#selections) {
+      if (inventory.projectId !== projectId) continue
+      const record = inventory.records.get(token)
+      if (record && (!inventory.closed || (record.authorized && record.attemptId === attemptId)))
+        return { id, inventory, record }
+    }
+    throw new AppError('conflict', 'Invalid or expired Resume selection. Refresh the Resume list.')
+  }
+
+  async launchDirectory(
+    projectId: string,
+    token: string,
+    attemptId: string,
+    ref: string,
+    picker: boolean,
+    prompt: string,
+  ) {
+    const { inventory, record } = this.#findSelection(projectId, token, attemptId)
+    const candidate = record.candidate
+    if (
+      !record.consumed ||
+      (picker
+        ? !candidate.worktree?.linked || candidate.id !== ref
+        : !matchesResumeCandidateRef(ref, candidate.id)) ||
+      prompt !== formatResumePrompt(this.#resumeInstruction(), candidate.displayPath)
+    ) {
+      throw new AppError('conflict', 'Invalid Resume destination. Refresh the list.')
+    }
+    if (record.attemptId && record.attemptId !== attemptId)
+      throw new AppError('conflict', 'This Resume selection was already launched.')
+    record.attemptId = attemptId
+    await this.#validateSelection(projectId, token, randomUUID(), attemptId)
+    record.authorized = true
+    return candidate.ownerPath ?? inventory.projectPath
+  }
+
+  async #validateSelection(
+    projectId: string,
+    token: string,
+    requestId: string,
+    attemptId?: string,
+  ): Promise<ResumeSourceCandidate> {
     if (this.#stopping) throw new AppError('conflict', 'Resume discovery is shutting down.')
     const project = this.#deps.projects.get(projectId)
     if (project === null) throw new AppError('not_found', 'Project not found.')
@@ -666,50 +741,68 @@ export class ResumeSourcesService {
         'conflict',
         'No Resume template is bound to this project. Refresh the Resume list.',
       )
-    const inventory = this.#projectInventories.get(projectId)
-    if (!inventory)
-      throw new AppError(
-        'conflict',
-        'Resume inventory expired or unavailable. Refresh the Resume list.',
-      )
+    const { id, inventory, record } = this.#findSelection(projectId, token, attemptId)
     const currentBindingRev = this.#bindingRevisions.get(projectId) ?? 0
-    if (inventory.bindingRevision !== currentBindingRev || inventory.templateId !== templateId) {
+    if (
+      inventory.bindingRevision !== currentBindingRev ||
+      inventory.templateId !== templateId ||
+      inventory.projectPath !== project.path
+    ) {
       throw new AppError(
         'conflict',
         'Project Resume configuration has changed. Refresh the Resume list.',
       )
     }
-    const record = inventory.records.get(token)
-    if (!record) {
-      throw new AppError(
-        'conflict',
-        'Invalid or expired Resume selection. Refresh the Resume list.',
-      )
-    }
-    if (record.consumed) {
+    if (record.consumed && !attemptId) {
       throw new AppError(
         'conflict',
         'This Resume selection has already been used. Refresh the Resume list.',
       )
     }
-    this.#template(this.list(), inventory.templateId, inventory.templateRevision)
-
+    const template = this.#template(this.list(), inventory.templateId, inventory.templateRevision)
+    const { candidates: rows } = await this.test(
+      template.id,
+      projectId,
+      template.revision,
+      requestId,
+    )
+    if (
+      !rows.some(
+        (row) =>
+          row.id === record.candidate.id &&
+          row.path === record.candidate.path &&
+          row.ownerPath === record.candidate.ownerPath &&
+          row.worktree?.branch === record.candidate.worktree?.branch &&
+          row.worktree?.linked === record.candidate.worktree?.linked,
+      )
+    )
+      throw new AppError(
+        'conflict',
+        'The selected record changed or is no longer available. Refresh Resume.',
+      )
     const controller = new AbortController()
-    let hash: string
+    let fingerprint: string
     try {
-      hash = await computeFileHash(record.candidate.path, controller.signal)
+      fingerprint = await computeFileFingerprint(record.candidate.path, controller.signal)
     } catch {
       throw new AppError(
         'conflict',
         'The selected candidate has changed or is no longer available. Refresh the Resume list.',
       )
     }
-    if (hash !== record.contentHash) {
+    if (
+      fingerprint !== record.fingerprint ||
+      this.#selections.get(id) !== inventory ||
+      inventory.records.get(token) !== record ||
+      (record.consumed && !attemptId) ||
+      this.#deps.projects.get(projectId)?.path !== project.path ||
+      inventory.bindingRevision !== (this.#bindingRevisions.get(projectId) ?? 0)
+    ) {
       throw new AppError('conflict', 'The selected candidate has changed. Refresh the Resume list.')
     }
     this.#template(this.list(), inventory.templateId, inventory.templateRevision)
     record.consumed = true
-    return formatResumePrompt(this.#resumeInstruction(), record.candidate.displayPath)
+    return record.candidate
   }
 
   #resumeInstruction(): string {
@@ -724,19 +817,36 @@ export class ResumeSourcesService {
   }
 
   cancel(requestId: string): void {
+    const selection = this.#selections.get(requestId)
+    if (selection) {
+      selection.closed = true
+      // An existing chat can retry its confirmed launch after the picker closes.
+      for (const [token, record] of selection.records)
+        if (!record.authorized) selection.records.delete(token)
+      if (selection.records.size === 0) this.#releaseSelection(requestId)
+    }
     this.#requests
       .get(requestId)
       ?.controller.abort(new AppError('conflict', 'Resume discovery was cancelled.'))
   }
+  #releaseSelection(requestId: string): void {
+    const selection = this.#selections.get(requestId)
+    if (!selection) return
+    clearTimeout(selection.expiry)
+    this.#selections.delete(requestId)
+  }
+
   dropProject(projectId: string): void {
     for (const [id, request] of this.#requests) if (request.projectId === projectId) this.cancel(id)
-    this.#projectInventories.delete(projectId)
+    for (const [id, selection] of this.#selections)
+      if (selection.projectId === projectId) this.#releaseSelection(id)
     this.#bindingRevisions.delete(projectId)
   }
   async shutdown(): Promise<void> {
     this.#stopping = true
     const requests = [...this.#requests.values()]
     for (const id of this.#requests.keys()) this.cancel(id)
+    for (const id of this.#selections.keys()) this.#releaseSelection(id)
     await Promise.all(requests.map((request) => request.completed))
   }
   #revisionOrFirst(): number {

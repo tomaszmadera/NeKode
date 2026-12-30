@@ -146,6 +146,8 @@ function createAppMock(): AppMockBundle {
       showInFolder: vi.fn().mockResolvedValue(undefined),
       trash: vi.fn().mockResolvedValue(undefined),
       openInWindow: vi.fn().mockResolvedValue(undefined),
+      classifyTerminalLine: vi.fn().mockResolvedValue({ projectId: null, links: [] }),
+      openHostPath: vi.fn().mockResolvedValue(undefined),
     },
     kanban: {
       adaptersList: vi.fn().mockResolvedValue([]),
@@ -653,6 +655,23 @@ describe('ChatWorkspace session host', () => {
       expect(onAttentionChange).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ t2: expect.anything() }),
       )
+    })
+
+    it('keeps both notifications and clears only the typed-in chat before rerender', async () => {
+      const bundle = createAppMock()
+      const { onAttentionChange } = await renderTwoChatWorkspace(bundle)
+
+      act(() => {
+        bundle.emitData('t1', '\x1b]9;turn complete\x07')
+        bundle.emitData('t2', '\x07')
+      })
+      expect(onAttentionChange).toHaveBeenLastCalledWith({
+        t1: { message: 'turn complete' },
+        t2: { message: null },
+      })
+
+      act(() => mockTerminalInstances[1].emitInput('next'))
+      expect(onAttentionChange).toHaveBeenLastCalledWith({ t1: { message: 'turn complete' } })
     })
 
     it('AC4 (attention-alert-settings): a signal on the selected chat marks it and chimes by default', async () => {

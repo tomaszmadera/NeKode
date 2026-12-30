@@ -240,6 +240,28 @@ describe('PluginViewBody (plugin-view rules)', () => {
     expect(slotB.getByRole('status').textContent).toBe('')
   })
 
+  it('clears the status announcement before a repeated identical result', async () => {
+    let finish: () => void = () => undefined
+    const invokeAction = vi.fn(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined)
+        }),
+    )
+    render(<PluginViewBody plugin={twoActionPlugin()} api={pluginsApi({ invokeAction })} />)
+    const stop = screen.getByRole('button', { name: 'Stop web' })
+    const status = screen.getByRole('status')
+
+    fireEvent.click(stop)
+    await act(async () => finish())
+    expect(status.textContent).toBe('Stop web finished.')
+
+    fireEvent.click(stop)
+    await waitFor(() => expect(status.textContent).toBe(''))
+    await act(async () => finish())
+    expect(status.textContent).toBe('Stop web finished.')
+  })
+
   it('renders Starting with an ellipsis when no view is published yet (plugin-view.starting)', () => {
     render(
       <PluginViewBody plugin={pluginInfo({ status: 'starting', view: null })} api={pluginsApi()} />,
@@ -251,7 +273,10 @@ describe('PluginViewBody (plugin-view rules)', () => {
     const css = readFileSync(resolve(__dirname, 'plugins.css'), 'utf8')
     expect(css).toContain('container-type: inline-size;')
     expect(css).toMatch(
-      /@container\s*\(max-width:\s*24rem\)\s*\{[^}]*\.plugin-actions\s*\{[^}]*flex-basis:\s*100%/s,
+      /@container\s*\(max-width:\s*24rem\)\s*\{[^}]*\.plugin-section-head \.plugin-actions\s*\{[^}]*flex-basis:\s*100%/s,
+    )
+    expect(css).not.toMatch(
+      /@container\s*\(max-width:\s*24rem\)\s*\{\s*\.plugin-actions\s*\{[^}]*flex-basis:\s*100%/s,
     )
     expect(css).toMatch(/\.plugin-section-head h3\s*\{[^}]*overflow-wrap:\s*anywhere;/s)
     expect(css).not.toMatch(/\.plugin-section-head h3\s*\{[^}]*text-overflow:\s*ellipsis;/s)

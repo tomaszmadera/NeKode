@@ -17,6 +17,8 @@ import {
   BASH_INIT_LINES,
   FISH_INIT_COMMAND,
   LOGIN_SHELL_SCRIPT,
+  WSL_DEFAULT_SHELL_SCRIPT,
+  WSL_EXPLICIT_SHELL_SCRIPT,
   ZSH_INIT_FILES,
 } from './ssh-shell-integration'
 
@@ -131,8 +133,15 @@ describe('login shell script', () => {
   })
 
   it('passes the POSIX syntax check', () => {
-    const result = spawnSync('sh', ['-n', '-c', LOGIN_SHELL_SCRIPT])
-    expect(result.status).toBe(0)
+    for (const script of [
+      LOGIN_SHELL_SCRIPT,
+      WSL_DEFAULT_SHELL_SCRIPT,
+      WSL_EXPLICIT_SHELL_SCRIPT,
+    ]) {
+      expect(script).not.toMatch(/[\r\n]/u)
+      const result = spawnSync('sh', ['-n', '-c', script])
+      expect(result.status).toBe(0)
+    }
   })
 })
 

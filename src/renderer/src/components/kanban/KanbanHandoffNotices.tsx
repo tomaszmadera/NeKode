@@ -70,7 +70,7 @@ export function useHandoffAvailability(app: AppApi, projectId: string): HandoffA
           return
         }
         const requestId = `kanban-avail-${Date.now()}-${Math.random().toString(36).slice(2)}`
-        const discovery = await app.resumeSources.discover(projectId, requestId)
+        const discovery = await app.resumeSources.availability(projectId, requestId)
         if (requestGeneration !== generation.current) return
         const matched = new Set<string>()
         for (const item of items) {

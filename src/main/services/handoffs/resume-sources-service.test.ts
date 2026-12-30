@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -290,15 +300,33 @@ describe('reusable Resume sources', () => {
     await expect(service.prepare('one', selected, 'duplicate')).rejects.toThrow(/selection|Refresh/)
   })
 
-  it('rejects old project inventories, binding changes, template changes and cross-project tokens', async () => {
+  it('keeps parallel selections independent and releases only the replaced selection', async () => {
+    await writeFile(join(root, 'one', 'progress.txt'), 'one')
+    const template = service.put(fileInput()).templates.slice(-1)[0]
+    service.bind('one', template.id)
+    const [first, second] = await Promise.all([
+      service.discover('one', 'first'),
+      service.discover('one', 'second'),
+    ])
+    const metadata = await service.availability('one', 'board')
+    expect(metadata.candidates).toEqual([{ id: first.candidates[0].id }])
+    service.cancel('second')
+    await service.discover('one', 'second-refresh')
+    await expect(service.prepare('one', second.candidates[0].token, 'old')).rejects.toThrow()
+    const attempts = await Promise.allSettled([
+      service.prepare('one', first.candidates[0].token, 'prepare-first'),
+      service.prepare('one', first.candidates[0].token, 'prepare-again'),
+    ])
+    expect(attempts.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  it('rejects binding changes, template changes and cross-project tokens', async () => {
     await writeFile(join(root, 'one', 'progress.txt'), 'one')
     const templates = service.put(fileInput()).templates
     const template = templates[templates.length - 1]
     service.bind('one', template.id)
     service.bind('two', template.id)
-    const first = await service.discover('one', 'first')
     const second = await service.discover('one', 'second')
-    await expect(service.prepare('one', first.candidates[0].token, 'old')).rejects.toThrow()
     await expect(service.prepare('two', second.candidates[0].token, 'cross')).rejects.toThrow()
     service.bind('one', null)
     service.bind('one', template.id)
@@ -306,6 +334,38 @@ describe('reusable Resume sources', () => {
     const third = await service.discover('one', 'third')
     service.put({ ...template, name: 'Edited' })
     await expect(service.prepare('one', third.candidates[0].token, 'edited')).rejects.toThrow()
+  })
+
+  it('expires an open selection and rejects a replaced record even with the same bytes', async () => {
+    const file = join(root, 'one', 'progress.txt')
+    const template = service.put(fileInput()).templates.slice(-1)[0]
+    service.bind('one', template.id)
+    await writeFile(file, 'original')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { candidates } = await service.discover('one', 'expiring')
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000)
+      await expect(service.prepare('one', candidates[0].token, 'expired')).rejects.toThrow(
+        /expired/,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const { candidates } = await service.discover('one', 'current')
+    await expect(service.prepare('one', candidates[0].token, 'prepare')).resolves.toBeTruthy()
+    await rename(file, join(root, 'one', 'moved.txt'))
+    await writeFile(file, 'original')
+    await expect(
+      service.launchDirectory(
+        'one',
+        candidates[0].token,
+        'launch',
+        candidates[0].id,
+        false,
+        'Resume task progress.txt',
+      ),
+    ).rejects.toThrow(/changed/)
   })
 
   it('persists CRUD, stable identity, duplicate identity and revision notifications', () => {

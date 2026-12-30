@@ -51,6 +51,7 @@ import type {
   KanbanProjectConfig,
   KanbanSkillPreview,
   ProjectInfo,
+  ResumeSourceAvailability,
   ResumeSourceBinding,
   ResumeSourceDiscovery,
   ResumeSourceLibrary,
@@ -72,6 +73,7 @@ import {
   isTaskProgressChangedEvent,
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import type { ClassifiedLine } from '@shared/terminal-file-link'
 import type { IpcRendererLike } from './bridge-types'
 
 // Structural subset of Electron's IpcRenderer so the bridge can be unit-tested
@@ -374,8 +376,21 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
         invoke<void>(IPC_CHANNEL.filesShowInFolder, projectId, relativePath),
       trash: (projectId, relativePath) =>
         invoke<void>(IPC_CHANNEL.filesTrash, projectId, relativePath),
-      openInWindow: (projectId, relativePath) =>
-        invoke<void>(IPC_CHANNEL.filesOpenInWindow, projectId, relativePath),
+      openInWindow: (projectId, relativePath, position) =>
+        position === undefined
+          ? invoke<void>(IPC_CHANNEL.filesOpenInWindow, projectId, relativePath)
+          : invoke<void>(IPC_CHANNEL.filesOpenInWindow, projectId, relativePath, position),
+      classifyTerminalLine: (projectId, text, oscLabel) =>
+        oscLabel === undefined
+          ? invoke<ClassifiedLine>(IPC_CHANNEL.filesClassifyTerminalLine, projectId, text)
+          : invoke<ClassifiedLine>(
+              IPC_CHANNEL.filesClassifyTerminalLine,
+              projectId,
+              text,
+              oscLabel,
+            ),
+      openHostPath: (projectId, absolutePath) =>
+        invoke<void>(IPC_CHANNEL.filesOpenHostPath, projectId, absolutePath),
     },
     resumeSources: {
       list: () => invoke<ResumeSourceLibrary>(IPC_CHANNEL.resumeSourcesList),
@@ -401,6 +416,12 @@ export function createAppApi(ipc: IpcRendererLike, platform?: string, homeDir?: 
       usage: (templateId) => invoke<ResumeSourceUsage>(IPC_CHANNEL.resumeSourcesUsage, templateId),
       discover: (projectId, requestId) =>
         invoke<ResumeSourceDiscovery>(IPC_CHANNEL.resumeSourcesDiscover, projectId, requestId),
+      availability: (projectId, requestId) =>
+        invoke<ResumeSourceAvailability>(
+          IPC_CHANNEL.resumeSourcesAvailability,
+          projectId,
+          requestId,
+        ),
       prepare: (projectId, token, requestId) =>
         invoke<string>(IPC_CHANNEL.resumeSourcesPrepare, projectId, token, requestId),
       importLegacy: () => invoke<string | null>(IPC_CHANNEL.resumeSourcesImportLegacy),

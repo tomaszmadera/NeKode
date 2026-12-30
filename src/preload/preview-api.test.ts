@@ -1,6 +1,6 @@
 import { PREVIEW_CHANNEL } from '@shared/contracts/preview-contract'
 import type { AppApi } from '@shared/ipc-contract'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { selectBridge } from './bridge-selection'
 import { createPreviewApi } from './preview-api'
 
@@ -26,13 +26,26 @@ function createIpcMock() {
 }
 
 describe('preload preview api (file-preview-window Data / API)', () => {
-  it('exposes exactly target, read, openExternal and onChanged', () => {
+  it('exposes exactly target, read, openExternal, onChanged and onReveal', () => {
     expect(Object.keys(createPreviewApi(createIpcMock())).sort()).toEqual([
       'onChanged',
+      'onReveal',
       'openExternal',
       'read',
       'target',
     ])
+  })
+
+  it('forwards a source position and unsubscribes from reveal notices', () => {
+    const ipc = createIpcMock()
+    const api = createPreviewApi(ipc)
+    const callback = vi.fn()
+    const off = api.onReveal(callback)
+    const position = { line: 2, column: 3 }
+    for (const listener of ipc.listeners.get(PREVIEW_CHANNEL.reveal) ?? []) listener({}, position)
+    expect(callback).toHaveBeenCalledExactlyOnceWith(position)
+    off()
+    expect(ipc.listeners.get(PREVIEW_CHANNEL.reveal)?.size).toBe(0)
   })
 
   it('invokes the preview channels without any path argument', async () => {

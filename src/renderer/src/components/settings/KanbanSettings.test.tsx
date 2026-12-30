@@ -668,6 +668,111 @@ describe('KanbanSettings', () => {
       expect(retryButton.disabled).toBe(false)
     },
   )
+
+  it('does not treat a saved API key as unsaved when the reload fails', async () => {
+    const setConfig = vi.fn().mockResolvedValue(undefined)
+    const getConfig = vi
+      .fn()
+      .mockResolvedValueOnce({
+        adapterId: 'plane',
+        values: { workspace: 'acme' },
+        secretKeys: [],
+      } satisfies KanbanProjectConfig)
+      .mockRejectedValueOnce(new Error('reload failed'))
+    await renderLoaded(
+      appMock({
+        adaptersList: vi.fn().mockResolvedValue([PLANE]),
+        getConfig,
+        setConfig,
+      }),
+    )
+
+    fireEvent.change(screen.getByTestId(testIdFor.kanbanField('api_key')), {
+      target: { value: 'super-secret-token' },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanSave))
+    await waitFor(() =>
+      expect(setConfig).toHaveBeenCalledWith(
+        'p1',
+        expect.objectContaining({
+          adapterId: 'plane',
+          values: expect.objectContaining({ api_key: 'super-secret-token' }),
+        }),
+      ),
+    )
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Failed to reload the work item source settings.',
+    )
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+    expect(screen.getByTestId(testIdFor.kanbanSecretStored('api_key')).textContent).toBe('Stored')
+    expect(document.body.textContent ?? '').not.toContain('super-secret-token')
+
+    const workspace = screen.getByTestId(testIdFor.kanbanField('workspace')) as HTMLInputElement
+    fireEvent.change(workspace, { target: { value: 'acme-2' } })
+    expect(screen.getByText('Unsaved changes')).toBeTruthy()
+    fireEvent.change(workspace, { target: { value: 'acme' } })
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+  })
+
+  it('shows the default again after a cleared field is saved and the reload fails', async () => {
+    const adapter: KanbanAdapterInfo = {
+      id: 'plane',
+      name: 'Plane',
+      configSchema: [
+        { key: 'workspace', label: 'Workspace slug', type: 'string', required: true },
+        {
+          key: 'base_url',
+          label: 'Base URL',
+          type: 'string',
+          required: false,
+          default: 'http://localhost',
+        },
+      ],
+    }
+    const setConfig = vi.fn().mockResolvedValue(undefined)
+    const getConfig = vi
+      .fn()
+      .mockResolvedValueOnce({
+        adapterId: 'plane',
+        values: { workspace: 'acme', base_url: null },
+        secretKeys: [],
+      } satisfies KanbanProjectConfig)
+      .mockRejectedValueOnce(new Error('reload failed'))
+    await renderLoaded(
+      appMock({
+        adaptersList: vi.fn().mockResolvedValue([adapter]),
+        getConfig,
+        setConfig,
+      }),
+    )
+
+    const baseUrl = screen.getByTestId(testIdFor.kanbanField('base_url')) as HTMLInputElement
+    expect(baseUrl.value).toBe('http://localhost')
+    fireEvent.change(baseUrl, { target: { value: '' } })
+    expect(screen.getByText('Unsaved changes')).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanSave))
+    await waitFor(() =>
+      expect(setConfig).toHaveBeenCalledWith('p1', {
+        adapterId: 'plane',
+        values: { workspace: 'acme', base_url: '' },
+      }),
+    )
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Failed to reload the work item source settings.',
+    )
+    expect((screen.getByTestId(testIdFor.kanbanField('base_url')) as HTMLInputElement).value).toBe(
+      'http://localhost',
+    )
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+
+    const workspace = screen.getByTestId(testIdFor.kanbanField('workspace')) as HTMLInputElement
+    fireEvent.change(workspace, { target: { value: 'acme-2' } })
+    expect(screen.getByText('Unsaved changes')).toBeTruthy()
+    fireEvent.change(workspace, { target: { value: 'acme' } })
+    expect(screen.queryByText('Unsaved changes')).toBeNull()
+  })
 })
 
 describe('KanbanSettings - Local file (project-home spec Behaviour 6-7, 10)', () => {
@@ -1155,7 +1260,7 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
     expect(writeSkill).toHaveBeenLastCalledWith('p1', '2'.repeat(64))
   })
 
-  it('a stale preview moves focus to the change list, or to the notice without one', async () => {
+  it('a stale preview focuses the change list and scrolls to the first change, or focuses the notice without changes', async () => {
     const skillPreview = vi
       .fn()
       .mockResolvedValueOnce(skillPreviewStub({ text: 'first\n', token: '1'.repeat(64) }))
@@ -1175,10 +1280,26 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
       .mockRejectedValue({ nekodeAppError: true, code: 'conflict', message: 'Changed.' })
     await openPreview(skillPreviewStub(), { skillPreview, writeSkill })
     expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.confirmDialogCancel))
-    fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.settingsKanbanTeachDiff)),
-    )
+    // jsdom has no layout. Give the first and second changed rows distinct positions.
+    const rowTops = new Map([
+      ['remove', 120],
+      ['add', 140],
+    ])
+    const offsetTop = vi
+      .spyOn(HTMLElement.prototype, 'offsetTop', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return rowTops.get(this.dataset.diff ?? '') ?? 40
+      })
+    try {
+      fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
+      await waitFor(() => {
+        const diff = screen.getByTestId(TEST_ID.settingsKanbanTeachDiff)
+        expect(document.activeElement).toBe(diff)
+        expect(diff.scrollTop).toBe(80)
+      })
+    } finally {
+      offsetTop.mockRestore()
+    }
     fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogConfirm))
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.settingsKanbanTeachNotice)),

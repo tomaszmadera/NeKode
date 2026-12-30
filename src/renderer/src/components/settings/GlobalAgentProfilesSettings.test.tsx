@@ -614,6 +614,34 @@ describe('settings-profiles rules', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(value('Name')).toBe('Typed again')
   })
+
+  it('blocks Save until the check for disabling Headless mode finishes', async () => {
+    const app = harness([headless])
+    let allowRemoval: () => void = () => undefined
+    vi.mocked(app.agentProfiles.assertRemovable).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          allowRemoval = resolve
+        }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Alpha' }))
+    fireEvent.click(screen.getByLabelText('Headless mode'))
+    expect(app.agentProfiles.assertRemovable).toHaveBeenCalledWith('a', 'headless')
+
+    press('Save AI profile')
+    expect(app.agentProfiles.put).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save AI profile' })).toHaveProperty('disabled', true)
+
+    allowRemoval()
+    await waitFor(() => expect(screen.queryByLabelText('Headless arguments')).toBeNull())
+    press('Save AI profile')
+    expect(app.agentProfiles.put).toHaveBeenCalledExactlyOnceWith({
+      id: 'a',
+      name: 'Alpha',
+      command: serializeAgentCommand(headless),
+    })
+    expect(await screen.findByText('Saved')).toBeTruthy()
+  })
 })
 
 // Host-program warning below Command (spec project-environment-clarity

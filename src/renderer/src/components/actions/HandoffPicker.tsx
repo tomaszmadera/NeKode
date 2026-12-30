@@ -1,4 +1,11 @@
-import type { AppApi, ResumeDiscoveryCandidate, TaskProgressSnapshot } from '@shared/ipc-contract'
+import type {
+  AgentProfile,
+  AppApi,
+  KanbanLaunchResult,
+  KanbanLaunchTaskInput,
+  ResumeDiscoveryCandidate,
+  TaskProgressSnapshot,
+} from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -14,6 +21,8 @@ import { focusRing, primaryClass, secondaryClass } from '../settings/settings-ui
 // compose the prompt, then delivers it through the existing paste/auto-send path.
 
 interface HandoffPickerProps {
+  autoSend?: boolean
+  onLaunched?: (result: KanbanLaunchResult & { input: KanbanLaunchTaskInput }) => void
   app: AppApi
   /** Active tab project; the picker opens only with a project bound. */
   projectId: string
@@ -33,6 +42,8 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export function HandoffPicker({
+  autoSend,
+  onLaunched,
   app,
   projectId,
   taskSnapshot,
@@ -44,7 +55,11 @@ export function HandoffPicker({
   const [candidates, setCandidates] = useState<ResumeDiscoveryCandidate[]>([])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [destination, setDestination] = useState<ResumeDiscoveryCandidate | null>(null)
+  const [profiles, setProfiles] = useState<AgentProfile[]>([])
+  const [profileId, setProfileId] = useState('')
   const requestRef = useRef<object | null>(null)
+  const launching = useRef(false)
   const discoveryIdRef = useRef<string | null>(null)
   const containerRef = useRef<HTMLElement>(null)
   const onPickRef = useRef(onPick)
@@ -52,6 +67,7 @@ export function HandoffPicker({
   onPickRef.current = onPick
 
   function close(): void {
+    if (launching.current) return
     requestRef.current = null
     onClose()
   }
@@ -67,8 +83,11 @@ export function HandoffPicker({
     setError(null)
     setPhase('loading')
     setCandidates([])
+    setDestination(null)
     const requestId = crypto.randomUUID()
+    const previous = discoveryIdRef.current
     discoveryIdRef.current = requestId
+    if (previous !== null) void app.resumeSources.cancel(previous).catch(() => undefined)
     try {
       const binding = await app.resumeSources.binding(projectId)
       if (discoveryIdRef.current !== requestId) return
@@ -111,14 +130,47 @@ export function HandoffPicker({
     setPending(true)
     setError(null)
     try {
+      if (candidate.worktree?.linked && destination !== candidate) {
+        const loaded = await app.agentProfiles.get(projectId)
+        if (requestRef.current !== request) return
+        setDestination(candidate)
+        setProfiles(loaded.profiles)
+        setProfileId((current) =>
+          loaded.profiles.some((profile) => profile.id === current)
+            ? current
+            : (loaded.profiles.find((p) => p.id === loaded.defaultId)?.id ??
+              loaded.profiles[0]?.id ??
+              ''),
+        )
+        return
+      }
       const text = await app.resumeSources.prepare(projectId, candidate.token, crypto.randomUUID())
       if (requestRef.current !== request) return
+      if (candidate.worktree?.linked) {
+        const input: KanbanLaunchTaskInput = {
+          projectId,
+          profileId,
+          itemId: candidate.id,
+          ref: candidate.id,
+          attemptId: crypto.randomUUID(),
+          mode: autoSend ? 'resume' : 'resume-draft',
+          prompt: text,
+          selection: { origin: 'picker', token: candidate.token },
+        }
+        launching.current = true
+        const result = await app.kanban.launchTask(input)
+        if (requestRef.current !== request) return
+        onLaunched?.({ ...result, input })
+        onClose()
+        return
+      }
       pick(text)
     } catch (cause) {
       if (requestRef.current === request) {
         setError(errorMessage(cause, 'Failed to prepare the Resume prompt.'))
       }
     } finally {
+      launching.current = false
       if (requestRef.current === request) {
         requestRef.current = null
         setPending(false)
@@ -203,7 +255,51 @@ export function HandoffPicker({
                 </button>
               </div>
             ) : null}
-            {phase === 'ready' ? (
+            {destination && (
+              <div className="grid gap-3 text-sm">
+                <p className="break-all">
+                  New session for {destination.id} in {destination.worktree?.directory}
+                </p>
+                {profiles.length ? (
+                  <label>
+                    Agent profile
+                    <select
+                      className="ml-2 bg-group"
+                      disabled={pending}
+                      value={profileId}
+                      onChange={(event) => setProfileId(event.target.value)}
+                    >
+                      {profiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {profile.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <p>Configure an agent profile in Project Settings to start a new session.</p>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className={secondaryClass}
+                    disabled={pending}
+                    onClick={() => setDestination(null)}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className={primaryClass}
+                    disabled={pending || !profileId}
+                    onClick={() => void pickCandidate(destination)}
+                  >
+                    {autoSend ? 'Start and send' : 'Start with draft'}
+                  </button>
+                </div>
+              </div>
+            )}
+            {phase === 'ready' && !destination ? (
               candidates.length === 0 ? (
                 <div
                   className="mt-4 flex flex-col gap-2 text-xs text-ink-secondary"
@@ -240,6 +336,12 @@ export function HandoffPicker({
                           <span className="min-w-0 truncate text-[13px] font-medium text-ink">
                             {candidate.title || candidate.id}
                           </span>
+                          {candidate.worktree && (
+                            <span className="break-all text-xs">
+                              {candidate.id} · {candidate.worktree.branch}{' '}
+                              {candidate.worktree.directory}
+                            </span>
+                          )}
                           {blocked !== null ? (
                             <span
                               className="min-w-0 whitespace-pre-wrap break-words text-xs text-warning"

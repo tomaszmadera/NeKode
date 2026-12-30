@@ -490,6 +490,7 @@ export function createServices(
     terminals: agentTerminals,
   })
   const taskLaunch = new TaskLaunchService({
+    launchDirectory: resumeSources.launchDirectory.bind(resumeSources),
     projects,
     profiles: agentProfiles,
     kanban,
@@ -752,6 +753,7 @@ export function createServices(
           chatId,
           cwd,
           projectId !== null ? () => projectShell(projectId) : undefined,
+          { shellIntegration: !isBottomTabId(chatId) },
         )
       },
       write: (chatId, data) => terminals.write(chatId, data),
@@ -873,6 +875,9 @@ export function createServices(
       openRoot: (projectId) => files.openRoot(projectId),
       showInFolder: (projectId, relativePath) => files.showInFolder(projectId, relativePath),
       trash: (projectId, relativePath) => files.trash(projectId, relativePath),
+      classifyTerminalLine: (projectId, text, oscLabel) =>
+        files.classifyTerminalLine(projectId, text, oscLabel),
+      openHostPath: (projectId, absolutePath) => files.openHostPath(projectId, absolutePath),
     },
     resumeSources,
     kanban: {

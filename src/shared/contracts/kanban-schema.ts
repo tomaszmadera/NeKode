@@ -104,7 +104,15 @@ export type KanbanStartLaunchInput = z.output<typeof kanbanStartLaunchInputSchem
  * `kanban:launchTask` body for `mode: 'resume'`. `prompt` is prepared by the
  * Resume selection mechanism (fingerprint revalidated, format applied).
  */
+const worktreeSelection = z
+  .strictObject({
+    token: nonEmptyIdSchema,
+    origin: z.enum(['picker', 'kanban']),
+  })
+  .optional()
+
 export const kanbanResumeLaunchInputSchema = z.strictObject({
+  selection: worktreeSelection,
   ...launchTaskBaseShape,
   mode: z.literal('resume'),
   prompt: nonBlankSchema,
@@ -119,6 +127,7 @@ export type KanbanResumeLaunchInput = z.output<typeof kanbanResumeLaunchInputSch
  * to the process.
  */
 export const kanbanResumeDraftLaunchInputSchema = z.strictObject({
+  selection: worktreeSelection,
   ...launchTaskBaseShape,
   mode: z.literal('resume-draft'),
   prompt: nonBlankSchema,

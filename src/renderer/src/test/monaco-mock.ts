@@ -32,6 +32,14 @@ export class MockModel {
     return this.value
   }
 
+  getLineCount(): number {
+    return this.value.split(/\r\n|\n|\r/).length
+  }
+
+  getLineMaxColumn(line: number): number {
+    return (this.value.split(/\r\n|\n|\r/)[line - 1] ?? '').length + 1
+  }
+
   setValue(value: string): void {
     this.value = value
   }
@@ -166,6 +174,9 @@ export class MockEditor {
   }
   revealLineInCenter(line: number): void {
     this.revealedLine = line
+  }
+  revealPositionInCenter(position: { lineNumber: number; column: number }): void {
+    this.revealedLine = position.lineNumber
   }
   focus(): void {
     this.focused = true

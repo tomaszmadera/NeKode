@@ -1268,6 +1268,16 @@ describe('project-actions rules', () => {
   const inDialog = (name: string) =>
     fireEvent.click(within(screen.getByTestId(TEST_ID.confirmDialog)).getByRole('button', { name }))
 
+  function pendingSave() {
+    let resolve!: (action: ActionControl) => void
+    let reject!: (cause: Error) => void
+    const promise = new Promise<ActionControl>((onResolve, onReject) => {
+      resolve = onResolve
+      reject = onReject
+    })
+    return { promise, resolve, reject }
+  }
+
   it('save: shows the result at the action and focuses its Edit', async () => {
     renderWithSettings(<Page app={createAppApiStub()} initial={three} />)
     click('Add action')
@@ -1505,5 +1515,54 @@ describe('project-actions rules', () => {
     expect(await screen.findByText('Failed to save action.')).toBeTruthy()
     expect(drafts.get('p1')?.form.title).toBe('Four')
     expect(title().value).toBe('Four')
+  })
+
+  it('draft: Cancel discards the form even if its pending save fails', async () => {
+    const app = createAppApiStub()
+    const drafts: ActionDrafts = new Map()
+    const page = <Page app={app} initial={three} drafts={drafts} />
+    const view = renderWithSettings(page)
+    const save = pendingSave()
+    vi.mocked(app.actions.create).mockReturnValueOnce(save.promise)
+
+    click('Add action')
+    type(title(), 'Four')
+    type(command(), 'four')
+    click('Save action')
+    expect(app.actions.create).toHaveBeenCalledOnce()
+    click('Cancel')
+    await act(async () => save.reject(new Error('disk')))
+    view.unmount()
+
+    renderWithSettings(page)
+    expect(screen.getByRole('button', { name: 'Add action' })).toBeTruthy()
+    expect(screen.queryByLabelText('Title (required)')).toBeNull()
+  })
+
+  it('draft: a successful save preserves a newer form opened in the same project', async () => {
+    const app = createAppApiStub()
+    const drafts: ActionDrafts = new Map()
+    const page = <Page app={app} initial={three} drafts={drafts} />
+    const first = renderWithSettings(page)
+    const save = pendingSave()
+    vi.mocked(app.actions.update).mockReturnValueOnce(save.promise)
+
+    fireEvent.click(editOf('One'))
+    type(command(), 'one --saved')
+    click('Save action')
+    expect(app.actions.update).toHaveBeenCalledOnce()
+    first.unmount()
+
+    const second = renderWithSettings(page)
+    click('Add action')
+    type(title(), 'Four')
+    type(command(), 'four')
+    await act(async () => save.resolve({ ...three[0], command: 'one --saved' }))
+    expect(title().value).toBe('Four')
+    second.unmount()
+
+    renderWithSettings(page)
+    expect(title().value).toBe('Four')
+    expect(command().value).toBe('four')
   })
 })

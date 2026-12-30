@@ -52,6 +52,7 @@ describe('preload app api', () => {
     await api.binding('project')
     await api.usage('saved')
     await api.discover('project', 'req-disc')
+    await api.availability('project', 'req-board')
     await api.prepare('project', 'tok-1', 'req-prep')
     await api.importLegacy()
     await api.skillPreview('project')
@@ -68,6 +69,7 @@ describe('preload app api', () => {
       { channel: IPC_CHANNEL.resumeSourcesBinding, args: ['project'] },
       { channel: IPC_CHANNEL.resumeSourcesUsage, args: ['saved'] },
       { channel: IPC_CHANNEL.resumeSourcesDiscover, args: ['project', 'req-disc'] },
+      { channel: IPC_CHANNEL.resumeSourcesAvailability, args: ['project', 'req-board'] },
       { channel: IPC_CHANNEL.resumeSourcesPrepare, args: ['project', 'tok-1', 'req-prep'] },
       { channel: IPC_CHANNEL.resumeSourcesImportLegacy, args: [] },
       { channel: IPC_CHANNEL.resumeSourcesSkillPreview, args: ['project'] },
@@ -822,11 +824,22 @@ describe('preload app api', () => {
     await api.files.showInFolder('p1', 'src/app.ts')
     await api.files.trash('p1', 'src')
     await api.files.openInWindow('p1', 'docs/spec.md')
+    await api.files.openInWindow('p1', 'docs/spec.md', { line: 4 })
+    await api.files.classifyTerminalLine('p1', 'D:/repo/a.md')
+    await api.files.classifyTerminalLine('p1', 'file:///D:/repo/a.md', 'a:4')
+    await api.files.openHostPath('p1', 'D:/outside.txt')
     await api.files.openRoot('p1')
     expect(ipc.invocations).toEqual([
       { channel: IPC_CHANNEL.filesShowInFolder, args: ['p1', 'src/app.ts'] },
       { channel: IPC_CHANNEL.filesTrash, args: ['p1', 'src'] },
       { channel: IPC_CHANNEL.filesOpenInWindow, args: ['p1', 'docs/spec.md'] },
+      { channel: IPC_CHANNEL.filesOpenInWindow, args: ['p1', 'docs/spec.md', { line: 4 }] },
+      { channel: IPC_CHANNEL.filesClassifyTerminalLine, args: ['p1', 'D:/repo/a.md'] },
+      {
+        channel: IPC_CHANNEL.filesClassifyTerminalLine,
+        args: ['p1', 'file:///D:/repo/a.md', 'a:4'],
+      },
+      { channel: IPC_CHANNEL.filesOpenHostPath, args: ['p1', 'D:/outside.txt'] },
       { channel: IPC_CHANNEL.filesOpenRoot, args: ['p1'] },
     ])
   })

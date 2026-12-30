@@ -102,6 +102,10 @@ export interface ActionDraft {
 
 export type ActionDrafts = Map<string | null, ActionDraft>
 
+// Reopened settings share the same drafts. Track pending writes alongside that
+// store so they can be superseded even while their draft is hidden.
+const pendingDraftSaves = new WeakMap<ActionDrafts, Map<string | null, symbol>>()
+
 export type SettingsTabId =
   | 'shell'
   | 'actions'
@@ -279,7 +283,7 @@ export function ActionSettings({
   projectColor = null,
   libraryRefreshKey,
   suspended = false,
-  drafts,
+  drafts: sharedDrafts,
   setupDrafts,
   plugins = [],
 }: Props): React.JSX.Element {
@@ -288,7 +292,9 @@ export function ActionSettings({
   // explicit `initialTab` (the board's Configure button) overrides the default
   // for this mount only.
   const [selectedTab, setActiveTab] = useState<SettingsTabId>(initialTab ?? 'shell')
-  const [draft, setDraft] = useState<ActionDraft | null>(() => drafts?.get(projectId) ?? null)
+  const [localDrafts] = useState<ActionDrafts>(() => new Map())
+  const drafts = sharedDrafts ?? localDrafts
+  const [draft, setDraft] = useState<ActionDraft | null>(() => drafts.get(projectId) ?? null)
   const editingId = draft?.editingId ?? null
   const form = draft?.form ?? null
   const runWithPowerShell = draft?.runWithPowerShell ?? false
@@ -352,10 +358,11 @@ export function ActionSettings({
 
   /** Shows `next` and keeps it for this project while it holds changes. */
   function putDraft(next: ActionDraft | null): void {
+    pendingDraftSaves.get(drafts)?.delete(projectId)
     setDraft(next)
     if (next !== null && formShape(next.form, next.runWithPowerShell) !== next.opened)
-      drafts?.set(projectId, next)
-    else drafts?.delete(projectId)
+      drafts.set(projectId, next)
+    else drafts.delete(projectId)
   }
 
   function openForm(id: string | null, input: ActionInput, powerShell: boolean): void {
@@ -512,8 +519,12 @@ export function ActionSettings({
     const fileRevision = fileRevisionFor(editedAction, input)
     await guard.run(async () => {
       // A page reopened during the write must not offer the same content again.
-      const kept = drafts?.get(projectId)
-      drafts?.delete(projectId)
+      const kept = drafts.get(projectId)
+      drafts.delete(projectId)
+      const pending = pendingDraftSaves.get(drafts) ?? new Map<string | null, symbol>()
+      pendingDraftSaves.set(drafts, pending)
+      const saveId = Symbol()
+      pending.set(projectId, saveId)
       let saved: ActionControl
       try {
         if (editingId) {
@@ -528,15 +539,19 @@ export function ActionSettings({
               : await app.actions.create(input, fileRevision)
         }
       } catch (cause) {
-        if (kept !== undefined && !drafts?.has(projectId)) drafts?.set(projectId, kept)
+        if (pending.get(projectId) === saveId) {
+          pending.delete(projectId)
+          if (kept !== undefined) drafts.set(projectId, kept)
+        }
         await reportWriteError(cause, 'Failed to save action.')
         return
       }
 
-      closeForm()
+      const closesForm = pending.get(projectId) === saveId
+      if (closesForm) closeForm()
       await refreshList()
       setNote({ actionId: saved.id, text: `Action saved: ${saved.title}` })
-      setFocusEdit({ actionId: saved.id })
+      if (closesForm) setFocusEdit({ actionId: saved.id })
     })
   }
 

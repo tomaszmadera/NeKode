@@ -131,6 +131,7 @@ function resumeDraftInput(
 function harness(
   options: {
     failSpawn?: boolean
+    launchDirectory?: () => Promise<string>
     globalProfiles?: boolean
     path?: string
     profile?: AgentProfile
@@ -161,6 +162,7 @@ function harness(
   const getItem = vi.fn(async () => current)
   const globalProfiles = new AgentProfilesService({ projects, state: new AppStateService({ db }) })
   const service = new TaskLaunchService({
+    launchDirectory: options.launchDirectory,
     projects,
     profiles: options.globalProfiles
       ? globalProfiles
@@ -723,6 +725,22 @@ describe('TaskLaunchService draft (NEKODE-99)', () => {
 })
 
 describe('TaskLaunchService resume', () => {
+  it('revalidates the linked owner before retrying a failed spawn without a board', async () => {
+    const launchDirectory = vi
+      .fn()
+      .mockResolvedValueOnce(`${projectPath}-linked`)
+      .mockRejectedValueOnce(new Error('Removed owner'))
+    const h = harness({ launchDirectory, failSpawn: true })
+    const request = resumeInput({
+      projectId: h.project.id,
+      selection: { origin: 'picker', token: 'tok' },
+    })
+    expect((await h.service.launch(request)).delivered).toBe(false)
+    expect(h.spawns[0].cwd).toBe(`${projectPath}-linked`)
+    await expect(h.service.launch(request)).rejects.toThrow('Removed owner')
+    expect(h.getItem).not.toHaveBeenCalled()
+    expect(h.spawns).toHaveLength(1)
+  })
   it('passes the prepared prompt as one argv element and keeps Start unchanged', async () => {
     const bundle = harness()
     const resumePromptText = `Resume from demo-1.md\nUse project instructions.`

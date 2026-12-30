@@ -95,6 +95,27 @@ describe('PreviewWindows registry (file-preview-window Behaviour 2-4, 11)', () =
     expect(windows).toHaveLength(1)
   })
 
+  it('delivers the newest position during creation and reveals a repeat open in the same window', async () => {
+    const { registry, windows } = createHarness()
+    const initial = { line: 4, column: 2 }
+    await Promise.all([registry.open('p1', 'a.md'), registry.open('p1', 'a.md', initial)])
+    expect(windows).toHaveLength(1)
+    expect(registry.targetFor(windows[0].webContentsId)?.position).toEqual(initial)
+    const send = vi.spyOn(windows[0], 'send')
+    const next = { line: 9, column: 1 }
+    await registry.open('p1', 'a.md', next)
+    await registry.open('p1', 'a.md')
+    expect(windows[0].focused).toBe(2)
+    expect(send).not.toHaveBeenCalled()
+    expect(registry.targetFor(windows[0].webContentsId)?.position).toEqual(initial)
+    registry.markRendererReady(windows[0].webContentsId)
+    expect(send).toHaveBeenCalledExactlyOnceWith(PREVIEW_CHANNEL.reveal, next)
+    const later = { line: 11, column: 1 }
+    await registry.open('p1', 'a.md', later)
+    expect(send).toHaveBeenLastCalledWith(PREVIEW_CHANNEL.reveal, later)
+    expect(registry.targetFor(windows[0].webContentsId)?.position).toEqual(initial)
+  })
+
   it('keys windows by project id and path', async () => {
     const { registry, windows } = createHarness()
     await registry.open('p1', 'a.md')
@@ -221,6 +242,7 @@ describe('preview IPC (Authorization)', () => {
     }
     const deps = {
       targetFor: vi.fn((id: number) => (id === 7 ? bound : null)),
+      markRendererReady: vi.fn(),
       read: vi.fn(async () => ({ kind: 'binary' as const })),
       openExternal: vi.fn(async () => undefined),
     }
@@ -252,6 +274,7 @@ describe('preview IPC (Authorization)', () => {
       relativePath: 'docs/spec.md',
       fileName: 'spec.md',
     })
+    expect(deps.markRendererReady).toHaveBeenCalledExactlyOnceWith(7)
     await invoke(PREVIEW_CHANNEL.read, 7, true, 'p2', '../secret')
     expect(deps.read).toHaveBeenCalledExactlyOnceWith('p1', 'docs/spec.md')
     await invoke(PREVIEW_CHANNEL.openExternal, 7)

@@ -8,6 +8,17 @@ describe('parseOsc7Cwd', () => {
     expect(parseOsc7Cwd('file:///srv')).toBe('/srv')
   })
 
+  it('accepts Windows drive paths in RFC 8089 and hostless forms', () => {
+    expect(parseOsc7Cwd('file://DESKTOPV3/C:/Users/tomek/My%20Project')).toBe(
+      '/C:/Users/tomek/My Project',
+    )
+    expect(parseOsc7Cwd('file:///E:/projects/nekode')).toBe('/E:/projects/nekode')
+    expect(parseOsc7Cwd('file://DESKTOPV3/C:\\Users\\tomek')).toBe('/C:\\Users\\tomek')
+    expect(parseOsc7Cwd('file://C:/Users/tomek/sub%25x')).toBe('/C:/Users/tomek/sub%x')
+    expect(parseOsc7Cwd('file://C:\\Users\\tomek')).toBe('/C:\\Users\\tomek')
+    expect(parseOsc7Cwd('file://C:')).toBeNull()
+  })
+
   it('decodes percent-encoded paths, including the hook encoding of %', () => {
     expect(parseOsc7Cwd('file://h/home/a%20b/%C3%BC')).toBe('/home/a b/ü')
     expect(parseOsc7Cwd('file://h/home/sub dir%25x')).toBe('/home/sub dir%x')

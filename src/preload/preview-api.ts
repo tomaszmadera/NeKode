@@ -5,6 +5,7 @@ import {
   type PreviewTarget,
 } from '@shared/contracts/preview-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import type { SourcePosition } from '@shared/terminal-file-link'
 import type { IpcRendererLike } from './bridge-types'
 
 // The whole bridge of a file preview window (docs/features/file-preview-window
@@ -34,6 +35,15 @@ export function createPreviewApi(ipc: IpcRendererLike): PreviewApi {
       ipc.on(PREVIEW_CHANNEL.changed, handler)
       return () => {
         ipc.off(PREVIEW_CHANNEL.changed, handler)
+      }
+    },
+    onReveal: (listener) => {
+      const handler = (_event: unknown, position: unknown): void => {
+        listener(position as SourcePosition)
+      }
+      ipc.on(PREVIEW_CHANNEL.reveal, handler)
+      return () => {
+        ipc.off(PREVIEW_CHANNEL.reveal, handler)
       }
     },
   }

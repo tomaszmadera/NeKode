@@ -61,6 +61,7 @@ export function createAppApiStub(): AppApi {
       })),
       binding: vi.fn(async (projectId: string) => ({ projectId, templateId: null })),
       usage: vi.fn(async (templateId: string) => ({ templateId, projects: [] })),
+      availability: vi.fn(async () => ({ candidates: [], rejections: [] })),
       discover: vi.fn(async (projectId: string) => ({
         projectId,
         templateId: 'agent-harness',
@@ -168,6 +169,8 @@ export function createAppApiStub(): AppApi {
       showInFolder: vi.fn().mockResolvedValue(undefined),
       trash: vi.fn().mockResolvedValue(undefined),
       openInWindow: vi.fn().mockResolvedValue(undefined),
+      classifyTerminalLine: vi.fn().mockResolvedValue({ projectId: null, links: [] }),
+      openHostPath: vi.fn().mockResolvedValue(undefined),
     },
     kanban: {
       adaptersList: vi.fn().mockResolvedValue([]),

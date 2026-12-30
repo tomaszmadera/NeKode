@@ -9,6 +9,7 @@ import type { TerminalFontFamilies } from '../../lib/terminal-font'
 import { ChatTerminal } from './ChatTerminal'
 
 interface ActionTerminalDialogProps {
+  projectId: string | null
   app: AppApi
   session: ModalTerminalSession
   terminalFontSize: number
@@ -19,6 +20,7 @@ interface ActionTerminalDialogProps {
 }
 
 export function ActionTerminalDialog({
+  projectId,
   app,
   session,
   terminalFontSize,
@@ -138,6 +140,8 @@ export function ActionTerminalDialog({
           <ChatTerminal
             app={app}
             chatId={session.id}
+            projectId={projectId}
+            onFileLinkError={setError}
             cwd={session.cwd}
             visible
             focused

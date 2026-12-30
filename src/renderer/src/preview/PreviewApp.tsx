@@ -1,5 +1,6 @@
 import type { PreviewApi, PreviewTarget } from '@shared/contracts/preview-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
+import type { SourcePosition } from '@shared/terminal-file-link'
 import type React from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { FilePreview, type FilePreviewSource } from '../components/files/FilePreview'
@@ -36,6 +37,7 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
   const [targetError, setTargetError] = useState<string | null>(null)
   const [refreshToken, setRefreshToken] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
+  const [codePosition, setCodePosition] = useState<SourcePosition | null>(null)
   // Code | Preview for Markdown lives only as long as this window (Behaviour 14).
   const [markdownView, setMarkdownView] = useState<FileViewMode>(DEFAULT_MARKDOWN_VIEW)
   const isMarkdown = target !== null && isMarkdownPath(target.relativePath)
@@ -57,11 +59,19 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
 
   useEffect(() => {
     let cancelled = false
+    let revealed = false
+    const reveal = (position: SourcePosition): void => {
+      revealed = true
+      setCodePosition({ ...position })
+      setMarkdownView('code')
+    }
+    const unsubscribe = preview.onReveal(reveal)
     preview
       .target()
       .then((next) => {
         if (!cancelled) {
           setTarget(next)
+          if (!revealed && next.position !== undefined) reveal(next.position)
         }
       })
       .catch((error: unknown) => {
@@ -71,6 +81,7 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
       })
     return () => {
       cancelled = true
+      unsubscribe()
     }
   }, [preview])
 
@@ -136,6 +147,8 @@ export function PreviewApp({ preview }: { preview: PreviewApi }): React.JSX.Elem
             relativePath={target.relativePath}
             refreshToken={refreshToken}
             markdownView={markdownView}
+            codePosition={codePosition}
+            onCodePositionShown={() => setCodePosition(null)}
             onOpenExternalError={setNotice}
           />
         ) : null}

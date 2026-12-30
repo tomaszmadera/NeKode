@@ -2,6 +2,7 @@ import {
   DEFAULT_START_INSTRUCTION,
   formatStartInstruction,
 } from '@shared/contracts/action-instructions-contract'
+import { kanbanLaunchTaskInputSchema } from '@shared/contracts/kanban-schema'
 import type {
   AgentProfile,
   AgentProfilesDocument,
@@ -21,6 +22,7 @@ import {
   profileSessionId,
   withSessionId,
 } from '../agent-session-registry'
+import type { ResumeSourcesService } from '../handoffs/resume-sources-service'
 import type { ShellSpec } from '../terminal/terminal-service'
 import { validateWslExecutableAsync } from '../terminal/wsl'
 
@@ -56,6 +58,7 @@ export interface TaskLaunchKanban {
 }
 
 export interface TaskLaunchDeps {
+  launchDirectory?: ResumeSourcesService['launchDirectory']
   projects: TaskLaunchProjectLookup
   profiles: TaskLaunchProfiles
   kanban: TaskLaunchKanban
@@ -70,6 +73,7 @@ export interface TaskLaunchDeps {
 }
 
 interface Attempt {
+  selectionKey?: string
   mode: KanbanLaunchTaskInput['mode']
   projectId: string
   itemId: string
@@ -171,7 +175,9 @@ export class TaskLaunchService {
   readonly #attempts = new Map<string, Attempt>()
   readonly #droppedProjects = new Set<string>()
 
+  readonly #launchDirectory: TaskLaunchDeps['launchDirectory']
   constructor(deps: TaskLaunchDeps) {
+    this.#launchDirectory = deps.launchDirectory
     this.#projects = deps.projects
     this.#profiles = deps.profiles
     this.#kanban = deps.kanban
@@ -206,6 +212,7 @@ export class TaskLaunchService {
       }
     }
     const attempt: Attempt = {
+      selectionKey: 'selection' in input ? JSON.stringify(input.selection) : undefined,
       mode: input.mode,
       projectId: input.projectId,
       itemId: input.itemId,
@@ -261,7 +268,7 @@ export class TaskLaunchService {
         taskRef: prepared.taskRef,
         agentName: agentDisplayName(prepared.shell.file, prepared.shell.args),
       })
-      return await this.#spawn(attempt, project.path, prepared)
+      return await this.#spawn(attempt, prepared.projectPath, prepared)
     } finally {
       attempt.inflight = null
       if (attempt.chat === null) {
@@ -289,7 +296,7 @@ export class TaskLaunchService {
       if (project === null) {
         throw new AppError('not_found', 'Project not found.', CHANNEL)
       }
-      return await this.#spawn(attempt, project.path, prepared)
+      return await this.#spawn(attempt, prepared.projectPath, prepared)
     } finally {
       attempt.inflight = null
     }
@@ -309,7 +316,9 @@ export class TaskLaunchService {
     if (profile === undefined) {
       throw new AppError('not_found', 'The selected agent profile is no longer available.', CHANNEL)
     }
-    const item = await this.#kanban.getItem(input.projectId, input.ref)
+    const selection = 'selection' in input ? input.selection : undefined
+    const picker = selection?.origin === 'picker'
+    const item = picker ? null : await this.#kanban.getItem(input.projectId, input.ref)
     if (this.#droppedProjects.has(input.projectId)) {
       throw new AppError('not_found', 'Project not found.', CHANNEL)
     }
@@ -317,17 +326,30 @@ export class TaskLaunchService {
     if (current === null) {
       throw new AppError('not_found', 'Project not found.', CHANNEL)
     }
-    if (item.id !== input.itemId || item.ref !== input.ref) {
+    if (item && (item.id !== input.itemId || item.ref !== input.ref)) {
       throw new AppError(
         'conflict',
         'The task changed. Refresh the board and start again.',
         CHANNEL,
       )
     }
-    const prompt =
-      input.mode === 'resume' || input.mode === 'resume-draft'
-        ? input.prompt
-        : buildStartPrompt(item, this.#startInstruction())
+    let prompt: string
+    if ('prompt' in input) prompt = input.prompt
+    else if (item) prompt = buildStartPrompt(item, this.#startInstruction())
+    else throw new AppError('validation', 'Missing work item.', CHANNEL)
+    let cwd = current.path
+    if (selection) {
+      if (!this.#launchDirectory)
+        throw new AppError('config', 'Resume worktree lookup unavailable.', CHANNEL)
+      cwd = await this.#launchDirectory(
+        input.projectId,
+        selection.token,
+        input.attemptId,
+        input.ref,
+        picker,
+        prompt,
+      )
+    }
     // The project must still be present when adapter reads land.
     if (
       this.#droppedProjects.has(input.projectId) ||
@@ -357,7 +379,7 @@ export class TaskLaunchService {
       // A missing Linux CLI must reject before a persisted chat exists.
       let probeFailure: { error: unknown } | undefined
       try {
-        await validateWslExecutableAsync(current.path, shell)
+        await validateWslExecutableAsync(cwd, shell)
       } catch (error) {
         probeFailure = { error }
       }
@@ -385,8 +407,8 @@ export class TaskLaunchService {
         throw probeFailure.error
       }
       return {
-        taskRef: item.ref,
-        projectPath: current.path,
+        taskRef: item?.ref ?? input.ref,
+        projectPath: cwd,
         profile: latest,
         shell,
         draftPrompt: draft ? prompt : null,
@@ -458,6 +480,8 @@ export class TaskLaunchService {
       attempt.itemId !== input.itemId ||
       attempt.ref !== input.ref ||
       attempt.profileId !== input.profileId ||
+      attempt.selectionKey !==
+        ('selection' in input ? JSON.stringify(input.selection) : undefined) ||
       attempt.prompt !== expected.prompt
     ) {
       throw new AppError(
@@ -473,6 +497,11 @@ export class TaskLaunchService {
       throw new AppError('validation', 'kanban:launchTask requires an object.', CHANNEL)
     }
     const record = input as unknown as Record<string, unknown>
+    if ('selection' in record) {
+      if (!kanbanLaunchTaskInputSchema.safeParse(input).success || !record.selection)
+        throw new AppError('validation', 'Invalid worktree selection.', CHANNEL)
+      return
+    }
     if (
       record.mode !== 'start' &&
       record.mode !== 'resume' &&

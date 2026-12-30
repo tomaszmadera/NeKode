@@ -163,6 +163,8 @@ export function PluginViewBody({
     const key = actionKey(plugin.id, targetId, action.id)
     // Repeated activation of the same action and target is ignored while it runs.
     if (inFlightActions.has(key)) return
+    // An identical result must still change the live region, so clear it before the new text.
+    if (mountedRef.current) setAnnouncement('')
     inFlightActions.add(key)
     notifyStore()
     try {
