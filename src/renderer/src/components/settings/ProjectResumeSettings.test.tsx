@@ -65,7 +65,7 @@ describe('ProjectResumeSettings', () => {
     expect(screen.getByRole('region', { name: 'Work record' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Work record', level: 3 })).toMatchInlineSnapshot(`
       <h3
-        class="m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
+        class="nk-settings-help m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
       >
         Work record
       </h3>

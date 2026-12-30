@@ -564,7 +564,7 @@
 
 [data-theme="nekode-midnight"]
   .nk-session-wrapper:has(.nk-chat-close)
-  .nk-session-line:first-child {
+  .nk-session-line:has(.nk-session-name) {
   padding-right: 0;
 }
 

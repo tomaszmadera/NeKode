@@ -87,7 +87,7 @@ describe('KanbanSettings', () => {
     expect(screen.getByRole('heading', { name: 'Work items', level: 2 })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Work items', level: 3 })).toMatchInlineSnapshot(`
       <h3
-        class="m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
+        class="nk-settings-help m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
       >
         Work items
       </h3>

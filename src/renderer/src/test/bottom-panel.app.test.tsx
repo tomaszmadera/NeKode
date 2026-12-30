@@ -167,7 +167,8 @@ describe('bottom auxiliary terminal panel', () => {
     const shell = screen.getByTestId(TEST_ID.appShell)
     const bottom = bottomRegion()
     const status = screen.getByTestId(TEST_ID.statusBar)
-    expect(bottom.parentElement).toBe(shell)
+    expect(bottom.parentElement).toBe(status.parentElement)
+    expect(bottom.parentElement?.parentElement).toBe(shell)
     expect(bottom.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     )
