@@ -2,6 +2,7 @@
 
 Status: Delivered (Stages 1-3 implemented, reviewed and fully verified; live provider reads not run). Amendment "accounts settings flow" (task `usage-accounts-ux`, rules 21-28) approved by the user on 2026-10-22; implemented, in review.
 Path: `docs/features/usage-quota/spec.md`.
+Target behavior for the optional module is defined in [NEKODE-316](#optional-usage-quota-module-nekode-316).
 Amendment "account and agent refresh" (NEKODE-148): approved by the user on 2026-10-31, see the last section.
 Amendment "refresh menu, error console and refreshable agents" (NEKODE-180): approved by the user on 2026-11-12, see the last section.
 
@@ -870,3 +871,34 @@ Reject missing or unknown selections before contacting a provider. Missing tools
 ### Verification sources
 
 Keep regression tests against controlled CLI and HTTP responses for each provider, including partial windows, invalid data, authentication failure and credential isolation. Check real plugin processes, packaged discovery and existing source compatibility. Verify in isolated Electron that each selected source reaches the usage panel without PDH and that a failed source leaves the others usable.
+
+## Optional Usage Quota module (NEKODE-316)
+
+### Goal
+
+Users can turn off the whole quota feature in one place and manage individual providers independently. NeKode owns the optional module and its native UI. Providers extend it through the [existing plugin host](../plugin-system/spec.md) using the Usage capability (API 3, rule 9). A general module framework, nested plugin loader and changes to Personal Data Hub are outside this scope.
+
+This amendment supersedes the switch placement and navigation in rules 1 and 21, disabled-adapter presentation in P5 and `settings-plugins.usage-adapter`, and the bundled reader layout of NEKODE-308. Existing data, refresh, export and plugin contracts apply except where specified below.
+
+### Invariants and contracts
+
+1. App Settings > Plugins always lists one built-in Usage Quota module. Its switch is the sole editor of `usage.enabled`, off when absent. Remove the separate Show usage quota switch. Group provider controls under the module and distinguish the module, adapter and saved source by name and purpose. Keep one saved enablement choice per adapter even when several sources share it.
+2. With the module on, Configure and the Usage navigation entry open the same settings. Keep the existing meter, pinning, refresh menus, diagnostics and export. With no active sources show the existing empty state and Configure usage. Turning off the last provider leaves the module switch on.
+3. Switching off immediately closes the popover, removes the entire toolbar control and Usage navigation entry, and routes an open Usage settings page or a stale link to Plugins. The module switch remains reachable. Restore the saved configuration on re-enable and apply the same visibility rules after restart.
+4. The main process enforces the switch for scheduled reads, manual refresh, source tests and export, including calls from a stale renderer. Cancel pending usage requests on disable. Discard late completions even across rapid re-enable. While off, schedule no usage work, start no provider commands for Usage and write no exports. Plugin process lifecycle stays with the host per P8. Other capabilities of a shared plugin remain available.
+5. A read requires an enabled module, enabled adapter and enabled source. Disabling an adapter pauses all its sources. Disabling a source pauses only that source. Remove paused readings and alerts from the panel, keep the reason in settings and retain the pin and cache. If the pin is paused, show the generic trigger until it returns or the user chooses another pin. Resume due reads under the existing refresh limits.
+6. Replace the bundled multi-provider choice for new sources with independent ChatGPT (Codex), Claude (Claude Code), Google AI, Grok and OpenCode Go adapters. Reuse the two existing dedicated readers. Keep NEKODE-308 provider behavior and credential boundaries. Offer one bundled choice per provider. A compatible user plugin, including an aggregator such as PDH, can supply additional subscriptions through discovery, schema-driven configuration and the existing Usage protocol without changes to the shell or panel.
+
+### Compatibility and failure behavior
+
+- Preserve the module switch independently of the old `usage-quota` plugin flag. Preserve source IDs, labels, enabled choices, subscription and metric identity, last readings with original timestamps, pins, refresh deadlines, export settings and encrypted secrets. Keep dedicated and third-party bindings intact. Never merge accounts based on a matching subscription name.
+- Resolve each former bundled source by its saved subscription. Preserve its effective permission to read. Where a binding change is required, show the old and proposed adapter and require confirmation before rebinding, consistent with NEKODE-308. Until resolved, keep the original configuration recoverable and explain the required action in settings. Never silently enable a disabled adapter, activate a previously paused source or transfer credentials to a user override. Only the OpenCode Go binding receives its stored key.
+- Repeating or interrupting an upgrade must leave each source usable or recoverable exactly once. An unknown subscription, missing adapter or failed secret read affects only that source. Keep a recoverable diagnostic and allow retry without overwriting the original data.
+- Distinguish an intentional pause from a failed enabled provider. For a crash, authentication error or timeout, retain the dated reading and show the error with its recovery action. Other sources continue updating. A failed switch save restores the last confirmed state and reports the failure.
+
+### Acceptance and verification
+
+- In isolated Electron, check fresh install, enable, configure, pin, disable with the popover open, restart and re-enable. Verify a single module switch, immediate disappearance of all Usage surfaces except the Plugins entry, and restoration of the pinned account. Exercise zero sources and a paused pin alongside a healthy source.
+- Keep service tests with a controlled clock, delayed responses and export spies. Disable during refresh, attempt manual calls while off, then re-enable. Assert cancellation, zero new calls or writes while off and rejection of obsolete results. Check shared-plugin isolation and failed switch persistence.
+- Upgrade fixtures must cover both values of each legacy switch, conflicting adapter choices, two accounts for one provider, encrypted Go credentials, a user override, PDH and an interrupted retry. Compare stored identities, permissions and visible readings before and after upgrade. Assert no duplicate sources or unintended requests.
+- Exercise all five adapters with controlled provider fixtures and verify packaged discovery. Install a fixture plugin with a new subscription using only the public contract. Verify configuration, refresh, pinning and isolated failure alongside a working bundled source. Update the usage guide and plugin settings documentation to match the verified behavior.
