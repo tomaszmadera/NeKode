@@ -95,7 +95,7 @@ function setup(settings: Settings = STORED, enabled = true, snapshot?: UsageSnap
   vi.mocked(app.usage.getEnabled).mockResolvedValue(enabled)
   vi.mocked(app.usage.saveSettings).mockImplementation(async (s) => s)
   if (snapshot) vi.mocked(app.usage.read).mockResolvedValue(snapshot)
-  render(<UsageSettings app={app} />)
+  render(<UsageSettings app={app} onOpenPlugins={vi.fn()} />)
   return app
 }
 async function pick(name: RegExp) {
@@ -163,7 +163,7 @@ describe('Usage settings', () => {
     })
     vi.mocked(app.usage.getEnabled).mockResolvedValue(true)
     vi.mocked(app.usage.saveSettings).mockImplementation(async (s) => s)
-    render(<UsageSettings app={app} />)
+    render(<UsageSettings app={app} onOpenPlugins={vi.fn()} />)
     await pick(/Personal Data Hub/)
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'PDH' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Subscriptions' }), {
@@ -332,7 +332,7 @@ describe('Usage settings', () => {
       cacheError: null,
       exportError: null,
     })
-    render(<UsageSettings app={app} />)
+    render(<UsageSettings app={app} onOpenPlugins={vi.fn()} />)
     const list = await screen.findByRole('list', { name: 'Sources' })
     expect(within(list).getByText(USAGE_REMOVED_ADAPTER_MESSAGE)).toBeTruthy()
     expect(USAGE_REMOVED_ADAPTER_MESSAGE).toBe(
@@ -345,7 +345,12 @@ describe('Usage settings', () => {
   })
   it('saves export settings separately and keeps accounts unchanged', async () => {
     const app = setup()
-    fireEvent.click(await screen.findByRole('switch', { name: 'Write usage to a JSON file' }))
+    const exportSection = await screen.findByRole('button', { name: 'JSON export' })
+    expect(exportSection.getAttribute('aria-expanded')).toBe('false')
+    expect(within(exportSection).getByText('Off')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save export settings' })).toBeNull()
+    fireEvent.click(exportSection)
+    fireEvent.click(screen.getByRole('switch', { name: 'Write usage to a JSON file' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Usage export output file' }), {
       target: { value: 'C:/data/export.json' },
     })
@@ -356,6 +361,7 @@ describe('Usage settings', () => {
     const sent = vi.mocked(app.usage.saveSettings).mock.calls[0][0]
     expect(sent.connections).toEqual(STORED.connections)
     expect(sent.export).toMatchObject({ enabled: true, path: 'C:/data/export.json' })
+    expect(within(exportSection).getByText('On')).toBeTruthy()
     const save = screen.getByRole('button', { name: 'Save export settings' })
     const footer = within(save.parentElement as HTMLElement)
     expect(footer.getByRole('status').textContent).toBe('Saved')
@@ -371,11 +377,72 @@ describe('Usage settings', () => {
     expect(pathInput.getAttribute('aria-describedby')).toBe(alert.id)
     expect(pathInput.getAttribute('aria-invalid')).toBe('true')
     expect(footer.queryByRole('alert')).toBeNull()
+    fireEvent.click(exportSection)
+    expect(within(exportSection).getByText('Save failed')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows a runtime write failure while the export controls are collapsed', async () => {
+    const message = 'Usage export failed. Check the output path and permissions.'
+    setup({ ...STORED, export: { enabled: true, path: 'C:/data/export.json' } }, true, {
+      connections: [],
+      pin: null,
+      cacheError: null,
+      exportError: message,
+    })
+    const summary = await screen.findByRole('button', { name: 'JSON export' })
+    expect(summary.getAttribute('aria-expanded')).toBe('false')
+    expect(within(summary).getByText('On')).toBeTruthy()
+    expect(within(summary).getByText('Write failed')).toBeTruthy()
+    fireEvent.click(summary)
+    expect(screen.getByRole('alert').textContent).toBe(message)
+  })
+
+  it('keeps unsaved export changes through source selection, cancel and save', async () => {
+    const app = setup({ ...STORED, connections: [] })
+    fireEvent.click(await screen.findByRole('button', { name: 'JSON export' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Write usage to a JSON file' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Usage export output file' }), {
+      target: { value: 'C:/data/draft.json' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Adapters' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add source' }))
+    expect(screen.getByRole('group', { name: 'Choose an adapter' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /JSON export/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Adapters' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Usage Quota/ }))
+    expect(screen.getByRole('form', { name: 'New Usage Quota source' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save export settings' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Usage adapters' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(app.usage.saveSettings).not.toHaveBeenCalled()
+
+    await pick(/Usage Quota/)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'My subscription' },
+    })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    expect(app.usage.saveSettings).toHaveBeenCalledExactlyOnceWith({
+      ...STORED,
+      connections: [expect.objectContaining({ label: 'My subscription' })],
+    })
+    const exportSection = screen.getByRole('button', { name: 'JSON export' })
+    expect(within(exportSection).getByText('Off')).toBeTruthy()
+    fireEvent.click(exportSection)
+    expect(
+      screen
+        .getByRole('switch', { name: 'Write usage to a JSON file' })
+        .getAttribute('aria-checked'),
+    ).toBe('true')
+    expect(screen.getByDisplayValue('C:/data/draft.json')).toBeTruthy()
   })
   it('shows each usage plugin under Adapters with origin, state, executable and errors (P3)', async () => {
     setup()
     const summary = await screen.findByRole('button', { name: 'Adapters' })
-    expect(summary.getAttribute('aria-expanded')).toBe('true')
+    expect(summary.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('list', { name: 'Usage adapters' })).toBeNull()
+    fireEvent.click(summary)
     const adapters = await screen.findByRole('list', { name: 'Usage adapters' })
     const rows = within(adapters).getAllByRole('listitem')
     expect(rows[0].textContent).toContain('Shipped')
@@ -391,9 +458,7 @@ describe('Usage settings', () => {
     expect(
       within(adapters).getByText('Invalid plugin.json: usage has unknown field "providerId"'),
     ).toBeTruthy()
-    expect(
-      screen.getByText(/Adapters are usage plugins, managed in Settings > Plugins/),
-    ).toBeTruthy()
+    expect(screen.getByText(/Adapters are usage plugins/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Open adapters folder' })).toBeNull()
     expect(document.body.textContent).not.toContain('usage-adapter.json')
   })
@@ -519,7 +584,7 @@ describe('Usage settings', () => {
 
   it('chooses an export path without saving and keeps it when the picker is cancelled', async () => {
     const app = setup({ ...STORED, connections: [] })
-    expect(await screen.findByRole('button', { name: 'Add source' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'JSON export' }))
     const choose = screen.getByRole('button', { name: 'Choose output file' })
     vi.mocked(app.usage.pickFile)
       .mockResolvedValueOnce('C:/data/output.json')

@@ -39,7 +39,7 @@ function desktopDictation(error: string | null) {
   }
 }
 
-function renderSettings(initialTab: 'general' | 'dictation' | 'update') {
+function renderSettings(initialTab: 'general' | 'dictation' | 'update' | 'usage') {
   const app = createAppApiStub()
   const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
   // The same settings fixture the props supplied before the settings store.
@@ -65,6 +65,16 @@ function renderSettings(initialTab: 'general' | 'dictation' | 'update') {
     </SettingsStoreContext.Provider>,
   )
 }
+
+it('opens Plugins from Usage when there are no available adapters', async () => {
+  renderSettings('usage')
+  expect(await screen.findByText('No usage adapters available.')).toBeTruthy()
+  const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add source' })
+  expect(add.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Adapters' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open Plugins settings' }))
+  expect(await screen.findByRole('heading', { name: 'Plugins' })).toBeTruthy()
+})
 
 it('keeps session context usage off by default and restores the beta setting on remount', () => {
   const firstView = renderSettings('general')

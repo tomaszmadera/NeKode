@@ -6,7 +6,7 @@ import type {
 } from '@shared/contracts/usage-contract'
 import type { AppApi } from '@shared/ipc-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import {
@@ -17,7 +17,6 @@ import {
   primaryClass,
   quietClass,
   SaveStatus,
-  SectionLabel,
   SettingsGroup,
   SettingsSwitch,
   StackedRow,
@@ -62,12 +61,61 @@ function status(c: UsageConnection, snapshot: UsageSnapshot | null, now: number)
     : 'Last reading, age unknown'
 }
 
+function UsageDisclosure({
+  id,
+  label,
+  status,
+  children,
+}: {
+  id: string
+  label: string
+  status?: ReactNode
+  children: ReactNode
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <SettingsGroup label={label}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={status ? `${id}-status` : undefined}
+        className="flex min-h-8 w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
+        onClick={() => setOpen(!open)}
+      >
+        <Icon.chevronRight
+          size={14}
+          aria-hidden
+          className={cn('shrink-0 text-ink-muted transition-transform', open && 'rotate-90')}
+        />
+        <span
+          id={`${id}-label`}
+          className="text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
+        >
+          {label}
+        </span>
+        {status ? (
+          <span id={`${id}-status`} className="flex flex-wrap gap-2">
+            {status}
+          </span>
+        ) : null}
+      </button>
+      <div id={id} hidden={!open}>
+        {open ? children : null}
+      </div>
+    </SettingsGroup>
+  )
+}
+
 export function UsageSettings({
   app,
   onSaved,
+  onOpenPlugins,
 }: {
   app: AppApi
   onSaved?(): void
+  onOpenPlugins(): void
 }): React.JSX.Element {
   const [settings, setSettings] = useState<Settings | null>(null),
     [adapters, setAdapters] = useState<UsageAdapter[]>([]),
@@ -80,8 +128,7 @@ export function UsageSettings({
     [exportError, setExportError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<string | null>(null),
-    [notice, setNotice] = useState<string | null>(null),
-    [adaptersOpen, setAdaptersOpen] = useState(true)
+    [notice, setNotice] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
     void Promise.all([
@@ -285,6 +332,7 @@ export function UsageSettings({
                       <button
                         type="button"
                         aria-label={`Edit ${c.label}`}
+                        disabled={busy}
                         className={quietClass}
                         onClick={() => setView({ kind: 'edit', isNew: false, connection: c })}
                       >
@@ -311,6 +359,7 @@ export function UsageSettings({
   }
 
   const writeOn = exportDraft.enabled
+  const exportWriteError = s.export.enabled ? snapshot?.exportError : null
   return (
     <div className="flex max-w-[660px] flex-col gap-7 text-sm">
       <PageIntro
@@ -329,6 +378,7 @@ export function UsageSettings({
               void action(async () => {
                 setEnabled(await app.usage.setEnabled(next))
                 onSaved?.()
+                setSnapshot(await app.usage.read())
               })
             }}
           />
@@ -345,7 +395,7 @@ export function UsageSettings({
           {view.kind === 'list' ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || usable.length === 0}
               className={cn(secondaryClass, 'gap-1.5')}
               onClick={() => setView({ kind: 'pick' })}
             >
@@ -359,6 +409,9 @@ export function UsageSettings({
           source can report one account or, like a hub, several subscriptions.
         </p>
         {sources}
+        {view.kind === 'list' && usable.length === 0 ? (
+          <p className="text-xs text-ink-muted">No usage adapters available.</p>
+        ) : null}
         {error ? (
           <p role="alert" className="text-xs text-error">
             {error}
@@ -370,133 +423,146 @@ export function UsageSettings({
           </p>
         ) : null}
       </section>
-      <SettingsGroup label="JSON export">
-        <SectionLabel title="JSON export" />
-        <p id="usage-export" className="text-xs text-ink-muted">
-          Other programs on this computer, such as dashboards or sync scripts, can read this file.
-          It contains no secrets. Use a separate file from every input. Turning this off keeps the
-          last file.
-        </p>
-        <GroupBox>
-          <SettingsSwitch
-            id="usage-export-write"
-            label="Write usage to a JSON file"
-            checked={writeOn}
-            disabled={busy}
-            onChange={(next) => changeExport({ ...exportDraft, enabled: next })}
-          />
-          <StackedRow label="Output file" htmlFor="usage-export-path" divided dimmed={!writeOn}>
-            <div className="flex gap-2">
-              <input
-                id="usage-export-path"
-                aria-label="Usage export output file"
-                aria-describedby={exportError ? 'usage-export-path-error' : undefined}
-                aria-invalid={exportError !== null}
-                disabled={!writeOn}
-                className={cn(monoClass, exportError !== null && 'border-error')}
-                value={exportDraft.path ?? ''}
-                onChange={(e) => changeExport({ ...exportDraft, path: e.target.value || null })}
-              />
-              <button
-                type="button"
+      {view.kind === 'list' ? (
+        <>
+          <UsageDisclosure
+            id="usage-export"
+            label="JSON export"
+            status={
+              <>
+                <span className="text-xs text-ink-secondary">
+                  {s.export.enabled ? 'On' : 'Off'}
+                </span>
+                {exportError || exportWriteError ? (
+                  <span className="text-xs text-error">
+                    {exportError ? 'Save failed' : 'Write failed'}
+                  </span>
+                ) : null}
+              </>
+            }
+          >
+            <p className="mb-2.5 text-xs text-ink-muted">
+              NeKode writes usage limits to a local JSON file that other programs, such as
+              dashboards or sync scripts, can read. It contains no secrets. Use a separate file from
+              every input. Turning this off keeps the last file.
+            </p>
+            <GroupBox>
+              <SettingsSwitch
+                id="usage-export-write"
+                label="Write usage to a JSON file"
+                checked={writeOn}
                 disabled={busy}
-                aria-label="Choose output file"
-                className={secondaryClass}
-                onClick={() =>
-                  void action(async () => {
-                    const path = await app.usage.pickFile(true)
-                    if (path) changeExport({ ...exportDraft, path })
-                  })
-                }
-              >
-                Choose
-              </button>
-            </div>
-            {exportError ? (
-              <p id="usage-export-path-error" role="alert" className="mt-1 text-xs text-error">
-                {exportError}
+                onChange={(next) => changeExport({ ...exportDraft, enabled: next })}
+              />
+              <StackedRow label="Output file" htmlFor="usage-export-path" divided dimmed={!writeOn}>
+                <div className="flex gap-2">
+                  <input
+                    id="usage-export-path"
+                    aria-label="Usage export output file"
+                    aria-describedby={exportError ? 'usage-export-path-error' : undefined}
+                    aria-invalid={exportError !== null}
+                    disabled={!writeOn || busy}
+                    className={cn(monoClass, exportError !== null && 'border-error')}
+                    value={exportDraft.path ?? ''}
+                    onChange={(e) => changeExport({ ...exportDraft, path: e.target.value || null })}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label="Choose output file"
+                    className={secondaryClass}
+                    onClick={() =>
+                      void action(async () => {
+                        const path = await app.usage.pickFile(true)
+                        if (path) changeExport({ ...exportDraft, path })
+                      })
+                    }
+                  >
+                    Choose
+                  </button>
+                </div>
+                {exportError ? (
+                  <p id="usage-export-path-error" role="alert" className="mt-1 text-xs text-error">
+                    {exportError}
+                  </p>
+                ) : null}
+              </StackedRow>
+              <SettingsSwitch
+                id="usage-export-replace"
+                label="Replace an existing file at the selected output"
+                checked={exportDraft.replaceExisting === true}
+                disabled={!writeOn || busy}
+                divided
+                onChange={(next) => changeExport({ ...exportDraft, replaceExisting: next })}
+              />
+              <GroupFooter status={<SaveStatus saved={exportSaved} error={null} />}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label="Save export settings"
+                  className={primaryClass}
+                  onClick={() => void saveExport(s, exportDraft)}
+                >
+                  Save
+                </button>
+              </GroupFooter>
+            </GroupBox>
+            {exportWriteError ? (
+              <p role="alert" className="mt-2 text-xs text-error">
+                {exportWriteError}
               </p>
             ) : null}
-          </StackedRow>
-          <SettingsSwitch
-            id="usage-export-replace"
-            label="Replace an existing file at the selected output"
-            checked={exportDraft.replaceExisting === true}
-            disabled={!writeOn || busy}
-            divided
-            onChange={(next) => changeExport({ ...exportDraft, replaceExisting: next })}
-          />
-          <GroupFooter status={<SaveStatus saved={exportSaved} error={null} />}>
-            <button
-              type="button"
-              disabled={busy}
-              aria-label="Save export settings"
-              className={primaryClass}
-              onClick={() => void saveExport(s, exportDraft)}
-            >
-              Save
-            </button>
-          </GroupFooter>
-        </GroupBox>
-      </SettingsGroup>
-      <section className="flex flex-col gap-2.5" aria-label="Adapters">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            aria-expanded={adaptersOpen}
-            className="inline-flex h-8 flex-1 items-center gap-2 text-left"
-            onClick={() => setAdaptersOpen((open) => !open)}
-          >
-            <Icon.chevronRight
-              size={14}
-              aria-hidden
-              className={cn(
-                'shrink-0 text-ink-muted transition-transform',
-                adaptersOpen && 'rotate-90',
-              )}
-            />
-            <span className="text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
-              Adapters
-            </span>
-          </button>
-        </div>
-        {adaptersOpen ? (
-          <GroupBox>
-            <p className="px-4 py-3 text-xs text-ink-muted">
-              Adapters are usage plugins, managed in Settings &gt; Plugins: enable a plugin there
-              before its sources can read. Plugins are trusted executables that run with your
-              permissions. To add your own, install a plugin that declares the usage capability; one
-              with a shipped plugin's id replaces it. Reopen settings to list it.
-            </p>
-            <ul className="border-t border-edge" aria-label="Usage adapters">
-              {byOrigin.map((a) => (
-                <li
-                  key={`${a.id}:${a.directory ?? ''}`}
-                  className="flex flex-col gap-1.5 border-t border-edge px-4 py-3 text-xs first:border-t-0"
+          </UsageDisclosure>
+          <UsageDisclosure id="usage-adapters" label="Adapters">
+            <GroupBox>
+              <p className="px-4 py-3 text-xs text-ink-muted">
+                Adapters are usage plugins. Enable a plugin before its sources can read. Plugins are
+                trusted executables that run with your permissions. To add your own, install a
+                plugin that declares the usage capability. A plugin with a shipped plugin's id
+                replaces it. Reopen settings to list it.
+              </p>
+              {byOrigin.length ? (
+                <ul className="border-t border-edge" aria-label="Usage adapters">
+                  {byOrigin.map((a) => (
+                    <li
+                      key={`${a.id}:${a.directory ?? ''}`}
+                      className="flex flex-col gap-1.5 border-t border-edge px-4 py-3 text-xs first:border-t-0"
+                    >
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-medium text-ink">{a.name}</span>
+                        <span className="rounded-[5px] border border-edge bg-button px-1.5 font-mono text-[11px]">
+                          {a.id}
+                        </span>
+                        <span>{origin(a)}</span>
+                        <span>{a.enabled ? 'Enabled' : 'Disabled'}</span>
+                        <span>{a.running ? 'Running' : 'Not running'}</span>
+                      </span>
+                      <span>
+                        {a.sourceKind}; {a.capabilities.join(', ')}
+                      </span>
+                      <span className="break-all font-mono">
+                        Executable: {a.invocation.command} {a.invocation.args.join(' ')}
+                      </span>
+                      {a.directory ? <span className="block break-all">{a.directory}</span> : null}
+                      {a.error ? <span className="block text-error">{a.error}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <GroupFooter>
+                <button
+                  type="button"
+                  className={secondaryClass}
+                  onClick={onOpenPlugins}
+                  disabled={busy}
                 >
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-medium text-ink">{a.name}</span>
-                    <span className="rounded-[5px] border border-edge bg-button px-1.5 font-mono text-[11px]">
-                      {a.id}
-                    </span>
-                    <span>{origin(a)}</span>
-                    <span>{a.enabled ? 'Enabled' : 'Disabled'}</span>
-                    <span>{a.running ? 'Running' : 'Not running'}</span>
-                  </span>
-                  <span>
-                    {a.sourceKind}; {a.capabilities.join(', ')}
-                  </span>
-                  <span className="break-all font-mono">
-                    Executable: {a.invocation.command} {a.invocation.args.join(' ')}
-                  </span>
-                  {a.directory ? <span className="block break-all">{a.directory}</span> : null}
-                  {a.error ? <span className="block text-error">{a.error}</span> : null}
-                </li>
-              ))}
-            </ul>
-          </GroupBox>
-        ) : null}
-      </section>
+                  Open Plugins settings
+                </button>
+              </GroupFooter>
+            </GroupBox>
+          </UsageDisclosure>
+        </>
+      ) : null}
     </div>
   )
 }

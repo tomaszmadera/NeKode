@@ -489,7 +489,11 @@ export function AppSettings({
       ) : activeTab === 'resume' ? (
         <ResumeTemplatesSettings app={app} resumeInstruction={resumeInstruction} />
       ) : activeTab === 'usage' ? (
-        <UsageSettings app={app} onSaved={onUsageSaved} />
+        <UsageSettings
+          app={app}
+          onSaved={onUsageSaved}
+          onOpenPlugins={() => setActiveTab('plugins')}
+        />
       ) : activeTab === 'plugins' ? (
         <PluginsSettings api={app.plugins} ai={app} />
       ) : activeTab === 'agents' ? (
