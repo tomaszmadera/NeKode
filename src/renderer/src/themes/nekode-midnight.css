@@ -25,6 +25,7 @@
   --color-button-active-hover: #363860;
   --color-tab-inactive: #191d35;
   --color-terminal: #121212;
+  --midnight-terminal-ink: #dadada;
 
   /* Text */
   --color-ink: #e7e9f4;
@@ -86,6 +87,7 @@
   --midnight-tab-active: #1d213f;
   --midnight-surface: #171b32;
   --midnight-surface-end: #121528;
+  --midnight-surface-sunken: #13162b;
   --midnight-raised: #1d2139;
   --midnight-status-bar: #1b1e36;
   --midnight-control-edge: #303349;
@@ -104,10 +106,12 @@
   --midnight-sidebar-sunken: #13162b;
   --midnight-sidebar-count: #7b819e;
   --midnight-sidebar-state-idle: #7f86a3;
+  --midnight-sidebar-state-failed: #ff9dbb;
   --midnight-sidebar-wsl: #ab9ef7;
   --midnight-sidebar-ssh: #5fd0c8;
   --midnight-sidebar-selection: #7a5af0;
   --midnight-sidebar-drawer-backdrop: oklch(0.08 0.01 260 / 0.6);
+  --midnight-overlay-shadow: 0 2px 4px #05060f99, 0 12px 32px oklch(0 0 0 / 0.55);
 }
 
 /* Structure overrides. Selectors use only nk- hooks and existing semantic
@@ -140,6 +144,16 @@
   );
 }
 
+[data-theme="nekode-midnight"] .nk-title-bar .nk-app-brand {
+  font-size: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-title-bar .nk-app-brand > img {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-md);
+}
+
 [data-theme="nekode-midnight"] .nk-workspace-row {
   padding: 8px;
   gap: 6px;
@@ -149,7 +163,12 @@
   margin: 0;
 }
 
+[data-theme="nekode-midnight"] .nk-left-panel .nk-projects-pane {
+  background-color: transparent;
+}
+
 [data-theme="nekode-midnight"] .nk-left-drawer-toggle {
+  line-height: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -180,9 +199,7 @@
   z-index: 30;
   inset: 0 auto 8px 8px;
   width: min(300px, 85vw);
-  box-shadow:
-    0 2px 4px #05060f99,
-    0 12px 32px oklch(0.1 0.02 260 / 0.18);
+  box-shadow: var(--midnight-overlay-shadow);
 }
 
 [data-theme="nekode-midnight"] .nk-left-drawer-overlay {
@@ -196,6 +213,71 @@
   padding: 12px 12px 8px 16px;
 }
 
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu {
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border-color: var(--color-control-edge);
+  border-radius: var(--radius-lg);
+  background-color: var(--midnight-raised);
+  box-shadow: var(--midnight-overlay-shadow);
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu [role="menuitem"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-ink-secondary);
+  font-weight: 500;
+  line-height: 20px;
+  white-space: normal;
+  cursor: pointer;
+}
+
+[data-theme="nekode-midnight"]
+  .nk-sidebar-context-menu
+  [role="menuitem"]:is(:hover, :focus-visible) {
+  background-color: var(--color-selected);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu [role="menuitem"]:focus-visible {
+  outline: 2px solid var(--midnight-focus);
+  outline-offset: -2px;
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu .nk-sidebar-menu-danger {
+  color: #f472b6;
+}
+
+[data-theme="nekode-midnight"]
+  .nk-sidebar-context-menu
+  .nk-sidebar-menu-danger:is(:hover, :focus-visible) {
+  color: #fb85c4;
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-menu-icon {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 14px;
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu .nk-new-chat-profile-name {
+  font-family: var(--font-mono);
+}
+
+[data-theme="nekode-midnight"] .nk-sidebar-context-menu .nk-sidebar-menu-divider {
+  display: block;
+  height: 1px;
+  margin-inline: -4px;
+  border: 0;
+  background-color: var(--color-control-edge);
+}
+
 [data-theme="nekode-midnight"] .nk-projects-pane .nk-sidebar-segmented {
   border-radius: var(--radius-md);
   background-color: var(--midnight-sidebar-sunken);
@@ -206,15 +288,17 @@
   padding-inline: 8px;
   gap: 4px;
   border-radius: var(--radius-sm);
-  color: var(--color-ink);
+  color: var(--color-ink-secondary);
 }
 
 [data-theme="nekode-midnight"] .nk-sidebar-view:hover {
   background-color: var(--color-row-hover);
+  color: var(--color-ink);
 }
 
 [data-theme="nekode-midnight"] .nk-sidebar-view[aria-pressed="true"] {
   background-color: var(--color-selected);
+  color: var(--color-ink);
 }
 
 [data-theme="nekode-midnight"] .nk-sidebar-session-count {
@@ -283,11 +367,47 @@
   color: inherit;
 }
 
-[data-theme="nekode-midnight"] .nk-projects-pane .nk-project-avatar {
+[data-theme="nekode-midnight"] :is(.nk-projects-pane .nk-project-avatar, .nk-file-tree-avatar) {
   width: 18px;
   height: 18px;
   border-radius: var(--radius-sm);
   font-size: 9px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#84aae6"], [data-color="#5aa9ff"]) {
+  --midnight-avatar-background: #273759;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#5fd29a"], [data-color="#4ade80"]) {
+  --midnight-avatar-background: #1f3a31;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#e88cc4"], [data-color="#f472b6"]) {
+  --midnight-avatar-background: #3d2b4b;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#f0a07a"], [data-color="#f59e8b"]) {
+  --midnight-avatar-background: #402e2c;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#5fd0c8"], [data-color="#2dd4bf"]) {
+  --midnight-avatar-background: #1c3a3d;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#ab9ef7"], [data-color="#8b7cf6"]) {
+  --midnight-avatar-background: #2e2b55;
+}
+
+[data-theme="nekode-midnight"]
+  :is(.nk-project-avatar, .nk-file-tree-avatar):is([data-color="#e6c35c"], [data-color="#f2c94c"]) {
+  --midnight-avatar-background: #3a3524;
 }
 
 [data-theme="nekode-midnight"] .nk-project-row .nk-project-toggle .nk-project-identity {
@@ -398,6 +518,10 @@
   color: var(--color-ink);
 }
 
+[data-theme="nekode-midnight"] .nk-project-group-heading:not(:hover) .nk-project-chevron {
+  color: inherit;
+}
+
 [data-theme="nekode-midnight"] .nk-project-group-count {
   color: inherit;
   font: inherit;
@@ -406,14 +530,17 @@
 }
 
 [data-theme="nekode-midnight"] .nk-project-counts {
-  gap: 2px;
-  margin-right: 4px;
+  gap: 4px;
+  height: 20px;
+  margin-right: 8px;
 }
 
 [data-theme="nekode-midnight"] .nk-project-count {
+  height: 20px;
   gap: 2px;
   font: inherit;
   font-size: 12px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -423,11 +550,27 @@
 }
 
 [data-theme="nekode-midnight"] .nk-project-count[data-status="idle"] {
+  order: -1;
   color: var(--color-ink-secondary);
 }
 
+[data-theme="nekode-midnight"] .nk-project-count[data-status="failed"] {
+  color: var(--midnight-sidebar-state-failed);
+}
+
+[data-theme="nekode-midnight"] .nk-projects-pane .nk-session-status[data-status="failed"] {
+  background-color: var(--midnight-sidebar-state-failed);
+}
+
 [data-theme="nekode-midnight"] .nk-projects-pane .nk-session-status[data-status="idle"] {
-  box-shadow: inset 0 0 0 2px var(--midnight-sidebar-state-idle);
+  background-color: var(--color-panel);
+  border: 2px solid var(--midnight-sidebar-state-idle);
+  border-radius: 9999px;
+  box-shadow: none;
+}
+
+[data-theme="nekode-midnight"] .nk-project-count .nk-session-status[data-status="idle"] {
+  border-width: 1.5px;
 }
 
 [data-theme="nekode-midnight"] .nk-project-section[data-expanded="true"] {
@@ -466,6 +609,12 @@
   line-height: 16px;
 }
 
+[data-theme="nekode-midnight"]
+  .nk-session-line:has(> .nk-session-spacer:last-child)
+  .nk-session-spacer {
+  display: none;
+}
+
 [data-theme="nekode-midnight"] .nk-session-name {
   color: var(--color-ink);
 }
@@ -479,12 +628,32 @@
   margin-left: 0;
 }
 
+[data-theme="nekode-midnight"] .nk-session-project:has(+ .nk-session-app) {
+  max-width: 50%;
+}
+
 [data-theme="nekode-midnight"] .nk-session-project + .nk-session-app {
-  padding-left: 5px;
-  background-image: linear-gradient(
-    var(--midnight-sidebar-state-idle),
-    var(--midnight-sidebar-state-idle)
-  );
+  display: flex;
+  align-items: center;
+  overflow: visible;
+  padding: 0;
+  background: none;
+}
+
+[data-theme="nekode-midnight"] .nk-session-project + .nk-session-app::before {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: 12px;
+  margin-right: 4px;
+  background: var(--midnight-sidebar-state-idle);
+}
+
+[data-theme="nekode-midnight"] .nk-session-project + .nk-session-app > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 [data-theme="nekode-midnight"] .nk-session-tile:hover:not([aria-current="true"]),
@@ -501,6 +670,7 @@
 
 [data-theme="nekode-midnight"] [data-groups="box"] .nk-session-group[data-joined="true"] {
   border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--color-selected) 55%, transparent);
 }
 
 [data-theme="nekode-midnight"]
@@ -528,11 +698,22 @@
 }
 
 [data-theme="nekode-midnight"] .nk-session-rename-input {
+  width: calc(100% + 6px);
   height: 24px;
-  margin-block: -4px;
+  margin: -4px 0 -4px -6px;
+  padding: 0 4px;
   background-color: var(--midnight-sidebar-sunken);
   border-color: var(--color-control-edge);
   font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-session-rename-input:focus {
+  outline-offset: -2px;
+}
+
+[data-theme="nekode-midnight"] .nk-session-rename-input::selection {
+  color: var(--color-ink);
+  background-color: #2e2b55;
 }
 
 [data-theme="nekode-midnight"] .nk-project-sessions .nk-session-rename-input {
@@ -582,6 +763,11 @@
 
 [data-theme="nekode-midnight"] .nk-hidden-heading [data-holds-open="true"] {
   background-color: var(--color-selected);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-hidden-heading [data-holds-open="true"] .nk-project-group-count {
+  color: inherit;
 }
 
 [data-theme="nekode-midnight"] .nk-hidden-body {
@@ -605,6 +791,10 @@
   background-color: var(--color-row-hover);
 }
 
+[data-theme="nekode-midnight"] .nk-mascot-toggle[aria-pressed="false"]:not(:hover) {
+  color: var(--color-ink-secondary);
+}
+
 [data-theme="nekode-midnight"] .nk-footer-action > svg {
   width: 17px;
   height: 17px;
@@ -617,10 +807,15 @@
   color: var(--color-ink-secondary);
   font-family: inherit;
   font-size: 12px;
+  line-height: 20px;
 }
 
 [data-theme="nekode-midnight"] :is(.nk-projects-pane, .nk-panel-footer) button:focus-visible {
   outline-color: var(--midnight-focus);
+}
+
+[data-theme="nekode-midnight"] .nk-project-row-action:focus-visible {
+  outline-offset: 2px;
 }
 
 /* The first tab starts after the rounded corner of the frame */
@@ -630,7 +825,7 @@
 }
 
 [data-theme="nekode-midnight"] .nk-tab-scroller {
-  gap: 8px;
+  gap: 4px;
 }
 
 /* The active tab and the content frame read as one surface */
@@ -644,7 +839,86 @@
 [data-theme="nekode-midnight"] .nk-tab-active,
 [data-theme="nekode-midnight"] .nk-tab-inactive {
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  line-height: 20px;
   font-size: 13px;
+  font-weight: 500;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-terminal {
+  gap: 6px;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-file {
+  align-items: center;
+  padding-right: 4px;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-file > .nk-tab-file-label {
+  align-self: stretch;
+  padding-right: 6px;
+  font-size: inherit;
+}
+
+[data-theme="nekode-midnight"] .nk-tab-file-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-tab-file-close:hover {
+  background-color: var(--color-button-active);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-center-column[data-empty-workspace] {
+  padding-top: 8px;
+}
+
+[data-theme="nekode-midnight"] .artwork-root {
+  background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] svg.artwork-bg-cat {
+  display: none;
+}
+
+[data-theme="nekode-midnight"] img.artwork-bg-cat {
+  display: block;
+  object-fit: contain;
+  object-position: bottom;
+}
+
+[data-theme="nekode-midnight"] .artwork-welcome h1 {
+  margin: 0;
+  text-wrap: balance;
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.011em;
+}
+
+[data-theme="nekode-midnight"] .artwork-welcome button {
+  margin: 0;
+  gap: 8px;
+  padding-inline: 20px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: #7a5af0;
+  color: var(--midnight-on-primary);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .artwork-welcome button:hover {
+  opacity: 1;
+  filter: none;
+  background: var(--midnight-primary-hover);
+}
+
+[data-theme="nekode-midnight"] .artwork-welcome button:active {
+  background: #6b4be0;
 }
 
 [data-theme="nekode-midnight"] .nk-tab-active {
@@ -659,6 +933,7 @@
 }
 
 [data-theme="nekode-midnight"] .nk-tab-inactive {
+  margin-bottom: -1px;
   border-color: transparent;
   color: var(--color-ink-secondary);
 }
@@ -680,6 +955,8 @@
 [data-theme="nekode-midnight"] .nk-tab-file-icon,
 [data-theme="nekode-midnight"] .nk-tab-terminal svg,
 [data-theme="nekode-midnight"] .nk-tab-kanban svg {
+  width: 15px;
+  height: 15px;
   color: var(--midnight-tab-icon);
 }
 
@@ -702,11 +979,150 @@
   background-color: var(--color-button);
 }
 
+[data-theme="nekode-midnight"] .nk-action-row:not([data-kanban="true"]) > .nk-btn-group {
+  min-height: 36px;
+}
+
+[data-theme="nekode-midnight"] .nk-new-session-group {
+  width: 36px;
+  justify-content: center;
+}
+
 [data-theme="nekode-midnight"] .nk-action-row .nk-tb {
   gap: 6px;
   padding-inline: 10px;
   font-size: 13px;
   font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  container: file-bar / inline-size;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main {
+  border-top: 1px solid var(--color-edge);
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar-path {
+  flex: 1;
+  min-width: min(100%, 10ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 13px / 20px var(--font-mono);
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-wrap {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-views {
+  min-width: 0;
+  border-color: var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--midnight-surface-sunken);
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-views > span[aria-hidden] {
+  display: none;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-tb {
+  line-height: 20px;
+  height: 28px;
+  gap: 6px;
+  padding-inline: 8px;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-wrap .nk-tb {
+  gap: 4px;
+  font-weight: 400;
+}
+
+[data-theme="nekode-midnight"] .nk-file-views [data-file-view="changes"] > span {
+  line-height: inherit;
+}
+
+/* Both side panels can stay open even when the file column is very narrow. */
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-views .nk-tb {
+  max-width: 100%;
+  min-height: 28px;
+  height: auto;
+  flex-wrap: wrap;
+}
+
+@container file-bar (width < 145px) {
+  [data-theme="nekode-midnight"] .nk-file-views .nk-tb > span {
+    display: none;
+  }
+
+  [data-theme="nekode-midnight"] .nk-file-bar .nk-btn-group .nk-tb {
+    justify-content: center;
+    gap: 0;
+    width: 20px;
+    padding-inline: 0;
+    font-size: 0;
+  }
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-tb svg {
+  width: 14px;
+  height: 14px;
+  color: currentColor;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-tb[aria-pressed="true"] {
+  background: var(--color-button-active);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar .nk-file-wrap .nk-tb[aria-pressed="false"]:hover {
+  background: transparent;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main .nk-file-markdown {
+  padding: 20px 12px 32px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main .nk-file-markdown > h1 {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main .nk-file-markdown > :is(h1, h2, h3, p, ul, ol) {
+  margin-bottom: 0;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main .nk-file-markdown > :is(p, ul, ol) {
+  margin-top: 8px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-bar + main .nk-file-markdown li + li {
+  margin-top: 4px;
+}
+
+@media (max-width: 720px) {
+  @container file-bar (width >= 145px) {
+    [data-theme="nekode-midnight"] .nk-file-bar .nk-file-views svg {
+      display: none;
+    }
+  }
 }
 
 [data-theme="nekode-midnight"] [data-fixed-action="handoff"]:not(:disabled) svg {
@@ -725,13 +1141,39 @@
   color: var(--midnight-continue);
 }
 
-[data-theme="nekode-midnight"] [data-fixed-action]:not(:disabled) svg {
+[data-theme="nekode-midnight"]
+  :is(
+    [data-fixed-action="handoff"],
+    [data-fixed-action="resume"],
+    [data-fixed-action="stop"],
+    [data-fixed-action="continue"]
+  ):not(:disabled)
+  svg {
   filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
 }
 
 /* Message field and main buttons */
 [data-theme="nekode-midnight"] .nk-prompt {
   background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-terminal-inset > .nk-prompt {
+  padding-top: 12px;
+}
+
+[data-theme="nekode-midnight"] :where(.nk-terminal-inset) .nk-prompt-frame {
+  height: 34px;
+}
+
+[data-theme="nekode-midnight"] :where(.nk-terminal-inset) .nk-prompt-frame button {
+  padding-inline: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] :where(.nk-terminal-inset) .nk-prompt-frame button svg {
+  width: 12px;
+  height: 12px;
 }
 
 [data-theme="nekode-midnight"] .nk-prompt-frame {
@@ -746,9 +1188,7 @@
 
 [data-theme="nekode-midnight"] .nk-prompt-submit,
 [data-theme="nekode-midnight"] .nk-primary-button,
-[data-theme="nekode-midnight"] :is(.plugin-panel, .plugin-slot) .plugin-action-primary,
-[data-theme="nekode-midnight"] .artwork-primary-btn,
-[data-theme="nekode-midnight"] .artwork-welcome button {
+[data-theme="nekode-midnight"] :is(.plugin-panel, .plugin-slot) .plugin-action-primary {
   background: var(--midnight-primary);
   color: var(--midnight-on-primary);
 }
@@ -795,7 +1235,7 @@
   .terminal-fit-host:not(:where(.nk-action-terminal-dialog *))
   > .xterm {
   box-sizing: border-box;
-  padding: 4px 4px 4px 12px;
+  padding: 20px 16px 4px 24px;
 }
 
 /* Status bar */
@@ -812,6 +1252,14 @@
 [data-theme="nekode-midnight"] .nk-status-project {
   color: var(--color-ink);
   font-weight: 700;
+}
+
+[data-theme="nekode-midnight"] .nk-status-path {
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-status-branch {
+  color: var(--color-ink);
 }
 
 [data-theme="nekode-midnight"] .nk-status-bar .status-bar-section {
@@ -831,7 +1279,41 @@
   content: "";
 }
 
-[data-theme="nekode-midnight"] .status-bar-terminal-toggle[aria-pressed="true"] {
+[data-theme="nekode-midnight"] .nk-git-status {
+  padding-left: 0;
+  gap: 4px;
+  font-family: var(--font-mono);
+}
+
+[data-theme="nekode-midnight"]
+  .nk-git-status:not(:hover, :focus-visible, [aria-busy="true"])
+  > .nk-git-refresh-icon {
+  visibility: hidden;
+}
+
+[data-theme="nekode-midnight"] .nk-status-tools {
+  gap: 2px;
+}
+
+[data-theme="nekode-midnight"] .nk-status-tools > button {
+  width: auto;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-status-tools > button > svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-theme="nekode-midnight"] .nk-status-tools > button:hover:not(:disabled) {
+  background-color: var(--color-row-hover);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-status-tools > button[aria-pressed="true"]:not(:disabled) {
   background: var(--color-button-active);
   color: var(--color-ink);
 }
@@ -899,11 +1381,174 @@
   height: 28px;
   align-self: center;
   border: 1px solid var(--color-control-edge);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--midnight-raised);
 }
 
 [data-theme="nekode-midnight"] .nk-project-settings:hover {
   background: var(--color-highlight);
   color: var(--color-ink);
+}
+
+/* File tree */
+[data-theme="nekode-midnight"] .nk-file-tree-avatar {
+  display: grid;
+  place-items: center;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-back {
+  height: 36px;
+  padding-block: 8px 0;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-back > button {
+  gap: 8px;
+  border-color: var(--color-control-edge);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-back > button:hover {
+  background-color: var(--color-highlight);
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-project {
+  height: 36px;
+  padding: 4px 8px 0 12px;
+}
+
+@media (pointer: coarse) {
+  [data-theme="nekode-midnight"] .nk-file-tree-project {
+    height: 44px;
+  }
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-project > .text-project-title {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-project > button {
+  width: 28px;
+  margin-left: 0;
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-project > button:hover {
+  background-color: var(--color-selected);
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-project > button svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-location {
+  height: auto;
+  align-items: baseline;
+  padding: 6px 12px 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-location > .nk-file-tree-label {
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-transform: none;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-location > .nk-file-tree-path {
+  color: var(--color-ink-secondary);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-row {
+  min-height: 24px;
+  padding-block: 0;
+  padding-right: 8px;
+  color: var(--color-ink);
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-row > .text-ink-muted {
+  color: #8a90a6;
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-row:hover {
+  background-color: var(--color-row-hover);
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-row[data-selected="true"] {
+  background-color: var(--color-selected);
+}
+
+[data-theme="nekode-midnight"] .nk-file-tree-badge {
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* Monaco uses the same workspace surface as the Markdown preview. */
+[data-theme="nekode-midnight"]
+  .nk-file-editor
+  :is(.monaco-editor, .monaco-editor-background, .margin) {
+  background-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .monaco-editor {
+  outline: none;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .monaco-editor:focus-within {
+  outline: 2px solid var(--midnight-focus);
+  outline-offset: -2px;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .view-line {
+  /* Monaco reserves 22px after the numbers. Midnight needs 8px plus two signs. */
+  left: calc(2ch - 14px + var(--code-subpixel, 0px));
+  /* Monaco paints spaces and tabs as NBSP, which is half a cell in Recursive. */
+  word-spacing: 0.3em;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .line-numbers,
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-sign::before {
+  margin-left: var(--gutter-subpixel, 0px);
+}
+
+[data-theme="nekode-midnight"] .nk-file-views .nk-change-count-added,
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-sign-added::before {
+  color: #7fdcae;
+}
+
+[data-theme="nekode-midnight"] .nk-file-views .nk-change-count-removed,
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-sign-removed::before {
+  color: #ff9dbb;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-added {
+  background-color: #17332f;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-removed {
+  background-color: #3a2036;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-part-added {
+  border-radius: var(--radius-sm);
+  background-color: #1f4a40;
+}
+
+[data-theme="nekode-midnight"] .nk-file-editor .nk-change-part-removed {
+  border-radius: var(--radius-sm);
+  background-color: #5a2c4c;
 }

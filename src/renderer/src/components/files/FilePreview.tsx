@@ -34,6 +34,8 @@ interface FilePreviewProps {
   files: FilePreviewSource
   projectId: string
   relativePath: string
+  /** Applies the Midnight workspace editor layout. */
+  midnight?: boolean
   /**
    * Bump to read the same file again (file-preview-window Behaviour 9). The
    * shown content stays until the new read settles; a stale read never
@@ -102,6 +104,7 @@ export function FilePreview({
   files,
   projectId,
   relativePath,
+  midnight = false,
   refreshToken = 0,
   active = true,
   markdownView,
@@ -283,6 +286,7 @@ export function FilePreview({
               <ChangesView
                 changes={changes}
                 language={text.language}
+                midnight={midnight}
                 wrap={wrap}
                 openedChange={openedChange}
               />
@@ -290,6 +294,7 @@ export function FilePreview({
               <CodeView
                 content={text.content}
                 language={text.language}
+                midnight={midnight}
                 changes={changes}
                 wrap={wrap}
                 startAtTop={codeAtTop}

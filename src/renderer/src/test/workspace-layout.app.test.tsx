@@ -62,6 +62,30 @@ describe('workspace layout modes', () => {
     })
   }
 
+  it('shows the custom terminal tab name and falls back to the automatic name', async () => {
+    vi.mocked(app.chats.list).mockResolvedValueOnce([
+      { ...chatOne, customName: '  Build log  ' },
+      { ...chatOne, id: 't2', name: 'Second chat' },
+    ])
+    await selectSessionInDemo()
+    expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('Build log')
+
+    fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t2')))
+    expect(screen.getByTestId(TEST_ID.tabTerminal).textContent).toBe('Second chat')
+  })
+
+  it('omits inactive workspace controls in Midnight until a project is selected', async () => {
+    render(<App app={app} />)
+    const project = await screen.findByTestId(testIdFor.projectSelect('p1'))
+    expect(screen.getByTestId(TEST_ID.welcomeAddProjectButton)).toBeTruthy()
+    expect(screen.queryByTestId(TEST_ID.tabStrip)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.actionRowSlot)).toBeNull()
+
+    openProjectHome(project)
+    expect(await screen.findByTestId(TEST_ID.tabStrip)).toBeTruthy()
+    expect(screen.getByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
+  })
+
   it('uses the status-bar right toggle for layout and defaults to two panels', async () => {
     render(<App app={app} />)
     const titleBar = await screen.findByTestId(TEST_ID.titleBar)

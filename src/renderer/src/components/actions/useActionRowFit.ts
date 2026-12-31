@@ -26,7 +26,7 @@ function fitProgress(row: HTMLElement): void {
 }
 
 interface ActionRowFit {
-  rowRef: React.RefObject<HTMLDivElement | null>
+  rowRef: React.RefCallback<HTMLDivElement>
   /** The row has no room for the configurable actions; `More actions` lists them. */
   narrow: boolean
   /** The row is at most `SMALL_BOARD_UP_TO` wide. */
@@ -40,13 +40,12 @@ interface ActionRowFit {
  * `data-in-more`, its trigger `data-more-trigger`.
  */
 export function useActionRowFit(menuOpen: boolean): ActionRowFit {
-  const rowRef = useRef<HTMLDivElement | null>(null)
+  const [row, setRow] = useState<HTMLDivElement | null>(null)
   const [narrow, setNarrow] = useState(false)
   const [small, setSmall] = useState(false)
   const moveFocusRef = useRef(false)
 
   const update = (): void => {
-    const row = rowRef.current
     // Zero width: the row is hidden, so there is nothing to fit.
     if (row === null || row.clientWidth === 0) return
     setSmall(row.clientWidth <= SMALL_BOARD_UP_TO)
@@ -67,7 +66,6 @@ export function useActionRowFit(menuOpen: boolean): ActionRowFit {
   useLayoutEffect(() => updateRef.current())
 
   useEffect(() => {
-    const row = rowRef.current
     if (row === null || typeof ResizeObserver === 'undefined') return
     let frame = 0
     // The next frame, because fitting can change the height of the observed row.
@@ -80,7 +78,7 @@ export function useActionRowFit(menuOpen: boolean): ActionRowFit {
       window.cancelAnimationFrame(frame)
       observer.disconnect()
     }
-  }, [])
+  }, [row])
 
   useLayoutEffect(() => {
     if (!moveFocusRef.current) return
@@ -89,13 +87,13 @@ export function useActionRowFit(menuOpen: boolean): ActionRowFit {
       ? ['[data-more-trigger]']
       : ['[data-in-more="action"] button:not(:disabled)', '[data-in-more] button:not(:disabled)']
     for (const target of targets) {
-      const element = rowRef.current?.querySelector<HTMLElement>(target)
+      const element = row?.querySelector<HTMLElement>(target)
       if (element) {
         element.focus()
         return
       }
     }
-  }, [narrow])
+  }, [narrow, row])
 
-  return { rowRef, narrow, small }
+  return { rowRef: setRow, narrow, small }
 }

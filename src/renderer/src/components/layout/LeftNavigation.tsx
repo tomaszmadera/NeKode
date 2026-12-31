@@ -158,14 +158,33 @@ function StatusCounts({
 function ProjectBranchLine({
   projectId,
   branches,
+  midnight,
 }: {
   projectId: string
   branches: ProjectBranch[]
+  midnight: boolean
 }): React.JSX.Element | null {
   if (branches.length === 0) return null
   return (
     <span className="nk-project-branch" data-testid={testIdFor.projectBranch(projectId)}>
-      <Icon.git size={12} aria-hidden />
+      {midnight ? (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="18" r="2.5" />
+          <circle cx="6" cy="5" r="2.5" />
+          <circle cx="18" cy="7" r="2.5" />
+          <path d="M6 7.5v8M18 9.5c0 4-6 4-11 7" />
+        </svg>
+      ) : (
+        <Icon.git size={12} aria-hidden />
+      )}
       <span className="nk-project-branch-name">{branches[0].name}</span>
       {branches.length > 1 ? (
         <span className="nk-project-branch-more">+{branches.length - 1}</span>
@@ -174,7 +193,13 @@ function ProjectBranchLine({
   )
 }
 
-function SectionChevron({ open }: { open: boolean }): React.JSX.Element {
+function SectionChevron({
+  open,
+  midnight,
+}: {
+  open: boolean
+  midnight: boolean
+}): React.JSX.Element {
   return (
     <svg
       className="nk-project-chevron"
@@ -183,7 +208,7 @@ function SectionChevron({ open }: { open: boolean }): React.JSX.Element {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.2"
+      strokeWidth={midnight ? 2 : 2.2}
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
@@ -874,6 +899,7 @@ export function LeftNavigation({
         status={item.status}
         active={item.isChatSelected && terminalTabActive}
         flat={flat}
+        midnight={midnight}
         rovingTabIndex={
           flat ? (item.chat.id === tabStop ? 0 : -1) : projectTabIndex(`chat:${item.chat.id}`)
         }
@@ -955,7 +981,7 @@ export function LeftNavigation({
             data-testid={TEST_ID.hiddenSessionsHeading}
             onClick={toggleHiddenSection}
           >
-            <SectionChevron open={hiddenOpen} />
+            <SectionChevron open={hiddenOpen} midnight={midnight} />
             <span>Hidden</span>
             <span className="nk-project-group-count">{count}</span>
             <StatusCounts counts={counts} />
@@ -1018,7 +1044,11 @@ export function LeftNavigation({
                 event.preventDefault()
                 event.stopPropagation()
                 const rect = event.currentTarget.getBoundingClientRect()
-                openContextMenu(project.id, rect.left, rect.bottom)
+                openContextMenu(
+                  project.id,
+                  rect.left + (midnight ? 24 : 0),
+                  rect.bottom + (midnight ? 4 : 0),
+                )
               }
             }}
           >
@@ -1066,10 +1096,13 @@ export function LeftNavigation({
               <span
                 aria-hidden="true"
                 className="nk-project-avatar"
+                data-color={midnight ? projectColor.toLowerCase() : undefined}
                 data-testid={testIdFor.projectAvatar(project.id)}
                 style={{
                   color: projectColor,
-                  backgroundColor: `color-mix(in srgb, ${projectColor} 18%, transparent)`,
+                  backgroundColor: midnight
+                    ? `var(--midnight-avatar-background, color-mix(in srgb, ${projectColor} 18%, transparent))`
+                    : `color-mix(in srgb, ${projectColor} 18%, transparent)`,
                 }}
               >
                 {initials}
@@ -1112,7 +1145,7 @@ export function LeftNavigation({
               <StatusCounts counts={countStatuses(sessions, midnight)} titled={false} />
 
               {/* 5. Second line: branch outside the main ones */}
-              <ProjectBranchLine projectId={project.id} branches={branches} />
+              <ProjectBranchLine projectId={project.id} branches={branches} midnight={midnight} />
             </button>
 
             {/* Row action 1: New session */}
@@ -1133,7 +1166,11 @@ export function LeftNavigation({
                   event.preventDefault()
                   event.stopPropagation()
                   const rect = event.currentTarget.getBoundingClientRect()
-                  openNewChatMenu(project.id, rect.left, rect.bottom)
+                  openNewChatMenu(
+                    project.id,
+                    midnight ? rect.right + 4 : rect.left,
+                    midnight ? rect.bottom + 4 : rect.bottom,
+                  )
                 }
               }}
               data-testid={TEST_ID.newChatButton}
@@ -1150,8 +1187,7 @@ export function LeftNavigation({
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                <path d="M12 7v6M9 10h6" />
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z M12 7v6 M9 10h6" />
               </svg>
             </button>
 
@@ -1269,7 +1305,7 @@ export function LeftNavigation({
             data-testid={testIdFor.projectSection(section)}
             onClick={() => onToggleProjectSection?.(section)}
           >
-            <SectionChevron open={!collapsed} />
+            <SectionChevron open={!collapsed} midnight={midnight} />
             <span>{title}</span>
             <span className="nk-project-group-count">{members.length}</span>
           </button>
@@ -1338,9 +1374,9 @@ export function LeftNavigation({
           </button>
         </div>
 
-        {sidebarView === 'projects' ? (
+        {sidebarView === 'projects' || midnight ? (
           <div className="nk-header-actions">
-            {projects.some(({ id }) => expandedProjectIds.has(id)) ? (
+            {sidebarView === 'projects' && projects.some(({ id }) => expandedProjectIds.has(id)) ? (
               <button
                 type="button"
                 className="nk-collapse-all nk-icon-btn"
@@ -1377,7 +1413,7 @@ export function LeftNavigation({
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth={midnight ? 1.8 : 2}
                 strokeLinecap="round"
                 aria-hidden="true"
               >
@@ -1412,6 +1448,7 @@ export function LeftNavigation({
           if (sidebarView !== 'projects') return
           if (event.target instanceof Element && event.target.closest('li')) return
           event.preventDefault()
+          if (midnight) return
           event.currentTarget.focus()
           openContextMenu(null, event.clientX, event.clientY)
         }}
@@ -1434,10 +1471,7 @@ export function LeftNavigation({
             data-testid={TEST_ID.projectList}
           >
             {projects.length === 0 ? (
-              <p
-                style={{ padding: '4px 12px', fontSize: 12, color: 'var(--color-ink-muted)' }}
-                data-testid={TEST_ID.emptyProjectList}
-              >
+              <p className="nk-sidebar-empty" data-testid={TEST_ID.emptyProjectList}>
                 No projects yet. Add a project to start working.
               </p>
             ) : (
@@ -1524,6 +1558,7 @@ export function LeftNavigation({
       ) : contextMenu !== null ? (
         <ContextMenuOverlay
           state={contextMenu}
+          midnight={midnight}
           projectName={projects.find((project) => project.id === contextMenu.projectId)?.name ?? ''}
           favorite={favoriteProjectIds.has(contextMenu.projectId)}
           onClose={() => setContextMenu(null)}
@@ -1561,6 +1596,7 @@ export function LeftNavigation({
       {newChatMenu !== null ? (
         <NewChatAgentMenu
           state={newChatMenu}
+          midnight={midnight}
           loadProfiles={loadAgentProfiles}
           onCreateChat={onCreateAgentChat}
           onConfigureAgents={onConfigureAgents}
@@ -1657,8 +1693,58 @@ function ProjectsContextMenu({
   )
 }
 
+// Stroke shapes from the Midnight menu sprite in the Designs prototype.
+const sidebarMenuPaths = {
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+  copy: 'M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3',
+  tasks: 'M3 6l1.5 1.5L7.5 4.5 M3 17l1.5 1.5 3-3 M11.5 6H21 M11.5 17H21',
+  settings:
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  star: 'M12 3l2.8 5.7 6.2.8-4.5 4.3L17.6 20 12 17l-5.6 3 1.1-6.2L3 9.5l6.2-.8L12 3z',
+  starOff:
+    'M8.6 8.7L3 9.5l4.5 4.3L6.4 20 12 17l5.6 3-.4-2.3 M10.6 5.8L12 3l2.8 5.7 6.2.8-4.2 4 M3 3l18 18',
+  trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
+  rename: 'M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.500zM14 6.500l3.500 3.500',
+  show: 'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  hide: 'M10.7 5.1a10.75 10.75 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3M17.5 17.5a10.75 10.75 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.4-5.1M2 2l20 20',
+  close: 'M5 5l14 14M19 5L5 19',
+  configure: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 5v4 M9 15v4',
+}
+
+function SidebarMenuIcon({ icon }: { icon: keyof typeof sidebarMenuPaths }): React.JSX.Element {
+  const symbolId = useId()
+  const shape = (
+    <path
+      d={sidebarMenuPaths[icon]}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={icon === 'settings' ? 1.6 : icon === 'close' ? 1.4 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  )
+
+  if (icon === 'settings') {
+    return (
+      <svg className="nk-sidebar-menu-icon hidden" aria-hidden="true">
+        <symbol id={symbolId} viewBox="0 0 24 24">
+          {shape}
+        </symbol>
+        <use href={`#${symbolId}`} />
+      </svg>
+    )
+  }
+
+  return (
+    <svg className="nk-sidebar-menu-icon hidden" viewBox="0 0 24 24" aria-hidden="true">
+      {shape}
+    </svg>
+  )
+}
+
 function ContextMenuOverlay({
   state,
+  midnight,
   projectName,
   favorite,
   onClose,
@@ -1670,6 +1756,7 @@ function ContextMenuOverlay({
   onOpenProject,
 }: {
   state: ContextMenuState & { projectId: string }
+  midnight: boolean
   projectName: string
   favorite: boolean
   onClose: () => void
@@ -1681,7 +1768,18 @@ function ContextMenuOverlay({
   onOpenProject: (projectId: string) => void
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null)
+  const firstActionRef = useRef<HTMLButtonElement>(null)
+  const [opener] = useState(() => document.activeElement)
+  const escaped = useRef(false)
+  const pressed = useRef(false)
   const position = clampMenuPosition(state.x, state.y, { menuWidth: 180, menuHeight: 190 })
+
+  useEffect(() => {
+    if (midnight) firstActionRef.current?.focus()
+    return () => {
+      if (escaped.current && opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [midnight, opener])
 
   useLayoutEffect(() => {
     const menu = menuRef.current
@@ -1701,34 +1799,42 @@ function ContextMenuOverlay({
     <div
       role="menu"
       aria-label={`Project ${projectName}`}
-      className="fixed inset-0 z-40"
+      className="no-drag fixed inset-0 z-40"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose()
         }
       }}
+      onPointerDown={() => {
+        pressed.current = true
+      }}
       onKeyDown={(event) => {
+        if (!event.repeat) pressed.current = true
         if (event.key === 'Escape') {
+          escaped.current = true
           onClose()
         }
       }}
       onContextMenu={(event) => {
         event.preventDefault()
+        if (midnight && event.target !== event.currentTarget && !pressed.current) return
         onClose()
       }}
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={position}
         data-testid={TEST_ID.projectContextMenu}
       >
         <button
+          ref={firstActionRef}
           type="button"
           role="menuitem"
           className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
           onClick={() => onOpenInFileExplorer(state.projectId)}
         >
+          <SidebarMenuIcon icon="folder" />
           Open in file explorer
         </button>
         <button
@@ -1737,6 +1843,7 @@ function ContextMenuOverlay({
           className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
           onClick={() => onCopyProjectPath(state.projectId)}
         >
+          <SidebarMenuIcon icon="copy" />
           Copy project path
         </button>
         <button
@@ -1745,6 +1852,7 @@ function ContextMenuOverlay({
           className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
           onClick={() => onOpenProject(state.projectId)}
         >
+          <SidebarMenuIcon icon="tasks" />
           Open project tasks
         </button>
         <button
@@ -1753,11 +1861,12 @@ function ContextMenuOverlay({
           className="block w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink whitespace-nowrap"
           onClick={() => onOpenProjectSettings(state.projectId)}
         >
+          <SidebarMenuIcon icon="settings" />
           Project Settings
         </button>
         {onToggleFavorite !== undefined ? (
           <>
-            <hr className="my-1 border-edge" />
+            <hr className="nk-sidebar-menu-divider my-1 border-edge" />
             <button
               type="button"
               role="menuitem"
@@ -1765,19 +1874,21 @@ function ContextMenuOverlay({
               data-testid={testIdFor.toggleFavoriteProject(state.projectId)}
               onClick={() => onToggleFavorite(state.projectId)}
             >
+              <SidebarMenuIcon icon={favorite ? 'starOff' : 'star'} />
               {favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
           </>
         ) : null}
-        <hr className="my-1 border-edge" />
+        <hr className="nk-sidebar-menu-divider my-1 border-edge" />
         <button
           type="button"
           role="menuitem"
-          className="block w-full px-3 py-1.5 text-left text-xs text-error hover:bg-error/10 whitespace-nowrap"
+          className="nk-sidebar-menu-danger block w-full px-3 py-1.5 text-left text-xs text-error hover:bg-error/10 whitespace-nowrap"
           data-testid={testIdFor.removeProject(state.projectId)}
           aria-label={`Remove Project ${projectName}`}
           onClick={() => onRemoveProject(state.projectId)}
         >
+          <SidebarMenuIcon icon="trash" />
           Remove Project
         </button>
       </div>
@@ -1886,7 +1997,7 @@ function SessionContextMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={position}
         data-testid={TEST_ID.sessionContextMenu}
       >
@@ -1901,6 +2012,7 @@ function SessionContextMenu({
               onRename(state.chatId)
             }}
           >
+            <SidebarMenuIcon icon="rename" />
             Rename session
           </button>
         ) : null}
@@ -1915,20 +2027,25 @@ function SessionContextMenu({
               onSetHidden(state.chatId, !state.hidden)
             }}
           >
+            <SidebarMenuIcon icon={state.hidden ? 'show' : 'hide'} />
             {state.hidden ? 'Show session' : 'Hide session'}
           </button>
+        ) : null}
+        {onCloseChat !== undefined && (onRename !== undefined || onSetHidden !== undefined) ? (
+          <hr className="nk-sidebar-menu-divider my-1 hidden" />
         ) : null}
         {onCloseChat !== undefined ? (
           <button
             ref={onRename === undefined && onSetHidden === undefined ? firstActionRef : undefined}
             type="button"
             role="menuitem"
-            className={itemClass}
+            className={`nk-sidebar-menu-danger ${itemClass}`}
             onClick={() => {
               onClose()
               onCloseChat(state.chatId)
             }}
           >
+            <SidebarMenuIcon icon="close" />
             Close session
           </button>
         ) : null}
@@ -1940,12 +2057,14 @@ function SessionContextMenu({
 
 export function NewChatAgentMenu({
   state,
+  midnight = false,
   loadProfiles,
   onCreateChat,
   onConfigureAgents,
   onClose,
 }: {
   state: NewChatMenuState
+  midnight?: boolean
   loadProfiles: (projectId: string) => Promise<AgentProfilesDocument>
   onCreateChat: (projectId: string, profileId: string) => Promise<boolean>
   onConfigureAgents: (projectId: string) => void
@@ -2028,7 +2147,8 @@ export function NewChatAgentMenu({
       <div
         ref={menuRef}
         tabIndex={-1}
-        className="absolute min-w-40 outline-none rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className={`${midnight ? 'nk-sidebar-context-menu ' : ''}absolute min-w-40 outline-none rounded-md border border-edge bg-panel py-1 shadow-lg`}
+        data-midnight={midnight}
         style={position}
         data-testid={TEST_ID.newChatAgentMenu}
       >
@@ -2073,23 +2193,31 @@ export function NewChatAgentMenu({
                 }}
               >
                 <span className="flex items-center gap-2">
-                  <ProgramMark executable={profile.executable} />
-                  {profile.name}
+                  <ProgramMark executable={profile.executable} midnight={midnight} />
+                  <span className="nk-new-chat-profile-name">{profile.name}</span>
                 </span>
               </button>
             ))}
-            <div className="my-1 border-t border-edge" />
+            <hr className="nk-sidebar-menu-divider my-1 border-edge" />
             <button
               type="button"
               role="menuitem"
               className={itemClass}
               data-testid={TEST_ID.newChatAgentConfigure}
+              aria-label="Choose AI profiles…"
               onClick={() => {
                 onClose()
                 onConfigureAgents(state.projectId)
               }}
             >
-              Choose AI profiles…
+              {midnight ? (
+                <>
+                  <SidebarMenuIcon icon="configure" />
+                  Choose AI profiles...
+                </>
+              ) : (
+                'Choose AI profiles…'
+              )}
             </button>
           </>
         ) : null}

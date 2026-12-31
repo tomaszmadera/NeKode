@@ -121,6 +121,19 @@ describe('status bar — git forms (UX-UI §16)', () => {
     cleanup()
   })
 
+  it('separates the Midnight change marker from the count without changing the refresh name', async () => {
+    app = createAppApiStub({
+      branch: 'main',
+      dirty: true,
+      worktree: worktree({ modified: 2 }),
+    })
+    render(<StatusBar app={app} project={projectA} theme="nekode-midnight" />)
+    const status = await screen.findByTestId(TEST_ID.statusGitStatus)
+    expect(status.querySelector('span[aria-hidden="true"]')?.textContent).toBe('●')
+    expect(status.textContent).toBe('● 2 changes')
+    expect(status.getAttribute('aria-label')).toBe('● 2 changes. Refresh Git status')
+  })
+
   it('renders the branch form (git icon + name) and the changes form with hover details', async () => {
     app = createAppApiStub({
       branch: 'feature/meta-pixel',
@@ -145,6 +158,16 @@ describe('status bar — git forms (UX-UI §16)', () => {
     expect(details).toContain('3')
   })
 
+  it('shows a separate check and refresh icon for a clean Midnight worktree', async () => {
+    app = createAppApiStub({ branch: 'main', dirty: false, worktree: worktree({}) })
+    render(<StatusBar app={app} project={projectA} theme="nekode-midnight" />)
+    const status = await screen.findByTestId(TEST_ID.statusGitStatus)
+    expect(status.textContent).toBe('clean')
+    expect(status.getAttribute('aria-label')).toBe('✓ clean. Refresh Git status')
+    expect(status.querySelector('svg[aria-hidden="true"]:not(.nk-git-refresh-icon)')).toBeTruthy()
+    expect(status.querySelector('svg.nk-git-refresh-icon')).toBeTruthy()
+  })
+
   it('renders the clean form for a clean worktree', async () => {
     app = createAppApiStub({ branch: 'main', dirty: false, worktree: worktree({}) })
     render(<StatusBar app={app} project={projectA} />)
@@ -153,16 +176,19 @@ describe('status bar — git forms (UX-UI §16)', () => {
     expect(status.textContent).toBe('✓ clean')
   })
 
-  it('renders the conflicts form when the worktree has conflicts', async () => {
+  it.each([
+    [1, '! 1 conflict'],
+    [2, '! 2 conflicts'],
+  ] as const)('prioritizes the conflict count (%i) over changes', async (conflicts, label) => {
     app = createAppApiStub({
       branch: 'main',
       dirty: true,
-      worktree: worktree({ modified: 1, conflicts: 2 }),
+      worktree: worktree({ modified: 1, conflicts }),
     })
     render(<StatusBar app={app} project={projectA} />)
     const status = await screen.findByTestId(TEST_ID.statusGitStatus)
-    // Conflicts outrank the plain change count, so the visible form is `! N conflicts`.
-    expect(status.textContent).toBe('! 2 conflicts')
+    expect(status.textContent).toBe(label)
+    expect(status.getAttribute('aria-label')).toBe(`${label}. Refresh Git status`)
   })
 
   it('degrades to the neutral "no git" state when git fails (never an error banner)', async () => {
@@ -242,8 +268,9 @@ describe('status bar — git forms (UX-UI §16)', () => {
 
     release({ branch: 'main', dirty: true, worktree: worktree({ modified: 1 }) })
     await waitFor(() =>
-      expect(screen.getByTestId(TEST_ID.statusGitStatus).textContent).toBe('● 1 changes'),
+      expect(screen.getByTestId(TEST_ID.statusGitStatus).textContent).toBe('● 1 change'),
     )
+    expect(status.getAttribute('aria-label')).toBe('● 1 change. Refresh Git status')
     expect(screen.getByTestId(TEST_ID.statusGitStatus).getAttribute('aria-busy')).toBe('false')
     expect(
       screen.getByTestId(TEST_ID.statusGitStatus).querySelector('svg')?.getAttribute('class'),

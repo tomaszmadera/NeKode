@@ -55,10 +55,13 @@ export interface CenterTabsProps {
   app: AppApi
   /** Floating shell theme: the content below the strip sits in a rounded frame. */
   floating: boolean
+  midnight?: boolean
   /** The tab-strip project; null renders no home tab and no file views. */
   project: ProjectInfo | null
   /** Active chat's display name for the terminal-chat tab; null shows "Chat". */
   chatName: string | null
+  /** The Midnight welcome screen has no project tab strip. */
+  emptyWorkspace?: boolean
   /** The tab-strip project's tab session (open files in order, active tab). */
   session: ProjectTabsSession
   homeTabState: HomeTabState
@@ -100,8 +103,10 @@ export interface CenterTabsProps {
 export function CenterTabs({
   app,
   floating,
+  midnight = false,
   project,
   chatName,
+  emptyWorkspace = false,
   session,
   homeTabState,
   bindingsError,
@@ -145,28 +150,33 @@ export function CenterTabs({
       ? (tabPlugins.find((plugin) => plugin.id === activeTab.pluginId) ?? null)
       : null
   return (
-    <div className="nk-center-column relative z-10 flex min-w-0 flex-1 flex-col bg-app">
+    <div
+      className="nk-center-column relative z-10 flex min-w-0 flex-1 flex-col bg-app"
+      data-empty-workspace={emptyWorkspace || undefined}
+    >
       {/* Center column (spec Behaviour 1): tab strip, reserved action-row
           slot, main surface. No window-top band and no context header.
           Raised above the left-panel slot. The sliding track's transform
           would otherwise paint that track over this column, so the panel
           emerges from under the middle panel. */}
-      <TabStrip
-        floating={floating}
-        chatName={chatName}
-        projectName={project?.name ?? null}
-        openFiles={session.openFiles}
-        projectRoot={project?.path ?? null}
-        active={activeTab}
-        onSelectTab={onSelectTab}
-        onCloseFile={onCloseFile}
-        onSettings={onOpenSettings}
-        onNotice={onNotice ?? onOpenExternalError}
-        plugins={tabPlugins}
-        openPlugins={session.openPlugins}
-        onOpenPlugin={onOpenPlugin}
-        onClosePlugin={onClosePlugin}
-      />
+      {emptyWorkspace ? null : (
+        <TabStrip
+          floating={floating}
+          chatName={chatName}
+          projectName={project?.name ?? null}
+          openFiles={session.openFiles}
+          projectRoot={project?.path ?? null}
+          active={activeTab}
+          onSelectTab={onSelectTab}
+          onCloseFile={onCloseFile}
+          onSettings={onOpenSettings}
+          onNotice={onNotice ?? onOpenExternalError}
+          plugins={tabPlugins}
+          openPlugins={session.openPlugins}
+          onOpenPlugin={onOpenPlugin}
+          onClosePlugin={onClosePlugin}
+        />
+      )}
       {/* Floating theme: the content below the tab strip sits in a
           rounded frame (user decision 2026-10-04) that keeps the tabs
           outside but attached: no top margin, so the tabs sit directly
@@ -205,6 +215,7 @@ export function CenterTabs({
                     files={fileSource}
                     projectId={project.id}
                     relativePath={path}
+                    midnight={midnight}
                     markdownView={
                       markdownViewByKey[markdownViewKey(project.id, path)] ?? DEFAULT_MARKDOWN_VIEW
                     }

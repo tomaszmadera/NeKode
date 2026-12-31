@@ -148,9 +148,10 @@ describe('tab strip — order and labels (spec Behaviour 1–3, AC1)', () => {
     expect(screen.getByTestId(TEST_ID.tabStrip).lastElementChild?.getAttribute('data-testid')).toBe(
       TEST_ID.tabProjectSettings,
     )
-    // No breadcrumb and no "Files" view label are rendered (tab model).
+    // The Midnight file bar shows the path while the active file owns the surface.
     expect(screen.queryByText('Select a file to preview')).toBeNull()
-    expect(screen.queryByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
+    const fileBar = screen.getByRole('toolbar', { name: 'File controls' })
+    expect(within(fileBar).getByTitle('src/app.ts').textContent).toBe('src/app.ts')
   })
 
   it('clicking a file opens its tab; clicking again focuses it without duplicates or reordering', async () => {

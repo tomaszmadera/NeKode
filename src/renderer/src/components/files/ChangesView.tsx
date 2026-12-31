@@ -43,11 +43,13 @@ function rowDecorations(rows: readonly ChangeRow[]): EditorDecoration[] {
 export function ChangesView({
   changes,
   language,
+  midnight,
   wrap,
   openedChange,
 }: {
   changes: FileChanges
   language: string | null
+  midnight: boolean
   wrap: boolean
   /** Change to start at; null starts at the top. */
   openedChange: number | null
@@ -92,6 +94,7 @@ export function ChangesView({
       content={content}
       plainText={plainText}
       language={language}
+      midnight={midnight}
       wrap={wrap}
       decorations={decorations}
       lineNumber={lineNumber}

@@ -305,7 +305,7 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
     },
   )
 
-  it('switches a markdown file between code and rendered preview from the action row', async () => {
+  it('shows only file controls in the Midnight file bar and restores session actions on return', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     mockListings(app)
     vi.mocked(app.files.read).mockImplementation(async (_projectId, relativePath) => {
@@ -317,7 +317,11 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
 
     render(<App app={app} />)
     await enterFilesMode()
+    expect(screen.getByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
     fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('README.md')))
+    const header = screen.getByRole('toolbar', { name: 'File controls' })
+    expect(within(header).getByTitle('README.md').textContent).toBe('README.md')
+    expect(screen.queryByTestId(TEST_ID.actionRowSlot)).toBeNull()
     const rendered = await within(pane('README.md')).findByTestId(TEST_ID.fileMarkdownRender)
     expect(rendered.querySelector('h1')?.textContent).toBe('Title')
     expect(within(pane('README.md')).queryByTestId(TEST_ID.filePreviewMonaco)).toBeNull()
@@ -325,7 +329,7 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
       'true',
     )
 
-    fireEvent.click(screen.getByTestId(TEST_ID.fileMarkdownCode))
+    fireEvent.click(within(header).getByTestId(TEST_ID.fileMarkdownCode))
     await within(pane('README.md')).findByTestId(TEST_ID.filePreviewMonaco)
     expect(within(pane('README.md')).queryByTestId(TEST_ID.fileMarkdownRender)).toBeNull()
     expect(screen.getByTestId(TEST_ID.fileMarkdownCode).getAttribute('aria-pressed')).toBe('true')
@@ -333,6 +337,8 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
     fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('src')))
     fireEvent.click(await screen.findByTestId(testIdFor.fileEntry('src/app.ts')))
     await within(pane('src/app.ts')).findByTestId(TEST_ID.filePreviewMonaco)
+    expect(within(header).getByTitle('src/app.ts').textContent).toBe('src/app.ts')
+    expect(within(header).getByTestId(TEST_ID.fileWrap)).toBeTruthy()
     expect(screen.queryByTestId(TEST_ID.fileMarkdownCode)).toBeNull()
 
     // The file tab's test id is the container; the select control is its inner button.
@@ -345,6 +351,10 @@ describe('project files — tree and preview (spec Behaviour 5–10)', () => {
     fireEvent.click(screen.getByTestId(TEST_ID.fileMarkdownPreview))
     expect(within(pane('README.md')).getByTestId(TEST_ID.fileMarkdownRender)).toBeTruthy()
     expect(within(pane('README.md')).queryByTestId(TEST_ID.filePreviewMonaco)).toBeNull()
+
+    fireEvent.click(screen.getByTestId(TEST_ID.tabTerminal))
+    expect(screen.queryByRole('toolbar', { name: 'File controls' })).toBeNull()
+    expect(screen.getByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
   })
 
   it('compares a file with the last commit and reads it again on return and Refresh', async () => {

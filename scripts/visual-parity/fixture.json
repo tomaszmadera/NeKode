@@ -8,24 +8,28 @@
     "color": "#5fd0c8",
     "favorite": true,
     "expanded": true,
+    "worktreeBranches": ["docs/orders-api", "feat/order-filters"],
     "sessions": [
       {
         "id": "working",
         "name": "Filtry na liście zamówień",
         "longName": "Filtry na liście zamówień z wybranym magazynem, statusem wysyłki i metodą płatności",
         "agent": "Claude Code",
+        "worktree": "feat/order-filters",
         "sampleState": "working"
       },
       {
         "id": "permission",
         "name": "Aktualizacja zależności",
         "agent": "Codex",
-        "sampleState": "waiting"
+        "sampleState": "waiting",
+        "liveState": "waiting"
       },
       {
         "id": "done",
         "name": "Opis API zamówień",
         "agent": "Grok",
+        "worktree": "docs/orders-api",
         "sampleState": "waiting",
         "selected": true
       },
@@ -46,22 +50,32 @@
     "color": "#84aae6",
     "favorite": false,
     "expanded": false,
+    "connection": "WSL",
     "sessions": [
       {
         "id": "untitled",
         "name": "Untitled session",
-        "agent": "Claude Code"
+        "agent": "Claude Code",
+        "failToStart": true
       }
     ]
   },
   {
     "id": "empty",
     "name": "no sessions",
-    "initials": "NO",
+    "initials": "NS",
+    "sampleInitials": "NO",
     "hue": "green",
     "color": "#5fd29a",
     "favorite": false,
     "expanded": true,
+    "connection": "SSH",
+    "connectionSession": { "id": "ssh-terminal", "name": "SSH terminal", "agent": null },
+    "profiles": [
+      { "name": "Codex", "command": "codex {prompt}" },
+      { "name": "Claude Code", "command": "claude {prompt}" }
+    ],
+    "localBranch": "feat/customer-order-delivery-notifications-and-shipment-reconciliation",
     "sessions": []
   }
 ]

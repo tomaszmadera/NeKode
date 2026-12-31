@@ -90,13 +90,17 @@ export function runtimeLabels(runtimeLabel: string | null): string[] {
     .filter((item) => item.length > 0)
 }
 
+function changeCountText(changes: number): string {
+  return changes === 1 ? '1 change' : `${changes} changes`
+}
+
 /** Worktree status form (UX-UI §16): `✓ clean`, `● N changes`, `! N conflicts`. */
 export function gitStatusText(worktree: GitWorktreeStatus): string {
   if (worktree.conflicts > 0) {
-    return `! ${worktree.conflicts} conflicts`
+    return worktree.conflicts === 1 ? '! 1 conflict' : `! ${worktree.conflicts} conflicts`
   }
   const changes = worktree.modified + worktree.added + worktree.deleted + worktree.untracked
-  return changes > 0 ? `● ${changes} changes` : '✓ clean'
+  return changes > 0 ? `● ${changeCountText(changes)}` : '✓ clean'
 }
 
 /** Hover details table (UX-UI §16): one `Label value` row per category. */
@@ -242,7 +246,7 @@ export function StatusBar({
             {project.name}
           </span>
           <span
-            className="status-bar-section min-w-0 truncate font-mono text-ink-muted"
+            className="nk-status-path status-bar-section min-w-0 truncate font-mono text-ink-muted"
             data-testid={TEST_ID.statusProjectPath}
             title={project.path}
           >
@@ -270,6 +274,7 @@ export function StatusBar({
             </span>
           ) : null}
           <GitSection
+            midnight={theme === 'nekode-midnight'}
             status={gitStatus}
             refreshing={gitRefreshing}
             onRefresh={() => requestGitRefresh.current?.('manual')}
@@ -284,7 +289,7 @@ export function StatusBar({
           notification bell closes the row. */}
       {screenshotShown || panelTogglesShown || onToggleBottom || notificationCenter ? (
         <div
-          className={cn('flex shrink-0 items-center', !themeShown && 'ml-auto')}
+          className={cn('nk-status-tools flex shrink-0 items-center', !themeShown && 'ml-auto')}
           data-testid={TEST_ID.statusIconRow}
         >
           {screenshotShown ? <ScreenshotButton app={app} onError={onScreenshotError} /> : null}
@@ -549,17 +554,19 @@ function GitRefreshButton({
       <Icon.retry
         size={10}
         aria-hidden
-        className={cn('text-ink-muted', refreshing && 'animate-spin')}
+        className={cn('nk-git-refresh-icon text-ink-muted', refreshing && 'animate-spin')}
       />
     </button>
   )
 }
 
 function GitSection({
+  midnight,
   status,
   refreshing,
   onRefresh,
 }: {
+  midnight: boolean
   status: GitStatus | null
   refreshing: boolean
   onRefresh: () => void
@@ -589,26 +596,41 @@ function GitSection({
   }
   const { worktree } = status
   const changes = worktree.modified + worktree.added + worktree.deleted + worktree.untracked
-  const statusColor =
-    worktree.conflicts > 0 ? 'text-error' : changes > 0 ? 'text-warning' : 'text-success'
+  const hasConflicts = worktree.conflicts > 0
+  const statusColor = hasConflicts ? 'text-error' : changes > 0 ? 'text-warning' : 'text-success'
+  const statusText = gitStatusText(worktree)
+  let content: React.ReactNode = statusText
+  if (midnight && !hasConflicts) {
+    content =
+      changes > 0 ? (
+        <>
+          <span aria-hidden>●</span> {changeCountText(changes)}
+        </>
+      ) : (
+        <>
+          <Icon.checkSmall size={12} aria-hidden />
+          clean
+        </>
+      )
+  }
   return (
     <>
       <span
-        className="status-bar-section flex shrink-0 items-center gap-1 font-mono text-ink-secondary"
+        className="nk-status-branch status-bar-section flex shrink-0 items-center gap-1 font-mono text-ink-secondary"
         data-testid={TEST_ID.statusGitBranch}
       >
         <Icon.git size={12} aria-hidden />
         {status.branch}
       </span>
       <GitRefreshButton
-        className={`px-1 ${statusColor}`}
+        className={cn('nk-git-status px-1', statusColor)}
         testId={TEST_ID.statusGitStatus}
-        label={`${gitStatusText(status.worktree)}. Refresh Git status`}
+        label={`${statusText}. Refresh Git status`}
         title={`${gitHoverDetails(status.worktree)}${NEWLINE}${NEWLINE}${GIT_REFRESH_HINT}`}
         refreshing={refreshing}
         onRefresh={onRefresh}
       >
-        {gitStatusText(status.worktree)}
+        {content}
       </GitRefreshButton>
     </>
   )

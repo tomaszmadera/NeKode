@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
-  DEFAULT_TERMINAL_FONT_SIZE,
   isTerminalFontSize,
   loadTerminalFonts,
   parseTerminalFontFamilies,
@@ -47,15 +46,17 @@ describe('terminal font preferences', () => {
     )
   })
   it.each([
+    [null, null],
+    ['15', 15],
     ['16', 16],
-    ['16junk', DEFAULT_TERMINAL_FONT_SIZE],
-    ['7', DEFAULT_TERMINAL_FONT_SIZE], // below min (8)
+    ['16junk', null],
+    ['7', null], // below min (8)
     ['8', 8], // exact min
     ['32', 32], // exact max
-    ['33', DEFAULT_TERMINAL_FONT_SIZE], // above max (32)
-    ['0', DEFAULT_TERMINAL_FONT_SIZE],
-    ['-5', DEFAULT_TERMINAL_FONT_SIZE],
-    ['15.5', DEFAULT_TERMINAL_FONT_SIZE],
+    ['33', null], // above max (32)
+    ['0', null],
+    ['-5', null],
+    ['15.5', null],
   ])(
     'preserves valid saved sizes and rejects malformed or clamped boundary values: %s',
     (saved, expected) => {

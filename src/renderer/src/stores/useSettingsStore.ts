@@ -38,7 +38,6 @@ import {
 import { TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY } from '../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
-  DEFAULT_TERMINAL_FONT_SIZE,
   parseTerminalFontFamilies,
   parseTerminalFontSize,
   TERMINAL_FONT_FAMILIES_STORAGE_KEY,
@@ -75,7 +74,7 @@ interface SettingsState {
   themeError: string | null
   quickThemeSwitch: boolean
   quickThemeSwitchError: string | null
-  terminalFontSize: number
+  terminalFontSize: number | null
   terminalFontSizeError: string | null
   terminalFontFamilies: TerminalFontFamilies
   terminalFontError: string | null
@@ -141,7 +140,7 @@ interface SettingsState {
 interface SettingsActions {
   setTheme: (theme: ThemeId) => void
   setQuickThemeSwitch: (enabled: boolean) => void
-  setTerminalFontSize: (size: number) => void
+  setTerminalFontSize: (size: number | null) => void
   setTerminalFontFamilies: (families: TerminalFontFamilies) => void
   setTerminalCtrlVPaste: (enabled: boolean) => void
   setTerminalCopyAllNormalBuffer: (enabled: boolean) => void
@@ -232,7 +231,7 @@ function readLocalSettings(): Omit<
   } catch {
     quickThemeSwitchError = 'Failed to load the quick theme switch setting.'
   }
-  let terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE
+  let terminalFontSize: number | null = null
   try {
     terminalFontSize = parseTerminalFontSize(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY))
   } catch {
@@ -477,7 +476,8 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
     },
     setTerminalFontSize: (size) => {
       try {
-        localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, String(size))
+        if (size === null) localStorage.removeItem(TERMINAL_FONT_SIZE_STORAGE_KEY)
+        else localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, String(size))
         set({ terminalFontSize: size, terminalFontSizeError: null })
       } catch {
         set({ terminalFontSizeError: 'Failed to save the terminal font size.' })

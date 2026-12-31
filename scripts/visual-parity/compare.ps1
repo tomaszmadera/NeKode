@@ -31,10 +31,10 @@ try {
     throw "Capture failed. Use -Case to diagnose an individual completed pair. $($capture.error) $($capture.cleanupError)"
   }
 
-  function Read-Sidebar([System.Collections.IDictionary]$Page) {
-    $nodes = $Page.content.sidebar
+  function Read-Region([System.Collections.IDictionary]$Page, [string]$Region) {
+    $nodes = $Page.content[$Region]
     if ($nodes.Count -ne 1 -or $nodes[0].bounds.Count -ne 4) {
-      throw 'Expected exactly one visible sidebar with recorded geometry.'
+      throw "Expected exactly one visible $Region with recorded geometry."
     }
     $x, $y, $width, $height = $nodes[0].bounds
     $scale = $Page.dpr
@@ -55,30 +55,68 @@ try {
     }
     $width = [int][Math]::Round($app.viewport[0] * $app.dpr)
     $height = [int][Math]::Round($app.viewport[1] * $app.dpr)
+    $viewport = [Drawing.Rectangle]::new(0, 0, $width, $height)
     $appBounds = $null
     $designBounds = $null
-    if ($WholeWindow) {
-      $bounds = [Drawing.Rectangle]::new(0, 0, $width, $height)
-    } else {
-      $appBounds = Read-Sidebar $app
-      $designBounds = Read-Sidebar $design
-      $bounds = [Drawing.Rectangle]::Union($appBounds, $designBounds)
+    $comparisonName = $name
+    $underlayChanged = $null
+    $region = 'sidebar'
+    if ($capture.regions -and $capture.regions.Contains($name)) {
+      $region = $capture.regions[$name]
+      if ($region -cne 'menu') { throw "Unknown comparison region $region for $name." }
     }
-    $pixels = [PixelComparison]::Compare(
-      $root, $name, $bounds, $width, $height, -not $WholeWindow
-    )
-    [ordered]@{
+    $scope = $region
+    $cropName = $region
+    if ($WholeWindow) {
+      $scope = 'window'
+      $cropName = ''
+      $bounds = $viewport
+    } else {
+      $appBounds = Read-Region $app $region
+      $designBounds = Read-Region $design $region
+      $bounds = [Drawing.Rectangle]::Union($appBounds, $designBounds)
+      if ($name -in @('projects-900x640', 'sessions-hidden-900x640')) {
+        $scope = 'drawer'
+        $cropName = ''
+        $bounds = $viewport
+        $comparisonName = "$name-shadow"
+        foreach ($side in @('app', 'design')) {
+          $context = $capture.measurements["${side}-$name"]
+          $shadow = $capture.measurements["${side}-$comparisonName"]
+          if (-not $shadow -or ($shadow.viewport -join 'x') -ne ($context.viewport -join 'x') -or
+              $shadow.dpr -ne $context.dpr -or
+              ($shadow.content.sidebar[0].bounds -join ',') -ne ($context.content.sidebar[0].bounds -join ',')) {
+            throw "Controlled drawer render must preserve the viewport, scale and drawer bounds for ${side}-$name."
+          }
+        }
+        $underlay = [PixelComparison]::Compare($root, "$name-underlay", $viewport, $width, $height, '')
+        $underlayChanged = $underlay.WholeWindowChanged
+        if ($underlayChanged -ne 0) {
+          throw "Drawer underlays differ by $underlayChanged pixels across the viewport for $name."
+        }
+      }
+    }
+    $pixels = [PixelComparison]::Compare($root, $comparisonName, $bounds, $width, $height, $cropName)
+    $contextChanged = $pixels.WholeWindowChanged
+    if ($comparisonName -ne $name) {
+      $contextChanged = [PixelComparison]::Compare($root, $name, $viewport, $width, $height, '').WholeWindowChanged
+    }
+    $result = [ordered]@{
       case = $name
-      scope = $(if ($WholeWindow) { 'window' } else { 'sidebar' })
+      scope = $scope
       viewport = $app.viewport
       dpr = $app.dpr
-      appSidebar = $(if ($appBounds) { @($appBounds.X, $appBounds.Y, $appBounds.Width, $appBounds.Height) })
-      designSidebar = $(if ($designBounds) { @($designBounds.X, $designBounds.Y, $designBounds.Width, $designBounds.Height) })
+      appSidebar = $(if ($appBounds -and $region -eq 'sidebar') { @($appBounds.X, $appBounds.Y, $appBounds.Width, $appBounds.Height) })
+      designSidebar = $(if ($designBounds -and $region -eq 'sidebar') { @($designBounds.X, $designBounds.Y, $designBounds.Width, $designBounds.Height) })
+      appMenu = $(if ($appBounds -and $region -eq 'menu') { @($appBounds.X, $appBounds.Y, $appBounds.Width, $appBounds.Height) })
+      designMenu = $(if ($designBounds -and $region -eq 'menu') { @($designBounds.X, $designBounds.Y, $designBounds.Width, $designBounds.Height) })
       comparison = @($bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)
-      wholeWindowChanged = $pixels.WholeWindowChanged
+      wholeWindowChanged = $contextChanged
       changed = $pixels.RegionChanged
       pixels = $bounds.Width * $bounds.Height
     }
+    if ($null -ne $underlayChanged) { $result.drawerUnderlayChanged = $underlayChanged }
+    $result
   }
   @($report) | ConvertTo-Json -Depth 5 -AsArray | Set-Content -LiteralPath (Join-Path $root 'diff-summary.json') -Encoding utf8
   foreach ($result in $report) {

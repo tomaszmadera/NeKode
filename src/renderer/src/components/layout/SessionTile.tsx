@@ -131,6 +131,7 @@ interface SessionTileProps {
   active: boolean
   /** Sessions view tile: names its project and connection. */
   flat?: boolean
+  midnight?: boolean
   /** Set where the list is one Tab stop; the X then leaves the Tab order. */
   rovingTabIndex?: 0 | -1
   task?: SessionTaskProgress
@@ -259,6 +260,7 @@ export function SessionTile({
   status,
   active,
   flat = false,
+  midnight = false,
   rovingTabIndex,
   task,
   contextTokens,
@@ -374,7 +376,7 @@ export function SessionTile({
         >
           {tag}
           {flat ? <span className="nk-session-project">{projectName}</span> : null}
-          <span className="nk-session-app">{app}</span>
+          <span className="nk-session-app">{midnight && flat ? <span>{app}</span> : app}</span>
         </span>
         {sshHome ? <span className="nk-session-path">~</span> : null}
       </>
@@ -440,14 +442,29 @@ export function SessionTile({
           event.preventDefault()
           event.stopPropagation()
           const rect = event.currentTarget.getBoundingClientRect()
-          onOpenContextMenu(rect.left, rect.bottom)
+          onOpenContextMenu(rect.left + (midnight ? 24 : 0), rect.bottom + (midnight ? 4 : 0))
         }}
       >
         {mark}
         <span className="nk-session-body">
           <span className="nk-session-line">
             <span className="nk-session-name">{label}</span>
-            {showHidden ? (
+            {showHidden && midnight ? (
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="nk-session-hidden-icon"
+              >
+                <path d="M10.7 5.1a10.75 10.75 0 0 1 11.2 6.6 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-1.4 2.5M14.1 14.2a3 3 0 0 1-4.3-4.3M17.5 17.5a10.75 10.75 0 0 1-15.4-5.2 1 1 0 0 1 0-.7 10.75 10.75 0 0 1 4.4-5.1M2 2l20 20" />
+              </svg>
+            ) : showHidden ? (
               <Icon.hidden size={12} aria-hidden className="nk-session-hidden-icon" />
             ) : null}
             <span className="nk-session-spacer" />
@@ -507,7 +524,19 @@ export function SessionTile({
           aria-label={`Close session ${identity}`}
           onClick={onClose}
         >
-          <Icon.close size={12} aria-hidden strokeWidth={1.8} />
+          {midnight ? (
+            <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M5 5l14 14M19 5L5 19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : (
+            <Icon.close size={12} aria-hidden strokeWidth={1.8} />
+          )}
         </button>
       ) : null}
     </div>

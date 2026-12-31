@@ -2,16 +2,17 @@
 // the theme (lib/theme); applied to every xterm view (chat and bottom panel)
 // at mount and live while a session is open (ChatTerminal).
 
+import type { ThemeId } from './theme'
+
 export const TERMINAL_FONT_SIZE_MIN = 8
 export const TERMINAL_FONT_SIZE_MAX = 32
 export const DEFAULT_TERMINAL_FONT_SIZE = 15
+const MIDNIGHT_TERMINAL_FONT_SIZE = 12.48
 export const TERMINAL_FONT_SIZE_STORAGE_KEY = 'nekode.terminal-font-size.v1'
 
-/** Every selectable size, ascending (the App Settings select options). */
-export const TERMINAL_FONT_SIZES: readonly number[] = Array.from(
-  { length: TERMINAL_FONT_SIZE_MAX - TERMINAL_FONT_SIZE_MIN + 1 },
-  (_unused, index) => TERMINAL_FONT_SIZE_MIN + index,
-)
+export function defaultTerminalFontSize(theme: ThemeId): number {
+  return theme === 'nekode-midnight' ? MIDNIGHT_TERMINAL_FONT_SIZE : DEFAULT_TERMINAL_FONT_SIZE
+}
 
 export function isTerminalFontSize(value: unknown): value is number {
   return (
@@ -22,13 +23,10 @@ export function isTerminalFontSize(value: unknown): value is number {
   )
 }
 
-/** Saved-value parse: anything invalid falls back to the default (theme idiom). */
-export function parseTerminalFontSize(saved: string | null): number {
-  if (saved === null) {
-    return DEFAULT_TERMINAL_FONT_SIZE
-  }
+/** A missing or invalid override leaves the active theme in control. */
+export function parseTerminalFontSize(saved: string | null): number | null {
   const parsed = Number(saved)
-  return isTerminalFontSize(parsed) ? parsed : DEFAULT_TERMINAL_FONT_SIZE
+  return isTerminalFontSize(parsed) ? parsed : null
 }
 
 export const DEFAULT_TERMINAL_TEXT_FONT = 'Recursive Mono Casual'

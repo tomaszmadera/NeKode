@@ -86,6 +86,7 @@ import { errorMessage } from './lib/app-error-message'
 import { installDictationHotkey } from './lib/dictation/hotkey'
 import { getProjectColor } from './lib/project-avatar'
 import { sessionTaskProgress } from './lib/task-progress'
+import { defaultTerminalFontSize } from './lib/terminal-font'
 import { TEST_ID } from './lib/test-ids'
 import { THEMES } from './lib/theme'
 import { AppStoresProvider } from './stores/AppStoresProvider'
@@ -144,7 +145,7 @@ function AppContent({
       mascotError: state.mascotError,
       toggleMascot: state.toggleMascot,
       attentionSettings: state.attentionSettings,
-      terminalFontSize: state.terminalFontSize,
+      terminalFontSize: state.terminalFontSize ?? defaultTerminalFontSize(state.theme),
       terminalFontFamilies: state.terminalFontFamilies,
       terminalCtrlVPaste: state.terminalCtrlVPaste,
       terminalCopyAllNormalBuffer: state.terminalCopyAllNormalBuffer,
@@ -542,6 +543,10 @@ function AppContent({
       ? (chat.chatsByProject[selectedProject.id]?.find((item) => item.id === chat.selectedChatId) ??
         null)
       : null
+  const terminalTabName =
+    activeChat !== null && activeChat.projectId === tabProjectId
+      ? activeChat.customName?.trim() || activeChat.name
+      : null
   // Only the active chat's task progress reaches the action row.
   const activeTaskSnapshot = useChatStore((state) =>
     activeChat === null ? undefined : state.taskSnapshots[activeChat.projectId],
@@ -590,12 +595,15 @@ function AppContent({
   // the center content below the tab strip sits in a rounded frame with the
   // tabs attached to its top. Attached themes keep the window-edge shell.
   const floatingTheme = THEMES[settings.theme].layout === 'floating'
+  const midnight = settings.theme === 'nekode-midnight'
+  const emptyMidnightWorkspace = midnight && tabProject === null
   const treeInLeft = layout.mode === 'two' && files.filesProject !== null
   const treeInRight = layout.mode === 'three' && layout.rightOpen && files.filesProject !== null
   const panelFooter = (
     <>
       <PluginLeftNavigation plugins={plugins.plugins} api={app.plugins} />
       <PanelFooter
+        midnight={settings.theme === 'nekode-midnight'}
         onOpenAppSettings={appSettings.openAppSettings}
         mascotVisible={settings.mascotVisible}
         mascotError={settings.mascotError}
@@ -804,8 +812,10 @@ function AppContent({
           <CenterTabs
             app={app}
             floating={floatingTheme}
+            midnight={midnight}
             project={tabProject}
-            chatName={activeChat?.name ?? null}
+            chatName={terminalTabName}
+            emptyWorkspace={emptyMidnightWorkspace}
             session={tabsSession}
             homeTabState={homeTabState}
             bindingsError={kanbanBindingsError}
@@ -835,6 +845,8 @@ function AppContent({
                 fileStatus={actionFiles.find((status) => status.projectId === tabProjectId) ?? null}
                 onReloadActions={reloadActions}
                 projectId={tabProjectId}
+                emptyWorkspace={emptyMidnightWorkspace}
+                filePath={midnight ? activeFile?.path : undefined}
                 activeChatId={activeChat?.id ?? null}
                 chatIsLive={activeChat !== null && chat.liveChatIds.has(activeChat.id)}
                 chatAgentName={activeChat?.agentName ?? null}

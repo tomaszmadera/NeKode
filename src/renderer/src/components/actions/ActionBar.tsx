@@ -57,6 +57,10 @@ interface ActionBarProps {
   /** Reloads the action list, for example after a file action was trusted. */
   onReloadActions?: () => void
   projectId: string | null
+  /** Midnight without a project only offers actions that can run independently. */
+  emptyWorkspace?: boolean
+  /** Midnight replaces the action row with this file's path and controls. */
+  filePath?: string
   activeChatId: string | null
   chatIsLive: boolean
   /**
@@ -251,6 +255,8 @@ export function ActionBar({
   fileStatus = null,
   onReloadActions,
   projectId,
+  emptyWorkspace = false,
+  filePath,
   activeChatId,
   chatIsLive,
   chatAgentName = null,
@@ -276,7 +282,7 @@ export function ActionBar({
   kanbanControls = null,
   spokenTask,
   layout = DEFAULT_LAYOUT,
-}: ActionBarProps): React.JSX.Element {
+}: ActionBarProps): React.JSX.Element | null {
   const sessionTask = isKanban || projectTaskProgress != null ? undefined : task
   const taskPanel = useTaskProgressDisclosure(
     sessionTask ? JSON.stringify([projectId, activeChatId, sessionTask.details.id]) : undefined,
@@ -351,9 +357,11 @@ export function ActionBar({
   // cannot run there (Exh, /new without a live chat; kanban-adapter-interface,
   // NEKODE-277 rule 4). Only the home tab has `projectTaskProgress`.
   const entries = actionEntries(
-    (isKanban || projectTaskProgress != null) && small && terminalUnavailable
-      ? visible.filter((action) => action.runMode !== 'current-terminal')
-      : visible,
+    emptyWorkspace
+      ? visible.filter((action) => action.runMode === 'background' && action.cwd)
+      : (isKanban || projectTaskProgress != null) && small && terminalUnavailable
+        ? visible.filter((action) => action.runMode !== 'current-terminal')
+        : visible,
   )
   // Pending Continue CR timer (split-write submission); cancelled on unmount.
   const cancelContinueCrRef = useRef<(() => void) | null>(null)
@@ -704,23 +712,24 @@ export function ActionBar({
 
   const hasActionsEntry = layout.some((entry) => entry.kind === 'actions')
   // Copy and Paste move into `More actions` only when the template has them.
-  const moreTools: ActionMenuTool[] = isKanban
-    ? []
-    : fixed
-        .filter(
-          ({ action }) =>
-            isMoreTool(action) &&
-            layout.some((entry) => entry.kind === 'buttons' && entry.buttons.includes(action)),
-        )
-        .map(({ label, action, icon }) => ({
-          label,
-          icon,
-          disabled: terminalUnavailable,
-          onSelect: () => {
-            closeMenu()
-            runFixed(action)
-          },
-        }))
+  const moreTools: ActionMenuTool[] =
+    isKanban || emptyWorkspace
+      ? []
+      : fixed
+          .filter(
+            ({ action }) =>
+              isMoreTool(action) &&
+              layout.some((entry) => entry.kind === 'buttons' && entry.buttons.includes(action)),
+          )
+          .map(({ label, action, icon }) => ({
+            label,
+            icon,
+            disabled: terminalUnavailable,
+            onSelect: () => {
+              closeMenu()
+              runFixed(action)
+            },
+          }))
   const moreEntries = isKanban || hasActionsEntry ? entries : []
   const hasMore = narrow && (moreTools.length > 0 || moreEntries.length > 0)
 
@@ -738,7 +747,7 @@ export function ActionBar({
   // switch, when its group disappears, or when the row changes between buttons
   // and `More actions`; then it closes.
   const openMenu =
-    groupMenu === null || groupMenu.projectId !== projectId
+    filePath !== undefined || groupMenu === null || groupMenu.projectId !== projectId
       ? null
       : groupMenu.name === null
         ? hasMore
@@ -758,6 +767,8 @@ export function ActionBar({
             }
           : null
   if (groupMenu !== null && openMenu === null) setGroupMenu(null)
+  if (filePath !== undefined && newChatMenu !== null) setNewChatMenu(null)
+  if (filePath !== undefined && contextMenu !== null) setContextMenu(null)
 
   const newChatButton = (
     <button
@@ -829,7 +840,7 @@ export function ActionBar({
     const key = `buttons:${buttons.join('|')}`
     if (buttons.length === 1 && buttons[0] === 'newChat') {
       return (
-        <div key={key} className="nk-btn-group shrink-0">
+        <div key={key} className="nk-btn-group nk-new-session-group shrink-0">
           {newChatButton}
         </div>
       )
@@ -898,7 +909,7 @@ export function ActionBar({
   const fileControls = (
     <>
       {fileWrap !== null ? (
-        <div className="nk-btn-group shrink-0">
+        <div className="nk-btn-group nk-file-wrap shrink-0">
           <button
             type="button"
             className="nk-tb"
@@ -923,6 +934,7 @@ export function ActionBar({
 
   const renderLayoutEntry = (entry: ActionBarEntry): React.ReactNode => {
     if (entry.kind === 'buttons') {
+      if (emptyWorkspace) return null
       const buttons = narrow ? entry.buttons.filter((item) => !isMoreTool(item)) : entry.buttons
       return buttons.length > 0 ? renderButtonGroup(buttons) : null
     }
@@ -949,6 +961,8 @@ export function ActionBar({
       </button>
     ) : null
   const spokenTaskActive = spokenTask !== undefined && spokenTask.phase !== 'idle'
+  if (emptyWorkspace && (!hasActionsEntry || entries.length === 0)) return null
+
   const toolbar = (
     <div
       ref={rowRef}
@@ -1104,6 +1118,26 @@ export function ActionBar({
           onClose={closeMenu}
         />
       ) : null}
+    </div>
+  )
+
+  const fileNameOffset = filePath === undefined ? 0 : filePath.lastIndexOf('/') + 1
+  return (
+    <>
+      {filePath === undefined ? (
+        toolbar
+      ) : (
+        <div role="toolbar" aria-label="File controls" className="nk-file-bar">
+          <h1 className="nk-file-bar-path" title={filePath}>
+            <span className="text-ink-secondary">{filePath.slice(0, fileNameOffset)}</span>
+            {filePath.slice(fileNameOffset)}
+          </h1>
+          {fileControls}
+        </div>
+      )}
+      {filePath === undefined && sessionTask && taskPanel.isOpen ? (
+        <SessionTaskProgressPanel task={sessionTask} panel={taskPanel} />
+      ) : null}
       {confirmation !== null
         ? createPortal(
             <ConfirmDialog
@@ -1150,15 +1184,6 @@ export function ActionBar({
             document.body,
           )
         : null}
-    </div>
-  )
-
-  return (
-    <>
-      {toolbar}
-      {sessionTask && taskPanel.isOpen ? (
-        <SessionTaskProgressPanel task={sessionTask} panel={taskPanel} />
-      ) : null}
     </>
   )
 }

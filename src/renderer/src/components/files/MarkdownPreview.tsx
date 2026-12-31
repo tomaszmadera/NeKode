@@ -108,7 +108,7 @@ const components: Components = {
 export function MarkdownPreview({ content }: { content: string }): React.JSX.Element {
   return (
     <div
-      className="h-full overflow-auto px-6 py-4 text-sm leading-relaxed text-ink select-text [&_pre_code]:bg-transparent [&_pre_code]:p-0"
+      className="nk-file-markdown h-full overflow-auto px-6 py-4 text-sm leading-relaxed text-ink select-text [&_pre_code]:bg-transparent [&_pre_code]:p-0"
       data-testid={TEST_ID.fileMarkdownRender}
     >
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>

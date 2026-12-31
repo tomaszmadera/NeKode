@@ -28,6 +28,7 @@ function markDecorations(marks: ReadonlyMap<number, GutterMark>): EditorDecorati
 export function CodeView({
   content,
   language,
+  midnight,
   changes,
   wrap,
   startAtTop,
@@ -38,6 +39,7 @@ export function CodeView({
 }: {
   content: string
   language: string | null
+  midnight: boolean
   changes: FileChanges | null
   wrap: boolean
   /** Goes to line 1 with the keyboard focus, also in an open, scrolled editor. */
@@ -61,6 +63,7 @@ export function CodeView({
     <MonacoPreview
       content={content}
       language={language}
+      midnight={midnight}
       wrap={wrap}
       decorations={decorations}
       startLine={startAtTop ? 1 : null}

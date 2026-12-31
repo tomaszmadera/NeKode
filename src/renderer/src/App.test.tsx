@@ -27,7 +27,7 @@ import { DESKTOP_SHORTCUT_METHOD } from './components/settings/DictationSettings
 import { playAttentionChime } from './lib/chime'
 import { TERMINAL_FONT_SIZE_STORAGE_KEY } from './lib/terminal-font'
 import { TERMINAL_CTRL_V_PASTE_STORAGE_KEY } from './lib/terminal-paste'
-import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_STORAGE_KEY } from './lib/theme'
+import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_IDS, THEME_STORAGE_KEY } from './lib/theme'
 import { createAppApiStub as appApiStub } from './test/app-api-stub'
 import { restoreClipboard, stubClipboard } from './test/clipboard-stub'
 import { resetMockFitAddons } from './test/fit-addon-mock'
@@ -473,14 +473,16 @@ describe('app settings and themes', () => {
     },
   )
 
-  it('floating theme keeps the title bar, detaches the left panel and keeps the status bar', () => {
+  it('floating theme keeps the title bar, detaches the left panel and keeps the status bar', async () => {
     // jsdom computes no Tailwind styles (no layout, paint or cascade), so the
     // floating-shell detach (user decision 2026-10-04) is visible only through
     // the class hook the left-panel slot sets when the theme is floating
     // (LeftPanelTrack.tsx: the detached frame vs the window-edge border).
     // The attached shell belongs to the hidden NeKode Flat; its panel frame is
     // covered in LeftPanelTrack.test.tsx.
-    render(<App app={createAppApiStub()} />)
+    const app = createAppApiStub()
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    render(<App app={app} />)
     expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
     // The title bar stays (the app name top-left beside the Windows caption
     // buttons) and the left panel floats detached in its own framed slot. The
@@ -489,6 +491,7 @@ describe('app settings and themes', () => {
     expect(screen.getByTestId(TEST_ID.statusBar)).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.leftNav).className).toContain('rounded-[10px]')
     expect(screen.getByTestId(TEST_ID.leftNav).className).not.toContain('border-r')
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     // Floating drops the hairline under the tab strip that attached keeps.
     expect(screen.getByTestId(TEST_ID.tabStrip).className).toContain('bg-app')
     expect(screen.getByTestId(TEST_ID.tabStrip).className).not.toContain('border-b border-edge')
@@ -777,7 +780,7 @@ describe('app settings and themes', () => {
     expect((screen.getByLabelText('Icon font') as HTMLInputElement).value).toBe(
       'Symbols Nerd Font Mono',
     )
-    expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe('15')
+    expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBeNull()
   })
 
   it('persists the terminal font size and applies it live to every mounted terminal', async () => {
@@ -787,32 +790,32 @@ describe('app settings and themes', () => {
     // (hidden), so the switch exercises the live apply on hidden views.
     fireEvent.keyDown(window, { code: 'Tab', ctrlKey: true, bubbles: true, cancelable: true })
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledWith('t2', projectA.path))
-    expect(aliveFontSizeOptions()).toEqual([15, 15])
+    expect(aliveFontSizeOptions()).toEqual([12.48, 12.48])
 
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = screen.getByRole('dialog', { name: 'App Settings' })
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Fonts' }))
     const select = within(dialog).getByTestId(TEST_ID.settingsTerminalFontSize)
-    expect(select.getAttribute('data-value')).toBe('15')
+    expect(select.getAttribute('data-value')).toBe('12.48')
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Larger' }))
-    expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe('16')
+    expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBe('13')
     // Both mounted views — the hidden one included — pick the size up live.
-    expect(aliveFontSizeOptions()).toEqual([16, 16])
+    expect(aliveFontSizeOptions()).toEqual([13, 13])
   })
 
   it('restores the saved terminal font size and falls back to the default for junk', async () => {
-    localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, '16')
+    localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, '15')
     const app = createAppApiStub()
     await renderTwoChats(app)
-    expect(aliveFontSizeOptions()).toEqual([16])
+    expect(aliveFontSizeOptions()).toEqual([15])
 
     fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
     const dialog = screen.getByRole('dialog', { name: 'App Settings' })
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Fonts' }))
     expect(
       within(dialog).getByTestId(TEST_ID.settingsTerminalFontSize).getAttribute('data-value'),
-    ).toBe('16')
+    ).toBe('15')
     fireEvent.click(screen.getByRole('button', { name: 'Close app settings' }))
     cleanup()
     resetMockTerminals()
@@ -821,7 +824,7 @@ describe('app settings and themes', () => {
     localStorage.setItem(TERMINAL_FONT_SIZE_STORAGE_KEY, 'not-a-number')
     render(<App app={app} />)
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalledTimes(2))
-    expect(aliveFontSizeOptions()).toEqual([15])
+    expect(aliveFontSizeOptions()).toEqual([12.48])
   })
 
   function renderTwoChats(app: AppApi): Promise<void> {
@@ -2803,11 +2806,11 @@ describe('application shell', () => {
 
   it('renders the default shell: every region, the empty state and the resize affordances', async () => {
     render(<App app={app} />)
-    // Region contract: the shell mounts each region once; the right slot
-    // exists only in three-panel mode.
+    // The Midnight welcome screen has no project tabs or inactive actions.
+    // The right slot exists only in three-panel mode.
     expect(screen.getByTestId(TEST_ID.leftNav)).toBeTruthy()
-    expect(screen.getByTestId(TEST_ID.tabStrip)).toBeTruthy()
-    expect(screen.getByTestId(TEST_ID.actionRowSlot)).toBeTruthy()
+    expect(screen.queryByTestId(TEST_ID.tabStrip)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.actionRowSlot)).toBeNull()
     expect(screen.getByTestId(TEST_ID.centerSurface)).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.bottomRegion)).toBeTruthy()
     expect(screen.queryByTestId(TEST_ID.rightRegion)).toBeNull()
@@ -4099,11 +4102,26 @@ describe('project and chat data flow', () => {
     expect(screen.queryByTestId(TEST_ID.welcomeSurface)).toBeNull()
   })
 
+  function renderWithFlatTheme() {
+    // Flat is hidden in the production theme picker. Enable it only while this App mounts.
+    const storedTheme = localStorage.getItem(THEME_STORAGE_KEY)
+    THEME_IDS.push('nekode-flat')
+    localStorage.setItem(THEME_STORAGE_KEY, 'nekode-flat')
+    try {
+      render(<App app={app} />)
+    } finally {
+      THEME_IDS.pop()
+      if (storedTheme === null) localStorage.removeItem(THEME_STORAGE_KEY)
+      else localStorage.setItem(THEME_STORAGE_KEY, storedTheme)
+    }
+    expect(document.documentElement.dataset.theme).toBe('nekode-flat')
+  }
+
   it.each([false, true])(
-    'blank Projects space opens Add Project through the existing dialog (has projects: %s)',
+    'blank Projects space opens Add Project in Flat (has projects: %s)',
     async (hasProjects) => {
       vi.mocked(app.projects.list).mockResolvedValue(hasProjects ? [projectA] : [])
-      render(<App app={app} />)
+      renderWithFlatTheme()
       if (hasProjects) await screen.findByTestId(testIdFor.projectRow('p1'))
       else await screen.findByTestId(TEST_ID.emptyProjectList)
       const area = screen.getByTestId(TEST_ID.projectListArea)
@@ -4130,9 +4148,10 @@ describe('project and chat data flow', () => {
     },
   )
 
-  it('blank Projects menu supports keyboard opening, dismissal, focus return, and edge positioning', async () => {
+  it('blank Projects menu supports keyboard opening, dismissal, and focus return in Midnight', async () => {
     render(<App app={app} />)
     await screen.findByTestId(TEST_ID.emptyProjectList)
+    expect(document.documentElement.dataset.theme).toBe('nekode-midnight')
     const area = screen.getByTestId(TEST_ID.projectListArea)
     area.focus()
     fireEvent.keyDown(area, { key: 'ContextMenu' })
@@ -4144,6 +4163,13 @@ describe('project and chat data flow', () => {
     fireEvent.keyDown(area, { key: 'F10', shiftKey: true })
     fireEvent.click(screen.getByRole('menu', { name: 'Projects' }))
     expect(screen.queryByRole('menu', { name: 'Projects' })).toBeNull()
+    expect(app.projects.add).not.toHaveBeenCalled()
+  })
+
+  it('blank Projects menu positions within the window and closes on right-click in Flat', async () => {
+    renderWithFlatTheme()
+    await screen.findByTestId(TEST_ID.emptyProjectList)
+    const area = screen.getByTestId(TEST_ID.projectListArea)
     fireEvent.contextMenu(area, { clientX: window.innerWidth, clientY: window.innerHeight })
     const action = screen.getByRole('menuitem', { name: 'Add Project' })
     expect(Number.parseFloat(action.parentElement?.style.left ?? '')).toBeLessThan(
@@ -4259,7 +4285,7 @@ describe('project and chat data flow', () => {
     expect(app.chats.createWithAgent).not.toHaveBeenCalled()
   })
 
-  it('new-chat agent menu: ContextMenu / Shift+F10 opens it below the button, Escape and outside click close it', async () => {
+  it('new-chat agent menu: keyboard opens it below and to the right in Midnight, Escape and outside click close it', async () => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.chats.list).mockResolvedValue([])
     vi.mocked(app.agentProfiles.get).mockResolvedValue({
@@ -4271,7 +4297,7 @@ describe('project and chat data flow', () => {
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     const button = await screen.findByTestId(TEST_ID.newChatButton)
     // jsdom reports a zero rect; the button's real geometry decides the
-    // keyboard position (below the button).
+    // keyboard position (4 px below and to the right of the button).
     vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({
       x: 12,
       y: 10,
@@ -4286,8 +4312,8 @@ describe('project and chat data flow', () => {
 
     fireEvent.keyDown(button, { key: 'ContextMenu' })
     const menu = await screen.findByTestId(TEST_ID.newChatAgentMenu)
-    expect(menu.style.left).toBe('12px')
-    expect(menu.style.top).toBe('34px')
+    expect(menu.style.left).toBe('104px')
+    expect(menu.style.top).toBe('38px')
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId(TEST_ID.newChatAgentMenu)).toBeNull())
 
@@ -6112,13 +6138,10 @@ describe('kanban task resume — removing the project', () => {
     )
 
     render(<App app={app} />)
-    await screen.findByTestId(testIdFor.projectSelect('p1'))
-
-    // On terminal tab, fixed buttons exist
+    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
+    fireEvent.click(await screen.findByTestId(testIdFor.chatRow('t1')))
     expect(screen.getByRole('button', { name: 'Handoff' })).toBeTruthy()
 
-    // Switch to kanban tab
-    openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     fireEvent.click(await screen.findByTestId(TEST_ID.kanbanTab))
     const kanbanBoard = await screen.findByTestId(TEST_ID.kanbanBoard)
 

@@ -3,10 +3,10 @@ import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
-  DEFAULT_TERMINAL_FONT_SIZE,
   isTerminalFontFamily,
   isTerminalFontSize,
-  TERMINAL_FONT_SIZES,
+  TERMINAL_FONT_SIZE_MAX,
+  TERMINAL_FONT_SIZE_MIN,
   TERMINAL_ICON_PREVIEW,
   type TerminalFontFamilies,
   terminalFontStack,
@@ -27,14 +27,16 @@ import {
 
 interface FontsSettingsProps {
   families: TerminalFontFamilies
-  size: number
+  size: number | null
+  defaultSize: number
   onFamiliesChange: (families: TerminalFontFamilies) => void
-  onSizeChange: (size: number) => void
+  onSizeChange: (size: number | null) => void
 }
 
 export function FontsSettings({
   families,
   size,
+  defaultSize,
   onFamiliesChange,
   onSizeChange,
 }: FontsSettingsProps): React.JSX.Element {
@@ -46,9 +48,9 @@ export function FontsSettings({
   const textValid = isTerminalFontFamily(text.trim())
   const iconsValid = isTerminalFontFamily(icons.trim())
   const preview = textValid && iconsValid ? { text: text.trim(), icons: icons.trim() } : families
-  const sizeIndex = TERMINAL_FONT_SIZES.indexOf(size as (typeof TERMINAL_FONT_SIZES)[number])
+  const effectiveSize = size ?? defaultSize
   const step = (direction: -1 | 1): void => {
-    const next = TERMINAL_FONT_SIZES[sizeIndex + direction]
+    const next = direction === -1 ? Math.ceil(effectiveSize) - 1 : Math.floor(effectiveSize) + 1
     if (isTerminalFontSize(next)) onSizeChange(next)
   }
   return (
@@ -129,7 +131,7 @@ export function FontsSettings({
                 Font size
               </span>
               <span className="text-xs text-ink-muted">
-                {size === DEFAULT_TERMINAL_FONT_SIZE ? 'Default size.' : 'Default is 15 px.'}
+                {size === null ? 'Default size.' : `Default is ${defaultSize} px.`}
               </span>
             </div>
             <fieldset
@@ -139,7 +141,7 @@ export function FontsSettings({
               <button
                 type="button"
                 aria-label="Smaller"
-                disabled={sizeIndex <= 0}
+                disabled={effectiveSize <= TERMINAL_FONT_SIZE_MIN}
                 onClick={() => step(-1)}
                 className={cn(
                   'inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-ink-secondary disabled:opacity-40',
@@ -150,15 +152,15 @@ export function FontsSettings({
               </button>
               <span
                 data-testid={TEST_ID.settingsTerminalFontSize}
-                data-value={String(size)}
+                data-value={String(effectiveSize)}
                 className="min-w-11 text-center font-mono text-[13px] text-project-title"
               >
-                {size} px
+                {effectiveSize} px
               </span>
               <button
                 type="button"
                 aria-label="Larger"
-                disabled={sizeIndex < 0 || sizeIndex >= TERMINAL_FONT_SIZES.length - 1}
+                disabled={effectiveSize >= TERMINAL_FONT_SIZE_MAX}
                 onClick={() => step(1)}
                 className={cn(
                   'inline-flex h-9 w-9 items-center justify-center rounded-[6px] text-ink-secondary disabled:opacity-40',
@@ -176,7 +178,11 @@ export function FontsSettings({
             <section
               className="overflow-x-auto rounded-[8px] border border-edge bg-terminal px-4 py-3.5 text-ink"
               aria-label="Terminal font preview"
-              style={{ fontFamily: terminalFontStack(preview), fontSize: size, lineHeight: 1.5 }}
+              style={{
+                fontFamily: terminalFontStack(preview),
+                fontSize: effectiveSize,
+                lineHeight: 1.5,
+              }}
             >
               <p className="whitespace-pre">NeKode ~/project main 12:34</p>
               <p className="whitespace-pre">{TERMINAL_ICON_PREVIEW} AaBb 0123456789</p>
@@ -200,7 +206,7 @@ export function FontsSettings({
                 setIcons(DEFAULT_TERMINAL_FONT_FAMILIES.icons)
                 setValidation(false)
                 onFamiliesChange(DEFAULT_TERMINAL_FONT_FAMILIES)
-                onSizeChange(DEFAULT_TERMINAL_FONT_SIZE)
+                onSizeChange(null)
               }}
             >
               Restore defaults

@@ -289,7 +289,7 @@ function GitStatusBadge({
         aria-hidden="true"
         data-testid={TEST_ID.fileTreeGitBadge}
         className={cn(
-          'ml-auto shrink-0 pl-1 font-mono text-[10px] leading-none',
+          'nk-file-tree-badge ml-auto shrink-0 pl-1 font-mono text-[10px] leading-none',
           decoration.className,
         )}
       >
@@ -323,7 +323,7 @@ function FileTreeLevel({
             <li key={entry.relativePath}>
               <button
                 type="button"
-                className="flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs text-ink-secondary transition-colors duration-fast hover:bg-[#232C41] hover:text-ink"
+                className="nk-file-tree-row flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs text-ink-secondary transition-colors duration-fast hover:bg-[#232C41] hover:text-ink"
                 style={{ paddingLeft: 8 + depth * 12 }}
                 data-testid={testIdFor.fileEntry(entry.relativePath)}
                 data-kind="directory"
@@ -371,7 +371,7 @@ function FileTreeLevel({
             <button
               type="button"
               className={cn(
-                'flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs transition-colors duration-fast',
+                'nk-file-tree-row flex w-full items-center gap-1.5 truncate rounded px-1.5 py-1 text-left text-xs transition-colors duration-fast',
                 isSelected
                   ? 'bg-[#262B3F] text-white'
                   : 'text-ink-secondary hover:bg-[#232C41] hover:text-ink',

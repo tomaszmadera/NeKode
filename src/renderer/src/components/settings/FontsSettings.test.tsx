@@ -18,6 +18,7 @@ describe('FontsSettings', () => {
         <FontsSettings
           families={DEFAULT_TERMINAL_FONT_FAMILIES}
           size={DEFAULT_TERMINAL_FONT_SIZE}
+          defaultSize={DEFAULT_TERMINAL_FONT_SIZE}
           onFamiliesChange={onFamiliesChange}
           onSizeChange={vi.fn()}
         />,
@@ -44,6 +45,7 @@ describe('FontsSettings', () => {
       <FontsSettings
         families={DEFAULT_TERMINAL_FONT_FAMILIES}
         size={DEFAULT_TERMINAL_FONT_SIZE}
+        defaultSize={DEFAULT_TERMINAL_FONT_SIZE}
         onFamiliesChange={onFamiliesChange}
         onSizeChange={vi.fn()}
       />,
@@ -60,5 +62,24 @@ describe('FontsSettings', () => {
     expect(iconInput.getAttribute('aria-invalid')).toBe('true')
     expect(document.activeElement).toBe(iconInput)
     expect(onFamiliesChange).not.toHaveBeenCalled()
+  })
+
+  it('steps from the fractional theme default to adjacent integer sizes', () => {
+    const onSizeChange = vi.fn()
+    render(
+      <FontsSettings
+        families={DEFAULT_TERMINAL_FONT_FAMILIES}
+        size={null}
+        defaultSize={12.48}
+        onFamiliesChange={vi.fn()}
+        onSizeChange={onSizeChange}
+      />,
+    )
+
+    expect(screen.getByText('12.48 px')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Smaller' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Larger' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }))
+    expect(onSizeChange.mock.calls).toEqual([[12], [13], [null]])
   })
 })

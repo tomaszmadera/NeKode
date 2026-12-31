@@ -55,6 +55,7 @@ export function FileViewSwitch({
               type="button"
               className={cn('nk-tb', mode === view && 'active')}
               aria-pressed={mode === view}
+              data-file-view={view}
               aria-label={counts === null ? undefined : changesName(counts)}
               title={counts === null ? undefined : 'Compare with the last commit'}
               data-testid={testId}

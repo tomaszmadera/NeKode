@@ -293,7 +293,7 @@ export function TabStrip({
             <div
               key={path}
               className={cn(
-                'no-drag flex shrink-0 items-stretch rounded-t-md border-x border-t border-edge transition-colors duration-fast ease-standard',
+                'nk-tab-file no-drag flex shrink-0 items-stretch rounded-t-md border-x border-t border-edge transition-colors duration-fast ease-standard',
                 isActive ? 'nk-tab-active' : 'nk-tab-inactive',
               )}
               data-testid={testIdFor.tabFile(path)}
@@ -326,7 +326,7 @@ export function TabStrip({
               <button
                 type="button"
                 className={cn(
-                  'flex max-w-48 items-center gap-1.5 px-3 text-sm transition-colors duration-fast ease-standard',
+                  'nk-tab-file-label flex max-w-48 items-center gap-1.5 px-3 text-sm transition-colors duration-fast ease-standard',
                   isActive ? 'text-ink' : 'text-ink-secondary',
                 )}
                 onClick={() => onSelectTab({ kind: 'file', path })}
@@ -337,7 +337,7 @@ export function TabStrip({
               </button>
               <button
                 type="button"
-                className="flex items-center px-2 text-ink-muted hover:text-ink"
+                className="nk-tab-file-close flex items-center px-2 text-ink-muted hover:text-ink"
                 data-testid={testIdFor.tabFileClose(path)}
                 aria-label={`Close ${fileName(path)}`}
                 onClick={(event) => {

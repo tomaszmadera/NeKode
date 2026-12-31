@@ -10,7 +10,7 @@ public sealed class PixelComparison
     public long RegionChanged { get; private set; }
 
     public static PixelComparison Compare(
-        string directory, string name, Rectangle region, int width, int height, bool saveSidebar)
+        string directory, string name, Rectangle region, int width, int height, string regionName)
     {
         using var app = new Bitmap(Path.Combine(directory, $"app-{name}.png"));
         using var design = new Bitmap(Path.Combine(directory, $"design-{name}.png"));
@@ -57,11 +57,11 @@ public sealed class PixelComparison
             diff.UnlockBits(data);
         }
         diff.Save(Path.Combine(directory, $"diff-{name}-whole.png"), ImageFormat.Png);
-        if (saveSidebar)
+        if (regionName.Length > 0)
         {
-            SaveRegion(directory, $"app-{name}", app, region);
-            SaveRegion(directory, $"design-{name}", design, region);
-            SaveRegion(directory, $"diff-{name}", diff, region);
+            SaveRegion(directory, $"app-{name}-{regionName}", app, region);
+            SaveRegion(directory, $"design-{name}-{regionName}", design, region);
+            SaveRegion(directory, $"diff-{name}-{regionName}", diff, region);
         }
         return result;
     }
@@ -85,9 +85,9 @@ public sealed class PixelComparison
         return pixels;
     }
 
-    private static void SaveRegion(string directory, string name, Bitmap bitmap, Rectangle sidebar)
+    private static void SaveRegion(string directory, string name, Bitmap bitmap, Rectangle bounds)
     {
-        using var region = bitmap.Clone(sidebar, PixelFormat.Format32bppArgb);
-        region.Save(Path.Combine(directory, $"{name}-sidebar.png"), ImageFormat.Png);
+        using var region = bitmap.Clone(bounds, PixelFormat.Format32bppArgb);
+        region.Save(Path.Combine(directory, $"{name}.png"), ImageFormat.Png);
     }
 }

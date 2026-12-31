@@ -1,4 +1,5 @@
 import type React from 'react'
+import midnightCat from '../../assets/brand/midnight-welcome-cat.svg'
 import { Icon } from '../../lib/icons'
 import { WelcomeIllustration } from './WelcomeIllustration'
 
@@ -26,9 +27,12 @@ export function IllustratedSurface({
   return (
     <section className="artwork-root" data-testid={testId}>
       <WelcomeIllustration />
+      <img className="artwork-bg-cat hidden" src={midnightCat} alt="" width={1200} height={600} />
       <div className="artwork-content">
         <div className="artwork-welcome">
-          <h1>Welcome to NeKode</h1>
+          <h1>
+            Welcome to <span translate="no">NeKode</span>
+          </h1>
           {projectName ? (
             <p className="artwork-welcome-subtitle">
               {projectLead} <span className="artwork-project-badge">{projectName}</span>

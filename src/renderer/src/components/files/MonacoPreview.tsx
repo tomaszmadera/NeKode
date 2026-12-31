@@ -48,6 +48,7 @@ interface MonacoPreviewProps {
   content: string
   /** Monaco language id from the extension mapping (null = plain text). */
   language: string | null
+  midnight?: boolean
   /** Text for a failed Monaco load, when the content alone would mislead. */
   plainText?: string
   /** Wrap long lines to the width; further rows keep the indent of their line. */
@@ -126,6 +127,7 @@ function navigatorClipboard(): { writeText(text: string): Promise<void> } | null
 export function MonacoPreview({
   content,
   language,
+  midnight = false,
   plainText = content,
   wrap = false,
   decorations = NO_DECORATIONS,
@@ -154,8 +156,8 @@ export function MonacoPreview({
   const [editor, setEditor] = useState<CodeEditor | null>(null)
   const contentRef = useRef(content)
   contentRef.current = content
-  const wrapRef = useRef(wrap)
-  wrapRef.current = wrap
+  const presentationRef = useRef({ midnight, wrap })
+  presentationRef.current = { midnight, wrap }
   const gutterClickRef = useRef(onGutterClick)
   gutterClickRef.current = onGutterClick
   const startShownRef = useRef(onStartShown)
@@ -194,7 +196,7 @@ export function MonacoPreview({
         model = monaco.editor.createModel(contentRef.current, language ?? 'plaintext')
         editor = monaco.editor.create(host, {
           model,
-          theme: 'vs-dark',
+          theme: presentationRef.current.midnight ? 'nekode-midnight' : 'vs-dark',
           readOnly: true,
           domReadOnly: true,
           lineNumbers: 'on',
@@ -202,7 +204,7 @@ export function MonacoPreview({
           // The size comes from the observer below. Monaco's own one would lay a
           // hidden tab out at no width, which moves wrapped lines.
           automaticLayout: false,
-          wordWrap: wrapRef.current ? 'on' : 'off',
+          wordWrap: presentationRef.current.wrap ? 'on' : 'off',
           wrappingIndent: 'same',
           scrollBeyondLastLine: false,
           wordBasedSuggestions: 'off',
@@ -357,9 +359,24 @@ export function MonacoPreview({
 
   useEffect(() => {
     if (editor !== null) {
-      keepTopLine(editor, () => editor.updateOptions({ wordWrap: wrap ? 'on' : 'off' }))
+      keepTopLine(editor, () =>
+        editor.updateOptions({
+          theme: midnight ? 'nekode-midnight' : 'vs-dark',
+          wordWrap: wrap ? 'on' : 'off',
+          fontFamily: midnight ? 'Recursive Mono Casual, Consolas, monospace' : undefined,
+          fontSize: midnight ? 12 : undefined,
+          lineHeight: midnight ? 20 : undefined,
+          padding: midnight ? { top: 12, bottom: 24 } : undefined,
+          // Monaco reserves space for its folding controls in the same gutter.
+          lineDecorationsWidth: midnight ? 6 : undefined,
+          renderLineHighlightOnlyWhenFocus: midnight || undefined,
+          // Midnight uses the same text smoothing as the surrounding HTML.
+          disableLayerHinting: midnight,
+          overviewRulerLanes: midnight ? 0 : 3,
+        }),
+      )
     }
-  }, [editor, wrap])
+  }, [editor, midnight, wrap])
 
   useEffect(() => {
     if (editor === null) return
@@ -404,12 +421,29 @@ export function MonacoPreview({
       return
     }
     const align = (): void => {
-      hostRef.current?.style.setProperty('--code-left', `${editor.getLayoutInfo().contentLeft}px`)
+      const host = hostRef.current
+      if (!host) return
+      const { contentLeft } = editor.getLayoutInfo()
+      host.style.setProperty('--code-left', `${contentLeft}px`)
+      if (midnight) {
+        // The scroll layer snaps to device pixels. Restore the fractional
+        // origin before applying Midnight's two-character sign column.
+        const scale = window.devicePixelRatio
+        const left = host.getBoundingClientRect().left
+        const x = left + contentLeft
+        // The gutter is a separate layer anchored at the editor's left edge.
+        host.style.setProperty('--gutter-subpixel', `${left - Math.round(left * scale) / scale}px`)
+        host.style.setProperty('--code-subpixel', `${x - Math.round(x * scale) / scale}px`)
+      }
     }
     align()
     const subscription = editor.onDidLayoutChange(align)
-    return () => subscription.dispose()
-  }, [editor])
+    window.addEventListener('resize', align)
+    return () => {
+      subscription.dispose()
+      window.removeEventListener('resize', align)
+    }
+  }, [editor, midnight])
 
   function foldHost(key: string): HTMLDivElement {
     const known = foldHostsRef.current.get(key)

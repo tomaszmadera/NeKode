@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
+import { defaultTerminalFontSize } from '../../lib/terminal-font'
 import { TEST_ID } from '../../lib/test-ids'
 import { isThemeId, THEME_IDS, THEMES } from '../../lib/theme'
 import { settingsError, useSettingsStore } from '../../stores/useSettingsStore'
@@ -497,6 +498,7 @@ export function AppSettings({
         <FontsSettings
           families={terminalFontFamilies}
           size={terminalFontSize}
+          defaultSize={defaultTerminalFontSize(theme)}
           onFamiliesChange={onTerminalFontFamiliesChange}
           onSizeChange={onTerminalFontSizeChange}
         />

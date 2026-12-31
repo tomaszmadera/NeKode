@@ -92,7 +92,7 @@ export function ProjectFilesPanel({
       }}
     >
       {showBack && onBack !== undefined ? (
-        <div className="flex h-control shrink-0 items-center px-2 py-1.5">
+        <div className="nk-file-tree-back flex h-control shrink-0 items-center px-2 py-1.5">
           <button
             type="button"
             ref={backButtonRef}
@@ -107,14 +107,15 @@ export function ProjectFilesPanel({
         </div>
       ) : null}
       {/* Project row: avatar and name in active style, refresh button */}
-      <div className="flex h-control shrink-0 items-center px-3 py-1.5">
+      <div className="nk-file-tree-project flex h-control shrink-0 items-center px-3 py-1.5">
         <span
           aria-hidden="true"
           data-testid={testIdFor.projectAvatar(project.id)}
-          className="mr-2 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded font-mono text-[10px] font-bold leading-none"
+          className="nk-file-tree-avatar mr-2 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded font-mono text-[10px] font-bold leading-none"
+          data-color={color.toLowerCase()}
           style={{
             color: color,
-            backgroundColor: `${color}2e`,
+            backgroundColor: `var(--midnight-avatar-background, ${color}2e)`,
           }}
         >
           {initials}
@@ -145,10 +146,12 @@ export function ProjectFilesPanel({
         </button>
       </div>
       {/* Subheader: Files label in Projects header style + muted monospace project path */}
-      <div className="flex h-[calc(var(--spacing-control)+0.3125rem)] shrink-0 items-center gap-2 px-5">
-        <span className="text-sm uppercase text-projects-header shrink-0">Files</span>
+      <div className="nk-file-tree-location flex h-[calc(var(--spacing-control)+0.3125rem)] shrink-0 items-center gap-2 px-5">
+        <span className="nk-file-tree-label text-sm uppercase text-projects-header shrink-0">
+          Files
+        </span>
         <span
-          className="min-w-0 flex-1 truncate font-mono text-xs text-ink-muted"
+          className="nk-file-tree-path min-w-0 flex-1 truncate font-mono text-xs text-ink-muted"
           data-testid={TEST_ID.filesProjectPath}
           title={project.path}
         >

@@ -386,6 +386,7 @@ export function ChatTerminal({
     const fileLinksEnabled =
       projectId != null && (environment.kind === 'local' || environment.kind === 'wsl')
     let fileLinks: ReturnType<typeof registerTerminalFileLinks> | undefined
+    const ink = themeColor('--color-ink', 'rgb(202 203 209)')
     const terminal = new Terminal({
       // xterm 5 gates the Unicode width provider behind the proposed API.
       allowProposedApi: true,
@@ -406,8 +407,8 @@ export function ChatTerminal({
       // open.
       theme: {
         background: themeColor('--color-terminal', 'rgb(13 18 34)'),
-        foreground: themeColor('--color-ink', 'rgb(202 203 209)'),
-        cursor: themeColor('--color-ink', 'rgb(202 203 209)'),
+        foreground: themeColor('--midnight-terminal-ink', ink),
+        cursor: ink,
         selectionBackground: themeColor('--color-scrollbar', 'rgb(49 66 95)'),
       },
     })
@@ -1074,13 +1075,26 @@ export function ChatTerminal({
     const terminal = terminalRef.current
     if (terminal === null) return
     let obsolete = false
+    let metricFrame: number | undefined
     const size = terminalFontSize ?? DEFAULT_TERMINAL_FONT_SIZE
     const families = { text: terminalFontFamilies.text, icons: terminalFontFamilies.icons }
     const apply = (error: string | null): void => {
       if (obsolete || terminalRef.current !== terminal) return
       setFontError(error)
+      const sizeChanged = terminal.options.fontSize !== size
       terminal.options.fontFamily = terminalFontStack(families)
       terminal.options.fontSize = size
+      if (sizeChanged) {
+        // The DOM renderer can measure glyphs at the previous CSS size while
+        // handling the option change. Rebuild its width cache after the browser
+        // has laid out the new size using the equivalent default font weights.
+        metricFrame = requestAnimationFrame(() => {
+          metricFrame = requestAnimationFrame(() => {
+            if (obsolete || terminalRef.current !== terminal) return
+            terminal.options.fontWeight = terminal.options.fontWeight === 'normal' ? 400 : 'normal'
+          })
+        })
+      }
       fitRef.current?.()
       fontReadyRef.current = true
       for (const data of pendingOutputRef.current) {
@@ -1099,6 +1113,7 @@ export function ChatTerminal({
       )
     return () => {
       obsolete = true
+      if (metricFrame !== undefined) cancelAnimationFrame(metricFrame)
     }
   }, [chatId, cwd, terminalFontSize, terminalFontFamilies.text, terminalFontFamilies.icons])
 

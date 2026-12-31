@@ -430,12 +430,12 @@ describe('LeftNavigation project avatar and initials', () => {
 
   it('uses custom project color when provided in projectColors', () => {
     const props = defaultProps()
-    props.projectColors = { p1: '#F472B6' }
+    props.projectColors = { p1: '#F472B7' }
     render(navigation({ ...props }))
 
     const avatar1 = screen.getByTestId(testIdFor.projectAvatar('p1'))
-    expect(avatar1.style.color).toBe('rgb(244, 114, 182)') // #F472B6
-    expect(avatar1.style.backgroundColor).toContain('244, 114, 182')
+    expect(avatar1.style.color).toBe('rgb(244, 114, 183)')
+    expect(avatar1.style.backgroundColor).toContain('color-mix(in srgb, #F472B7 18%, transparent)')
   })
 
   it('selects and opens the project home from its name while the row button toggles expansion', () => {
@@ -655,8 +655,8 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(sessionsBtn.getAttribute('aria-pressed')).toBe('true')
     expect(projectsBtn.getAttribute('aria-pressed')).toBe('false')
 
-    // Add project button is hidden in Sessions view
-    expect(screen.queryByTestId(TEST_ID.addProjectButton)).toBeNull()
+    // Midnight keeps Add project in Sessions.
+    expect(screen.getByTestId(TEST_ID.addProjectButton)).toBeTruthy()
 
     // Flat sessions keep their source order.
     const flatRows = screen.getAllByTestId(/^chat-row-/)
@@ -681,6 +681,27 @@ describe('LeftNavigation project avatar and initials', () => {
     // Clicking a flat session row selects it
     fireEvent.click(flatRows[0])
     expect(props.onSelectChat).toHaveBeenCalledWith('p1', 'c1')
+  })
+
+  it('lets Midnight add a project from Sessions without showing Collapse all there', () => {
+    const onAddProject = vi.fn()
+    render(navigation({ ...defaultProps(), onAddProject }))
+
+    expect(screen.getByRole('button', { name: 'Collapse all projects' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    expect(screen.queryByRole('button', { name: 'Collapse all projects' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    expect(onAddProject).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Add project in Projects in other themes', () => {
+    const settings = createSettingsStore({ app: createAppApiStub(), reportError: vi.fn() })
+    settings.setState({ theme: 'nekode-flat' })
+    render(navigation(defaultProps(), undefined, undefined, settings))
+
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Sessions/ }))
+    expect(screen.queryByRole('button', { name: 'Add project' })).toBeNull()
   })
 
   it('keeps idle sessions in place when one is selected or has terminal activity', () => {
@@ -905,6 +926,36 @@ describe('LeftNavigation approved design', () => {
     fireEvent.click(rows[0])
     expect(props.onSelectChat).toHaveBeenCalledWith('p1', 'idle')
   })
+})
+
+describe('LeftNavigation Projects empty-area menu', () => {
+  it.each([
+    ['nekode-midnight', false],
+    ['nekode-float', true],
+    ['nekode-flat', true],
+  ] as const)('handles Projects blank-area right-click in %s', (theme, opensMenu) => {
+    const settings = createSettingsStore({ app: createAppApiStub(), reportError: vi.fn() })
+    settings.setState({ theme })
+    render(navigation(defaultProps(), undefined, undefined, settings))
+
+    fireEvent.contextMenu(screen.getByTestId(TEST_ID.projectListArea), { clientX: 10, clientY: 10 })
+
+    expect(screen.queryByRole('menuitem', { name: 'Add Project' }) !== null).toBe(opensMenu)
+  })
+
+  it.each([{ key: 'ContextMenu' }, { key: 'F10', shiftKey: true }])(
+    'keeps Projects blank-area Add Project available in Midnight with $key',
+    (gesture) => {
+      const props = defaultProps()
+      render(navigation(props))
+      const list = screen.getByTestId(TEST_ID.projectListArea)
+      list.focus()
+      fireEvent.keyDown(list, gesture)
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Add Project' }))
+
+      expect(props.onAddProject).toHaveBeenCalledOnce()
+    },
+  )
 })
 
 describe('LeftNavigation session tile context menu', () => {

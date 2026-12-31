@@ -25,7 +25,7 @@ UI font family or size editing, shell prompt/theme editing, operating-system fon
 
 1. General retains non-font preferences. All editable font preferences appear in Fonts; Shortcuts retains its documentation.
 2. The settings dialog is wider than the former 28rem dialog, has a stable useful content area, and fits the viewport. Tab navigation stays on the left and content scrolls when necessary.
-3. Terminal text defaults to Recursive Mono Casual. Icons default to a locally bundled Symbols Nerd Font Mono. Existing terminal font size and its saved value remain compatible.
+3. Terminal text defaults to Recursive Mono Casual. Icons default to a locally bundled Symbols Nerd Font Mono. A saved integer font size takes precedence in every theme. Without a saved size, PTY views use 12.48 px in Midnight and 15 px in other themes. Restore defaults removes the saved size. From Midnight's fractional default, Smaller selects 12 px and Larger selects 13 px.
 4. Fonts exposes the active text and icon family names. The user can edit each family, preview representative text and Nerd Font icons, apply valid edits, and restore the default font settings.
 5. Applying font families persists them across app restarts. Custom families refer to fonts installed on the user's computer; explain this requirement beside the inputs. The explicit existing system/generic fallbacks remain available for missing custom fonts.
 6. Applying family or size changes updates existing terminal views and refits the grid without spawning, terminating, reconnecting, or replacing their PTY sessions. Both chat terminals and bottom-panel tabs use the same configuration.

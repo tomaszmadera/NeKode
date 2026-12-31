@@ -1082,6 +1082,25 @@ describe('current-terminal action delivery', () => {
     }
   })
 
+  it('submits a pending terminal command while the Midnight file bar is visible', async () => {
+    const app = makeAppMock()
+    vi.mocked(app.actions.execute).mockResolvedValue(delivery())
+    window.NEKODE_PROMPT_SUBMIT_GAP_MS = 100
+    try {
+      const { rerender } = render(bar(app))
+      fireEvent.click(screen.getByTestId(testIdFor.actionButton('action-current')))
+      await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', 'pnpm lint'))
+
+      rerender(bar(app, { filePath: 'src/index.ts' }))
+      expect(screen.queryByTestId(testIdFor.actionButton('action-current'))).toBeNull()
+      expect(screen.getByRole('toolbar', { name: 'File controls' })).toBeTruthy()
+      await waitFor(() => expect(app.terminals.write).toHaveBeenCalledWith('c1', '\r'))
+      expect(app.terminals.write).toHaveBeenCalledTimes(2)
+    } finally {
+      window.NEKODE_PROMPT_SUBMIT_GAP_MS = 0
+    }
+  })
+
   it('delivers to the chat that was active when the action was invoked', async () => {
     const app = makeAppMock()
     let resolveExecute: (value: Awaited<ReturnType<AppApi['actions']['execute']>>) => void = () =>

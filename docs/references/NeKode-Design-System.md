@@ -1053,7 +1053,7 @@ Rules:
 - define draggable and non-draggable regions correctly,
 - keep interactive controls outside draggable hit areas,
 - support Windows scaling / HiDPI,
-- test at 100%, 125%, 150% and 200% scaling.
+- test at 100%, 125% and 200% scaling.
 
 Typical title bar regions:
 

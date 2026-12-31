@@ -12,7 +12,6 @@ import { DEFAULT_SSH_TILE_TEMPLATE } from '../lib/ssh-tile-template'
 import { TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY } from '../lib/terminal-copy-all'
 import {
   DEFAULT_TERMINAL_FONT_FAMILIES,
-  DEFAULT_TERMINAL_FONT_SIZE,
   TERMINAL_FONT_FAMILIES_STORAGE_KEY,
   TERMINAL_FONT_SIZE_STORAGE_KEY,
 } from '../lib/terminal-font'
@@ -81,7 +80,7 @@ describe('settings store: device-local settings', () => {
     expect(state).toMatchObject({
       theme: 'nekode-midnight',
       quickThemeSwitch: false,
-      terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+      terminalFontSize: null,
       terminalFontFamilies: DEFAULT_TERMINAL_FONT_FAMILIES,
       terminalCtrlVPaste: true,
       terminalCopyAllNormalBuffer: false,
@@ -145,6 +144,11 @@ describe('settings store: device-local settings', () => {
       terminalActionsVisible: false,
       mascotVisible: false,
     })
+    reloaded.setTerminalFontSize(null)
+    expect(localStorage.getItem(TERMINAL_FONT_SIZE_STORAGE_KEY)).toBeNull()
+    expect(
+      createSettingsStore({ app, reportError: vi.fn() }).getState().terminalFontSize,
+    ).toBeNull()
     reloaded.toggleMascot()
     expect(localStorage.getItem(MASCOT_VISIBLE_STORAGE_KEY)).toBe('1')
   })
@@ -159,7 +163,7 @@ describe('settings store: device-local settings', () => {
       themeError: 'Failed to load the saved theme.',
       quickThemeSwitch: false,
       quickThemeSwitchError: 'Failed to load the quick theme switch setting.',
-      terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE,
+      terminalFontSize: null,
       terminalFontSizeError: null,
       terminalFontFamilies: DEFAULT_TERMINAL_FONT_FAMILIES,
       terminalFontError: 'Failed to load the saved terminal fonts.',
@@ -237,7 +241,7 @@ describe('settings store: device-local settings', () => {
     })
     const actions = store.getState()
     actions.setTerminalFontSize(20)
-    expect(store.getState().terminalFontSize).toBe(DEFAULT_TERMINAL_FONT_SIZE)
+    expect(store.getState().terminalFontSize).toBeNull()
     expect(settingsError(store.getState())).toBe('Failed to save the terminal font size.')
     actions.setTerminalFontFamilies({ ...DEFAULT_TERMINAL_FONT_FAMILIES, text: 'Other Mono' })
     expect(store.getState().terminalFontFamilies).toEqual(DEFAULT_TERMINAL_FONT_FAMILIES)
