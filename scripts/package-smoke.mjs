@@ -20,12 +20,10 @@ const resources = join(dirname(executable), 'resources')
 for (const relative of [
   'app.asar',
   'dictation/desktop-shortcut.ps1',
-  'plugins/usage-codex/index.cjs',
-  'plugins/usage-codex/plugin.json',
   'plugins/usage-quota/index.cjs',
+  'plugins/usage-quota/claude.cjs',
+  'plugins/usage-quota/codex.cjs',
   'plugins/usage-quota/plugin.json',
-  'plugins/usage-claude/index.cjs',
-  'plugins/usage-claude/plugin.json',
   'plugins/shared/usage-plugin.cjs',
 ])
   assert.ok(existsSync(join(resources, relative)), `Missing resource: ${relative}`)
@@ -202,7 +200,7 @@ async function stop() {
 async function probeAdapter() {
   // This first invocation must also be isolated if RunAsNode has been disabled.
   // Invalid config stops the real usage plugin before Codex or account access.
-  child = spawn(executable, [join(resources, 'plugins/usage-codex/index.cjs')], {
+  child = spawn(executable, [join(resources, 'plugins/usage-quota/index.cjs')], {
     env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
     cwd: dirname(executable),
     windowsHide: true,
@@ -227,7 +225,7 @@ async function probeAdapter() {
   send({
     id: 2,
     method: 'usage/read',
-    params: { config: { codexPath: 'not-absolute' }, connectionId: 'package-smoke' },
+    params: { config: { subscription: 'unknown' }, connectionId: 'package-smoke' },
   })
   const answer = await waitFor(
     () =>

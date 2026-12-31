@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import {
   USAGE_REMOVED_ADAPTER_MESSAGE,
   USAGE_STATE_KEY,
@@ -2509,7 +2509,6 @@ describe('account and subscription refresh (NEKODE-148, NEKODE-191)', () => {
 })
 
 describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)', () => {
-  const repo = resolve(__dirname, '../../../..')
   /** A Personal Data Hub style user adapter with a secret field (protocol 3). */
   function hubManifest(f: ReturnType<typeof fixture>) {
     f.plugins.register(
@@ -2543,7 +2542,7 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
         id: 'codex-account',
         label: 'Codex',
         providerId: 'codex',
-        adapterId: 'codex-app-server',
+        adapterId: 'renamed-reader',
         enabled: true,
         config: {},
       },
@@ -2573,18 +2572,16 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
     hubManifest(f)
     const stored = legacySettings(f)
     f.state.set(USAGE_STATE_KEY, JSON.stringify(stored))
-    // The shipped Codex plugin declares the service id that protocol 3 renamed.
-    const codex = JSON.parse(readFileSync(join(repo, 'plugins/usage-codex/plugin.json'), 'utf8'))
-    f.plugins.register(usagePlugin({ id: codex.id, name: codex.name, ...codex.usage }))
+    f.plugins.register(usagePlugin({ id: 'renamed-reader', serviceId: 'new-service' }))
     const deps = f.deps
     const service = new UsageService(deps)
     services.push(service)
     expect(service.read().cacheError).toBeNull()
     const settings = service.getSettings()
-    // A bundled service renamed with protocol 3 takes its declared id; others keep theirs.
+    // Only installed adapters can declare a renamed service.
     expect(settings.connections.map((c) => [c.id, c.adapterId, c.serviceId, c.enabled])).toEqual([
       ['account', 'source', 'fixture', true],
-      ['codex-account', 'codex-app-server', 'codex-cli', true],
+      ['codex-account', 'renamed-reader', 'new-service', true],
       ['hub-account', 'personal-data-hub', 'personal-data-hub', false],
       ['snapshots', 'claude-code-snapshots', 'claude', true],
     ])
@@ -2597,7 +2594,7 @@ describe('stored data from 0.40 and invalid v2 adapters (NEKODE-191 U8, U9, U14)
     expect(document.connections[2].config).toEqual(stored.connections[2].config)
     expect(document.connections.map((c: { serviceId: string }) => c.serviceId)).toEqual([
       'fixture',
-      'codex-cli',
+      'new-service',
       'personal-data-hub',
       'claude',
     ])

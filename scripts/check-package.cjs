@@ -146,9 +146,7 @@ const bundledPlugins = {
   // The Python Kanban plugin ships its source (NEKODE-210).
   plane: ['plane_adapter.py', 'plugin.json'],
   // Usage plugins ship their plain CommonJS source (NEKODE-211).
-  'usage-claude': ['index.cjs', 'plugin.json'],
-  'usage-codex': ['index.cjs', 'plugin.json'],
-  'usage-quota': ['index.cjs', 'plugin.json'],
+  'usage-quota': ['claude.cjs', 'codex.cjs', 'index.cjs', 'plugin.json'],
   // Not a plugin: the shared runtime the usage plugins require.
   shared: ['usage-plugin.cjs'],
 }

@@ -1,8 +1,4 @@
-// Bundled NeKode usage plugin for Claude Code plan limits (usage-quota spec L10-L14, NEKODE-211
-// P11-P13). The service is Claude Code (`claude-code`); the subscription it reports is Claude
-// (`claude`). One long-lived JSON-RPC process (plugins/shared/usage-plugin.cjs) runs each
-// `usage/read` and `usage/refresh` request on its own.
-//
+// Usage Quota reader for Claude.
 // One read, for both `read` and `refresh`: read `<configDirectory>/.credentials.json`, take
 // `claudeAiOauth.accessToken` and `claudeAiOauth.expiresAt`, and send exactly one
 // `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer <accessToken>` and
@@ -14,9 +10,9 @@
 const { readFileSync, statSync } = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { CancelledError, runUsagePlugin } = require('../shared/usage-plugin.cjs')
+const { CancelledError } = require('../shared/usage-plugin.cjs')
 
-const SERVICE_ID = 'claude-code'
+const SERVICE_ID = 'usage-quota'
 const SUBSCRIPTION = { id: 'claude', label: 'Claude' }
 const BASE_URL = 'https://api.anthropic.com'
 const PATH = '/api/oauth/usage'
@@ -50,16 +46,7 @@ function baseUrl(env) {
 }
 
 /** L11: the configured absolute directory, else CLAUDE_CONFIG_DIR, else `~/.claude`. */
-function configDirectory(config, env, homedir) {
-  const configured = config?.configDirectory
-  if (configured !== undefined && typeof configured !== 'string')
-    throw new Failure('config', 'The Claude Code config directory must be a path.')
-  const value = configured?.trim()
-  if (value) {
-    if (value.length > 4096 || value.includes('\0') || !path.isAbsolute(value))
-      throw new Failure('config', 'The Claude Code config directory must be an absolute path.')
-    return value
-  }
+function configDirectory(env, homedir) {
   const fromEnv = env?.CLAUDE_CONFIG_DIR
   const envValue = typeof fromEnv === 'string' ? fromEnv.trim() : ''
   if (envValue) {
@@ -244,7 +231,6 @@ function mapUsage(body, observedAt) {
  */
 async function collect({
   connectionId,
-  config = {},
   fetch = globalThis.fetch,
   env = process.env,
   homedir = os.homedir,
@@ -254,7 +240,7 @@ async function collect({
 }) {
   if (typeof connectionId !== 'string' || !connectionId.trim() || connectionId.length > 256)
     throw new Failure('protocol', 'Missing usage connection id.')
-  const token = credentials(configDirectory(config, env, homedir), now())
+  const token = credentials(configDirectory(env, homedir), now())
   const body = await getJson(
     `${baseUrl(env)}${PATH}`,
     { Accept: 'application/json', Authorization: `Bearer ${token}`, 'anthropic-beta': BETA },
@@ -277,17 +263,5 @@ async function collect({
     ],
   }
 }
-
-function main() {
-  // Protocol 3 (L2, U1): every read asks the provider during this request, so the scheduled
-  // `usage/read` and the manual live `usage/refresh` share one path.
-  runUsagePlugin({
-    read: async ({ connectionId, config, signal }) => ({
-      data: await collect({ connectionId, config, signal }),
-    }),
-  })
-}
-
-if (require.main === module) main()
 
 module.exports = { TOTAL_DEADLINE_MS, Failure, collect, mapUsage, resetTime, retryAfter }

@@ -1,14 +1,14 @@
-# Claude Code usage adapter
+# Claude via Claude Code
 
-The bundled `Claude Code` service shows your Claude plan limits: the 5-hour window and the 7-day window, with daily slices for the 7-day window. It reads the Claude Code sign-in on this computer and asks Anthropic for the current values on every read. Contract: usage-quota spec L10-L14.
+Usage Quota shows your Claude plan limits: the 5-hour window and the 7-day window, with daily slices for the 7-day window. It reads the Claude Code sign-in on this computer and asks Anthropic for the current values on every read. Contract: usage-quota spec L10-L14.
 
-Package: [plugins/usage-claude](../../../plugins/usage-claude), shipped with NeKode as the bundled plugin `plugins/usage-claude` and run on the NeKode executable in Node mode. It is disabled until you enable it in `Settings > Plugins`. Plugin id `claude-code-usage`, service `claude-code`, source kind `api`, marked experimental. NeKode reads it at most every 300 seconds on schedule; a manual `Refresh usage` reads it live at most once per 60 seconds (spec L5).
+The [Claude reader](../../../plugins/usage-quota/claude.cjs) runs inside Usage Quota.
 
 Tested against sanitized fixture credentials in a temporary config directory and a local fixture HTTP server only. A live read against `api.anthropic.com` with a real sign-in was not run (`not run: needs the user's Claude Code sign-in`); fixture results do not prove that your account or a later version of the endpoint works.
 
 ## Privileges
 
-Read this before enabling the service. NeKode shows the same explanation in `App Settings > Usage` when you select it.
+Review how the reader uses your credentials before enabling the source.
 
 - It uses the Claude Code sign-in on this computer: it reads the OAuth access token from the Claude Code credentials file.
 - It sends that token only to `api.anthropic.com`, in the `Authorization` header of one request per read. Redirects are refused, so the token never goes to another host.
@@ -21,7 +21,7 @@ The endpoint `GET /api/oauth/usage` is not publicly documented by Anthropic. It 
 
 Scheduled reads and a manual refresh run the same steps (spec L2, L12):
 
-1. Resolve the config directory: the `Claude Code config directory` field if set (it must be an absolute path); otherwise `CLAUDE_CONFIG_DIR` from NeKode's environment (it must also be an absolute path; a relative value fails as `config`); otherwise `~/.claude`.
+1. Use the absolute directory in `CLAUDE_CONFIG_DIR` or the default `~/.claude` directory.
 2. Read `<config directory>/.credentials.json` (at most 64 KiB) and take `claudeAiOauth.accessToken` and `claudeAiOauth.expiresAt` (epoch milliseconds). An expired token fails as `auth` without a request.
 3. Send exactly one `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer <access token>` and `anthropic-beta: oauth-2025-04-20`. One 10-second deadline covers the request and the response body.
 4. Map the response and exit.
@@ -38,20 +38,15 @@ Scheduled reads and a manual refresh run the same steps (spec L2, L12):
 ## Setup
 
 1. Sign in to Claude Code on this computer (`claude`, then `/login`).
-2. In `App Settings > Usage`, turn on `Show usage quota`, choose `Add account` and the `Claude Code` service, and enter a name.
-3. Leave `Claude Code config directory` empty to use `CLAUDE_CONFIG_DIR` or `~/.claude`.
-4. `Test`, then `Save`.
-
-### Several Claude accounts
-
-Use one NeKode account per Claude Code config directory. Claude Code keeps one sign-in per config directory, so sign in to each Claude account with its own `CLAUDE_CONFIG_DIR` (for example `C:\Users\you\.claude-work`), then add one NeKode account per directory and enter that absolute path in `Claude Code config directory`.
+2. Enable [Usage Quota](usage.md) and add a source with the `Claude` subscription.
+3. Test and save the source. All Claude sources use the same Claude Code sign-in.
 
 ## Errors
 
 | Error | Cause and action |
 |---|---|
 | `auth` | No credentials file, no access token, no expiry, an expired token, or HTTP 401 or 403. Open Claude Code and sign in again, then retry. Scheduled reads stay suspended until you save the account or refresh manually. |
-| `config` | The config directory field is not an absolute path, or the field is empty and `CLAUDE_CONFIG_DIR` is set to a relative path. Enter an absolute path in the field, or set `CLAUDE_CONFIG_DIR` to an absolute path (or unset it) and leave the field empty. |
+| `config` | Set `CLAUDE_CONFIG_DIR` to an absolute path or unset it and restart NeKode. |
 | `io` | The credentials file exists but cannot be read (for example, access denied). |
 | `rate_limited` | HTTP 429. NeKode waits for `Retry-After` seconds (at most 86400), otherwise 300 seconds; a manual refresh reports this as `backoff`. |
 | `protocol` | Another HTTP status, an invalid body, or an unexpected response shape. The endpoint may have changed. Messages never include the response body. |

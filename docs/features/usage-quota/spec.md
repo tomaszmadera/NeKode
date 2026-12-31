@@ -65,7 +65,7 @@ Model calls, prompt injection, scraping a terminal or billing website, billing m
 
 ### Bundled and user adapters
 
-17. NeKode ships these usage adapters with the app: `usage-claude` and `usage-codex` (discovered adapters with a manifest; the earlier `usage-claude-code` snapshot writer is removed, L8). Their source of truth is `adapters/` in the repository. A packaged app copies them read-only into its resources (`<resources>/usage-adapters/<name>` for adapters, `<resources>/usage-collectors/claude-code` for the writer); an app update replaces them with the installed version. An unpackaged app reads them from `adapters/<name>` in the repository. Installing NeKode never copies adapters into user data, and no user step installs a shipped adapter. `adapters/usage-file` is a protocol example and is not shipped; the built-in `usage-file` reader covers JSON input.
+17. NeKode ships one usage adapter, Usage Quota (P11-P14). Installation does not copy it into user data.
 18. Discovery lists the built-in readers, then the bundled adapters, then user adapters found one level under `<userData>/usage-adapters`. Only the named bundled directories are read, so other repository folders under `adapters/` never appear. A missing bundled directory is not reported as an adapter. A valid user adapter whose id equals a bundled adapter's id replaces that bundled adapter in the list; the bundled one is hidden. An invalid user manifest never hides a bundled adapter. Duplicate ids within the user directory, or a user adapter that reuses a built-in reader id (`usage-file`, `claude-code-snapshots`), stay disabled as duplicates. `Advanced` shows whether each adapter is built in, shipped, or user-added (rule 26).
 19. A bundled adapter whose manifest command is `node` runs with the NeKode executable in Node mode (`ELECTRON_RUN_AS_NODE=1`), so it needs no separately installed Node.js. Settings show this as the executable. User adapters run their manifest command unchanged. The Claude snapshot writer is started by Claude Code, not by NeKode, so it keeps the setup script's `--node` executable (default `node`); its documentation names the bundled path to pass to setup.
 20. A saved settings value from before rule 17 that contains `adaptersDirectory` loads without error and the value is ignored; the next save writes settings without it. The renderer cannot send `adaptersDirectory`. An account configuration holds only fields its adapter's current manifest declares. A stored field the manifest no longer declares is ignored for account identity and dropped by the next save; a field the renderer adds that the manifest does not declare is rejected. Field order never changes account identity.
@@ -107,7 +107,7 @@ Current contract (protocol version 2, amendment L1-L5). Every usage source is an
 flowchart TD
     UI["Renderer: Usage panel and settings<br/>window.app.usage"] -->|IPC request/response| S["main: UsageService<br/>one runtime and cache per account"]
     S --> D["Discovery"]
-    D --> B["Bundled: usage-claude, usage-codex"]
+    D --> B["Bundled: usage-quota"]
     D --> U["User: userData/usage-adapters/*/usage-adapter.json<br/>(a valid user id replaces a bundled one)"]
     S -->|"scheduled: action read<br/>every max(60 s, minimumRefreshSeconds), backoff"| H["UsageAdapterHost"]
     S -->|"Refresh usage: action refresh<br/>at most once per 60 s, honours rate_limited deadline"| H
@@ -810,10 +810,10 @@ P10. Unpackaged builds pass `NEKODE_USAGE_TEST_BASE_URL` to plugin processes unc
 
 ### Bundled usage plugins
 
-P11. `plugins/usage-claude`: id `claude-code-usage`, name `Claude Code`; `plugins/usage-codex`: id `codex-app-server`, name `Codex CLI`. Both keep their former ids and names, so stored accounts resolve without migration. Each has `apiVersion` 3, `capabilities: ["usage"]`, `slots: []`, empty plugin `configSchema`, not `projectScoped`, `invocation` `{ "command": "node", "args": ["index.cjs"] }`, the former manifest `description` as plugin `description`, and a `usage` section with the former `serviceId`, `summary`, `experimental`, `sourceKind`, `capabilities`, `minimumRefreshSeconds`, `errorActions` and `configSchema`. Provider behaviour (Claude OAuth usage request, Codex app-server handshake, U12 labels, error reasons) does not change.
-P12. Like every domain plugin they are disabled by default (plugin-system rule 22); existing accounts show the P5 message until the user enables the plugin. They run on the NeKode executable in Node mode (plugin-system bundled `node` rule), so no separate Node.js is needed.
-P13. Each is one long-lived process speaking JSON-RPC 2.0 with the shared plugin runtime in `plugins/shared`: it answers `initialize` with `apiVersion: 3`, handles `initialized`, `config/changed`, `visibility/changed`, `shutdown` and `exit`, runs usage requests concurrently, and honours `$/cancelRequest` without exiting. The Codex app-server child of one request is closed when that request ends or is cancelled.
-P14. Packaging copies `plugins/usage-claude` and `plugins/usage-codex` to `<resources>/plugins/<name>`; the bundled plugin list in code names both. The `usage-adapters` resources and the `adapters/` directory are removed from the repository and the package.
+P11. The bundled plugin `plugins/usage-quota` has id `usage-quota`, name `Usage Quota` and the API 3 usage capability. Claude and Codex are internal readers.
+P12. Like every domain plugin it is disabled by default (plugin-system rule 22); existing accounts show the P5 message until the user enables the plugin. It runs on the NeKode executable in Node mode (plugin-system bundled `node` rule), so no separate Node.js is needed.
+P13. Usage Quota is one long-lived process speaking JSON-RPC 2.0 with the shared plugin runtime in `plugins/shared`: it answers `initialize` with `apiVersion: 3`, handles `initialized`, `config/changed`, `visibility/changed`, `shutdown` and `exit`, runs usage requests concurrently, and honours `$/cancelRequest` without exiting. The Codex app-server child of one request is closed when that request ends or is cancelled.
+P14. Packaging copies the Usage Quota manifest, entry point, both reader modules and the shared runtime into resources/plugins.
 
 ### Contracts that must not change
 
@@ -823,11 +823,11 @@ P14. Packaging copies `plugins/usage-claude` and `plugins/usage-codex` to `<reso
 
 ### Acceptance criteria
 
-1. With the bundled `Claude Code` and `Codex CLI` plugins enabled, accounts saved before the update read and refresh without re-entering settings, and the panel shows the same rows.
-2. With a plugin disabled, its accounts show `Usage plugin "Claude Code" is disabled. Enable it in Settings > Plugins.`, keep cache and pin, no request is sent, and enabling the plugin lets the next due read succeed without a backoff wait.
+1. Existing Usage Quota sources read and refresh when enabled. Saved sources bound to absent standalone plugins show the missing-plugin error without sending requests or automatically changing bindings.
+2. With a plugin disabled, its accounts show `Usage plugin "Usage Quota" is disabled. Enable it in Settings > Plugins.`, keep cache and pin, no request is sent, and enabling the plugin lets the next due read succeed without a backoff wait.
 3. A fixture plugin that answers past 30 s gives `timeout` and receives `$/cancelRequest`; one that returns `data.code: "auth"` with a manifest `errorReasons` match shows the manifest message and never the plugin's own text; one whose `usage/refresh` result has a metric observed before the request gives `protocol`.
 4. A legacy adapter in `<userData>/usage-adapters` is not executed, and an account bound to its id fails with `config` carrying the migration notice.
-5. The packaged app contains `plugins/usage-claude` and `plugins/usage-codex` with their manifests, and no `usage-adapters` resources.
+5. The packaged app contains only one bundled usage manifest in `plugins/usage-quota` and no `usage-adapters` resources.
 
 ### Required verification
 
@@ -859,8 +859,8 @@ Users can read ChatGPT, Claude, Google AI, Grok and OpenCode Go limits in NeKode
 
 ### Invariants and contracts
 
-- Add one bundled Usage Quota plugin alongside the existing readers. Each source selects one subscription by name. Users can test, refresh and disable each source independently. Installing the plugin creates no sources or provider requests.
-- Use the existing Usage protocol, settings, cache, pin and export rules. Share Codex and Claude reader logic while preserving both plugin identities and saved settings. Never remap existing sources automatically.
+- Add one bundled Usage Quota plugin with internal readers. Each source selects one subscription by name. Users can test, refresh and disable each source independently. Installing the plugin creates no sources or provider requests.
+- Use the existing Usage protocol, settings, cache, pin and export rules. Never remap existing sources automatically.
 - Read ChatGPT through Codex, Claude through Claude Code credentials, Google AI through AGY, Grok through the signed-in Grok CLI account and OpenCode Go through its usage API. Preserve the ids `chatgpt`, `claude`, `google-ai`, `grok` and `opencode-go`. Report only measured windows and provider reset times.
 - Use the source secret field for the Go key. Restrict credentials to the selected provider. Never send the key to child CLIs, follow credential-bearing redirects, expose credentials or raw responses in diagnostics or exports, or modify CLI credentials. The plugin never contacts PDH.
 
@@ -870,7 +870,13 @@ Reject missing or unknown selections before contacting a provider. Missing tools
 
 ### Verification sources
 
-Keep regression tests against controlled CLI and HTTP responses for each provider, including partial windows, invalid data, authentication failure and credential isolation. Check real plugin processes, packaged discovery and existing source compatibility. Verify in isolated Electron that each selected source reaches the usage panel without PDH and that a failed source leaves the others usable.
+Keep regression tests against controlled CLI and HTTP responses for each provider, including partial windows, invalid data, authentication failure and credential isolation. Check real plugin processes, packaged discovery and existing Usage Quota sources. Verify in isolated Electron that each selected source reaches the usage panel without PDH and that a failed source leaves the others usable.
+
+## Single bundled Usage Quota adapter
+
+This decision supersedes the bundled adapter choices in NEKODE-308 and NEKODE-316. Both the installed app and a source checkout offer only Usage Quota as a bundled usage adapter. ChatGPT and Claude remain subscription choices within it. Their readers have no separate plugin manifests or processes. User-installed plugins remain available.
+
+Do not migrate, alias or delete saved sources for the removed adapters. Apply the ordinary missing-plugin behavior when their plugin is absent. Users can add a new source explicitly. Existing Usage Quota sources keep their settings and credentials. Verify discovery, packaged contents, all five subscription reads and the absence of automatic requests for missing adapters.
 
 ## Optional Usage Quota module (NEKODE-316)
 
@@ -887,12 +893,12 @@ This amendment supersedes the switch placement and navigation in rules 1 and 21,
 3. Switching off immediately closes the popover, removes the entire toolbar control and Usage navigation entry, and routes an open Usage settings page or a stale link to Plugins. The module switch remains reachable. Restore the saved configuration on re-enable and apply the same visibility rules after restart.
 4. The main process enforces the switch for scheduled reads, manual refresh, source tests and export, including calls from a stale renderer. Cancel pending usage requests on disable. Discard late completions even across rapid re-enable. While off, schedule no usage work, start no provider commands for Usage and write no exports. Plugin process lifecycle stays with the host per P8. Other capabilities of a shared plugin remain available.
 5. A read requires an enabled module, enabled adapter and enabled source. Disabling an adapter pauses all its sources. Disabling a source pauses only that source. Remove paused readings and alerts from the panel, keep the reason in settings and retain the pin and cache. If the pin is paused, show the generic trigger until it returns or the user chooses another pin. Resume due reads under the existing refresh limits.
-6. Replace the bundled multi-provider choice for new sources with independent ChatGPT (Codex), Claude (Claude Code), Google AI, Grok and OpenCode Go adapters. Reuse the two existing dedicated readers. Keep NEKODE-308 provider behavior and credential boundaries. Offer one bundled choice per provider. A compatible user plugin, including an aggregator such as PDH, can supply additional subscriptions through discovery, schema-driven configuration and the existing Usage protocol without changes to the shell or panel.
+6. Keep Usage Quota as the only bundled adapter. A compatible user plugin, including an aggregator such as PDH, can supply additional subscriptions through discovery, schema-driven configuration and the existing Usage protocol.
 
 ### Compatibility and failure behavior
 
-- Preserve the module switch independently of the old `usage-quota` plugin flag. Preserve source IDs, labels, enabled choices, subscription and metric identity, last readings with original timestamps, pins, refresh deadlines, export settings and encrypted secrets. Keep dedicated and third-party bindings intact. Never merge accounts based on a matching subscription name.
-- Resolve each former bundled source by its saved subscription. Preserve its effective permission to read. Where a binding change is required, show the old and proposed adapter and require confirmation before rebinding, consistent with NEKODE-308. Until resolved, keep the original configuration recoverable and explain the required action in settings. Never silently enable a disabled adapter, activate a previously paused source or transfer credentials to a user override. Only the OpenCode Go binding receives its stored key.
+- Preserve the module switch independently of the old `usage-quota` plugin flag. Preserve source IDs, labels, enabled choices, subscription and metric identity, last readings with original timestamps, pins, refresh deadlines, export settings and encrypted secrets. Keep Usage Quota and third-party bindings intact. Never merge accounts based on a matching subscription name.
+- Leave removed adapter bindings untouched. A user can explicitly add a Usage Quota source. Never silently enable a disabled adapter, activate a previously paused source or transfer credentials to a user override. Only the OpenCode Go subscription receives its stored key.
 - Repeating or interrupting an upgrade must leave each source usable or recoverable exactly once. An unknown subscription, missing adapter or failed secret read affects only that source. Keep a recoverable diagnostic and allow retry without overwriting the original data.
 - Distinguish an intentional pause from a failed enabled provider. For a crash, authentication error or timeout, retain the dated reading and show the error with its recovery action. Other sources continue updating. A failed switch save restores the last confirmed state and reports the failure.
 
@@ -900,5 +906,5 @@ This amendment supersedes the switch placement and navigation in rules 1 and 21,
 
 - In isolated Electron, check fresh install, enable, configure, pin, disable with the popover open, restart and re-enable. Verify a single module switch, immediate disappearance of all Usage surfaces except the Plugins entry, and restoration of the pinned account. Exercise zero sources and a paused pin alongside a healthy source.
 - Keep service tests with a controlled clock, delayed responses and export spies. Disable during refresh, attempt manual calls while off, then re-enable. Assert cancellation, zero new calls or writes while off and rejection of obsolete results. Check shared-plugin isolation and failed switch persistence.
-- Upgrade fixtures must cover both values of each legacy switch, conflicting adapter choices, two accounts for one provider, encrypted Go credentials, a user override, PDH and an interrupted retry. Compare stored identities, permissions and visible readings before and after upgrade. Assert no duplicate sources or unintended requests.
-- Exercise all five adapters with controlled provider fixtures and verify packaged discovery. Install a fixture plugin with a new subscription using only the public contract. Verify configuration, refresh, pinning and isolated failure alongside a working bundled source. Update the usage guide and plugin settings documentation to match the verified behavior.
+- Upgrade fixtures must cover both values of each legacy switch, missing standalone adapters, two accounts for one provider, encrypted Go credentials, a user override, PDH and an interrupted retry. Compare stored identities, permissions and visible readings before and after upgrade. Assert no duplicate sources or unintended requests.
+- Exercise all five subscriptions through Usage Quota with controlled provider fixtures and verify packaged discovery. Install a fixture plugin with a new subscription using only the public contract. Verify configuration, refresh, pinning and isolated failure alongside a working bundled source. Update the usage guide and plugin settings documentation to match the verified behavior.

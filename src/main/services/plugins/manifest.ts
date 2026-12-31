@@ -36,8 +36,6 @@ export const BUNDLED_PLUGINS = [
   'task-progress-nekode-work-record',
   'task-progress-agent-harness',
   'plane',
-  'usage-claude',
-  'usage-codex',
   'usage-quota',
 ]
 

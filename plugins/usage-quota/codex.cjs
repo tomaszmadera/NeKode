@@ -1,9 +1,4 @@
-// Experimental bundled NeKode usage plugin for the Codex CLI app-server (usage-quota spec,
-// NEKODE-211 P11-P13). The service is the Codex CLI (`codex-cli`); the subscription it reports is
-// ChatGPT (`chatgpt`). One long-lived JSON-RPC process (plugins/shared/usage-plugin.cjs) runs each
-// `usage/read` and `usage/refresh` request on its own; every request has its own app-server child,
-// closed when that request ends or is cancelled.
-//
+// Usage Quota reader for Codex.
 // One read: check `codex --version`, start `codex app-server` over stdio JSONL, send
 // `initialize`, `initialized`, `account/read` (refreshToken false) and
 // `account/rateLimits/read`, map the documented rate-limit buckets, then terminate the
@@ -12,8 +7,7 @@
 // account response except its type reaches the output. Docs:
 // docs/features/usage-quota/codex.md.
 const { spawn } = require('node:child_process')
-const path = require('node:path')
-const { CancelledError, runUsagePlugin } = require('../shared/usage-plugin.cjs')
+const { CancelledError } = require('../shared/usage-plugin.cjs')
 
 const ADAPTER_VERSION = '1.0.0'
 /** Oldest Codex CLI whose app-server protocol was verified against this mapping. */
@@ -24,7 +18,7 @@ const ALLOWED_METHODS = new Set([
   'account/read',
   'account/rateLimits/read',
 ])
-const SERVICE_ID = 'codex-cli'
+const SERVICE_ID = 'usage-quota'
 const SUBSCRIPTION = { id: 'chatgpt', label: 'ChatGPT' }
 const MAX_LINE_BYTES = 1024 * 1024
 const MAX_BUCKETS = 25
@@ -84,19 +78,9 @@ function childEnv(env = process.env) {
 }
 
 /** Resolve the configured executable without a shell; script shims cannot run without one. */
-function executable(config) {
-  const value = config?.codexPath
-  if (value === undefined || value === '') return 'codex'
-  if (typeof value !== 'string' || value.includes('\0') || !path.isAbsolute(value))
-    throw new Failure('config', 'Set the Codex executable to an absolute path, or leave it empty.')
-  if (process.platform === 'win32' && path.extname(value).toLowerCase() !== '.exe')
-    throw new Failure('config', 'Choose codex.exe. Script shims (.cmd, .bat, .ps1) need a shell.')
-  return value
-}
-
 function startFailure(error) {
   return error?.code === 'ENOENT'
-    ? new Failure('config', 'Codex CLI was not found. Install it or set its executable path.')
+    ? new Failure('config', 'Codex CLI was not found. Install it on PATH.')
     : new Failure('config', 'Cannot start Codex CLI. Check its executable path.')
 }
 
@@ -265,8 +249,7 @@ function mapRateLimits(result, observedAt) {
  */
 async function collect({
   connectionId,
-  config = {},
-  command = executable(config),
+  command = 'codex',
   prefixArgs = [],
   env = childEnv(),
   timeoutMs = TOTAL_DEADLINE_MS,
@@ -402,19 +385,6 @@ async function collect({
   }
 }
 
-function main() {
-  // Protocol 3 (usage-quota spec L2, U1): every read already asks the provider during this
-  // request, so the scheduled `usage/read` and the manual live `usage/refresh` share one path.
-  runUsagePlugin({
-    read: async ({ connectionId, config, signal }) => {
-      const { document } = await collect({ connectionId, config, signal })
-      return { data: document }
-    },
-  })
-}
-
-if (require.main === module) main()
-
 module.exports = {
   ALLOWED_METHODS,
   MINIMUM_CODEX_VERSION,
@@ -422,7 +392,6 @@ module.exports = {
   Failure,
   childEnv,
   collect,
-  executable,
   mapRateLimits,
   parseVersion,
 }

@@ -4,8 +4,8 @@ const { homedir } = require('node:os')
 const { join, isAbsolute } = require('node:path')
 const { promisify } = require('node:util')
 const { runUsagePlugin } = require('../shared/usage-plugin.cjs')
-const codex = require('../usage-codex/index.cjs')
-const claude = require('../usage-claude/index.cjs')
+const codex = require('./codex.cjs')
+const claude = require('./claude.cjs')
 
 const run = promisify(execFile)
 const timeout = 10000
@@ -258,7 +258,6 @@ async function read({ config, connectionId, signal }) {
     default:
       fail('config')
   }
-  data.reports[0].serviceId = serviceId
   return { data }
 }
 

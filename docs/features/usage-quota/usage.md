@@ -16,7 +16,7 @@ Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on
 | Grok | Sign in with Grok CLI. Renew expired credentials there. The reader uses the weekly billing period. |
 | OpenCode Go | Enter your Go API key in the secret field for this source only. |
 
-These sources work without Personal Data Hub. Keep an existing Codex or Claude source if you already use it. Disable duplicate sources to avoid repeated reads. If you uninstall a third-party plugin, its saved sources can show a missing plugin message. Check the new readings before removing an old source and pin the new metric if needed.
+These sources work without Personal Data Hub. Sources saved with the removed Claude Code or Codex CLI adapters report a missing plugin. Add a Usage Quota source for Claude or ChatGPT and pin the new metric if needed. NeKode does not transfer or delete the old source.
 
 ## Add an account
 
@@ -24,13 +24,13 @@ These sources work without Personal Data Hub. Keep an existing Codex or Claude s
 2. Enter a name and the service's fields, then `Test` and `Save`. Saving stores only this account. A failed save keeps the editor and your previous configuration. Changing the name or configuration clears the old observation and pin.
 3. Open Usage and choose a metric row to pin it. The initial toolbar has no pin. Removing or disabling the account clears its pin. A failed read retains the last known value with its age and error.
 
-CLI collection: the explicitly experimental [Codex app-server adapter](codex.md). Claude Code plan limits: the experimental [Claude Code usage adapter](claude-code.md).
+For details on the experimental readers see [ChatGPT via Codex](codex.md) and [Claude via Claude Code](claude-code.md).
 
 The [OpenRouter adapter](openrouter.md) and [ElevenLabs adapter](elevenlabs.md) have been removed from the shipped adapters. OpenRouter balance remains only in Personal Data Hub and Rainmeter; both PDH integrations and their stored data remain.
 
-Usage adapters are plugins of the [plugin system](../plugin-system/spec.md) that declare the `usage` capability (spec "Usage adapters as plugins (NEKODE-211)"). NeKode ships the Claude Code and Codex adapters as bundled plugins: a packaged app keeps them in its `resources\plugins` folder (`usage-claude`, `usage-codex`, and the shared runtime in `shared`) next to `nekode.exe`, and a run from source uses `plugins/` in the repository. You install nothing for them, they update with NeKode, and they run on NeKode's own Node runtime, so they need no Node.js installation.
+Usage adapters are [plugins](../plugin-system/spec.md) with the `usage` capability. NeKode bundles only Usage Quota. It runs on NeKode's Node runtime and updates with the application.
 
-Bundled usage plugins are disabled at first. Enable one in `Settings > Plugins` before its accounts can read. `Add source` also offers a disabled plugin, tagged `Disabled`, and the source editor shows `Enable it in Settings > Plugins.`; you can save such an account. While its plugin is disabled, an account shows `Usage plugin "<name>" is disabled. Enable it in Settings > Plugins.`; while an enabled plugin is not running, it shows `Usage plugin "<name>" is not running (status: <status>). Check it in Settings > Plugins.`. Neither failure sends a request, grows the retry backoff or stops automatic reads: the account keeps its cached values and pin, and the next due read after you enable the plugin succeeds without a wait.
+Usage Quota is disabled at first. Enable it in `Settings > Plugins` before its accounts can read. `Add source` also offers a disabled plugin, tagged `Disabled`, and the source editor shows `Enable it in Settings > Plugins.`; you can save such an account. While its plugin is disabled, an account shows `Usage plugin "<name>" is disabled. Enable it in Settings > Plugins.`; while an enabled plugin is not running, it shows `Usage plugin "<name>" is not running (status: <status>). Check it in Settings > Plugins.`. Neither failure sends a request, grows the retry backoff or stops automatic reads: the account keeps its cached values and pin, and the next due read after you enable the plugin succeeds without a wait.
 
 To add your own adapter, for example one that reads a service collecting usage from several computers, install a plugin that declares the `usage` capability (see [Local plugin contract](#local-plugin-contract)) in `<userData>/plugins`, as described in the [plugin authoring guide](../plugin-system/authoring.md). A valid user plugin with the same id as a bundled one replaces it. The `Adapters` section of `App Settings > Usage` shows whether each usage plugin is shipped with NeKode or added by you, whether it is enabled and running, its directory, its executable and arguments, and any manifest error; plugins are managed in `Settings > Plugins`. Invalid plugins are not offered in `Choose an adapter`. Reopen settings after adding one. A saved account whose plugin becomes invalid or is removed stays listed with a configuration error, keeps its cached values and pin, and is not read until you restore the plugin.
 

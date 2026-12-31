@@ -110,13 +110,13 @@ test('afterPack hook checks the archive in the target output directory', async (
   writeFileSync(join(appOutDir, 'resources/plugins/plane/plane_adapter.py'), 'fixture')
   assert.throws(
     () => require('./check-package.cjs')(context),
-    /plugin directory: plugins\/usage-claude/,
+    /plugin directory: plugins\/usage-quota/,
   )
-  for (const plugin of ['usage-claude', 'usage-codex', 'usage-quota']) {
-    const pluginDir = join(appOutDir, 'resources/plugins', plugin)
-    mkdirSync(pluginDir)
-    writeFileSync(join(pluginDir, 'plugin.json'), '{}')
-    writeFileSync(join(pluginDir, 'index.cjs'), 'fixture')
+  const quotaDir = join(appOutDir, 'resources/plugins/usage-quota')
+  mkdirSync(quotaDir)
+  writeFileSync(join(quotaDir, 'plugin.json'), '{}')
+  for (const file of ['index.cjs', 'claude.cjs', 'codex.cjs']) {
+    writeFileSync(join(quotaDir, file), 'fixture')
   }
   assert.throws(() => require('./check-package.cjs')(context), /plugin directory: plugins\/shared/)
   mkdirSync(join(appOutDir, 'resources/plugins/shared'))

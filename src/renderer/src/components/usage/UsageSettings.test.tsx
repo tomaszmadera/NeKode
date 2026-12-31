@@ -41,14 +41,14 @@ const OPENROUTER: UsageAdapter = {
 }
 const CODEX: UsageAdapter = {
   ...base,
-  id: 'codex-app-server',
-  name: 'Codex CLI',
+  id: 'usage-quota',
+  name: 'Usage Quota',
   experimental: true,
   invocation: { command: 'C:/NeKode/nekode.exe', args: ['index.cjs'] },
   sourceKind: 'cli',
   capabilities: ['window'],
   configSchema: [],
-  directory: 'C:/NeKode/resources/plugins/usage-codex',
+  directory: 'C:/NeKode/resources/plugins/usage-quota',
   bundled: true,
 }
 const MINE: UsageAdapter = {
@@ -186,7 +186,7 @@ describe('Usage settings', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
     const picker = screen.getByRole('group', { name: 'Choose an adapter' })
     expect(
-      within(picker).getByRole('button', { name: /Codex CLI.*Shipped.*Experimental/ }),
+      within(picker).getByRole('button', { name: /Usage Quota.*Shipped.*Experimental/ }),
     ).toBeTruthy()
     expect(within(picker).getByRole('button', { name: /My hub.*Added by you/ })).toBeTruthy()
     expect(within(picker).getByText('Account balance in USD.')).toBeTruthy()
@@ -230,7 +230,7 @@ describe('Usage settings', () => {
   it('keeps the editor and reports the error after a failed save', async () => {
     const app = setup()
     vi.mocked(app.usage.saveSettings).mockRejectedValue(new Error('Cannot save fixture settings'))
-    await pick(/Codex/)
+    await pick(/Usage Quota/)
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
       target: { value: 'Fixture account' },
     })
@@ -283,7 +283,7 @@ describe('Usage settings', () => {
         .map((b) => b.textContent),
     ).toEqual([
       expect.stringContaining('OpenRouter account balance'),
-      expect.stringContaining('Codex CLI'),
+      expect.stringContaining('Usage Quota'),
       expect.stringContaining('My hub'),
       'Back',
     ])
@@ -404,7 +404,7 @@ describe('Usage settings', () => {
     const choices = screen.getByRole('group', { name: 'Choose an adapter' })
     const mine = within(choices).getByRole('button', { name: /My hub/ })
     expect(mine.textContent).toContain('Disabled')
-    expect(within(choices).getByRole('button', { name: /Codex CLI/ }).textContent).not.toContain(
+    expect(within(choices).getByRole('button', { name: /Usage Quota/ }).textContent).not.toContain(
       'Disabled',
     )
     fireEvent.click(mine)

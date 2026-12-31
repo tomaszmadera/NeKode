@@ -350,7 +350,7 @@ process.stdin.on('end', () => process.exit(0))
       configSchema: [],
     }),
   )
-  // The Claude Code plugin runs against a local fake API (fixture data only).
+  // The Usage Quota plugin runs against a local fake API (fixture data only).
   // Only a loopback origin is accepted by its NEKODE_USAGE_TEST_BASE_URL seam.
   fakeApi = createHttpServer((request, response) => {
     providerRequests.push({
@@ -389,6 +389,7 @@ process.stdin.on('end', () => process.exit(0))
     }),
   )
   const claudeCredentials = readFileSync(join(claudeConfig, '.credentials.json'), 'utf8')
+  process.env.CLAUDE_CONFIG_DIR = claudeConfig
   process.env.NEKODE_USAGE_TEST_BASE_URL = `http://127.0.0.1:${fakeApi.address().port}`
   await launch()
   await check(
@@ -595,8 +596,8 @@ process.stdin.on('end', () => process.exit(0))
     'an invalid usage section is listed with its error and a legacy adapter folder never runs',
   )
   await check(
-    'bundled Claude Code and Codex plugins are listed disabled, on the NeKode runtime',
-    'window.app.usage.listAdapters().then(a=>["claude-code-usage","codex-app-server"].every(id=>{const x=a.find(y=>y.id===id);return x&&x.bundled===true&&!x.error&&x.enabled===false&&/electron|nekode/i.test(x.invocation.command)}))',
+    'only Usage Quota is bundled and disabled, on the NeKode runtime',
+    'window.app.usage.listAdapters().then(a=>a.filter(x=>x.bundled).length===1&&a.some(x=>x.id==="usage-quota"&&x.bundled===true&&!x.error&&x.enabled===false&&/electron|nekode/i.test(x.invocation.command)))',
   )
   // U10: settings text describes one source reporting several subscriptions.
   await evaluate('document.querySelector(".usage-trigger").click()')
@@ -615,20 +616,20 @@ process.stdin.on('end', () => process.exit(0))
   await sleep(500)
   await shot('settings-subscriptions')
   await evaluate('document.querySelector(\'[aria-label="Close app settings"]\').click()')
-  // U12: the bundled Claude Code plugin reports the Claude subscription through its real process.
+  // U12: the bundled Usage Quota plugin reports the Claude subscription through its real process.
   const extra = await evaluate('window.app.usage.getSettings()')
   extra.connections.push({
     id: 'claude-fixture',
     label: 'Claude Code (test data)',
     serviceId: '',
-    adapterId: 'claude-code-usage',
+    adapterId: 'usage-quota',
     enabled: true,
-    config: { configDirectory: claudeConfig },
+    config: { subscription: 'Claude' },
   })
   await evaluate(`window.app.usage.saveSettings(${JSON.stringify(extra)})`)
-  await evaluate('window.app.plugins.setEnabled("claude-code-usage", true)')
+  await evaluate('window.app.plugins.setEnabled("usage-quota", true)')
   await waitFor(
-    'window.app.usage.listAdapters().then(a=>a.find(x=>x.id==="claude-code-usage")?.running===true)',
+    'window.app.usage.listAdapters().then(a=>a.find(x=>x.id==="usage-quota")?.running===true)',
     15000,
   )
   await evaluate('window.app.usage.refresh({connectionId:"claude-fixture"})')
@@ -636,7 +637,7 @@ process.stdin.on('end', () => process.exit(0))
     '(s=>{const c=s.connections.find(x=>x.connection.id==="claude-fixture");const [f,w]=c?.subscription?.metrics??[];return c?.error===null&&f?.id==="five_hour"&&f.subscriptionId==="claude"&&f.label==="Claude 5-hour window"&&f.usedPercent===37&&w?.id==="seven_day"&&w.subscriptionId==="claude"&&w.usedPercent===12&&Date.parse(w.resetsAt)-Date.parse(w.periodStart)===604800000})'
   const claudeValues = `window.app.usage.read().then(${claudeOk})`
   await waitFor(claudeValues, 25000)
-  await check('the bundled Claude Code plugin reports the Claude subscription', claudeValues)
+  await check('the bundled Usage Quota plugin reports the Claude subscription', claudeValues)
   assert.ok(
     providerRequests.some((r) => r.path === '/api/oauth/usage' && r.claudeToken) &&
       providerRequests.every((r) => r.method === 'GET' && r.path === '/api/oauth/usage'),

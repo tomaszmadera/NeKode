@@ -51,21 +51,13 @@ extraResources:
   # Usage plugins (usage-quota spec, NEKODE-211). Plain CommonJS, nothing is
   # built: each ships its manifest and index.cjs, and both require the shared
   # runtime copied below to plugins/shared.
-  - from: plugins/usage-claude
-    to: plugins/usage-claude
-    filter:
-      - plugin.json
-      - index.cjs
-  - from: plugins/usage-codex
-    to: plugins/usage-codex
-    filter:
-      - plugin.json
-      - index.cjs
   - from: plugins/usage-quota
     to: plugins/usage-quota
     filter:
       - plugin.json
       - index.cjs
+      - claude.cjs
+      - codex.cjs
   - from: plugins/shared/usage-plugin.cjs
     to: plugins/shared/usage-plugin.cjs
 
