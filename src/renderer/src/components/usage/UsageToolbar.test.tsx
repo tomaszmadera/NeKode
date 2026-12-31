@@ -403,7 +403,7 @@ describe('Usage panel', () => {
     )
     expect(document.querySelector('.usage-group-error')?.textContent).toBe('Error')
   })
-  it('gives every row its own avatar and freshness badge and no per-row source note', async () => {
+  it('shows short grouped labels and freshness dots while preserving full accessible names', async () => {
     const api = createAppApiStub().usage,
       s = snapshot(),
       sub = s.connections[0].subscription
@@ -436,11 +436,50 @@ describe('Usage panel', () => {
     await waitFor(() => expect(api.read).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
     const rows = await screen.findAllByRole('button', { name: /^Fixture account, / })
-    const avatars = rows.map((row) => row.querySelector('.usage-avatar'))
-    expect(avatars.map((a) => a?.textContent)).toEqual(['CL', 'CH', 'TE'])
-    expect(avatars[0]?.classList.contains('usage-fresh')).toBe(true)
-    expect(avatars[1]?.classList.contains('usage-stale')).toBe(true)
+    expect(rows.map((row) => row.querySelector('.usage-row-label')?.textContent)).toEqual([
+      '5h',
+      'weekly',
+      'other',
+    ])
+    expect(rows.every((row) => !row.querySelector('.usage-avatar'))).toBe(true)
+    expect(rows[0].querySelector('.usage-freshness.usage-fresh')).toBeTruthy()
+    expect(rows[1].querySelector('.usage-freshness.usage-stale')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Fixture account, ChatGPT weekly/ })).toBe(rows[1])
     expect(document.querySelector('.usage-source-note')).toBeNull()
+  })
+  it('describes segmented pace and keeps an unavailable window inspectable without pinning it', async () => {
+    const api = createAppApiStub().usage
+    const s = snapshot()
+    const sub = s.connections[0].subscription
+    if (!sub) throw new Error('Fixture subscription is missing')
+    const now = Date.now()
+    sub.metrics = [
+      {
+        ...sub.metrics[0],
+        periodStart: new Date(now - 3_600_000).toISOString(),
+        resetsAt: new Date(now + 7 * 86_400_000 - 3_600_000).toISOString(),
+        usedPercent: 70,
+      },
+      {
+        ...sub.metrics[0],
+        id: 'secondary',
+        label: 'Test secondary window',
+        state: 'unavailable',
+      },
+    ]
+    vi.mocked(api.read).mockResolvedValue(s)
+    render(<UsageToolbar api={api} onConfigure={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+    const weekly = await screen.findByRole('button', { name: /Test 7d, 70%.*Ahead of pace/ })
+    expect(weekly.querySelectorAll('.usage-slice')).toHaveLength(7)
+    expect(weekly.getAttribute('aria-description')).toContain('Stripes show usage ahead of pace.')
+    const secondary = screen.getByRole('button', { name: /Test secondary window, Unavailable/ })
+    expect(secondary.getAttribute('aria-disabled')).toBe('true')
+    secondary.focus()
+    expect(document.activeElement).toBe(secondary)
+    fireEvent.click(secondary)
+    expect(api.saveSettings).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeDefined()
   })
   it('closes on an outside pointer click', () => {
     render(<UsageToolbar api={createAppApiStub().usage} onConfigure={() => {}} />)

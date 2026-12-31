@@ -27,8 +27,7 @@ function badge(source: UsageConnectionSnapshot, metric: UsageMetric, now: number
           ? ''
           : 'usage-stale'
 }
-/** Row avatar: the subscription that owns the metric (NEKODE-191 U4). */
-function avatar(_source: UsageConnectionSnapshot, metric: UsageMetric): string {
+function avatar(metric: UsageMetric): string {
   return metric.subscriptionId.slice(0, 2).toUpperCase()
 }
 function value(metric: UsageMetric): string {
@@ -90,8 +89,19 @@ export function UsageGraphic({
     </span>
   )
 }
-function tooltip(source: UsageConnectionSnapshot, metric: UsageMetric, now: number): string {
-  return `${source.connection.label}; ${metricName(source, metric)}; ${value(metric)}; ${source.error?.message ?? usageFreshness(metric, now)}; observation ${metric.observedAt ?? 'unknown'}; collected ${metric.collectedAt ?? source.subscription?.collectedAt ?? 'unknown'}; source ${source.connection.adapterId}; reset ${metric.resetsAt ?? 'unknown'}. Pace compares elapsed allowance slices, not a provider restriction or prediction.`
+function graphicDescription(metric: UsageMetric, segmented: boolean): string {
+  if (usagePercent(metric) === null) return ''
+  return segmented
+    ? 'The outline marks the current segment. Stripes show usage ahead of pace. Red marks unused allowance from earlier segments. All segments share the same limit.'
+    : 'The filled portion shows the percentage used.'
+}
+function tooltip(
+  source: UsageConnectionSnapshot,
+  metric: UsageMetric,
+  now: number,
+  description: string,
+): string {
+  return `${source.connection.label}; ${metricName(source, metric)}; ${value(metric)}; ${source.error?.message ?? usageFreshness(metric, now)}; observation ${metric.observedAt ?? 'unknown'}; collected ${metric.collectedAt ?? source.subscription?.collectedAt ?? 'unknown'}; source ${source.connection.adapterId}; reset ${metric.resetsAt ?? 'unknown'}.${description ? ` ${description}` : ''}`
 }
 /** One manual refresh target (spec A6, U7): an account, or one subscription of it. */
 interface RefreshTarget {
@@ -116,12 +126,17 @@ function subscriptionLabel(source: UsageConnectionSnapshot, subscriptionId: stri
   )
 }
 /**
- * Metric name for a pinned meter and row labels (U4): the metric label, prefixed with the declared
- * subscription label when a retained label does not already name it.
+ * Full metric name for the pin and accessible labels (U4), including the subscription.
  */
 function metricName(source: UsageConnectionSnapshot, metric: UsageMetric): string {
   const label = subscriptionLabel(source, metric.subscriptionId)
   return metric.label.includes(label) ? metric.label : `${label} ${metric.label}`
+}
+function groupedMetricLabel(metric: UsageMetric, label: string): string {
+  const prefix = `${label} `
+  return metric.label.startsWith(prefix)
+    ? metric.label.slice(prefix.length).trimStart() || metric.label
+    : metric.label
 }
 function targetLabel(source: UsageConnectionSnapshot, subscriptionId?: string): string {
   const label = source.connection.label
@@ -722,9 +737,10 @@ export function UsageToolbar({
         className="usage-trigger no-drag"
         aria-label={
           pinned && pinnedSource
-            ? `Usage quota: ${tooltip(pinnedSource, pinned, now)}`
+            ? `Usage quota: ${tooltip(pinnedSource, pinned, now, graphicDescription(pinned, usageSlices(pinned, now) !== null))}`
             : 'Usage quota'
         }
+        title={pinned && pinnedSource ? metricName(pinnedSource, pinned) : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -732,7 +748,7 @@ export function UsageToolbar({
         {pinned && pinnedSource ? (
           <>
             <span className={`usage-avatar ${badge(pinnedSource, pinned, now)}`}>
-              {avatar(pinnedSource, pinned)}
+              {avatar(pinned)}
             </span>
             <span className="usage-trigger-period">{metricName(pinnedSource, pinned)}</span>
             <UsageGraphic metric={pinned} now={now} />
@@ -824,33 +840,41 @@ export function UsageToolbar({
                 ) : (
                   snapshot.connections.map((source) => {
                     const groups = subscriptionGroups(source)
-                    const row = (metric: UsageMetric) => {
+                    const row = (metric: UsageMetric, shortLabel?: string) => {
                       const selected =
                         snapshot.pin?.connectionId === source.connection.id &&
                         snapshot.pin.metricId === metric.id
                       const freshness = usageFreshness(metric, now),
                         slices = usageSlices(metric, now),
                         stale = freshness.startsWith('Stale')
+                      const fullName = metricName(source, metric)
+                      const description = graphicDescription(metric, slices !== null)
+                      const unavailable = metric.state === 'unavailable'
                       return (
                         <button
                           type="button"
                           className={`usage-row ${selected ? 'usage-pinned' : ''} ${stale || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
                           key={metric.id}
                           aria-pressed={selected}
-                          disabled={metric.state === 'unavailable'}
-                          aria-label={`${source.connection.label}, ${metricName(source, metric)}, ${value(metric)}, ${source.error ? `Error: ${source.error.message}, ` : ''}${freshness}${slices?.pace ? `, ${slices.pace}` : ''}`}
-                          title={tooltip(source, metric, now)}
+                          aria-disabled={unavailable || undefined}
+                          aria-label={`${source.connection.label}, ${fullName}, ${value(metric)}, ${source.error ? `Error: ${source.error.message}, ` : ''}${freshness}${slices?.pace ? `, ${slices.pace}` : ''}`}
+                          aria-description={description || undefined}
+                          title={tooltip(source, metric, now, description)}
                           onClick={() => {
+                            if (unavailable) return
                             setOpen(false)
                             void pin(source.connection.id, metric.id)
                           }}
                         >
                           <span className="usage-name">
-                            <span className={`usage-avatar ${badge(source, metric, now)}`}>
-                              {avatar(source, metric)}
+                            <span
+                              className={`${shortLabel === undefined ? 'usage-avatar' : 'usage-freshness'} ${badge(source, metric, now)}`}
+                              aria-hidden="true"
+                            >
+                              {shortLabel === undefined ? avatar(metric) : null}
                             </span>
                             <span className="usage-name-text">
-                              <span>{metric.label}</span>
+                              <span className="usage-row-label">{shortLabel ?? metric.label}</span>
                               {stale ? <span className="usage-name-age">{freshness}</span> : null}
                             </span>
                           </span>
@@ -862,6 +886,12 @@ export function UsageToolbar({
                             className={`usage-hint ${slices?.pace?.startsWith('↑') ? 'usage-behind' : ''}`}
                           >
                             {slices?.pace?.startsWith('↑') ? slices.pace : reset(metric, now)}
+                          </span>
+                          <span className="usage-row-detail" aria-hidden="true">
+                            <span>{fullName}</span>
+                            {description ? (
+                              <span className="usage-row-explanation">{description}</span>
+                            ) : null}
                           </span>
                           <span className="usage-row-status">
                             {source.error ? 'Error; ' : ''}
@@ -875,14 +905,29 @@ export function UsageToolbar({
                       <div key={source.connection.id} className="usage-source">
                         {groupHead(source)}
                         {groups ? (
-                          groups.map(([subscriptionId, metrics]) => (
-                            <div key={subscriptionId} className="usage-subscription">
-                              {groupHead(source, subscriptionId)}
-                              {metrics.map(row)}
-                            </div>
-                          ))
+                          groups.map(([subscriptionId, metrics]) => {
+                            const label = subscriptionLabel(source, subscriptionId)
+                            const shortLabels = metrics.map((metric) =>
+                              groupedMetricLabel(metric, label),
+                            )
+                            return (
+                              <div key={subscriptionId} className="usage-subscription">
+                                {groupHead(source, subscriptionId)}
+                                {metrics.map((metric, index) => {
+                                  const shortLabel = shortLabels[index]
+                                  return row(
+                                    metric,
+                                    shortLabels.indexOf(shortLabel) ===
+                                      shortLabels.lastIndexOf(shortLabel)
+                                      ? shortLabel
+                                      : metric.label,
+                                  )
+                                })}
+                              </div>
+                            )
+                          })
                         ) : source.subscription?.metrics.length ? (
-                          source.subscription.metrics.map(row)
+                          source.subscription.metrics.map((metric) => row(metric))
                         ) : (
                           <p className="usage-message">
                             {source.subscription?.status === 'unavailable'

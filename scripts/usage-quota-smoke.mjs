@@ -560,13 +560,14 @@ process.stdin.on('end', () => process.exit(0))
   await evaluate('document.querySelector(".usage-trigger").click()')
   await sleep(200)
   const pinned = await evaluate(
-    '(()=>{const r=document.querySelector(".usage-row[aria-pressed=true]");return {text:r?.textContent,trigger:document.querySelector(".usage-trigger").textContent,label:document.querySelector(".usage-trigger").getAttribute("aria-label")}})()',
+    '(()=>{const r=document.querySelector(".usage-row[aria-pressed=true]");return {text:r?.querySelector(".usage-row-label")?.textContent,rowLabel:r?.getAttribute("aria-label"),trigger:document.querySelector(".usage-trigger").textContent,label:document.querySelector(".usage-trigger").getAttribute("aria-label")}})()',
   )
-  assert.ok(pinned.text.includes('OpenCode Go 5h'))
+  assert.equal(pinned.text, '5h')
+  assert.ok(pinned.rowLabel.startsWith('PDH, OpenCode Go 5h,'))
   assert.ok(pinned.label.startsWith('Usage quota: PDH; OpenCode Go 5h;'))
   report.pinned = pinned
   report.assertions.push(
-    'the pinned OpenCode Go row and trigger name the subscription, not the reader',
+    'the pinned row shows 5h and the accessible row label and trigger name OpenCode Go',
   )
   await evaluate('document.querySelector(\'[aria-label="Close usage panel"]\').click()')
   await shot('toolbar-pinned')
