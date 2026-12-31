@@ -148,6 +148,7 @@ const bundledPlugins = {
   // Usage plugins ship their plain CommonJS source (NEKODE-211).
   'usage-claude': ['index.cjs', 'plugin.json'],
   'usage-codex': ['index.cjs', 'plugin.json'],
+  'usage-quota': ['index.cjs', 'plugin.json'],
   // Not a plugin: the shared runtime the usage plugins require.
   shared: ['usage-plugin.cjs'],
 }

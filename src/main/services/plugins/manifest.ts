@@ -38,6 +38,7 @@ export const BUNDLED_PLUGINS = [
   'plane',
   'usage-claude',
   'usage-codex',
+  'usage-quota',
 ]
 
 export const PLUGIN_MANIFEST_FILE = 'plugin.json'

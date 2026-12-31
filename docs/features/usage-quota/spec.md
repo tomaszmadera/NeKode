@@ -849,3 +849,24 @@ Source: prototype `nekode`, sections `settings-usage` (`/settings/usage`) and `u
 
 - Implemented `settings-usage` rules: `settings-usage.switch`, `settings-usage.add`, `settings-usage.test`, `settings-usage.remove`, `settings-usage.pin-lost`, `settings-usage.export` (shows `"Saved"` in footer or export error directly beneath the output file path field).
 - Implemented `usage-window` rules: `usage-window.menu`, `usage-window.refresh`, `usage-window.refresh-limit`, `usage-window.errors`, `usage-window.stale` (shows visible data age such as `"Stale - 2h 0m old"` beneath the limit name with dimmed graphic when reading is older than 60 minutes), `usage-window.empty` (shows `"No usage sources enabled."` and `Configure usage`), `usage-window.configure`.
+
+## Direct Usage Quota plugin (NEKODE-308)
+
+### Goal
+
+Users can read ChatGPT, Claude, Google AI, Grok and OpenCode Go limits in NeKode without a Hub account, server or collector.
+
+### Invariants and contracts
+
+- Add one bundled Usage Quota plugin alongside the existing readers. Each source selects one subscription by name. Users can test, refresh and disable each source independently. Installing the plugin creates no sources or provider requests.
+- Use the existing Usage protocol, settings, cache, pin and export rules. Share Codex and Claude reader logic while preserving both plugin identities and saved settings. Never remap existing sources automatically.
+- Read ChatGPT through Codex, Claude through Claude Code credentials, Google AI through AGY, Grok through the signed-in Grok CLI account and OpenCode Go through its usage API. Preserve the ids `chatgpt`, `claude`, `google-ai`, `grok` and `opencode-go`. Report only measured windows and provider reset times.
+- Use the source secret field for the Go key. Restrict credentials to the selected provider. Never send the key to child CLIs, follow credential-bearing redirects, expose credentials or raw responses in diagnostics or exports, or modify CLI credentials. The plugin never contacts PDH.
+
+### Failure and edge behavior
+
+Reject missing or unknown selections before contacting a provider. Missing tools, expired sign-ins, throttling, malformed data and timeouts produce source-specific errors with safe recovery guidance. Retain the last valid reading with its original age. Honour cancellation and backoff. A failed source cannot prevent another from refreshing. Existing missing-plugin rules apply to saved third-party sources.
+
+### Verification sources
+
+Keep regression tests against controlled CLI and HTTP responses for each provider, including partial windows, invalid data, authentication failure and credential isolation. Check real plugin processes, packaged discovery and existing source compatibility. Verify in isolated Electron that each selected source reaches the usage panel without PDH and that a failed source leaves the others usable.

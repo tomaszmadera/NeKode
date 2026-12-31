@@ -1,0 +1,39 @@
+{
+  "id": "usage-quota",
+  "name": "Usage Quota",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Reads one subscription per source. Uses local Codex or AGY, Claude Code credentials with api.anthropic.com, Grok CLI credentials with cli-chat-proxy.grok.com, or a Go key with opencode.ai. Unofficial endpoints may change. Never updates your sign-in.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "capabilities": ["usage"],
+  "slots": [],
+  "configSchema": [],
+  "usage": {
+    "serviceId": "usage-quota",
+    "summary": "Read ChatGPT, Claude, Google AI, Grok or OpenCode Go directly. Add a separate source for each subscription.",
+    "experimental": true,
+    "sourceKind": "api",
+    "capabilities": ["window"],
+    "minimumRefreshSeconds": 300,
+    "errorActions": {
+      "auth": "Sign in again with the selected provider's CLI or update your OpenCode Go key.",
+      "config": "Choose a subscription and check that its CLI is installed or its API key is set.",
+      "protocol": "Check the selected provider's usage page and CLI version."
+    },
+    "configSchema": [
+      {
+        "key": "subscription",
+        "label": "Subscription",
+        "type": "choice",
+        "required": true,
+        "choices": ["ChatGPT", "Claude", "Google AI", "Grok", "OpenCode Go"]
+      },
+      {
+        "key": "goKey",
+        "label": "OpenCode Go API key",
+        "type": "secret",
+        "description": "Required only for OpenCode Go. Leave empty for other subscriptions."
+      }
+    ]
+  }
+}

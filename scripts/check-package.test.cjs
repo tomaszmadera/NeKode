@@ -112,7 +112,7 @@ test('afterPack hook checks the archive in the target output directory', async (
     () => require('./check-package.cjs')(context),
     /plugin directory: plugins\/usage-claude/,
   )
-  for (const plugin of ['usage-claude', 'usage-codex']) {
+  for (const plugin of ['usage-claude', 'usage-codex', 'usage-quota']) {
     const pluginDir = join(appOutDir, 'resources/plugins', plugin)
     mkdirSync(pluginDir)
     writeFileSync(join(pluginDir, 'plugin.json'), '{}')

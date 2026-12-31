@@ -72,8 +72,8 @@ export class FakeUsageSources implements UsageSources {
 }
 
 /** The checked-in bundled usage plugins, run from source as packaging copies them. */
-export const BUNDLED_USAGE_PLUGIN_DIRECTORIES = ['usage-claude', 'usage-codex'].map((name) =>
-  join(APP_ROOT, 'plugins', name),
+export const BUNDLED_USAGE_PLUGIN_DIRECTORIES = ['usage-claude', 'usage-codex', 'usage-quota'].map(
+  (name) => join(APP_ROOT, 'plugins', name),
 )
 
 /**

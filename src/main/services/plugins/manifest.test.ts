@@ -843,6 +843,7 @@ describe('discoverPlugins', () => {
       'plane',
       'usage-claude',
       'usage-codex',
+      'usage-quota',
     ]
     expect(bundledPluginDirectories(true, '/app', '/res')).toEqual(
       names.map((name) => join('/res', 'plugins', name)),
@@ -870,6 +871,7 @@ describe('discoverPlugins', () => {
       plane: ['plugin.json', 'plane_adapter.py'],
       'usage-claude': ['plugin.json', 'index.cjs'],
       'usage-codex': ['plugin.json', 'index.cjs'],
+      'usage-quota': ['plugin.json', 'index.cjs'],
     }
     for (const { name, files } of copied) {
       expect(files).toEqual(source[name] ?? ['plugin.json', 'dist/index.cjs'])

@@ -4,6 +4,20 @@ The local panel reads subscription allowances independently of projects and chat
 
 Turning `Show usage quota` off hides the title-bar button and stops all usage activity: no usage requests, network requests or export writes. Whether an enabled usage plugin's process runs is decided in `Settings > Plugins`, not by this switch. Accounts, the pin and cached values are kept, and turning it on resumes collection. `App Settings > Usage` stays available while it is off.
 
+## Read subscriptions directly
+
+Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on `Show usage quota`, choose `Add source` and select `Usage Quota`. Name the source and choose one subscription. Test and save each source separately.
+
+| Subscription | Setup |
+|---|---|
+| ChatGPT | Sign in with ChatGPT in Codex and make `codex` available on PATH. |
+| Claude | Sign in with Claude Code. The reader uses the credentials in `CLAUDE_CONFIG_DIR` or the default Claude directory. |
+| Google AI | Sign in with AGY and make `agy` available on PATH. The reader uses the Gemini group. |
+| Grok | Sign in with Grok CLI. Renew expired credentials there. The reader uses the weekly billing period. |
+| OpenCode Go | Enter your Go API key in the secret field for this source only. |
+
+These sources work without Personal Data Hub. Keep an existing Codex or Claude source if you already use it. Disable duplicate sources to avoid repeated reads. If you uninstall a third-party plugin, its saved sources can show a missing plugin message. Check the new readings before removing an old source and pin the new metric if needed.
+
 ## Add an account
 
 1. Turn on `Show usage quota`, choose `Add source`, then under `Choose an adapter` the adapter that reports the account's limits. Each service runs an adapter that reads the provider through its API or CLI; NeKode assigns the service id, so you never type an id. A service is the adapter or reporting endpoint (for example `codex-cli`, `claude-code` or `personal-data-hub`); it is not a subscription. A subscription is the paid plan whose allowance a metric describes (for example `chatgpt`, `claude`, `google-ai` or `opencode-go`).

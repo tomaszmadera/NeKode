@@ -61,6 +61,11 @@ extraResources:
     filter:
       - plugin.json
       - index.cjs
+  - from: plugins/usage-quota
+    to: plugins/usage-quota
+    filter:
+      - plugin.json
+      - index.cjs
   - from: plugins/shared/usage-plugin.cjs
     to: plugins/shared/usage-plugin.cjs
 

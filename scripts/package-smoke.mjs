@@ -22,6 +22,8 @@ for (const relative of [
   'dictation/desktop-shortcut.ps1',
   'plugins/usage-codex/index.cjs',
   'plugins/usage-codex/plugin.json',
+  'plugins/usage-quota/index.cjs',
+  'plugins/usage-quota/plugin.json',
   'plugins/usage-claude/index.cjs',
   'plugins/usage-claude/plugin.json',
   'plugins/shared/usage-plugin.cjs',
