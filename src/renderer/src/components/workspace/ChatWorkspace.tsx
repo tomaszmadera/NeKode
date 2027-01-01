@@ -114,6 +114,7 @@ interface ChatWorkspaceProps {
   terminalCtrlVPaste?: boolean
   terminalCopyAllNormalBuffer?: boolean
   terminalActionsVisible?: boolean
+  terminalKeypadVisible?: boolean
   onSessionStatus?: (chatId: string, live: boolean) => void
   onSessionReady?: (chatId: string) => void
   /**
@@ -198,6 +199,7 @@ export function ChatWorkspace({
   terminalCtrlVPaste,
   terminalCopyAllNormalBuffer,
   terminalActionsVisible,
+  terminalKeypadVisible,
   onSessionStatus,
   onSessionReady,
   promptInjection = null,
@@ -608,6 +610,7 @@ export function ChatWorkspace({
                 terminalCtrlVPaste={terminalCtrlVPaste}
                 terminalCopyAllNormalBuffer={terminalCopyAllNormalBuffer}
                 terminalActionsVisible={terminalActionsVisible}
+                terminalKeypadVisible={terminalKeypadVisible}
                 suppressSpawn={heldLaunches[chatId] !== undefined}
                 registerActivity={activity.register}
                 onExit={() => handleExit(chatId)}

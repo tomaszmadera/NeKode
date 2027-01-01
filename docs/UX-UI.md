@@ -568,7 +568,7 @@ Example (the tab strip and action bar sit above the surface per §5; the project
 └──────────────────────────────────────────────────────────────┘
 ```
 
-Chat terminals show Dictation and Send, centered, with Send on the right. Send presses Enter in the console, so a console prompt can be accepted without a keyboard. Dictation inserts directly into the console without submitting. There is no separate text field. App Settings > General > Terminal has a "Show Dictation and Send buttons" switch, enabled by default and saved on this device. Hiding the row preserves console paste delivery, including Handoff/Resume and completed dictation. The bottom terminal has no Send or Dictation.
+Chat terminals show Dictation and Send, centered, with Send on the right. Send presses Enter in the console, so a console prompt can be accepted without a keyboard. Dictation inserts directly into the console without submitting. There is no separate text field. App Settings > General > Terminal has a "Show Dictation and Send buttons" switch, enabled by default and saved on this device. Hiding the row preserves console paste delivery, including Handoff/Resume and completed dictation. App Settings > General > Terminal also has a "Show keyboard buttons" switch, disabled by default and saved on this device; when enabled, the bottom row adds a keyboard button panel (Left, Right, Up, Down, Backspace) that sends the corresponding key sequences to the console. The bottom terminal has no Send, Dictation, or keyboard buttons.
 
 ---
 

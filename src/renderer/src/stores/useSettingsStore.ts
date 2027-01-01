@@ -55,6 +55,7 @@ import {
 
 export const MASCOT_VISIBLE_STORAGE_KEY = 'nekode.mascot-visible.v1'
 export const TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY = 'nekode.terminal-actions-visible.v1'
+export const TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY = 'nekode.terminal-keypad-visible.v1'
 export const CONTEXT_USAGE_VISIBLE_STORAGE_KEY = 'nekode.context-usage-visible.v1'
 export const HTML_PREVIEW_STORAGE_KEY = 'nekode.html-preview.v1'
 export type HtmlPreviewMode = 'browser' | 'window'
@@ -85,6 +86,8 @@ interface SettingsState {
   terminalCopyAllError: string | null
   terminalActionsVisible: boolean
   terminalActionsError: string | null
+  terminalKeypadVisible: boolean
+  terminalKeypadError: string | null
   contextUsageVisible: boolean
   contextUsageError: string | null
   htmlPreviewMode: HtmlPreviewMode
@@ -145,6 +148,7 @@ interface SettingsActions {
   setTerminalCtrlVPaste: (enabled: boolean) => void
   setTerminalCopyAllNormalBuffer: (enabled: boolean) => void
   setTerminalActionsVisible: (visible: boolean) => void
+  setTerminalKeypadVisible: (visible: boolean) => void
   setContextUsageVisible: (visible: boolean) => void
   setHtmlPreviewMode: (mode: HtmlPreviewMode) => void
   setSessionGroups: (groups: SessionGroups) => void
@@ -268,6 +272,13 @@ function readLocalSettings(): Omit<
   } catch {
     terminalActionsError = 'Failed to load the terminal actions setting.'
   }
+  let terminalKeypadVisible = false
+  let terminalKeypadError: string | null = null
+  try {
+    terminalKeypadVisible = localStorage.getItem(TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY) === '1'
+  } catch {
+    terminalKeypadError = 'Failed to load the terminal keyboard buttons setting.'
+  }
   let contextUsageVisible = false
   let contextUsageError: string | null = null
   try {
@@ -304,6 +315,8 @@ function readLocalSettings(): Omit<
     terminalCopyAllError,
     terminalActionsVisible,
     terminalActionsError,
+    terminalKeypadVisible,
+    terminalKeypadError,
     contextUsageVisible,
     contextUsageError,
     htmlPreviewMode,
@@ -323,6 +336,7 @@ export function settingsError(state: SettingsState): string | null {
     state.terminalPasteError ??
     state.terminalCopyAllError ??
     state.terminalActionsError ??
+    state.terminalKeypadError ??
     state.contextUsageError ??
     state.htmlPreviewError ??
     state.sessionGroupsError ??
@@ -523,6 +537,17 @@ export function createSettingsStore({ app, reportError }: SettingsPersistence) {
         set({
           terminalActionsVisible: visible,
           terminalActionsError: 'Failed to save the terminal actions setting.',
+        })
+      }
+    },
+    setTerminalKeypadVisible: (visible) => {
+      try {
+        localStorage.setItem(TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY, visible ? '1' : '0')
+        set({ terminalKeypadVisible: visible, terminalKeypadError: null })
+      } catch {
+        set({
+          terminalKeypadVisible: visible,
+          terminalKeypadError: 'Failed to save the terminal keyboard buttons setting.',
         })
       }
     },

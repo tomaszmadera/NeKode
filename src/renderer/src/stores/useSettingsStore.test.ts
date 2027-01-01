@@ -25,6 +25,7 @@ import {
   SESSION_GROUPS_STORAGE_KEY,
   settingsError,
   TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
+  TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY,
 } from './useSettingsStore'
 
 function deferred<T>() {
@@ -72,6 +73,7 @@ describe('settings store: device-local settings', () => {
         TERMINAL_CTRL_V_PASTE_STORAGE_KEY,
         TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY,
         TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY,
+        TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY,
         CONTEXT_USAGE_VISIBLE_STORAGE_KEY,
         SESSION_GROUPS_STORAGE_KEY,
         HTML_PREVIEW_STORAGE_KEY,
@@ -85,6 +87,7 @@ describe('settings store: device-local settings', () => {
       terminalCtrlVPaste: true,
       terminalCopyAllNormalBuffer: false,
       terminalActionsVisible: true,
+      terminalKeypadVisible: false,
       mascotVisible: true,
       autoSendHandoff: false,
       chatSwitchEnabled: true,
@@ -117,6 +120,7 @@ describe('settings store: device-local settings', () => {
     actions.setTerminalCtrlVPaste(false)
     actions.setTerminalCopyAllNormalBuffer(true)
     actions.setTerminalActionsVisible(false)
+    actions.setTerminalKeypadVisible(true)
     actions.toggleMascot()
 
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('nekode-flat')
@@ -125,6 +129,7 @@ describe('settings store: device-local settings', () => {
     expect(localStorage.getItem(TERMINAL_CTRL_V_PASTE_STORAGE_KEY)).toBe('0')
     expect(localStorage.getItem(TERMINAL_COPY_ALL_NORMAL_BUFFER_STORAGE_KEY)).toBe('1')
     expect(localStorage.getItem(TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY)).toBe('0')
+    expect(localStorage.getItem(TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY)).toBe('1')
     expect(localStorage.getItem(MASCOT_VISIBLE_STORAGE_KEY)).toBe('0')
     actions.setTerminalFontFamilies(DEFAULT_TERMINAL_FONT_FAMILIES)
     expect(localStorage.getItem(TERMINAL_FONT_FAMILIES_STORAGE_KEY)).toBe(
@@ -142,6 +147,7 @@ describe('settings store: device-local settings', () => {
       terminalCtrlVPaste: false,
       terminalCopyAllNormalBuffer: true,
       terminalActionsVisible: false,
+      terminalKeypadVisible: true,
       mascotVisible: false,
     })
     reloaded.setTerminalFontSize(null)
@@ -173,6 +179,8 @@ describe('settings store: device-local settings', () => {
       terminalCopyAllError: 'Failed to load the terminal copy setting.',
       terminalActionsVisible: true,
       terminalActionsError: 'Failed to load the terminal actions setting.',
+      terminalKeypadVisible: false,
+      terminalKeypadError: 'Failed to load the terminal keyboard buttons setting.',
       mascotVisible: true,
       mascotError: 'Failed to load the mascot setting.',
     })
@@ -198,6 +206,22 @@ describe('settings store: device-local settings', () => {
     store.getState().setTerminalActionsVisible(true)
     expect(settingsError(store.getState())).toBeNull()
     expect(localStorage.getItem(TERMINAL_ACTIONS_VISIBLE_STORAGE_KEY)).toBe('1')
+  })
+
+  it('applies keyboard buttons visibility despite a save failure and clears the error after retry', () => {
+    const store = createSettingsStore({ app: fakeApp(), reportError: vi.fn() })
+    const save = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    store.getState().setTerminalKeypadVisible(true)
+    expect(store.getState().terminalKeypadVisible).toBe(true)
+    expect(settingsError(store.getState())).toBe(
+      'Failed to save the terminal keyboard buttons setting.',
+    )
+    save.mockRestore()
+    store.getState().setTerminalKeypadVisible(false)
+    expect(settingsError(store.getState())).toBeNull()
+    expect(localStorage.getItem(TERMINAL_KEYPAD_VISIBLE_STORAGE_KEY)).toBe('0')
   })
 
   it.each([

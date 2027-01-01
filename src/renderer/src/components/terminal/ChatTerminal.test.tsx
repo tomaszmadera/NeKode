@@ -1306,6 +1306,62 @@ describe('ChatTerminal lifecycle', () => {
     await waitFor(() => expect(app.terminals.create).toHaveBeenCalled())
     expect(queryByTestId(TEST_ID.terminalPromptSend)).toBeNull()
     expect(queryByTestId(TEST_ID.terminalPromptDictation)).toBeNull()
+    expect(queryByTestId(TEST_ID.terminalPromptKeypad)).toBeNull()
+  })
+
+  it('sends ANSI and application-cursor arrow sequences and Backspace from the keyboard panel', async () => {
+    const { app } = createAppMock()
+    const onInputDelivered = vi.fn()
+    render(
+      <ChatTerminal
+        app={app}
+        chatId="t1"
+        cwd="D:/code/demo"
+        visible
+        terminalKeypadVisible
+        onInputDelivered={onInputDelivered}
+        onExit={() => undefined}
+        onClose={() => undefined}
+        onSpawnError={() => undefined}
+      />,
+    )
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalled())
+
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyLeft))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyRight))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyUp))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyDown))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyBackspace))
+
+    expect(vi.mocked(app.terminals.write).mock.calls).toEqual([
+      ['t1', '\x1b[D'],
+      ['t1', '\x1b[C'],
+      ['t1', '\x1b[A'],
+      ['t1', '\x1b[B'],
+      ['t1', '\x7f'],
+    ])
+    expect(onInputDelivered).toHaveBeenCalledTimes(5)
+
+    vi.mocked(app.terminals.write).mockClear()
+    ;(
+      mockTerminalInstances[0] as unknown as {
+        modes: { applicationCursorKeysMode: boolean }
+      }
+    ).modes = { applicationCursorKeysMode: true }
+
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyLeft))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyRight))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyUp))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyDown))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyBackspace))
+
+    expect(vi.mocked(app.terminals.write).mock.calls).toEqual([
+      ['t1', '\x1bOD'],
+      ['t1', '\x1bOC'],
+      ['t1', '\x1bOA'],
+      ['t1', '\x1bOB'],
+      ['t1', '\x7f'],
+    ])
   })
 
   // Ctrl+D/Ctrl+U shortcuts (spec Behaviour 11 / AC9): the app closes

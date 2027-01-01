@@ -494,4 +494,46 @@ describe('terminal actions', () => {
     expect(dismissOrphaned).not.toHaveBeenCalled()
     expect(screen.getByTestId('orphaned-transcript-banner')).toBeTruthy()
   })
+
+  it('hides the keyboard buttons panel by default and sends Left, Right, Up, Down, Backspace when enabled', () => {
+    const onSend = vi.fn()
+    const onSendKey = vi.fn()
+    const view = render(<PromptActions onSend={onSend} onSendKey={onSendKey} />)
+    expect(screen.queryByTestId(TEST_ID.terminalPromptKeypad)).toBeNull()
+
+    view.rerender(<PromptActions onSend={onSend} onSendKey={onSendKey} keypadVisible />)
+    const keypad = screen.getByTestId(TEST_ID.terminalPromptKeypad)
+    const buttons = Array.from(keypad.querySelectorAll('button'))
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Left',
+      'Right',
+      'Up',
+      'Down',
+      'Backspace',
+    ])
+
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyLeft))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyRight))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyUp))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyDown))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyBackspace))
+    expect(onSendKey.mock.calls.map(([key]) => key)).toEqual([
+      'left',
+      'right',
+      'up',
+      'down',
+      'backspace',
+    ])
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('keeps the keyboard buttons panel visible when Dictation and Send are hidden', () => {
+    const onSendKey = vi.fn()
+    render(<PromptActions onSend={vi.fn()} onSendKey={onSendKey} visible={false} keypadVisible />)
+    expect(screen.queryByTestId(TEST_ID.terminalPromptDictation)).toBeNull()
+    expect(screen.queryByTestId(TEST_ID.terminalPromptSend)).toBeNull()
+    expect(screen.getByTestId(TEST_ID.terminalPromptKeypad)).toBeTruthy()
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyBackspace))
+    expect(onSendKey).toHaveBeenCalledExactlyOnceWith('backspace')
+  })
 })

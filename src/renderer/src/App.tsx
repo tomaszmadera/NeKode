@@ -150,6 +150,7 @@ function AppContent({
       terminalCtrlVPaste: state.terminalCtrlVPaste,
       terminalCopyAllNormalBuffer: state.terminalCopyAllNormalBuffer,
       terminalActionsVisible: state.terminalActionsVisible,
+      terminalKeypadVisible: state.terminalKeypadVisible,
       autoSendHandoff: state.autoSendHandoff,
       setAutoSendHandoff: state.setAutoSendHandoff,
       handoffInstruction: state.handoffInstruction,
@@ -937,6 +938,7 @@ function AppContent({
                 terminalCtrlVPaste={settings.terminalCtrlVPaste}
                 terminalCopyAllNormalBuffer={settings.terminalCopyAllNormalBuffer}
                 terminalActionsVisible={settings.terminalActionsVisible}
+                terminalKeypadVisible={settings.terminalKeypadVisible}
                 onSessionStatus={terminals.handleSessionStatus}
                 onSessionReady={terminals.handleSessionReady}
                 onChatClosed={closing.handleChatClosed}

@@ -168,6 +168,12 @@ export const TEST_ID = {
   terminalPromptSend: 'terminal-prompt-send',
   terminalPromptDictation: 'terminal-prompt-dictation',
   terminalPromptDictationLevel: 'terminal-prompt-dictation-level',
+  terminalPromptKeypad: 'terminal-prompt-keypad',
+  terminalPromptKeyLeft: 'terminal-prompt-key-left',
+  terminalPromptKeyRight: 'terminal-prompt-key-right',
+  terminalPromptKeyUp: 'terminal-prompt-key-up',
+  terminalPromptKeyDown: 'terminal-prompt-key-down',
+  terminalPromptKeyBackspace: 'terminal-prompt-key-backspace',
   handoffPicker: 'handoff-picker',
   handoffPickerLoading: 'handoff-picker-loading',
   handoffPickerUnconfigured: 'handoff-picker-unconfigured',
@@ -496,6 +502,7 @@ export const TEST_ID = {
   settingsActionBarLayoutLegend: 'settings-action-bar-layout-legend',
   /** App Settings: how the Sessions view joins sessions of one project. */
   settingsSessionGroups: 'settings-session-groups',
+  settingsTerminalKeypadVisible: 'settings-terminal-keypad-visible',
   settingsTerminalCopyAllNormalBuffer: 'settings-terminal-copy-all-normal-buffer',
   /** Project Settings: project color section. */
   settingsProjectColorSection: 'settings-project-color-section',

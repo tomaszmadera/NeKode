@@ -38,7 +38,12 @@ import { themeColor } from '../lib/theme-color'
 import { isBottomPanelChord } from './bottom-panel-chord'
 import { chatSwitchDirection } from './chat-switch-chord'
 import { type CursorLine, decideCtrlDAction } from './ctrl-d-gate'
-import { PromptActions, type PromptInjection, type UnifiedDictationControl } from './PromptActions'
+import {
+  PromptActions,
+  type PromptInjection,
+  type TerminalKeypadKey,
+  type UnifiedDictationControl,
+} from './PromptActions'
 import { readSubmittedLine } from './submitted-line'
 import { TerminalContextMenu } from './TerminalContextMenu'
 import { confirmOscLink, registerTerminalFileLinks } from './terminal-file-links'
@@ -112,6 +117,8 @@ interface ChatTerminalProps {
   terminalCopyAllNormalBuffer?: boolean
   /** Hides action presentation while preserving console paste delivery. */
   terminalActionsVisible?: boolean
+  /** Shows the arrow and Backspace buttons below the console; defaults off. */
+  terminalKeypadVisible?: boolean
   /** Bottom terminals pass false: no field, Send, or Dictation. */
   showPrompt?: boolean
   /**
@@ -243,6 +250,7 @@ export function ChatTerminal({
   terminalCtrlVPaste = true,
   terminalCopyAllNormalBuffer = false,
   terminalActionsVisible = true,
+  terminalKeypadVisible = false,
   showPrompt = true,
   suppressSpawn = false,
 }: ChatTerminalProps): React.JSX.Element {
@@ -333,6 +341,7 @@ export function ChatTerminal({
   // line plus CR goes to the PTY and the Ctrl+D prompt base is re-collected
   // from the shell's next prompt redraw.
   const sendRef = useRef<((data: string) => void) | null>(null)
+  const sendKeyRef = useRef<((key: TerminalKeypadKey) => void) | null>(null)
   // Latest callbacks without re-creating the terminal session on re-render.
   const appRef = useRef(app)
   const onExitRef = useRef(onExit)
@@ -736,6 +745,30 @@ export function ChatTerminal({
       void appRef.current.terminals.write(chatId, data).catch(() => undefined)
     }
 
+    function sendKeypadKey(key: TerminalKeypadKey): void {
+      const appCursor = terminal.modes?.applicationCursorKeysMode === true
+      const sequence =
+        key === 'backspace'
+          ? '\x7f'
+          : key === 'up'
+            ? appCursor
+              ? '\x1bOA'
+              : '\x1b[A'
+            : key === 'down'
+              ? appCursor
+                ? '\x1bOB'
+                : '\x1b[B'
+              : key === 'right'
+                ? appCursor
+                  ? '\x1bOC'
+                  : '\x1b[C'
+                : appCursor
+                  ? '\x1bOD'
+                  : '\x1b[D'
+      sendToPty(sequence)
+    }
+    sendKeyRef.current = sendKeypadKey
+
     // Prompt-input submission (sendRef): Enter semantics, not generic input.
     // The submitted bytes never pass through xterm's onData, so the handler
     // above would never see the reset; thawing here lets the next writeParsed
@@ -1036,6 +1069,7 @@ export function ChatTerminal({
       pendingOutputRef.current = []
       pendingOutputLengthRef.current = 0
       sendRef.current = null
+      sendKeyRef.current = null
       clipboardRef.current = null
       fitRef.current = null
       cleanupResize()
@@ -1179,6 +1213,7 @@ export function ChatTerminal({
           {showPrompt ? (
             <PromptActions
               visible={terminalActionsVisible}
+              keypadVisible={terminalKeypadVisible}
               dictation={dictation}
               dictationControl={dictationControl}
               chatId={chatId}
@@ -1190,6 +1225,7 @@ export function ChatTerminal({
               hotkeyRoot={() => canvasRef.current}
               hotkeyEnabled={visible}
               onSend={() => sendRef.current?.('')}
+              onSendKey={(key) => sendKeyRef.current?.(key)}
               injected={readyInjection}
               onInjected={readyInjection !== null ? onInjected : undefined}
             />

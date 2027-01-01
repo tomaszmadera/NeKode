@@ -155,6 +155,8 @@ export function AppSettings({
     onTerminalCopyAllNormalBufferChange,
     terminalActionsVisible,
     onTerminalActionsVisibleChange,
+    terminalKeypadVisible,
+    onTerminalKeypadVisibleChange,
     contextUsageVisible,
     onContextUsageVisibleChange,
     htmlPreviewMode,
@@ -210,6 +212,8 @@ export function AppSettings({
       onTerminalCopyAllNormalBufferChange: state.setTerminalCopyAllNormalBuffer,
       terminalActionsVisible: state.terminalActionsVisible,
       onTerminalActionsVisibleChange: state.setTerminalActionsVisible,
+      terminalKeypadVisible: state.terminalKeypadVisible,
+      onTerminalKeypadVisibleChange: state.setTerminalKeypadVisible,
       contextUsageVisible: state.contextUsageVisible,
       onContextUsageVisibleChange: state.setContextUsageVisible,
       htmlPreviewMode: state.htmlPreviewMode,
@@ -380,6 +384,15 @@ export function AppSettings({
                 description="Show the action row below chat consoles."
                 checked={terminalActionsVisible}
                 onChange={onTerminalActionsVisibleChange}
+              />
+              <SettingsSwitch
+                id="app-terminal-keypad-visible"
+                label="Show keyboard buttons"
+                description="Show arrow and Backspace buttons below chat consoles."
+                checked={terminalKeypadVisible}
+                divided
+                testId={TEST_ID.settingsTerminalKeypadVisible}
+                onChange={onTerminalKeypadVisibleChange}
               />
               <SettingsSwitch
                 id="app-terminal-copy-all-normal-buffer"

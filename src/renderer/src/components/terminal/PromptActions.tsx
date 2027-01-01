@@ -14,6 +14,52 @@ import { OrphanedTranscriptBanner } from './OrphanedTranscriptBanner'
 
 // Chat terminal actions. Text is pasted into the console; Send presses Enter.
 
+export type TerminalKeypadKey = 'left' | 'right' | 'up' | 'down' | 'backspace'
+
+const KEYPAD_BUTTONS: ReadonlyArray<{
+  key: TerminalKeypadKey
+  label: string
+  title: string
+  testId: string
+  icon: (typeof Icon)['arrowLeft']
+}> = [
+  {
+    key: 'left',
+    label: 'Left',
+    title: 'Send Left arrow to the console.',
+    testId: TEST_ID.terminalPromptKeyLeft,
+    icon: Icon.arrowLeft,
+  },
+  {
+    key: 'right',
+    label: 'Right',
+    title: 'Send Right arrow to the console.',
+    testId: TEST_ID.terminalPromptKeyRight,
+    icon: Icon.arrowRight,
+  },
+  {
+    key: 'up',
+    label: 'Up',
+    title: 'Send Up arrow to the console.',
+    testId: TEST_ID.terminalPromptKeyUp,
+    icon: Icon.arrowUp,
+  },
+  {
+    key: 'down',
+    label: 'Down',
+    title: 'Send Down arrow to the console.',
+    testId: TEST_ID.terminalPromptKeyDown,
+    icon: Icon.arrowDown,
+  },
+  {
+    key: 'backspace',
+    label: 'Backspace',
+    title: 'Send Backspace to the console.',
+    testId: TEST_ID.terminalPromptKeyBackspace,
+    icon: Icon.backspace,
+  },
+]
+
 /** External draft fill (Handoff/Resume paste, spec handoff-resume-flow): the
     nonce lets the same text re-inject and the host drop exactly this fill. */
 export interface PromptInjection {
@@ -60,6 +106,8 @@ export interface UnifiedDictationControl {
 export interface PromptActionsProps {
   /** Presentation only: injection and transcription delivery stay mounted. */
   visible?: boolean
+  /** Shows the keyboard buttons panel (arrows and Backspace) below the console. */
+  keypadVisible?: boolean
   dictation?: DesktopDictationControl
   dictationControl?: UnifiedDictationControl
   chatId?: string
@@ -69,6 +117,7 @@ export interface PromptActionsProps {
       when it is the dictation method selected in Settings (AC-014). */
   useDesktopBypass?: boolean
   onSend: () => void
+  onSendKey?: (key: TerminalKeypadKey) => void
   onFocusTerminal?: () => boolean
   /** Available once the terminal view can receive pasted text. */
   onPasteToTerminal?: (text: string) => void
@@ -88,7 +137,9 @@ export interface PromptActionsProps {
 
 export function PromptActions({
   visible = true,
+  keypadVisible = false,
   onSend,
+  onSendKey,
   injected = null,
   onInjected,
   dictation,
@@ -318,8 +369,9 @@ export function PromptActions({
 
   const orphanedTranscripts = dictationControl?.orphanedTranscripts ?? []
   const hasOrphaned = orphanedTranscripts.length > 0
+  const hasControls = visible || keypadVisible
 
-  if (!visible && !hasOrphaned) return null
+  if (!hasControls && !hasOrphaned) return null
 
   const orphanedBanners = orphanedTranscripts.map((orphaned) => {
     const named = chatLabel?.(orphaned.chatId)?.trim()
@@ -334,7 +386,7 @@ export function PromptActions({
     )
   })
 
-  if (!visible) {
+  if (!hasControls) {
     return (
       <div className="nk-prompt relative flex shrink-0 flex-wrap items-center justify-center gap-2 bg-terminal pt-2">
         {orphanedBanners}
@@ -366,21 +418,51 @@ export function PromptActions({
       }}
     >
       {orphanedBanners}
-      <div className="nk-prompt-frame relative flex h-control shrink-0 items-stretch overflow-hidden rounded-md border border-control-edge bg-panel focus-within:border-info">
-        <div className="flex h-full shrink-0 items-stretch bg-button">
-          {dictationButton}
-          {/* Toolbar-standard separator (design doc 5): a single low-contrast
-              hairline, vertically centered, shorter than the buttons. */}
-          <span aria-hidden="true" className="h-4 w-px self-center bg-divider" />
-          {sendButton}
+      {visible ? (
+        <div className="nk-prompt-frame relative flex h-control shrink-0 items-stretch overflow-hidden rounded-md border border-control-edge bg-panel focus-within:border-info">
+          <div className="flex h-full shrink-0 items-stretch bg-button">
+            {dictationButton}
+            {/* Toolbar-standard separator (design doc 5): a single low-contrast
+                hairline, vertically centered, shorter than the buttons. */}
+            <span aria-hidden="true" className="h-4 w-px self-center bg-divider" />
+            {sendButton}
+          </div>
         </div>
-      </div>
-      {(focusError ?? activeError) ? (
+      ) : null}
+      {keypadVisible ? (
+        <fieldset
+          aria-label="Keyboard buttons"
+          data-testid={TEST_ID.terminalPromptKeypad}
+          className="nk-prompt-frame relative m-0 flex h-control shrink-0 items-stretch overflow-hidden rounded-md border border-control-edge bg-panel p-0 focus-within:border-info"
+        >
+          <div className="flex h-full shrink-0 items-stretch bg-button">
+            {KEYPAD_BUTTONS.map(({ key, label, title, testId, icon: Glyph }, index) => (
+              <div key={key} className="flex h-full shrink-0 items-stretch">
+                {index > 0 ? (
+                  <span aria-hidden="true" className="h-4 w-px self-center bg-divider" />
+                ) : null}
+                <button
+                  type="button"
+                  className="flex h-full shrink-0 items-center justify-center bg-button px-2 text-xs text-ink hover:bg-button-hover disabled:cursor-not-allowed disabled:text-ink-disabled"
+                  data-testid={testId}
+                  aria-label={label}
+                  title={title}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => onSendKey?.(key)}
+                >
+                  <Glyph size={14} aria-hidden />
+                </button>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      {visible && (focusError ?? activeError) ? (
         <p role="alert" className="w-full text-xs text-error">
           {focusError ?? activeError}
         </p>
       ) : null}
-      {dictationWarning ? (
+      {visible && dictationWarning ? (
         <p role="status" className="w-full text-xs text-warning">
           {dictationWarning === 'post-processing-rejected'
             ? 'Safety guardrails preserved original transcript.'

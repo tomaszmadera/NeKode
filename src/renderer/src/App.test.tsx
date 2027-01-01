@@ -687,6 +687,42 @@ describe('app settings and themes', () => {
     expect(screen.getAllByTestId(TEST_ID.terminalPromptSend)).toHaveLength(1)
   })
 
+  it('defaults the keyboard buttons panel off, applies the App Settings switch live, and persists it', async () => {
+    const app = createAppApiStub()
+    await renderTwoChats(app)
+    await waitFor(() => expect(app.terminals.create).toHaveBeenCalledTimes(1))
+    const terminals = [...mockTerminalInstances]
+    const toggle = () => screen.getByRole('switch', { name: 'Show keyboard buttons' })
+    const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
+    const closeSettings = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Close app settings' }))
+
+    expect(screen.queryByTestId(TEST_ID.terminalPromptKeypad)).toBeNull()
+    openSettings()
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(toggle())
+    closeSettings()
+
+    expect(screen.getAllByTestId(TEST_ID.terminalPromptKeypad)).toHaveLength(1)
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyLeft))
+    fireEvent.click(screen.getByTestId(TEST_ID.terminalPromptKeyBackspace))
+    expect(app.terminals.write).toHaveBeenCalledWith('t1', '\x1b[D')
+    expect(app.terminals.write).toHaveBeenCalledWith('t1', '\x7f')
+    expect(app.terminals.create).toHaveBeenCalledTimes(1)
+    expect(terminals.every((terminal) => !terminal.disposed)).toBe(true)
+
+    cleanup()
+    resetMockTerminals()
+    resetMockFitAddons()
+
+    await renderTwoChats(app)
+    expect(screen.getAllByTestId(TEST_ID.terminalPromptKeypad)).toHaveLength(1)
+    openSettings()
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(toggle())
+    expect(screen.queryByTestId(TEST_ID.terminalPromptKeypad)).toBeNull()
+  })
+
   it('defaults Ctrl+V paste on, applies the toggle to live chat and bottom terminals, and restores it', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
