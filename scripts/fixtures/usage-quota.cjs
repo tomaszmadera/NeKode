@@ -8,6 +8,205 @@ const { writeFileSync } = require('node:fs')
 
 const end = new Date(Date.now() + 3600000).toISOString()
 const cli = process.execPath
+const agyGroupCases = process.argv[2] === 'agy-groups'
+const gemini = {
+  name: 'Gemini Models',
+  buckets: [
+    {
+      id: 'gemini-weekly',
+      window: 'weekly',
+      remaining_fraction: 0.125,
+      reset_time: '2030-01-08T11:00:00+01:00',
+    },
+    { id: 'gemini-5h', window: '5h', remaining_fraction: 1, reset_time: '2030-01-01T10:00:00Z' },
+  ],
+}
+const images = {
+  id: 'models-images',
+  name: 'Image Models',
+  buckets: [
+    { id: 'image-weekly', window: 'weekly', remaining_fraction: 0.995 },
+    { id: 'image-5h', window: '5h', remaining_fraction: 0 },
+    { id: 'image-daily', window: 'daily', remaining_fraction: 0.75 },
+  ],
+}
+const samePeriod = {
+  name: 'Other Models',
+  buckets: [
+    { id: 'weekly', window: 'weekly', remaining_fraction: 0.9 },
+    { window: 'weekly', remaining_fraction: 0.8 },
+    { name: 'Standard weekly', window: 'weekly', remaining_fraction: 0.7 },
+    { name: 'Priority weekly', window: 'weekly', remaining_fraction: 0.6 },
+    { name: 'Ambiguous weekly', window: 'weekly', remaining_fraction: 0.5 },
+    { name: 'Ambiguous weekly', window: 'weekly', remaining_fraction: 0.4 },
+  ],
+}
+const repeatedGroups = [
+  {
+    name: 'Gemini',
+    buckets: [
+      { window: 'weekly', remaining_fraction: 0.9 },
+      { id: 'gemini-monthly', window: 'monthly', remaining_fraction: 0.6 },
+    ],
+  },
+  {
+    name: 'Gemini',
+    buckets: [
+      gemini.buckets[0],
+      { ...gemini.buckets[0], remaining_fraction: 0.25 },
+      { id: 'gemini-monthly', window: 'monthly', remaining_fraction: 0.8 },
+      { id: 'gemini-daily', window: 'daily', remaining_fraction: 0.75 },
+    ],
+  },
+  { ...images, buckets: images.buckets.slice(0, 2) },
+  { ...images, name: 'Renamed Image Models', buckets: images.buckets.slice(2) },
+]
+const imagesWithIdlessWeekly = {
+  ...images,
+  buckets: [{ window: 'weekly', remaining_fraction: 0.4 }],
+}
+const conflictingGroups = [
+  {
+    id: 'models-shared',
+    name: 'Gemini Models',
+    buckets: [{ window: 'weekly', remaining_fraction: 0.125 }],
+  },
+  {
+    id: 'models-shared',
+    name: 'Image Models',
+    buckets: [
+      { ...gemini.buckets[0], remaining_fraction: 0.4 },
+      { ...gemini.buckets[0], remaining_fraction: 0.25 },
+    ],
+  },
+  { name: 'Gemini', buckets: [{ window: 'weekly', remaining_fraction: 0.9 }] },
+  { ...images, buckets: [{ ...images.buckets[1], remaining_fraction: 0.6 }] },
+]
+const crossPeriodGroups = [
+  {
+    id: 'models-shared',
+    name: 'Gemini Models',
+    buckets: [{ window: 'daily', remaining_fraction: 0.75 }],
+  },
+  {
+    id: 'models-shared',
+    name: 'Image Models',
+    buckets: [{ ...gemini.buckets[1], remaining_fraction: 0.6 }],
+  },
+  { name: 'Gemini', buckets: [gemini.buckets[0]] },
+]
+const mirroredCrossPeriodGroups = [
+  crossPeriodGroups[0],
+  { ...crossPeriodGroups[1], buckets: [{ ...gemini.buckets[0], remaining_fraction: 0.6 }] },
+  { name: 'Gemini', buckets: [{ ...gemini.buckets[1], remaining_fraction: 0.375 }] },
+]
+const splitCanonicalGroups = [
+  crossPeriodGroups[2],
+  { id: 'gemini-short', name: 'Gemini Models', buckets: mirroredCrossPeriodGroups[2].buckets },
+]
+const idlessShort = { name: 'Gemini Models', buckets: [{ window: '5h', remaining_fraction: 0.6 }] }
+const weeklyWithIdlessShort = {
+  ...crossPeriodGroups[2],
+  buckets: [...crossPeriodGroups[2].buckets, { window: '5h', remaining_fraction: 0.8 }],
+}
+const historicalDuplicates = {
+  id: 'historical',
+  name: 'Gemini',
+  buckets: [gemini.buckets[0], { ...gemini.buckets[0], remaining_fraction: 0.25 }],
+}
+const historicalWithShort = {
+  ...historicalDuplicates,
+  buckets: [...historicalDuplicates.buckets, { window: '5h', remaining_fraction: 0.8 }],
+}
+const alternateShort = { ...idlessShort, id: 'alternate' }
+const historicalShort = { ...historicalWithShort, buckets: historicalWithShort.buckets.slice(-1) }
+const alternateImageWeekly = {
+  ...historicalDuplicates,
+  id: alternateShort.id,
+  name: 'Image Models',
+}
+const mixedProvenance = [
+  historicalShort,
+  alternateShort,
+  { ...alternateImageWeekly, buckets: alternateImageWeekly.buckets.slice(0, 1) },
+]
+const mixedDuplicateProvenance = [historicalShort, alternateShort, alternateImageWeekly]
+const historicalWithoutPeriod = {
+  ...historicalDuplicates,
+  buckets: [{ id: 'gemini-weekly', remaining_fraction: 0.125 }],
+}
+const historicalWrongPeriod = {
+  ...historicalWithoutPeriod,
+  buckets: [{ ...historicalWithoutPeriod.buckets[0], window: 'monthly' }],
+}
+const missingPeriodWithShort = {
+  ...historicalWithoutPeriod,
+  buckets: [...historicalWithoutPeriod.buckets, ...historicalShort.buckets],
+}
+const wrongPeriodWithShort = {
+  ...historicalWrongPeriod,
+  buckets: [...historicalWrongPeriod.buckets, ...historicalShort.buckets],
+}
+const agyResponses = [
+  { command: { data: { groups: [gemini, images] } }, conversation_id: 'private-conversation' },
+  {
+    groups: [
+      { ...images, buckets: [...images.buckets].reverse() },
+      { name: 'Gemini', buckets: [] },
+      { ...gemini, buckets: [...gemini.buckets].reverse() },
+    ],
+  },
+  { command: { data: { groups: [{ ...images, name: 'Image Generation Models' }] } } },
+  { groups: [{ ...images, buckets: [{ id: 'image-5h', window: '5h' }] }] },
+  { groups: [] },
+  { groups: [gemini, samePeriod] },
+  { groups: [{ ...samePeriod, buckets: [...samePeriod.buckets].reverse() }, gemini] },
+  {
+    groups: [{ name: 'Gemini', buckets: [{ window: 'weekly', remaining_fraction: 0.9 }] }, gemini],
+  },
+  {
+    groups: [
+      { name: 'Gemini', buckets: [{ window: 'weekly', remaining_fraction: 0.9 }] },
+      {
+        ...gemini,
+        buckets: [gemini.buckets[0], { ...gemini.buckets[0], remaining_fraction: 0.25 }],
+      },
+    ],
+  },
+  { groups: repeatedGroups },
+  { groups: [...repeatedGroups].reverse() },
+  { groups: [imagesWithIdlessWeekly] },
+  { groups: [{ id: images.id, name: 'Gemini', buckets: [] }, imagesWithIdlessWeekly] },
+  {
+    groups: [imagesWithIdlessWeekly, { ...gemini, id: images.id, buckets: [gemini.buckets[1]] }],
+  },
+  { groups: conflictingGroups },
+  { groups: [...conflictingGroups].reverse() },
+  { groups: crossPeriodGroups },
+  { groups: [...crossPeriodGroups].reverse() },
+  { groups: mirroredCrossPeriodGroups },
+  { groups: [...mirroredCrossPeriodGroups].reverse() },
+  { groups: splitCanonicalGroups },
+  { groups: [...splitCanonicalGroups].reverse() },
+  { groups: [weeklyWithIdlessShort, idlessShort] },
+  { groups: [idlessShort, crossPeriodGroups[2]] },
+  { groups: [historicalDuplicates, alternateShort] },
+  { groups: [alternateShort, historicalDuplicates] },
+  { groups: [historicalWithShort, alternateShort] },
+  { groups: [alternateShort, historicalWithShort] },
+  { groups: mixedProvenance },
+  { groups: [...mixedProvenance].reverse() },
+  { groups: mixedDuplicateProvenance },
+  { groups: [...mixedDuplicateProvenance].reverse() },
+  { groups: [historicalWithoutPeriod, alternateShort] },
+  { groups: [alternateShort, historicalWithoutPeriod] },
+  { groups: [historicalWrongPeriod, alternateShort] },
+  { groups: [alternateShort, historicalWrongPeriod] },
+  { groups: [missingPeriodWithShort, alternateShort] },
+  { groups: [alternateShort, missingPeriodWithShort] },
+  { groups: [wrongPeriodWithShort, alternateShort] },
+  { groups: [alternateShort, wrongPeriodWithShort] },
+]
 const spawn = child.spawn
 child.spawn = (cmd, args, options) => {
   if (cmd === 'taskkill') return spawn(cmd, args, options)
@@ -62,6 +261,11 @@ if (process.argv[2] === 'codex') {
     assert.equal(cmd, 'agy')
     assert.deepEqual(args, ['--print', '/usage', '--output-format', 'json'])
     assert.equal(options.env.OPENCODE_GO_API_KEY, undefined)
+    if (agyGroupCases) {
+      const body = agyResponses.shift()
+      if (!body) throw Object.assign(new Error('private-error'), { stderr: 'Sign in again' })
+      return { stdout: JSON.stringify(body) }
+    }
     const groups = [
       { name: 'Other', buckets: [] },
       { name: 'Gemini', buckets: [{ window: '5h', remaining_fraction: 0.67, reset_time: end }] },

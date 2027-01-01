@@ -353,7 +353,7 @@ describe('Usage settings', () => {
       expect.stringContaining('OpenRouter account balance'),
       expect.stringContaining('ChatGPT'),
       expect.stringContaining('Claude'),
-      expect.stringContaining('Google AI'),
+      expect.stringContaining('Antigravity (AGY) · Google AI'),
       expect.stringContaining('Grok'),
       expect.stringContaining('OpenCode Go'),
       expect.stringContaining('My hub'),
@@ -370,6 +370,30 @@ describe('Usage settings', () => {
     expect(screen.queryByRole('combobox', { name: 'Subscription' })).toBeNull()
     expect(screen.queryByRole('button', { name: /setup command|directory/i })).toBeNull()
     expect(document.body.textContent).not.toMatch(/snapshot/i)
+  })
+  it('adds Antigravity through the existing Google AI reader', async () => {
+    const app = setup()
+    await pick(/Antigravity \(AGY\) · Google AI/)
+    expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
+      'Antigravity (AGY) · Google AI',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(app.usage.saveSettings).toHaveBeenCalledOnce())
+    const saved = vi.mocked(app.usage.saveSettings).mock.calls[0][0]
+    expect(saved.connections).toHaveLength(STORED.connections.length + 1)
+    expect(saved.connections.at(-1)).toMatchObject({
+      label: 'Antigravity (AGY) · Google AI',
+      adapterId: 'usage-quota',
+      config: { subscription: 'Google AI' },
+    })
+  })
+  it('keeps the Google AI source name for an alternate connection method', async () => {
+    const alternate = { ...MINE, serviceId: 'google-ai' }
+    setup(STORED, true, undefined, [alternate, CODEX])
+    await pick(/Antigravity \(AGY\) · Google AI.*2 connection methods/)
+    fireEvent.click(screen.getByRole('button', { name: /My hub/ }))
+    expect(screen.getByText('Connection method: My hub')).toBeTruthy()
+    expect(screen.getByDisplayValue('Google AI')).toBeTruthy()
   })
   it('shows the removed-service message for a stored JSON file or Claude account (L7)', async () => {
     const legacy: Settings = {

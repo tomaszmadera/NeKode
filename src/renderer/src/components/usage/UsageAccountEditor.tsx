@@ -51,8 +51,8 @@ export function UsageAccountEditor({
   const [choosingSubscription, setChoosingSubscription] = useState(false)
   const focusName = useCallback((input: HTMLInputElement | null) => input?.focus(), [])
   const services = bundledServices(adapter)
-  const selected = services.find((service) => service.label === c.config[SUBSCRIPTION_FIELD])
-  const go = selected?.label === GO_SUBSCRIPTION
+  const selected = services.find((service) => service.subscription === c.config[SUBSCRIPTION_FIELD])
+  const go = selected?.subscription === GO_SUBSCRIPTION
   const storedGoKey =
     initial.config[SUBSCRIPTION_FIELD] === GO_SUBSCRIPTION &&
     initial.secretKeys?.includes(GO_KEY_FIELD)
@@ -164,7 +164,7 @@ export function UsageAccountEditor({
                     className="peer sr-only"
                     checked={selected?.id === service.id}
                     disabled={busy}
-                    onChange={() => selectSubscription(service.label)}
+                    onChange={() => selectSubscription(service.subscription)}
                   />
                   <span className="block rounded-[8px] border border-edge bg-button px-3 py-2 text-ink hover:bg-highlight peer-checked:border-accent peer-checked:bg-highlight peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent">
                     {service.label}

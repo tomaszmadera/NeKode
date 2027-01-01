@@ -1,4 +1,5 @@
 const { execFile } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const { readFile } = require('node:fs/promises')
 const { homedir } = require('node:os')
 const { join, isAbsolute } = require('node:path')
@@ -94,7 +95,96 @@ function agyFailure(text) {
   fail('protocol')
 }
 
-async function google(signal) {
+function agyId(identity) {
+  return `agy-${createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0, 32)}`
+}
+
+function agyText(value) {
+  return typeof value === 'string' && !value.includes('\0') ? value.trim() : ''
+}
+
+function agyQuotaGroups(rawGroups) {
+  const groups = new Map()
+  for (const raw of rawGroups) {
+    const name = agyText(raw?.name)
+    if (!name || !Array.isArray(raw.buckets)) continue
+    const fromGemini = ['gemini', 'gemini models'].includes(name.toLowerCase())
+    const buckets = []
+    for (const reading of raw.buckets) {
+      const id = agyText(reading?.id)
+      const period = agyText(reading?.window)
+      if (id || period) buckets.push({ reading, id, period, fromGemini })
+    }
+    if (!buckets.length) continue
+
+    const providerId = agyText(raw.id)
+    const identity = providerId ? ['id', providerId] : ['name', name]
+    const id = agyId(identity)
+    let group = groups.get(id)
+    if (!group) {
+      group = { id, identity, name, buckets: [] }
+      groups.set(id, group)
+    }
+    // Choose the same label when repeated entries with one provider ID arrive in a new order.
+    if (name < group.name) group.name = name
+    for (const bucket of buckets) group.buckets.push(bucket)
+  }
+  return [...groups.values()]
+}
+
+function legacyAgyWindows(groups) {
+  const resolved = new Map()
+  const fallbacks = new Map()
+  const canonicalGeminiGroups = new Map()
+  const geminiGroups = groups.filter((group) => group.buckets.some((bucket) => bucket.fromGemini))
+  for (const period of ['5h', 'weekly']) {
+    const canonical = []
+    const fallback = []
+    for (const group of geminiGroups) {
+      const known = group.buckets.filter((bucket) => bucket.id === `gemini-${period}`)
+      if (known.length) {
+        canonical.push({ group, buckets: known })
+        for (const bucket of known) {
+          if (!bucket.fromGemini) continue
+          const supportsOwnership = !bucket.period || bucket.period === period
+          canonicalGeminiGroups.set(group, canonicalGeminiGroups.get(group) || supportsOwnership)
+        }
+      } else {
+        const idless = group.buckets.filter((bucket) => !bucket.id && bucket.period === period)
+        if (idless.length === 1 && idless[0].fromGemini) fallback.push({ group, bucket: idless[0] })
+      }
+    }
+    // Conflicting provider IDs rule out the name-based fallback for this period.
+    if (!canonical.length) fallbacks.set(period, fallback)
+    if (canonical.length !== 1) continue
+    const { group, buckets } = canonical[0]
+    const [bucket] = buckets
+    if (buckets.length === 1 && bucket.period === period && bucket.fromGemini) {
+      resolved.set(period, { group, bucket })
+    }
+  }
+
+  // Contradictory Gemini periods restrict fallback ownership without establishing it.
+  const fallbackGroups = canonicalGeminiGroups.size
+    ? canonicalGeminiGroups
+    : new Set([...fallbacks.values()].flat().map(({ group }) => group))
+  const [fallbackGroup] = fallbackGroups.keys()
+  if (fallbackGroups.size === 1 && canonicalGeminiGroups.get(fallbackGroup) !== false) {
+    for (const [period, candidates] of fallbacks) {
+      const candidate = candidates.find(({ group }) => group === fallbackGroup)
+      if (candidate) resolved.set(period, candidate)
+    }
+  }
+
+  const windows = new Map()
+  for (const [period, { group, bucket }] of resolved) {
+    if (!windows.has(group)) windows.set(group, new Map())
+    windows.get(group).set(bucket, period)
+  }
+  return windows
+}
+
+async function google(connectionId, label, signal) {
   let stdout
   try {
     ;({ stdout } = await run('agy', ['--print', '/usage', '--output-format', 'json'], {
@@ -111,22 +201,75 @@ async function google(signal) {
   }
   const body = json(stdout)
   if (body?.status === 'ERROR') agyFailure(body.response)
-  const groups = body?.command?.data?.groups ?? body?.groups
-  if (!Array.isArray(groups)) fail('protocol')
-  const buckets = groups.find((group) => /gemini/i.test(group?.name))?.buckets
-  if (!Array.isArray(buckets)) fail('protocol')
-  const windows = []
-  for (const id of ['5h', 'weekly']) {
-    const bucket = buckets.find((b) => b?.window === id)
-    const fraction = bucket?.remaining_fraction
-    if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) continue
-    windows.push({
-      id,
-      usedPercent: Math.round((1 - fraction) * 10000) / 100,
-      resetsAt: instant(bucket.reset_time),
-    })
+  const rawGroups = body?.command?.data?.groups ?? body?.groups
+  if (!Array.isArray(rawGroups)) fail('protocol')
+
+  const observedAt = new Date().toISOString()
+  const subscriptions = []
+  const metrics = []
+  const groups = agyQuotaGroups(rawGroups)
+  const legacyWindows = legacyAgyWindows(groups)
+  for (const group of groups) {
+    const groupLabel = group.name.slice(0, 128)
+    const legacy = legacyWindows.get(group)
+    // Keep the legacy group ID when a single group owns the resolved pin targets.
+    const subscriptionId = legacy && legacyWindows.size === 1 ? 'google-ai' : group.id
+    const windows = new Map()
+    for (const bucket of group.buckets) {
+      const { period, id: bucketId, reading } = bucket
+      const bucketName = agyText(reading.name)
+      const identity = bucketId ? ['id', bucketId] : ['window', period, bucketName]
+      const id = legacy?.get(bucket) ?? agyId([...group.identity, ...identity])
+      if (windows.has(id)) {
+        // A repeated identity cannot safely update an existing pin.
+        windows.set(id, null)
+        continue
+      }
+      const bucketLabel = bucketName || period || bucketId
+      const fraction = reading.remaining_fraction
+      const available = Number.isFinite(fraction) && fraction >= 0 && fraction <= 1
+      windows.set(id, {
+        id,
+        subscriptionId,
+        label: `${groupLabel} ${bucketLabel}`.slice(0, 256),
+        kind: 'window',
+        resetsAt: instant(reading.reset_time),
+        ...(available
+          ? {
+              state: 'available',
+              observedAt,
+              collectedAt: observedAt,
+              usedPercent: Math.round((1 - fraction) * 10000) / 100,
+            }
+          : {
+              state: 'unavailable',
+              observedAt: null,
+              reason: 'Antigravity reported no usage value.',
+            }),
+      })
+    }
+    const identified = [...windows.values()].filter(Boolean)
+    if (identified.length) {
+      subscriptions.push({ id: subscriptionId, label: groupLabel })
+      metrics.push(...identified)
+    }
   }
-  return windows
+  return {
+    schemaVersion: 2,
+    reports: [
+      {
+        id: connectionId,
+        serviceId,
+        label,
+        sourceKind: 'cli',
+        status: metrics.some((metric) => metric.state === 'available')
+          ? 'available'
+          : 'unavailable',
+        subscriptions,
+        metrics,
+      },
+    ],
+  }
 }
 
 function grokAccount(auth) {
@@ -227,7 +370,7 @@ function report(connectionId, subscriptionId, label, windows) {
         id: connectionId,
         serviceId,
         label,
-        sourceKind: subscriptionId === 'google-ai' ? 'cli' : 'api',
+        sourceKind: 'api',
         status: 'available',
         subscriptions: [{ id: subscriptionId, label }],
         metrics,
@@ -247,7 +390,7 @@ async function read({ config, connectionId, signal }) {
       data = await claude.collect({ connectionId, signal })
       break
     case 'Google AI':
-      data = report(connectionId, 'google-ai', label, await google(signal))
+      data = await google(connectionId, label, signal)
       break
     case 'Grok':
       data = report(connectionId, 'grok', label, await grok(signal))

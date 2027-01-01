@@ -11,14 +11,14 @@ import { focusRing, secondaryClass } from '../settings/settings-ui'
 const directServices = [
   {
     id: 'chatgpt',
-    label: 'ChatGPT',
+    subscription: 'ChatGPT',
     method: 'Via Codex',
     setup: 'Sign in with ChatGPT in Codex and make codex available on PATH.',
     warning: 'The Codex app-server protocol is experimental and may change.',
   },
   {
     id: 'claude',
-    label: 'Claude',
+    subscription: 'Claude',
     method: 'Via Claude Code',
     setup:
       'Sign in with Claude Code. Usage Quota uses its local credentials to read Anthropic usage.',
@@ -26,14 +26,15 @@ const directServices = [
   },
   {
     id: 'google-ai',
-    label: 'Google AI',
+    subscription: 'Google AI',
+    displayLabel: 'Antigravity (AGY) · Google AI',
     method: 'Via AGY',
     setup: 'Sign in with Antigravity and make agy available on PATH.',
     warning: 'The AGY usage output may change with CLI updates.',
   },
   {
     id: 'grok',
-    label: 'Grok',
+    subscription: 'Grok',
     method: 'Via Grok CLI',
     setup:
       'Sign in with Grok CLI. Usage Quota uses its local credentials to read weekly billing usage.',
@@ -41,7 +42,7 @@ const directServices = [
   },
   {
     id: 'opencode-go',
-    label: GO_SUBSCRIPTION,
+    subscription: GO_SUBSCRIPTION,
     method: 'Via OpenCode Go API',
     setup: 'Enter the Go API key for this source.',
     warning: 'The OpenCode Go usage endpoint is unofficial and may change.',
@@ -51,7 +52,9 @@ const directServices = [
 export function bundledServices(adapter: UsageAdapter | undefined) {
   if (!adapter || !isBundledUsageQuota(adapter)) return []
   const declared = adapter.configSchema.find((field) => field.key === SUBSCRIPTION_FIELD)?.choices
-  return directServices.filter((service) => declared?.includes(service.label))
+  return directServices
+    .filter((service) => declared?.includes(service.subscription))
+    .map((service) => ({ ...service, label: service.displayLabel ?? service.subscription }))
 }
 
 export interface UsageSourceMethod {
@@ -62,6 +65,7 @@ export interface UsageSourceMethod {
 
 interface Service {
   label: string
+  defaultLabel: string
   methods: UsageSourceMethod[]
 }
 
@@ -72,17 +76,21 @@ function availableServices(adapters: UsageAdapter[]): [string, Service][] {
     if (subscriptions.length) {
       for (const service of subscriptions) {
         const key = `service:${service.id}`
-        const method = { adapter, subscription: service.label, label: service.label }
+        const method = { adapter, subscription: service.subscription, label: service.label }
         const existing = services.get(key)
-        services.set(key, { label: service.label, methods: [method, ...(existing?.methods ?? [])] })
+        services.set(key, {
+          label: service.label,
+          defaultLabel: service.subscription,
+          methods: [method, ...(existing?.methods ?? [])],
+        })
       }
       continue
     }
     const key = adapter.serviceId ? `service:${adapter.serviceId}` : `adapter:${adapter.id}`
     const existing = services.get(key)
-    const method = { adapter, label: existing?.label ?? adapter.name }
+    const method = { adapter, label: existing?.defaultLabel ?? adapter.name }
     if (existing) existing.methods.push(method)
-    else services.set(key, { label: method.label, methods: [method] })
+    else services.set(key, { label: method.label, defaultLabel: method.label, methods: [method] })
   }
   return Array.from(services)
 }
@@ -94,7 +102,7 @@ const optionClass = cn(
 
 function MethodDetails({ method }: { method: UsageSourceMethod }): React.JSX.Element {
   const { adapter, subscription } = method
-  const service = directServices.find((item) => item.label === subscription)
+  const service = directServices.find((item) => item.subscription === subscription)
   return (
     <span className="mt-0.5 block text-xs text-ink-secondary">
       {adapter.bundled ? 'Shipped' : 'Added by you'}
@@ -131,7 +139,12 @@ export function UsageSourcePicker({
               key={method.adapter.id}
               type="button"
               className={optionClass}
-              onClick={() => onPick({ ...method, label: current.label })}
+              onClick={() =>
+                onPick({
+                  ...method,
+                  label: method.subscription ? method.label : current.defaultLabel,
+                })
+              }
             >
               <span className="font-medium">{method.adapter.name}</span>
               <MethodDetails method={method} />

@@ -12,7 +12,7 @@ Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on
 |---|---|
 | ChatGPT | Sign in with ChatGPT in Codex and make `codex` available on PATH. |
 | Claude | Sign in with Claude Code. The reader uses the credentials in `CLAUDE_CONFIG_DIR` or the default Claude directory. |
-| Google AI | Sign in with AGY and make `agy` available on PATH. The reader uses the Gemini group. |
+| Antigravity (AGY) · Google AI | Sign in with Antigravity and make `agy` available on PATH. Usage displays all reported quota groups and their windows, with reset times when the CLI provides them. Existing Google AI sources keep their names and Gemini pins. |
 | Grok | Sign in with Grok CLI. Renew expired credentials there. The reader uses the weekly billing period. |
 | OpenCode Go | Enter your Go API key in the secret field for this source only. |
 
