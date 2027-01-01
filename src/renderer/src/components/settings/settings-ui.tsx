@@ -283,7 +283,9 @@ export function GroupFooter({
       )}
     >
       {status ? (
-        <div className="min-w-0 flex-1 text-xs text-ink-muted">{status}</div>
+        <div className="nk-settings-footer-status min-w-0 flex-1 text-xs text-ink-muted">
+          {status}
+        </div>
       ) : (
         <span className="flex-1" />
       )}

@@ -1505,7 +1505,7 @@
   padding-block: 12px;
 }
 
-[data-theme="nekode-midnight"] .nk-font-preview > span:first-child,
+[data-theme="nekode-midnight"] .nk-font-preview-label,
 [data-theme="nekode-midnight"] .nk-project-profiles > section h3.nk-settings-help {
   font-size: 13px;
   line-height: 20px;
@@ -1516,7 +1516,7 @@
 
 [data-theme="nekode-midnight"] .nk-project-profiles,
 [data-theme="nekode-midnight"] .nk-headless-profiles,
-[data-theme="nekode-midnight"] .nk-headless-profiles > div:first-child {
+[data-theme="nekode-midnight"] .nk-headless-intro {
   gap: 10px;
 }
 
@@ -1545,7 +1545,7 @@
   overflow-wrap: anywhere;
 }
 
-[data-theme="nekode-midnight"] .nk-plugin-row > div > span:first-child {
+[data-theme="nekode-midnight"] .nk-plugin-title {
   font-size: 12px;
   font-weight: 400;
 }
@@ -1569,7 +1569,8 @@
   background: currentColor;
 }
 
-[data-theme="nekode-midnight"] .nk-plugin-status.text-ink-muted {
+[data-theme="nekode-midnight"]
+  .nk-plugin-status:is([data-status="disabled"], [data-status="starting"]) {
   color: #9aa0bb;
 }
 
@@ -1918,7 +1919,7 @@
 }
 
 @media (max-width: 640px) {
-  [data-theme="nekode-midnight"] .nk-font-settings .nk-settings-footer > div:first-child {
+  [data-theme="nekode-midnight"] .nk-font-settings .nk-settings-footer-status {
     flex-basis: 100%;
     line-height: 20px;
   }

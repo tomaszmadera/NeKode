@@ -1547,7 +1547,7 @@ describe('action row and settings', () => {
 
     // Configure opens Project Settings for the active project.
     fireEvent.click(screen.getByTestId(TEST_ID.handoffPickerConfigure))
-    await screen.findByText('Project Settings')
+    await screen.findByRole('dialog', { name: 'Project Settings' })
     expect(screen.queryByTestId(TEST_ID.handoffPicker)).toBeNull()
     expect(screen.getByTestId(TEST_ID.settingsKanbanTab)).toBeTruthy()
   })
@@ -1582,7 +1582,7 @@ describe('action row and settings', () => {
   it('app settings, Instructions owns auto-send and project settings does not', async () => {
     await renderSelectedChat()
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings' }))
-    await screen.findByText('Project Settings')
+    await screen.findByRole('dialog', { name: 'Project Settings' })
     // Auto-send moved out of the work item tab and the project-level block is gone.
     fireEvent.click(screen.getByTestId(TEST_ID.settingsKanbanTab))
     expect(screen.queryByTestId(TEST_ID.settingsAutoSend)).toBeNull()

@@ -173,7 +173,7 @@ export function FontsSettings({
             </fieldset>
           </div>
           <div className="nk-font-preview flex flex-col gap-2 border-t border-edge px-4 py-3.5">
-            <span className="text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
+            <span className="nk-font-preview-label text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
               Preview
             </span>
             <section

@@ -265,7 +265,7 @@ export function PluginsSettings({
                       )}
                     </button>
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[13px] font-medium text-ink">
+                      <span className="nk-plugin-title text-[13px] font-medium text-ink">
                         <span className="nk-plugin-name">{plugin.name}</span>{' '}
                         <span className="font-normal text-ink-muted">
                           {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
@@ -274,7 +274,10 @@ export function PluginsSettings({
                             : ''}
                         </span>
                       </span>
-                      <span className={cn('nk-plugin-status text-xs', statusClass(plugin.status))}>
+                      <span
+                        data-status={plugin.status}
+                        className={cn('nk-plugin-status text-xs', statusClass(plugin.status))}
+                      >
                         {PLUGIN_STATUS_LABEL[plugin.status]}
                       </span>
                       {plugin.update?.status === 'available' ? (
