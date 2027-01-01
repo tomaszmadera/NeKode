@@ -12,17 +12,18 @@ const repo = process.cwd()
 const [designExport, runName, ...flags] = process.argv.slice(2)
 const extended = flags.includes('--extended')
 const menus = flags.includes('--menus')
+const settings = flags.includes('--settings')
 const scaleFlag = flags.find((flag) => /^--scale=(1|1\.25|1\.75|2)$/.test(flag))
 const rendererScale = scaleFlag ? Number(scaleFlag.slice('--scale='.length)) : null
 if (
   process.platform !== 'win32' ||
   !designExport ||
   !/^[a-z0-9][a-z0-9-]*$/.test(runName ?? '') ||
-  (extended && menus) ||
-  flags.length !== Number(extended || menus) + Number(Boolean(scaleFlag))
+  [extended, menus, settings].filter(Boolean).length > 1 ||
+  flags.length !== Number(extended || menus || settings) + Number(Boolean(scaleFlag))
 ) {
   throw new Error(
-    'Run from the NeKode root on Windows: node scripts/visual-parity/capture.mjs <export-root> <new-run-name> [--extended|--menus] [--scale=1|1.25|1.75|2]',
+    'Run from the NeKode root on Windows: node scripts/visual-parity/capture.mjs <export-root> <new-run-name> [--extended|--menus|--settings] [--scale=1|1.25|1.75|2]',
   )
 }
 const scripts = path.dirname(fileURLToPath(import.meta.url))
@@ -46,6 +47,7 @@ execFileSync(
     artifacts,
     fixtureFile,
     appVersion,
+    ...(settings ? ['--settings'] : []),
   ],
   { stdio: 'inherit' },
 )
@@ -180,6 +182,13 @@ async function launch(name, reference = false) {
   const port = await findLoopbackPort()
   const data = path.join(profiles, name)
   await fs.mkdir(data)
+  if (settings && !reference) {
+    const example = path.join(data, 'plugins', 'example')
+    await fs.mkdir(example, { recursive: true })
+    for (const file of ['plugin.json', 'index.cjs']) {
+      await fs.copyFile(path.join(repo, 'plugins', 'example', file), path.join(example, file))
+    }
+  }
   const argv = [
     reference ? referenceFile : '.',
     `--remote-debugging-port=${port}`,
@@ -389,6 +398,20 @@ async function initialize(run, withSessions, projects = fixture) {
 }
 
 const appKeys = {
+  dialog: '.nk-settings-shell',
+  navigation: '.nk-settings-navigation',
+  tabs: '.nk-settings-nav',
+  settingsPanel: '.nk-settings-shell [role=tabpanel]:not([hidden])',
+  swatches: '.nk-shell-colors input[aria-label] + span',
+  dictionaryEmpty: '.nk-dictionary-empty',
+  previewLines: '.nk-font-preview section p',
+  settingsHeading: '.nk-settings-shell [role=tabpanel] h2',
+  settingsIcons: '.nk-settings-shell > header svg, .nk-settings-nav svg',
+  sectionLabel: '.nk-settings-shell h3',
+  switches: '.nk-settings-switch-track',
+  controls: '.nk-settings-shell [role=tabpanel] :is(button,input,textarea)',
+  alerts: '.nk-settings-shell [role=alert], #text-font-error',
+  fields: '.nk-settings-shell select',
   sidebar: '[data-testid="region-left"]',
   header: '.nk-sidebar-segmented',
   headerTab: '.nk-sidebar-view',
@@ -426,6 +449,20 @@ const appKeys = {
   footerActions: '.nk-panel-footer button',
 }
 const designKeys = {
+  dialog: '.settings[open]',
+  navigation: '.set-nav',
+  tabs: '.set-tab',
+  settingsPanel: '.set-panel',
+  swatches: '.set-colors .set-swatch',
+  dictionaryEmpty: '.dictation-empty',
+  previewLines: '.font-preview p',
+  settingsHeading: '.set-intro h2',
+  settingsIcons: '.set-top svg, .set-tab svg',
+  sectionLabel: '.set-group h3',
+  switches: '.set-panel .switch__input',
+  controls: '.set-panel :is(button,input,textarea)',
+  alerts: '.set-panel [role=alert], .set-panel .field__error',
+  fields: '.set-panel select',
   sidebar: '.sidebar',
   header: '.segmented',
   headerTab: '.segmented__tab',
@@ -472,11 +509,21 @@ async function capture(run, name, design = false) {
     (elements) => {
       const captureNode = (element) => {
         const rect = element.getBoundingClientRect()
+        const svg = element instanceof SVGSVGElement
+        const symbol = svg && element.querySelector('use')?.getAttribute('href')
+        const geometry = (node) => [
+          node.localName,
+          [...node.attributes].map((a) => [a.name, a.value]).sort(),
+          [...node.children].map(geometry),
+        ]
         const style = getComputedStyle(element)
         const before = getComputedStyle(element, '::before').content
         const after = getComputedStyle(element, '::after').content
         return {
           bounds: [rect.x, rect.y, rect.width, rect.height],
+          geometry: svg
+            ? [...(symbol ? document.querySelector(symbol) : element).children].map(geometry)
+            : undefined,
           text: element.innerText?.trim().replace(/\s+/g, ' '),
           pseudoText: [before, after].filter((value) => !['none', 'normal', '""'].includes(value)),
           name: element.getAttribute('aria-label'),
@@ -500,8 +547,12 @@ async function capture(run, name, design = false) {
           textOverflow: style.textOverflow,
           whiteSpace: style.whiteSpace,
           scrollWidth: element.scrollWidth,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
           clientWidth: element.clientWidth,
           scrollTop: element.scrollTop,
+          disabled: element.matches(':disabled'),
+          invalid: element.getAttribute('aria-invalid'),
           outline: style.outline,
           outlineOffset: style.outlineOffset,
           hovered: element.matches(':hover'),
@@ -1248,6 +1299,649 @@ async function openPopulatedProjects(profileName) {
   return app
 }
 
+function checkSettingsIcons(name) {
+  const icons = (side) =>
+    evidence.measurements[`${side}-${name}`].content.settingsIcons.map(({ geometry }) => geometry)
+  const reference = icons('design')
+  assert.ok(reference.length >= 9 && reference.every((shape) => shape.length))
+  assert.deepEqual(icons('app'), reference, name + ' header and navigation SVG geometry')
+}
+
+async function captureSettingsScroll(app, design, name, suffix, targets, atEnd = false) {
+  const caseName = `${name}-${suffix}`
+  for (const [run, side, panelSelector, selectors] of [
+    [app, 'app', appKeys.settingsPanel, targets.app],
+    [design, 'design', designKeys.settingsPanel, targets.design],
+  ]) {
+    const scroll = await evaluate(
+      run,
+      (panelCss, targetCss, end) => {
+        const panel = document.querySelector(panelCss)
+        const elements = targetCss.map((css) => panel.querySelector(css))
+        if (elements.some((element) => !element)) {
+          throw new Error('Missing scroll targets: ' + targetCss.filter((_, i) => !elements[i]))
+        }
+        const panelBounds = panel.getBoundingClientRect()
+        if (end) {
+          panel.scrollTop = panel.scrollHeight
+        } else {
+          const bounds = elements.map((element) => element.getBoundingClientRect())
+          const top = Math.min(...bounds.map((rect) => rect.top))
+          const bottom = Math.max(...bounds.map((rect) => rect.bottom))
+          panel.scrollTop += (top + bottom) / 2 - panelBounds.top - panel.clientHeight / 2
+        }
+        return {
+          position: panel.scrollTop,
+          distance: panel.scrollHeight - panel.clientHeight,
+          targets: elements.map((element, index) => {
+            const rect = element.getBoundingClientRect()
+            return {
+              selector: targetCss[index],
+              visible:
+                rect.height > 0 &&
+                rect.width > 0 &&
+                rect.top >= panelBounds.top - 1 &&
+                rect.bottom <= panelBounds.top + panel.clientHeight + 1 &&
+                rect.left >= panelBounds.left - 1 &&
+                rect.right <= panelBounds.left + panel.clientWidth + 1,
+            }
+          }),
+        }
+      },
+      panelSelector,
+      selectors,
+      atEnd,
+    )
+    assert.ok(scroll.position > 0 || scroll.distance === 0, `${caseName} ${side} scroll`)
+    for (const target of scroll.targets) {
+      assert.ok(target.visible, `${caseName} ${side} panel must show ${target.selector}`)
+    }
+    const sample = `${side}-${caseName}`
+    await run.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+    await capture(run, sample, run === design)
+    evidence.measurements[sample].scroll = scroll
+    await evaluate(run, (css) => (document.querySelector(css).scrollTop = 0), panelSelector)
+  }
+  if (suffix === 'scrolled-save') {
+    const borders = (side) => {
+      const { fields } = evidence.measurements[`${side}-${caseName}`].content
+      assert.equal(fields.length, 4, caseName)
+      assert.ok(
+        fields.every((field) => !field.hovered),
+        caseName,
+      )
+      return fields.map((field) => field.stroke)
+    }
+    assert.deepEqual(borders('app'), borders('design'), caseName)
+  }
+  evidence.regions[caseName] = 'dialog'
+  evidence.cases.push(caseName)
+}
+
+async function captureSettings() {
+  evidence.cases = []
+  evidence.regions = {}
+  const app = await openPopulatedProjects('settings')
+  const design = await launch('static-reference', true)
+  await referencePage(design, 'projects', false)
+  await click(app, 'button[aria-label="App Settings"],button[aria-label="App settings"]')
+  await referencePage(design, 'settings-general')
+  await evaluate(design, () => {
+    document.querySelector('#settings').showModal()
+    document.querySelector('.set-panel select').focus()
+  })
+  for (const w of [640, 641, 860, 861, 1280]) {
+    const h = w === 1280 ? 800 : 640
+    const name = `general-${w}x${h}`
+    for (const [run, side] of [
+      [app, 'app'],
+      [design, 'design'],
+    ]) {
+      await resizeNative(run, w, h)
+      await run.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+      await delay(250)
+      await capture(run, `${side}-${name}`, run === design)
+      const current = evidence.measurements[`${side}-${name}`].content
+      assert.equal(current.navigation.length, 1)
+      assert.equal(current.tabs.length, 10)
+      assert.equal(current.tabs[1].bounds[1] === current.tabs[0].bounds[1], w <= 640)
+      assert.equal(current.fields[0].bounds[2] === 280, w > 860)
+    }
+    checkSettingsIcons(name)
+    // Keep the original pair. Isolate the space taken by the app-only Files group.
+    const offset = w <= 860 ? 144 : 116
+    await evaluate(
+      design,
+      (px) => {
+        document.querySelector('.set-group + .set-group').style.marginTop = px + 'px'
+      },
+      offset,
+    )
+    await capture(design, 'aligned-' + name, true)
+    await evaluate(design, () => {
+      document.querySelector('.set-group + .set-group').style.removeProperty('margin-top')
+    })
+    const branches = (side) =>
+      evidence.measurements[side + '-' + name].content.sectionLabel.find(
+        (heading) => heading.text === 'GIT BRANCHES',
+      ).bounds
+    assert.deepEqual(branches('app'), branches('aligned'), name + ' Git branches')
+    if (w === 640 || w === 1280) {
+      for (const [run, side] of [
+        [app, 'app'],
+        [design, 'design'],
+      ]) {
+        for (const section of ['Terminal', 'Session tiles', 'Action bar']) {
+          await evaluate(
+            run,
+            (title) => {
+              const heading = [...document.querySelectorAll('h3')].find(
+                (node) => node.textContent === title,
+              )
+              heading.scrollIntoView({ block: 'start' })
+            },
+            section,
+          )
+          await capture(run, `${side}-${section.replace(' ', '-')}-${name}`, run === design)
+        }
+        await evaluate(run, () => {
+          document.querySelector('#settings-panel-general, .set-panel').scrollTop = 0
+        })
+      }
+    }
+    evidence.regions[name] = 'dialog'
+    evidence.cases.push(name)
+    if (w === 640) {
+      await evaluate(app, () => document.querySelector('.nk-settings-nav').focus())
+      await nativeKey(app, 'ArrowLeft', 37)
+      await retry(
+        () =>
+          evaluate(
+            app,
+            () =>
+              document.querySelector('.nk-settings-navigation').getAttribute('aria-orientation') ===
+                'horizontal' &&
+              document.activeElement.matches('.nk-settings-nav[aria-selected="true"]:last-child') &&
+              document.querySelector('.nk-settings-navigation').scrollLeft > 0,
+          ),
+        'horizontal wrap to Update',
+      )
+      await nativeKey(app, 'ArrowRight', 39)
+      await retry(
+        () =>
+          evaluate(app, () =>
+            document.activeElement.matches('.nk-settings-nav[aria-selected="true"]:first-child'),
+          ),
+        'wrap to General',
+      )
+      await evaluate(app, () => document.querySelector('#app-theme').focus())
+      evidence.behavior.horizontalWrap = true
+    }
+  }
+  const themes = await evaluate(app, () =>
+    [...document.querySelector('#app-theme').options].map((option) => option.value),
+  )
+  for (const theme of [
+    ...themes.filter((value) => value !== 'nekode-midnight'),
+    'nekode-midnight',
+  ]) {
+    await evaluate(
+      app,
+      (value) => {
+        const select = document.querySelector('#app-theme')
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      },
+      theme,
+    )
+    await retry(
+      () =>
+        evaluate(
+          app,
+          (value) =>
+            document.documentElement.dataset.theme === value &&
+            document.querySelectorAll('.nk-settings-nav svg.lucide').length ===
+              (value === 'nekode-midnight' ? 0 : 10),
+          theme,
+        ),
+      'settings icons for ' + theme,
+    )
+    await click(app, '#settings-tab-resume')
+    const sourceChevrons = await retry(
+      () =>
+        evaluate(app, () => {
+          const selects = ['source-saved', 'source-project'].map((id) =>
+            document.getElementById(id),
+          )
+          if (selects.some((select) => !(select instanceof HTMLSelectElement))) return false
+          return selects.map((select) => Boolean(select.parentElement.querySelector('svg')))
+        }),
+      `work record selects for ${theme}`,
+    )
+    assert.deepEqual(sourceChevrons, Array(2).fill(theme === 'nekode-midnight'), theme)
+    await click(app, '#settings-tab-general')
+  }
+  evidence.behavior.settingsThemes = themes
+  const projectTabs = {
+    'work-items': 'kanban',
+    'work-record': 'workRecord',
+    progress: 'taskProgress',
+  }
+  const pages = {
+    settings: [
+      'fonts',
+      'fonts-invalid',
+      'shortcuts',
+      'dictation',
+      'agents',
+      'instructions',
+      'records',
+      'usage',
+      'plugins',
+      'update',
+    ],
+    project: ['shell', 'actions', 'work-items', 'work-record', 'progress', 'agents', 'plugins'],
+  }
+  for (const [prefix, keys] of Object.entries(pages)) {
+    const project = prefix === 'project'
+    if (project) {
+      await click(app, '.nk-settings-shell header button')
+      await click(app, '.nk-project-settings')
+      await retry(
+        () => evaluate(app, () => document.querySelectorAll('.nk-settings-nav').length === 7),
+        'project plugin detected',
+      )
+    }
+    for (const [w, h] of [
+      [1280, 800],
+      [640, 640],
+    ]) {
+      for (const run of [app, design]) await resizeNative(run, w, h)
+      for (const key of keys) {
+        const invalid = key === 'fonts-invalid'
+        const tab = project
+          ? (projectTabs[key] ?? key)
+          : key === 'records'
+            ? 'resume'
+            : invalid
+              ? 'fonts'
+              : key
+        const selector =
+          !project && key === 'agents' ? '#app-settings-tab-agents' : '#settings-tab-' + tab
+        const reference = prefix + '-' + key
+        const name = reference + '-' + w + 'x' + h
+        await referencePage(design, reference)
+        if (key === 'fonts' || invalid) {
+          // Mirror drawSize with the Midnight default and the static page's SVG fallback.
+          await evaluate(design, () => {
+            document
+              .querySelector('.font-preview')
+              .style.setProperty('--font-size-preview', '0.78rem')
+          })
+        }
+        await evaluate(design, () => document.querySelector('#settings').showModal())
+        if (!invalid) await click(app, selector)
+        await retry(
+          () =>
+            evaluate(
+              app,
+              (css) => document.querySelector(css)?.getAttribute('aria-selected') === 'true',
+              selector,
+            ),
+          name,
+        )
+        await delay(350)
+        if (key === 'usage') {
+          await click(app, 'button[aria-controls="usage-export"][aria-expanded="false"]')
+          const output = await evaluate(app, () => {
+            const input = document.querySelector('#usage-export-path')
+            const choose = document.querySelector('button[aria-label="Choose output file"]')
+            let opacity = 1
+            for (let el = choose; el; el = el.parentElement) {
+              opacity *= Number(getComputedStyle(el).opacity)
+            }
+            return { locked: input.disabled, enabled: !choose.disabled, opacity }
+          })
+          assert.deepEqual(output, { locked: true, enabled: true, opacity: 1 }, name)
+          evidence.behavior[name] = output
+          await evaluate(app, () => {
+            document.querySelector('.nk-settings-shell [role=tabpanel]:not([hidden])').scrollTop = 0
+          })
+        }
+        for (const [run, side] of [
+          [app, 'app'],
+          [design, 'design'],
+        ]) {
+          const nav = side === 'app' ? selector : '.set-tab[aria-selected="true"]'
+          await run.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+          await evaluate(
+            run,
+            (css) => {
+              const item = document.querySelector(css)
+              item.focus({ preventScroll: true })
+              item.parentElement.scrollLeft = 0
+              item.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            },
+            nav,
+          )
+          if (invalid) {
+            if (side === 'app') {
+              await evaluate(app, () => document.querySelector('#terminal-text-font').select())
+              await app.page.call('Input.insertText', { text: 'A,B' })
+              await click(app, '.nk-settings-shell button[type=submit]')
+              await retry(
+                () =>
+                  evaluate(
+                    app,
+                    () =>
+                      document.querySelector('#terminal-text-font').getAttribute('aria-invalid') ===
+                      'true',
+                  ),
+                'invalid font',
+              )
+            } else {
+              await evaluate(design, () => {
+                const input = document.querySelector('[aria-invalid=true]')
+                input.focus()
+                input.setSelectionRange(input.value.length, input.value.length)
+              })
+            }
+          }
+          if (key === 'actions') {
+            const point = await evaluate(run, () => {
+              const { x, y, width, height } = document
+                .querySelector(
+                  '.nk-settings-shell [role=tabpanel]:not([hidden]) button, .set-panel button',
+                )
+                .getBoundingClientRect()
+              return { x: x + width / 2, y: y + height / 2 }
+            })
+            await run.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+          }
+          const fallback = run === design && (key === 'fonts' || invalid)
+          const sample = (fallback ? 'fallback' : side) + '-' + name
+          await capture(run, sample, run === design)
+          const current = evidence.measurements[sample].content
+          assert.equal(current.navigation.length, 1)
+          assert.equal(current.tabs.length, project ? 7 : 10)
+          assert.equal(current.tabs[1].bounds[1] === current.tabs[0].bounds[1], w <= 640)
+          if (invalid) assert.ok(current.alerts.some((a) => a.text.includes('valid single font')))
+          if (key === 'dictation' && run === app) {
+            const note = await evaluate(
+              run,
+              () => document.querySelector('.nk-provider-note').innerText,
+            )
+            assert.equal(note.trim(), 'Local bridge integration using OpenWhispr desktop daemon')
+          }
+          if (key === 'actions')
+            assert.ok(current.controls.some((c) => c.hovered && c.text.includes('Add action')))
+          if (key === 'plugins' && !project) assert.ok(current.controls.some((c) => c.disabled))
+        }
+        if (key === 'fonts' || invalid) {
+          // Compare matching font availability. Keep the SVG fallback as separate evidence.
+          const font = pathToFileURL(
+            path.join(repo, 'src/renderer/src/fonts/SymbolsNerdFontMono-Regular.ttf'),
+          ).href
+          await evaluate(
+            design,
+            async (url) => {
+              const face = new FontFace('Symbols Nerd Font Mono', 'url("' + url + '")')
+              document.fonts.add(await face.load())
+              const preview = document.querySelector('.font-preview')
+              preview.style.setProperty(
+                '--font-preview',
+                '"Recursive Mono Casual", "Symbols Nerd Font Mono", Consolas, "Courier New", monospace',
+              )
+              preview.querySelector('.font-preview__glyphs').textContent =
+                '\ue70f \uf07b \ue0a0 \uf017'
+            },
+            font,
+          )
+          await capture(design, 'design-' + name, true)
+          const lines = (side) =>
+            evidence.measurements[side + '-' + name].content.previewLines.map(
+              ({ text, color, size }) => ({ text, color, size }),
+            )
+          assert.equal(lines('app').length, 2)
+          assert.deepEqual(lines('app'), lines('design'), name + ' preview')
+        }
+        checkSettingsIcons(name)
+        if (key === 'instructions') {
+          // Keep the original pair. Isolate the two approved text differences.
+          const notes = await evaluate(app, () => {
+            const stop = document.querySelector('.nk-instruction-stop')
+            const start = [...document.querySelectorAll('.nk-instructions p')].find(
+              (p) => p.textContent === 'No project uses a Kanban board yet.',
+            )
+            return [start.textContent, stop.textContent]
+          })
+          assert.match(notes[1], /Escape for OpenCode, Ctrl\+C otherwise/)
+          await evaluate(
+            design,
+            ([start, stop]) => {
+              const note = document.createElement('p')
+              note.textContent = start
+              document.querySelector('.set-panel .set-preview').after(note)
+              document.querySelector('.set-panel .set-note span').textContent = stop
+            },
+            notes,
+          )
+          await capture(design, `aligned-${name}`, true)
+          for (const [run, side] of [
+            [app, 'app'],
+            [design, 'design'],
+          ]) {
+            await evaluate(run, () => {
+              const panel = document
+                .querySelector('.nk-instructions, .set-page')
+                .closest('[role=tabpanel], .set-panel')
+              panel.scrollTop = panel.scrollHeight
+            })
+            await capture(run, `end-${side}-${name}`, run === design)
+            await evaluate(run, () => {
+              document
+                .querySelector('.nk-instructions, .set-page')
+                .closest('[role=tabpanel], .set-panel').scrollTop = 0
+            })
+          }
+        }
+        if (key === 'usage') {
+          const offset = w === 640 ? 32 : 16
+          await evaluate(
+            design,
+            (px) => {
+              document.querySelector('.set-panel form.set-box').style.marginTop = px + 'px'
+            },
+            offset,
+          )
+          await capture(design, 'aligned-' + name, true)
+          const choose = (side) =>
+            evidence.measurements[side + '-' + name].content.controls.find(
+              (control) => control.text === 'Choose',
+            ).bounds
+          assert.deepEqual(choose('app'), choose('aligned'), name + ' export picker')
+        }
+        if (project && key === 'plugins') {
+          // Measure the scrollbar effect of the declined project-plugins.app-off note.
+          await evaluate(design, () => document.querySelector('.set-panel .set-note').remove())
+          await capture(design, 'aligned-' + name, true)
+          const controls = (side) => evidence.measurements[side + '-' + name].content.controls
+          assert.deepEqual(
+            controls('app').map((item) => item.bounds),
+            controls('aligned').map((item) => item.bounds),
+            name + ' greeting and save',
+          )
+        }
+        const scroll = await evaluate(app, () => {
+          const panel = document.querySelector('.nk-settings-shell [role=tabpanel]:not([hidden])')
+          const start = panel.scrollTop
+          const distance = panel.scrollHeight - panel.clientHeight
+          panel.scrollTop = panel.scrollHeight
+          const end = panel.scrollTop
+          const last = [
+            ...panel.querySelectorAll(
+              'button:enabled,input:enabled,select:enabled,textarea:enabled',
+            ),
+          ]
+            .filter((element) => element.getClientRects().length)
+            .at(-1)
+          const top = panel.getBoundingClientRect().top
+          const visible =
+            !last ||
+            (last.getBoundingClientRect().top >= top - 1 &&
+              last.getBoundingClientRect().bottom <= top + panel.clientHeight + 1)
+          panel.scrollTop = start
+          return { distance, end, visible }
+        })
+        evidence.measurements['app-' + name].scroll = scroll
+        assert.ok(
+          Math.abs(scroll.distance - scroll.end) <= 1 && scroll.visible,
+          name + ' scroll end',
+        )
+        if (key === 'work-record') {
+          const manage = (side) =>
+            evidence.measurements[side + '-' + name].content.controls.find(
+              (control) => control.text === 'Manage sources',
+            ).bounds
+          assert.deepEqual(manage('app'), manage('design'), name + ' source management')
+        }
+        if (key === 'actions') {
+          assert.ok(
+            await evaluate(app, () =>
+              document
+                .querySelector('.nk-settings-shell')
+                .innerText.includes('No actions. Add one to get a button in the toolbar.'),
+            ),
+          )
+        }
+        evidence.regions[name] = 'dialog'
+        evidence.cases.push(name)
+        if (key === 'usage') {
+          // Keep the original reference for this pair as well.
+          await evaluate(design, () => {
+            document.querySelector('.set-panel form.set-box').style.marginTop = ''
+          })
+          await captureSettingsScroll(
+            app,
+            design,
+            name,
+            'scrolled-export',
+            {
+              app: [
+                'button[aria-label="Choose output file"]:enabled',
+                'button[aria-labelledby="usage-export-replace"]:disabled .nk-settings-switch-track',
+                'button[aria-label="Save export settings"]:enabled',
+                'button[aria-controls="usage-adapters"][aria-expanded="false"]',
+              ],
+              design: [
+                'form .set-inline > button:enabled',
+                'form [role="switch"]:disabled',
+                'form .set-foot button:enabled',
+                '.usage-fold',
+              ],
+            },
+            true,
+          )
+        }
+        if (key === 'dictation') {
+          await captureSettingsScroll(app, design, name, 'scrolled-post-processing', {
+            app: ['#dictation-post-processing-level:disabled'],
+            design: ['.set-group:has(.set-select select:disabled) select:disabled'],
+          })
+          await captureSettingsScroll(app, design, name, 'scrolled-dictionary', {
+            app: ['.nk-dictionary h3', '.nk-dictionary-empty'],
+            design: ['.dictation-head h3', '.dictation-empty'],
+          })
+        }
+        if (project && key === 'plugins' && w === 640) {
+          // Reload the source so the raw scrolled pair includes the app-off note.
+          await referencePage(design, reference)
+          await evaluate(design, () => {
+            document.querySelector('#settings').showModal()
+            const tab = document.querySelector('.set-tab[aria-selected="true"]')
+            tab.focus({ preventScroll: true })
+            tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          })
+          await captureSettingsScroll(
+            app,
+            design,
+            name,
+            'scrolled-save',
+            {
+              app: ['.nk-settings-shell button[type="submit"]:enabled'],
+              design: ['.set-foot button:enabled'],
+            },
+            true,
+          )
+        }
+      }
+    }
+  }
+  // Match the source's Auto selection after the captures that keep the seeded project colour.
+  await click(app, '#settings-tab-shell')
+  await retry(
+    () =>
+      evaluate(app, () => document.querySelector('[data-testid="project-color-auto"]') !== null),
+    'project colour controls',
+  )
+  await click(app, '[data-testid="project-color-auto"] + span')
+  await retry(
+    () => evaluate(app, () => document.querySelector('[data-testid="project-color-auto"]').checked),
+    'Auto project colour saved',
+  )
+  for (const [w, h] of [
+    [1280, 800],
+    [640, 640],
+  ]) {
+    for (const run of [app, design]) await resizeNative(run, w, h)
+    await referencePage(design, 'project-shell')
+    await evaluate(design, () => {
+      // Auto resolves the fixture project "four" to yellow in project-avatar.ts.
+      document.querySelector('#settings-mark .set-badge').dataset.hue = 'yellow'
+      document.querySelector('#settings').showModal()
+    })
+    for (const [run, tab] of [
+      [app, '#settings-tab-shell'],
+      [design, '.set-tab[aria-selected="true"]'],
+    ]) {
+      await evaluate(run, (css) => document.querySelector(css).focus({ preventScroll: true }), tab)
+    }
+    const name = `project-shell-${w}x${h}`
+    await captureSettingsScroll(app, design, name, 'scrolled-appearance', {
+      app: [
+        '[aria-label="Appearance"] h3',
+        '.nk-shell-colors [role="radiogroup"]:has([data-testid="project-color-auto"]:checked)',
+      ],
+      design: [
+        '.set-group:has(.set-colors) h3',
+        '.set-colors:has(label:first-child input:checked)',
+      ],
+    })
+    await captureSettingsScroll(
+      app,
+      design,
+      name,
+      'scrolled-branches',
+      {
+        app: [
+          '[aria-label="Git branches"] h3',
+          '[data-testid="settings-main-branches-save"]:enabled',
+        ],
+        design: [
+          '.set-group:last-child h3',
+          '.set-group:last-child .set-foot button:last-child:enabled',
+        ],
+      },
+      true,
+    )
+  }
+  // Removing the seeded chat stops its terminal before Browser.close can trigger the quit prompt.
+  const selected = fixture
+    .flatMap((project) => project.sessions)
+    .find((session) => session.selected)
+  await evaluate(app, (id) => window.app.chats.remove(id), selected.id)
+}
+
 async function captureBaseline() {
   const app = await openPopulatedProjects('populated')
   const design = await launch('static-reference', true)
@@ -1678,7 +2372,8 @@ async function removeProfiles() {
 
 let failure
 try {
-  await (extended ? captureExtended() : captureBaseline())
+  if (settings) await captureSettings()
+  else await (extended ? captureExtended() : captureBaseline())
 } catch (error) {
   evidence.error = error.stack
   failure = error

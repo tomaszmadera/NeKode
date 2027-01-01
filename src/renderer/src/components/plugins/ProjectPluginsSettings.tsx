@@ -8,7 +8,7 @@ import type {
   PluginsApi,
 } from '@shared/contracts/plugins-contract'
 import { formatErrorMessage, parseAppErrorPayload } from '@shared/ipc-error'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { cn } from '../../lib/cn'
 import {
   AiProfileSelect,
@@ -16,9 +16,11 @@ import {
   aiProfileName,
   useAiProfileChoices,
 } from '../settings/AiProfileSelect'
+import { MidnightSettings } from '../settings/SettingsIcon'
 import {
   FieldRow,
   GroupBox,
+  GroupFooter,
   MaskedKeyControl,
   PageIntro,
   primaryClass,
@@ -58,6 +60,7 @@ export function ProjectPluginsSettings({
   /** Live plugin list from App (`usePlugins`). */
   plugins: PluginInfo[]
 }): React.JSX.Element {
+  const midnight = useContext(MidnightSettings)
   const [overrides, setOverrides] = useState<Record<string, PluginProjectOverride> | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [savedId, setSavedId] = useState<string | null>(null)
@@ -80,7 +83,7 @@ export function ProjectPluginsSettings({
     <div className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
         title="Plugins"
-        description="Turn plugins on or off for this project and override their project settings. Cleared values use the App settings value."
+        description={`Turn plugins on or off for this project and override their project settings. Cleared values use the ${midnight ? 'App Settings' : 'App settings'} value.`}
       />
       {loadError ? (
         <p role="alert" className="text-xs text-error">
@@ -142,6 +145,7 @@ function ProjectPluginForm({
   onSaved: () => Promise<void>
 }): React.JSX.Element {
   const fields = plugin.configSchema.filter((field) => field.projectOverridable === true)
+  const midnight = useContext(MidnightSettings)
   const [enabled, setEnabled] = useState<PluginProjectEnablement>(override.enabled)
   const [draft, setDraft] = useState<Draft>(() => {
     const initial: Draft = {}
@@ -396,6 +400,12 @@ function ProjectPluginForm({
   }
 
   const enabledId = `plugin-project-${plugin.id}-enabled`
+  const submit = (
+    <button type="submit" className={primaryClass} disabled={saving}>
+      Save project settings
+    </button>
+  )
+  const status = <SaveStatus saved={saved} error={formError} />
   return (
     <SettingsGroup label={plugin.name}>
       <SectionLabel title={plugin.name} />
@@ -449,15 +459,14 @@ function ProjectPluginForm({
               </div>
             )
           })}
+          {midnight && <GroupFooter status={status}>{submit}</GroupFooter>}
         </GroupBox>
-        <div className="flex items-center gap-3">
-          <button type="submit" className={primaryClass} disabled={saving}>
-            Save project settings
-          </button>
-          <span className="text-xs">
-            <SaveStatus saved={saved} error={formError} />
-          </span>
-        </div>
+        {!midnight && (
+          <div className="flex items-center gap-3">
+            {submit}
+            <span className="text-xs">{status}</span>
+          </div>
+        )}
       </form>
     </SettingsGroup>
   )

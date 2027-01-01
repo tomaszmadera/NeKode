@@ -179,6 +179,10 @@ for name, view, grouping, reveal, sample, empty in (
     (output / (name + ".html")).write_text(page(projects, view, grouping, reveal, sample, empty), encoding="utf-8")
 
 # The live prototype fills these menus from app.js and focuses their first action.
+if "--settings" in sys.argv:
+    from settings_reference import write_settings
+    write_settings(root / "nekode", output, index, (output / "projects.html").read_text(encoding="utf-8"), svg, projects, app_version)
+
 def write_menu(name, menu, view="projects", hidden_open=False):
     source = page(projects, view, hidden_open=hidden_open)
     (output / f"{name}.html").write_text(source.replace("</body>", menu + "</body>"), encoding="utf-8")

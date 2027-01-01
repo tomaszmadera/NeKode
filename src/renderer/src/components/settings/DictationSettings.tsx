@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { DesktopDictationSettings } from './DesktopDictationSettings'
+import { SettingsIcon } from './SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -551,10 +552,10 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
             </SettingsSelect>
           </FieldRow>
           {activeProvider?.description ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-edge px-4 py-2.5 text-xs text-ink-muted">
+            <div className="nk-provider-note flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-edge px-4 py-2.5 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-1.5 text-ink-secondary">
-                <Icon.info size={13} aria-hidden />
-                Beta limits
+                <SettingsIcon icon={Icon.info} size={13} />
+                <span>Beta limits</span>
               </span>
               <span>{activeProvider.description}</span>
             </div>
@@ -716,7 +717,7 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                 >
                   <div className="flex flex-col gap-2">
                     {field.key === 'model' && activeProvider.capabilities.modelDiscovery ? (
-                      <div className="flex items-center gap-2">
+                      <div className="nk-model-control flex items-center gap-2">
                         <input
                           id={fieldId}
                           type="text"
@@ -831,7 +832,11 @@ export function DictationSettings({ api, desktopDictation }: DictationSettingsPr
                 <option value="external_llm">External LLM (OpenRouter)</option>
               </SettingsSelect>
             </FieldRow>
-            <div className={ppMode === 'disabled' ? 'opacity-50' : undefined}>
+            <div
+              className={
+                ppMode === 'disabled' ? 'nk-dictation-correction-row opacity-50' : undefined
+              }
+            >
               <FieldRow
                 label="Correction level"
                 htmlFor="dictation-post-processing-level"

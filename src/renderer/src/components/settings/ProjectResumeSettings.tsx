@@ -360,7 +360,7 @@ export function ProjectResumeSettings({
               htmlFor="project-resume-template"
               description="Configures where Resume finds the record of work on a work item. The Resume instruction is set in Application settings, Instructions."
             >
-              <div className="flex items-center gap-2">
+              <div className="nk-work-record-control flex items-center gap-2">
                 <SettingsSelect
                   id="project-resume-template"
                   value={selectedTemplateId}

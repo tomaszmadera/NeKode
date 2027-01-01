@@ -7,7 +7,7 @@ import type {
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -19,6 +19,7 @@ import {
   takeDraft,
   UNSAVED_CHANGES,
 } from './project-setup-drafts'
+import { MidnightSettings } from './SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -135,6 +136,7 @@ function LocalTaskProgressSettings({
   onSaved,
   drafts,
 }: TaskProgressSettingsProps): React.JSX.Element {
+  const midnight = useContext(MidnightSettings)
   const [ownDrafts] = useState(createProjectSetupDrafts)
   const draftStore = (drafts ?? ownDrafts).stepProgress
   const adapterRef = useRef<HTMLSelectElement>(null)
@@ -551,8 +553,10 @@ function LocalTaskProgressSettings({
       >
         <SectionLabel title="Last read" />
         <GroupBox>
-          <div className="flex items-start gap-2.5 px-4 py-3 text-[13px] text-ink-secondary">
-            <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-edge" />
+          <div className="nk-progress-read flex items-start gap-2.5 px-4 py-3 text-[13px] text-ink-secondary">
+            {!midnight && (
+              <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-edge" />
+            )}
             <div className="flex min-w-0 flex-col gap-1">{body}</div>
           </div>
         </GroupBox>
@@ -592,7 +596,7 @@ function LocalTaskProgressSettings({
                 <FieldRow
                   label="Progress adapter"
                   htmlFor="settings-task-progress-adapter"
-                  description="Adapters are plugins. Bundled adapters are included with NeKode; install external ones in Settings > Plugins."
+                  description={`Adapters are plugins. Bundled adapters are included with NeKode; install external ones in ${midnight ? 'App Settings' : 'Settings'} > Plugins.`}
                 >
                   <SettingsSelect
                     id="settings-task-progress-adapter"

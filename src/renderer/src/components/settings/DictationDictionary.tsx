@@ -9,6 +9,7 @@ import type { AppApi, ProjectInfo } from '@shared/ipc-contract'
 import { useEffect, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
+import { SettingsIcon } from './SettingsIcon'
 import { focusRing, GroupBox, SwitchControl, secondaryClass } from './settings-ui'
 
 interface DictationDictionaryErrorEntry {
@@ -369,7 +370,7 @@ export function DictationDictionary({
   return (
     <section
       aria-labelledby="dictation-dictionary-title"
-      className="flex flex-col gap-2.5 text-sm text-ink-secondary"
+      className="nk-dictionary flex flex-col gap-2.5 text-sm text-ink-secondary"
       data-testid="dictation-dictionary"
     >
       <div className="flex items-center gap-3">
@@ -386,7 +387,7 @@ export function DictationDictionary({
           onClick={handleOpenAdd}
           className={cn(secondaryClass, 'gap-1.5')}
         >
-          <Icon.plus size={14} aria-hidden />
+          <SettingsIcon icon={Icon.plus} size={14} />
           Add term
         </button>
       </div>
@@ -476,7 +477,7 @@ export function DictationDictionary({
               focusRing,
             )}
           >
-            <Icon.retry size={15} aria-hidden />
+            <SettingsIcon icon={Icon.retry} size={15} />
           </button>
         </div>
 
@@ -672,8 +673,8 @@ export function DictationDictionary({
           ) : (
             <div>
               {filteredEntries.length === 0 ? (
-                <div className="flex flex-col items-center gap-1.5 border-t border-edge px-4 py-7 text-center">
-                  <Icon.book size={22} aria-hidden className="text-ink-muted" />
+                <div className="nk-dictionary-empty flex flex-col items-center gap-1.5 border-t border-edge px-4 py-7 text-center">
+                  <SettingsIcon icon={Icon.book} size={22} className="text-ink-muted" />
                   <p
                     data-testid="dictation-dictionary-empty"
                     className="text-[13px] text-ink-secondary"

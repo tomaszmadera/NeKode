@@ -66,6 +66,8 @@ try {
   }
   $area.kind = 'icon'
   Assert-Comparison 2
+  $area.kind = 'general-files'
+  Assert-Comparison 2
   $area.kind = 'cursor-blink'
   $checks.behavior = 'false'
   Assert-Comparison 2
@@ -101,6 +103,54 @@ try {
   $rows = Get-Content -Raw "$root/diff-summary.json" | ConvertFrom-Json
   if (($rows.case -join ',') -ne 'focus,hover' -or $rows[1].unexplained -ne 0) {
     throw 'Missing or incorrect mixed-case results'
+  }
+  # A different background stays in the whole-window count. A shifted dialog
+  # includes the union of both measured bounds.
+  foreach ($left in 1, 0) {
+    @{ cases = @('focus'); regions = @{ focus = 'dialog' }; measurements = @{
+      'app-focus' = @{viewport = @(3,1); dpr = 1; content = @{ dialog = @(@{bounds = @($left,0,1,1)}) }}
+      'design-focus' = @{viewport = @(3,1); dpr = 1; content = @{ dialog = @(@{bounds = @(1,0,1,1)}) }}
+    }} | ConvertTo-Json -Depth 10 | Set-Content "$root/measurements.json"
+    $output = & pwsh -NoProfile -File "$PSScriptRoot/compare.ps1" -CaptureDirectory $root 2>&1
+    if ($LASTEXITCODE -ne (1 - $left)) { throw "Unexpected dialog result. $output" }
+    $row = (Get-Content -Raw "$root/diff-summary.json" | ConvertFrom-Json -NoEnumerate)[0]
+    if ($row.scope -ne 'dialog' -or $row.wholeWindowChanged -ne 1 -or $row.changed -ne (1 - $left) -or
+        $row.pixels -ne (2 - $left)) { throw "Incorrect dialog counts. $output" }
+  }
+  # Approved layout differences remain tied to the reviewed pixels and named dialog.
+  $caseName = 'general-640x640'
+  Copy-Item $app "$root/app-$caseName.png"
+  Copy-Item $design "$root/design-$caseName.png"
+  Copy-Item $app "$root/reviewed-$caseName.png"
+  $page = @{viewport = @(3,1); dpr = 1; content = @{ dialog = @(@{bounds = @(0,0,2,1)}) }}
+  @{ cases = @($caseName); regions = @{ $caseName = 'dialog' }; measurements = @{
+    "app-$caseName" = $page; "design-$caseName" = $page
+  }} | ConvertTo-Json -Depth 10 | Set-Content "$root/measurements.json"
+  $entry.scope = 'dialog'
+  $entry.exceptions = @(@{kind='general-files'; rect=@(0,0,1,1); reason='Measured Files offset'})
+  $review = @{measurements=(Get-FileHash "$root/measurements.json").Hash; cases=@{ $caseName=$entry }}
+  foreach ($kind in 'general-files','general-keypad-ssh','usage-export-disclosure','instructions-notes') {
+    $entry.exceptions[0].kind = $kind
+    $review | ConvertTo-Json -Depth 10 | Set-Content $reviewFile
+    $expected = if ($kind -in 'general-files','general-keypad-ssh') { 0 } else { 2 }
+    $output = & pwsh -NoProfile -File "$PSScriptRoot/compare.ps1" -CaptureDirectory $root -ReviewFile $reviewFile 2>&1
+    if ($LASTEXITCODE -ne $expected) { throw "Unexpected $kind result. $output" }
+  }
+  $caseName = 'project-shell-640x640-scrolled-appearance'
+  Copy-Item $app "$root/app-$caseName.png"
+  Copy-Item $design "$root/design-$caseName.png"
+  Copy-Item $app "$root/reviewed-$caseName.png"
+  $page.content.swatches = @(@{bounds = @(0,0,1,1)}) * 7
+  @{ cases = @($caseName); regions = @{ $caseName = 'dialog' }; measurements = @{
+    "app-$caseName" = $page; "design-$caseName" = $page
+  }} | ConvertTo-Json -Depth 10 | Set-Content "$root/measurements.json"
+  $review = @{measurements=(Get-FileHash "$root/measurements.json").Hash; cases=@{ $caseName=$entry }}
+  $entry.exceptions[0].kind = 'shell-swatch'
+  foreach ($width in 1, 2) {
+    $entry.exceptions[0].rect[2] = $width
+    $review | ConvertTo-Json -Depth 10 | Set-Content $reviewFile
+    $output = & pwsh -NoProfile -File "$PSScriptRoot/compare.ps1" -CaptureDirectory $root -ReviewFile $reviewFile 2>&1
+    if ($LASTEXITCODE -ne (2 * ($width - 1))) { throw "Unexpected swatch result. $output" }
   }
   Write-Output 'Visual comparison CLI tests passed.'
 } finally {

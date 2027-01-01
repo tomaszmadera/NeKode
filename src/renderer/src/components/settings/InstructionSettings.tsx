@@ -8,8 +8,10 @@ import {
 } from '@shared/contracts/action-instructions-contract'
 import type { AppApi, ProjectInfo } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
+import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { MidnightSettings, SettingsIcon } from './SettingsIcon'
 import {
   GroupBox,
   GroupFooter,
@@ -320,6 +322,7 @@ export function InstructionSettings({
         ? 'No projects registered.'
         : `Applies to all projects (${projects.length}): ${projects.map((project) => project.name).join(', ')}`
 
+  const midnight = useContext(MidnightSettings)
   const pasteNote = autoSend
     ? 'the text is sent straight to the active chat.'
     : 'the text is pasted into the active chat console and you press Enter.'
@@ -339,7 +342,7 @@ export function InstructionSettings({
   }
 
   return (
-    <div className="flex max-w-[760px] flex-col gap-5">
+    <div className="nk-instructions flex max-w-[760px] flex-col gap-5">
       <PageIntro
         title="Instructions"
         description="What NeKode sends to the agent. Every instruction is shared by all projects; a project only selects where Resume finds its work record."
@@ -352,7 +355,7 @@ export function InstructionSettings({
       {affectedProjects !== null ? (
         <p
           data-testid={TEST_ID.instructionsAffectedProjects}
-          className="text-xs text-ink-secondary"
+          className="nk-settings-help text-xs text-ink-secondary"
         >
           {affectedProjects}
         </p>
@@ -364,7 +367,11 @@ export function InstructionSettings({
           <SettingsSwitch
             id="settings-auto-send"
             label="Auto-send after Handoff and Resume"
-            description="Sends the handoff prompt without waiting for Enter."
+            description={
+              midnight
+                ? 'Sends the Handoff and Resume instructions without waiting for Enter.'
+                : 'Sends the handoff prompt without waiting for Enter.'
+            }
             checked={autoSend}
             testId={TEST_ID.settingsAutoSend}
             onChange={onAutoSendChange}
@@ -420,7 +427,7 @@ export function InstructionSettings({
         headerAction={
           <button
             type="button"
-            className={quietClass}
+            className={`${quietClass} nk-instruction-small`}
             onClick={onManageTemplates}
             data-testid={TEST_ID.instructionManageTemplates}
           >
@@ -431,7 +438,7 @@ export function InstructionSettings({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className={`${secondaryClass} h-auto px-2.5 py-1 text-xs`}
+            className={`${secondaryClass} nk-instruction-small h-auto px-2.5 py-1 text-xs`}
             onClick={() => void importLegacy()}
             data-testid={TEST_ID.instructionResumeImport}
           >
@@ -532,8 +539,9 @@ export function InstructionSettings({
         <GroupBox>
           <p
             data-testid={TEST_ID.instructionStopNote}
-            className="px-4 py-3 text-[13px] text-ink-muted"
+            className="nk-instruction-stop px-4 py-3 text-[13px] text-ink-muted"
           >
+            {midnight && <SettingsIcon icon={Icon.info} size={14} className="h-4 shrink-0" />}
             Stop sends the active agent's interrupt key to the active chat: Escape for OpenCode,
             Ctrl+C otherwise. It is not configurable, creates no work record and does not close a
             work item.

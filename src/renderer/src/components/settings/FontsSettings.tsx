@@ -12,6 +12,7 @@ import {
   terminalFontStack,
 } from '../../lib/terminal-font'
 import { TEST_ID } from '../../lib/test-ids'
+import { SettingsIcon } from './SettingsIcon'
 import {
   FieldRow,
   focusRing,
@@ -55,7 +56,7 @@ export function FontsSettings({
   }
   return (
     <form
-      className="flex max-w-[660px] flex-col gap-7"
+      className="nk-font-settings flex max-w-[660px] flex-col gap-7"
       onSubmit={(event) => {
         event.preventDefault()
         setValidation(true)
@@ -148,7 +149,7 @@ export function FontsSettings({
                   focusRing,
                 )}
               >
-                <Icon.minus size={16} aria-hidden />
+                <SettingsIcon icon={Icon.minus} size={16} />
               </button>
               <span
                 data-testid={TEST_ID.settingsTerminalFontSize}
@@ -167,11 +168,11 @@ export function FontsSettings({
                   focusRing,
                 )}
               >
-                <Icon.plus size={16} aria-hidden />
+                <SettingsIcon icon={Icon.plus} size={16} />
               </button>
             </fieldset>
           </div>
-          <div className="flex flex-col gap-2 border-t border-edge px-4 py-3.5">
+          <div className="nk-font-preview flex flex-col gap-2 border-t border-edge px-4 py-3.5">
             <span className="text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
               Preview
             </span>

@@ -96,6 +96,17 @@ it('keeps session context usage off by default and restores the beta setting on 
   expect(screen.getByRole('switch', label).getAttribute('aria-checked')).toBe('false')
 })
 
+it('keeps the two Midnight appearance lists together in keyboard order', () => {
+  renderSettings('general')
+  const appearance = screen.getByRole('region', { name: 'Appearance' })
+  expect([...appearance.querySelectorAll('select, [role="switch"]')]).toEqual([
+    screen.getByLabelText('Theme'),
+    screen.getByLabelText('Session groups'),
+    within(appearance).getByRole('switch', { name: /Quick theme switcher/ }),
+    within(appearance).getByRole('switch', { name: /Session context usage/ }),
+  ])
+})
+
 it('offers Line and Box for session groups and restores the choice on remount', () => {
   const firstView = renderSettings('general')
   const list = screen.getByLabelText('Session groups') as HTMLSelectElement

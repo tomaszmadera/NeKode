@@ -1,7 +1,8 @@
 import type React from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon, type LucideIcon } from '../../lib/icons'
+import { MidnightSettings, SettingsIcon } from './SettingsIcon'
 import { focusRing, NavIcon } from './settings-ui'
 
 export interface SettingsNavItem {
@@ -14,6 +15,7 @@ export interface SettingsNavItem {
 }
 
 interface SettingsShellProps {
+  midnight: boolean
   /** Accessible name when the dialog is not named by a heading. */
   ariaLabel?: string
   /** Id of the visually hidden heading that names the dialog. */
@@ -43,6 +45,7 @@ interface SettingsShellProps {
 }
 
 export function SettingsShell({
+  midnight,
   ariaLabel,
   labelledBy,
   screenReaderTitle,
@@ -63,6 +66,24 @@ export function SettingsShell({
 }: SettingsShellProps): React.JSX.Element {
   const ownRef = useRef<HTMLElement>(null)
   const sectionRef = dialogRef ?? ownRef
+  const navigation = useRef<HTMLDivElement>(null)
+  const [horizontal, setHorizontal] = useState(false)
+
+  useLayoutEffect(() => {
+    const list = navigation.current
+    if (!list || suspended || typeof ResizeObserver === 'undefined') return
+    // The theme owns the breakpoint. Keep ARIA and keyboard navigation in sync
+    // with the actual layout, including when a different theme is selected.
+    const observer = new ResizeObserver(() => {
+      setHorizontal(getComputedStyle(list).flexDirection === 'row')
+      list.querySelector('[aria-selected="true"]')?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+      })
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [suspended])
 
   useEffect(() => {
     if (keyboard !== 'window' || suspended) return
@@ -121,7 +142,7 @@ export function SettingsShell({
   const active = items.find((item) => item.id === activeId) ?? items[0]
 
   return (
-    <>
+    <MidnightSettings.Provider value={midnight}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the backdrop hosts the dismiss gesture (mouse down outside the dialog); the dialog's controls are real buttons and inputs and it closes on Escape. */}
       <div
         hidden={suspended}
@@ -151,9 +172,11 @@ export function SettingsShell({
             {leading}
             <span className="truncate text-[15px] font-semibold text-project-title">{title}</span>
             {titleNote ? (
-              <span className="shrink-0 text-[13px] text-ink-muted">{titleNote}</span>
+              <span className="nk-settings-kind shrink-0 text-[13px] text-ink-muted">
+                {titleNote}
+              </span>
             ) : null}
-            <Icon.chevronRight size={12} aria-hidden className="shrink-0 text-ink-muted" />
+            <SettingsIcon icon={Icon.chevronRight} size={12} className="shrink-0 text-ink-muted" />
             <span className="min-w-0 flex-1 truncate text-[15px] text-ink-secondary">
               {pageLabel}
             </span>
@@ -167,14 +190,15 @@ export function SettingsShell({
               )}
               onClick={onClose}
             >
-              <Icon.close size={16} aria-hidden />
+              <SettingsIcon icon={Icon.close} size={16} />
             </button>
           </header>
-          <div className="flex min-h-0 flex-1">
+          <div className="nk-settings-body flex min-h-0 flex-1">
             <div
+              ref={navigation}
               role="tablist"
               aria-label="Settings sections"
-              aria-orientation="vertical"
+              aria-orientation={horizontal ? 'horizontal' : 'vertical'}
               className="nk-settings-navigation flex w-[200px] shrink-0 flex-col gap-0.5 border-r border-edge bg-field px-2.5 py-3"
             >
               {items.map((item, index) => {
@@ -199,6 +223,11 @@ export function SettingsShell({
                     )}
                     onClick={() => onSelect(item.id)}
                     onKeyDown={(event) => {
+                      if (horizontal && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                        event.preventDefault()
+                        moveNav(index, event.key === 'ArrowLeft' ? 'ArrowUp' : 'ArrowDown')
+                        return
+                      }
                       if (
                         event.key === 'ArrowDown' ||
                         event.key === 'ArrowUp' ||
@@ -245,6 +274,6 @@ export function SettingsShell({
           ) : null}
         </section>
       </div>
-    </>
+    </MidnightSettings.Provider>
   )
 }

@@ -7,9 +7,10 @@ import type {
 import { SUBSCRIPTION_FIELD } from '@shared/contracts/usage-quota-provider'
 import type { AppApi } from '@shared/ipc-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useContext, useEffect, useState } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
+import { MidnightSettings, SettingsIcon } from '../settings/SettingsIcon'
 import {
   GroupBox,
   GroupFooter,
@@ -86,9 +87,9 @@ function UsageDisclosure({
         className="flex min-h-8 w-full flex-wrap items-center gap-x-2 gap-y-1 text-left"
         onClick={() => setOpen(!open)}
       >
-        <Icon.chevronRight
+        <SettingsIcon
+          icon={Icon.chevronRight}
           size={14}
-          aria-hidden
           className={cn('shrink-0 text-ink-muted transition-transform', open && 'rotate-90')}
         />
         <span
@@ -119,6 +120,7 @@ export function UsageSettings({
   onSaved?(): void
   onOpenPlugins(): void
 }): React.JSX.Element {
+  const midnight = useContext(MidnightSettings)
   const [settings, setSettings] = useState<Settings | null>(null),
     [adapters, setAdapters] = useState<UsageAdapter[]>([]),
     [snapshot, setSnapshot] = useState<UsageSnapshot | null>(null),
@@ -344,7 +346,7 @@ export function UsageSettings({
                           setView({ kind: 'edit', isNew: false, connection: c })
                         }}
                       >
-                        <Icon.edit size={13} aria-hidden />
+                        <SettingsIcon icon={Icon.edit} size={13} />
                         Edit
                       </button>
                       <button
@@ -356,7 +358,7 @@ export function UsageSettings({
                           setRemoving(c.id)
                         }}
                       >
-                        <Icon.trash size={13} aria-hidden />
+                        <SettingsIcon icon={Icon.trash} size={13} />
                         Remove
                       </button>
                     </>
@@ -372,12 +374,15 @@ export function UsageSettings({
   const writeOn = exportDraft.enabled
   const exportWriteError = s.export.enabled ? snapshot?.exportError : null
   return (
-    <div className="flex max-w-[660px] flex-col gap-7 text-sm">
+    <div className="nk-usage-page flex max-w-[660px] flex-col gap-7 text-sm">
       <PageIntro
         title="Usage"
         description="Quota in the title bar, the sources that feed it, and an optional JSON export."
       />
       <SettingsGroup label="Quota">
+        <h3 className="nk-settings-help nk-quota-title hidden text-xs font-semibold uppercase">
+          Quota
+        </h3>
         <GroupBox>
           <SettingsSwitch
             id="usage-show-quota"
@@ -399,7 +404,7 @@ export function UsageSettings({
         <div className="flex items-center gap-3">
           <h3
             id="usage-sources"
-            className="m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
+            className="nk-settings-help m-0 flex-1 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase"
           >
             Sources
           </h3>
@@ -414,16 +419,19 @@ export function UsageSettings({
                 setView({ kind: 'pick' })
               }}
             >
-              <Icon.plus size={14} aria-hidden />
+              <SettingsIcon icon={Icon.plus} size={14} />
               Add source
             </button>
           ) : null}
         </div>
-        <p className="text-[13px] text-ink-muted">
+        <p className="nk-usage-description text-[13px] text-ink-muted">
           Each source reads quota limits through an adapter and shows them in the title bar. One
           source can report one account or, like a hub, several subscriptions.
         </p>
         {sources}
+        {view.kind === 'list' && s.connections.length === 0 && usable.length > 0 ? (
+          <p className="nk-usage-empty hidden text-xs text-ink-muted">No sources yet.</p>
+        ) : null}
         {view.kind === 'list' && usable.length === 0 ? (
           <p className="text-xs text-ink-muted">No usage adapters available.</p>
         ) : null}
@@ -469,7 +477,12 @@ export function UsageSettings({
                 disabled={busy}
                 onChange={(next) => changeExport({ ...exportDraft, enabled: next })}
               />
-              <StackedRow label="Output file" htmlFor="usage-export-path" divided dimmed={!writeOn}>
+              <StackedRow
+                label="Output file"
+                htmlFor="usage-export-path"
+                divided
+                dimmed={!writeOn && !midnight}
+              >
                 <div className="flex gap-2">
                   <input
                     id="usage-export-path"

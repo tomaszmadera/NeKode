@@ -22,6 +22,7 @@ import {
   PageIntro,
   primaryClass,
   quietClass,
+  SettingsSelect,
   secondaryClass,
   selectClass,
   textClass,
@@ -354,7 +355,7 @@ export function ResumeTemplatesSettings({
   }
 
   return (
-    <div className="flex max-w-[760px] flex-col gap-5">
+    <div className="nk-record-sources flex max-w-[760px] flex-col gap-5">
       <PageIntro
         title="Work record sources"
         description="Configure where Resume finds the record of work on a work item. Each project selects one source; the Resume instruction is set in Instructions. Test previews saved settings without changing the project's Resume action."
@@ -368,18 +369,19 @@ export function ResumeTemplatesSettings({
         <p role="status">Loading work record sources...</p>
       ) : (
         <>
-          <div className="flex items-end gap-3">
-            <label className="flex flex-1 flex-col gap-1 text-sm">
+          <div className="nk-source-line flex items-end gap-3">
+            <label htmlFor="source-saved" className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
               Saved source
-              <select
-                ref={savedSelect}
-                className={cn(selectClass, 'disabled:opacity-50')}
+              <SettingsSelect
+                id="source-saved"
+                midnightChevronOnly
+                selectRef={savedSelect}
                 value={selectedId}
                 disabled={saving || locked}
-                aria-describedby={locked ? lockId : undefined}
-                onChange={(event) => {
+                describedBy={locked ? lockId : undefined}
+                onChange={(value) => {
                   discardPreview()
-                  setSelectedId(event.target.value)
+                  setSelectedId(value)
                   setForm(null)
                   setError(null)
                 }}
@@ -390,7 +392,7 @@ export function ResumeTemplatesSettings({
                     {row.name}
                   </option>
                 ))}
-              </select>
+              </SettingsSelect>
             </label>
             <button
               type="button"
@@ -717,97 +719,103 @@ export function ResumeTemplatesSettings({
           )}
           <section
             aria-label="Test saved source"
-            className="flex flex-col gap-3 border-t border-edge pt-4"
+            className="nk-source-test flex flex-col gap-3 border-t border-edge pt-4"
           >
-            <label className="flex flex-col gap-1 text-sm">
-              Test project
-              <select
-                className={selectClass}
-                value={projectId}
-                onChange={(event) => {
-                  discardPreview()
-                  setProjectId(event.target.value)
-                  setError(null)
-                }}
-              >
-                <option value="">Choose a registered project</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name} ({project.path})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={secondaryClass}
-                disabled={current === undefined || !projectId || form !== null || testing || saving}
-                onClick={() => void test()}
-              >
-                {testing ? 'Testing...' : 'Test saved source'}
-              </button>
-              {testing && (
-                <button type="button" className={quietClass} onClick={discardPreview}>
-                  Cancel Test
+            <h3 className="nk-settings-help hidden text-xs font-semibold uppercase">Test</h3>
+            <div className="nk-source-box contents">
+              <label htmlFor="source-project" className="flex flex-col gap-1 text-sm">
+                Test project
+                <SettingsSelect
+                  id="source-project"
+                  midnightChevronOnly
+                  value={projectId}
+                  onChange={(value) => {
+                    discardPreview()
+                    setProjectId(value)
+                    setError(null)
+                  }}
+                >
+                  <option value="">Choose a registered project</option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name} ({project.path})
+                    </option>
+                  ))}
+                </SettingsSelect>
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className={secondaryClass}
+                  disabled={
+                    current === undefined || !projectId || form !== null || testing || saving
+                  }
+                  onClick={() => void test()}
+                >
+                  {testing ? 'Testing...' : 'Test saved source'}
                 </button>
+                {testing && (
+                  <button type="button" className={quietClass} onClick={discardPreview}>
+                    Cancel Test
+                  </button>
+                )}
+              </div>
+              {projects.length === 0 && (
+                <p className="text-sm text-ink-secondary">
+                  Add a project before testing a work record source.
+                </p>
+              )}
+              {preview !== null && (
+                <section aria-label="Source preview" className="flex flex-col gap-2">
+                  {preview.candidates.length === 0 ? (
+                    <p>No candidates found.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {preview.candidates.map((row) => (
+                        <li
+                          key={`${row.id}:${row.path}`}
+                          className="rounded border border-edge p-3 text-sm"
+                        >
+                          <p>
+                            {row.title} ({row.id})
+                          </p>
+                          {row.worktree && (
+                            <p className="break-all">
+                              {row.worktree.branch} {row.worktree.directory}
+                            </p>
+                          )}
+                          <p className="break-all font-mono text-xs text-ink-secondary">
+                            {row.displayPath}
+                          </p>
+                          <p className="text-xs text-ink-secondary">
+                            {row.status ?? 'File'} - {new Date(row.modifiedAt).toLocaleString()}
+                          </p>
+                          {row.next_action !== undefined && <p>{row.next_action}</p>}
+                          <p className="mt-1 text-xs text-ink-muted">
+                            Resume instruction (Application settings):
+                          </p>
+                          <p
+                            className="whitespace-pre-wrap rounded bg-field p-2 font-mono text-xs"
+                            data-testid={`resume-preview-instruction-${row.id}`}
+                          >
+                            {formatResumePrompt(resumeInstruction, row.displayPath)}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {preview.rejections.length > 0 && (
+                    <ul aria-label="Rejected files">
+                      {preview.rejections.map((row) => (
+                        <li key={row.path} className="text-sm text-danger">
+                          {row.path}: {row.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               )}
             </div>
-            {projects.length === 0 && (
-              <p className="text-sm text-ink-secondary">
-                Add a project before testing a work record source.
-              </p>
-            )}
-            {preview !== null && (
-              <section aria-label="Source preview" className="flex flex-col gap-2">
-                {preview.candidates.length === 0 ? (
-                  <p>No candidates found.</p>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {preview.candidates.map((row) => (
-                      <li
-                        key={`${row.id}:${row.path}`}
-                        className="rounded border border-edge p-3 text-sm"
-                      >
-                        <p>
-                          {row.title} ({row.id})
-                        </p>
-                        {row.worktree && (
-                          <p className="break-all">
-                            {row.worktree.branch} {row.worktree.directory}
-                          </p>
-                        )}
-                        <p className="break-all font-mono text-xs text-ink-secondary">
-                          {row.displayPath}
-                        </p>
-                        <p className="text-xs text-ink-secondary">
-                          {row.status ?? 'File'} - {new Date(row.modifiedAt).toLocaleString()}
-                        </p>
-                        {row.next_action !== undefined && <p>{row.next_action}</p>}
-                        <p className="mt-1 text-xs text-ink-muted">
-                          Resume instruction (Application settings):
-                        </p>
-                        <p
-                          className="whitespace-pre-wrap rounded bg-field p-2 font-mono text-xs"
-                          data-testid={`resume-preview-instruction-${row.id}`}
-                        >
-                          {formatResumePrompt(resumeInstruction, row.displayPath)}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {preview.rejections.length > 0 && (
-                  <ul aria-label="Rejected files">
-                    {preview.rejections.map((row) => (
-                      <li key={row.path} className="text-sm text-danger">
-                        {row.path}: {row.reason}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
           </section>
         </>
       )}

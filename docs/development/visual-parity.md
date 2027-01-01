@@ -130,6 +130,89 @@ after all planned views, sizes and action states pass, including affected
 shared styles, and all behavior tests and visual inspections pass. Resolve
 missing counterparts separately. A selected replay certifies only its scope.
 
+## Settings
+
+Run the built application against the exported Midnight source on Windows.
+
+```powershell
+node scripts/visual-parity/capture.mjs tmp/nekode-314-reference settings-general --settings --scale=1
+pwsh -NoProfile -File scripts/visual-parity/compare.ps1 -CaptureDirectory tmp/visual-parity/settings-general
+```
+
+The comparison covers the union of the measured dialog rectangles, including
+the corners. The dimmed workspace behind the dialog has independent content.
+The full diff and `wholeWindowChanged` retain those pixels for inspection.
+The runner compares SVG elements and attributes in the header and navigation
+with the exported symbols for each case. It checks Lucide on any other
+selectable themes before restoring Midnight.
+
+The General cases compare the dialog frame, navigation and visible groups.
+The static fixture uses the application theme label and the initial keyboard
+focus on Theme. It includes Git branches, Terminal, Keyboard, Session tiles,
+Action bar and Attention to measure scrolling. The live Files group has
+no counterpart in this revision. Preserve
+the whole-window diff including the background and subsequent groups.
+Check the 640/641 and 860/861 CSS pixel boundaries and the 1280 desktop
+case. At 640 verify that Left wraps to Update, reveals the selected tab
+and Right returns to General.
+
+The same run captures all ten application pages and seven project pages at
+1280 by 800 and 640 by 640. It also checks invalid font input, hover on Add
+action and a disabled plugin control. Both sizes include scrolled pairs for
+Dictation's disabled Correction level and Dictionary, Usage's Choose,
+disabled Replace, Save and collapsed Adapters, and Project Shell's
+Appearance and Git branches with its Save button. At 640 by 640 there is
+also a scrolled pair for Project Plugins Save. Each pair checks that the
+listed controls fit inside the scroll panel on both sides. The live dialog
+also checks that the final enabled control fits at the end of each page.
+The isolated profile includes the
+disabled example plugin to expose project overrides. Compare the four
+overridable fields against the example manifest. The reference keeps the
+project-plugins.app-off notice for inspection. Its claim does not apply to
+NeKode, where a project can enable a globally disabled plugin. For Usage
+the runner opens JSON export to compare the form with the expanded source.
+For Shell, adding a path in NeKode leaves selection to the user.
+
+The Work record sources check verifies that Saved source and Test project
+show a chevron only in Midnight.
+
+The extra `aligned-*.png` files isolate individual differences after the
+original captures. They do not replace either side of the strict comparison.
+For General, the runner adds the measured Files height including spacing
+(144 px through 860 px, otherwise 116 px) before Git branches in the static
+reference and checks the heading bounds. For project Plugins, it removes
+only the declined notice in the extra reference and checks Greeting and
+Save bounds after the scrollbar changes. For Usage it checks the export
+picker bounds after accounting for the disclosure and description height.
+For Fonts, it keeps the SVG fallback in `fallback-*.png` and compares the
+four source glyphs with NeKode's bundled Symbols Nerd Font Mono on both
+sides. It checks both preview lines for text, size and color.
+
+NEKODE-314 allows seven named exceptions in dialog reviews. Use
+`general-files` for the extra group and its measured displacement,
+`project-plugins-app-off` for the omitted notice, 41 px vertical shift
+and removal of the desktop scrollbar (10 px more space, 8 px shift),
+and `usage-export-disclosure` for the expandable export heading,
+status and explanation. The export form moves down 16 px at desktop width
+and 32 px at 640 px because the explanation wraps to another line.
+Use `shell-add-hint` only for the shorter instruction about adding a path.
+In the scrolled Shell Appearance and Git branches captures at 1280x800
+and 640x640, use `shell-swatch` only inside each of the seven matching
+swatch bounds. NeKode retains its project palette pending NEKODE-324.
+Check the Auto ring and the yellow Auto project badge separately.
+Use `file-tree-shortcuts` for the extra File tree section before Terminal
+and its effect on scrolling. It takes 276 px at both widths.
+Use `instructions-notes` only for the Start note based on actual Kanban
+configuration, the Stop explanation of Escape for OpenCode and Ctrl+C
+otherwise, and their effect on layout and scrolling.
+Use `general-keypad-ssh` for Show keyboard buttons, the SSH default
+`{badge} {project} | {app}`, the extra project and app legend entries
+and their effect on scrolling. Together they add 103 px at the measured
+widths except 641 px, where wrapping increases the difference to 135 px.
+Inspect the Terminal and Session-tiles captures at 640 and 1280 px.
+Keep the original pairs, reviewed image hashes and smallest affected
+rectangles. Each exception applies only to its own page.
+
 ## Current matrix and extension
 
 The default run compares eleven cases. The fixture in

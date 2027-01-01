@@ -34,6 +34,10 @@ The visual reference is `tmp/Main.dc.html` (dialog from the Settings section, st
 
 ## Behaviour
 
+For NeKode Midnight, Designs revision `3bd8696312e20c4e5e2cc42518395cc6daad9915` supersedes the earlier visual reference. The following Midnight rules take precedence over the shared dimensions below. Section labels use 0.06em tracking. Appearance places Session groups immediately after Theme. At widths up to 860 CSS pixels field rows stack. At widths up to 640 CSS pixels both dialogs have an 8 pixel margin and a horizontally scrolling tab list above the page. The project name stays visible and the supplementary project settings label disappears. Left and Right navigate horizontal tabs in addition to the existing keys. Page padding is 20 pixels above, 16 on each side and 24 below.
+
+NEKODE-314, maintainer decision 2027-01-01. In the two Midnight settings dialogs, header, navigation and control icons use the matching SVG shapes from the pinned Designs export. This exception to the Lucide convention keeps semantic roles and accessible labels. Other themes retain Lucide. User-selected action icons and project badges keep their real values.
+
 Both dialogs use the same shell. The dialog is at most 920 by 660 pixels, centred, at least 48 pixels from the window edge, with a 12 pixel radius and a 1 pixel border. Backdrop mouse down on the backdrop itself and the close button close it. The left navigation is 200 pixels. Each page is a plain icon and label row, 36 pixels high. The active row uses the same selected-session background as the sidebar, `aria-selected`, and `aria-current="page"`. Rows stay `role="tab"`. Arrow keys, Home, and End move between that dialog's pages.
 
 Page content is at most 660 pixels wide, with 24 pixels top, 28 pixels side, and 32 pixels bottom padding. Each page has an 18 pixel semibold heading and one description, then sections. A section label is uppercase, 12 pixels, semibold, letter-spacing 0.08em. A group is a bordered box with a 10 pixel radius and 1 pixel dividers between rows.
@@ -63,7 +67,7 @@ Checkboxes on these pages become switches for the same setting and default, exce
 
 Shortcut rows render from the existing shortcut list. A chord written with ` / ` shows as separate key chips joined by "or", and the original chord string stays available to assistive technology and tests.
 
-The font size control uses the same allowed sizes and default as the current list (8 through 32, default 15). Apply and Restore defaults keep the current validation and reset behaviour. The applied families line sits in the group footer.
+The font size control uses the [terminal font settings](../terminal-font-settings/spec.md) range and theme default. Restore defaults clears the saved size, so Midnight returns to 12.48 px. Apply keeps the current validation. The applied families line sits in the group footer.
 
 Dictation keeps provider loading, schema fields, secret masking (`••••••••` plus the last four characters), Change, Clear, Cancel, Save, and Test connection. Clear removes the saved key. Change reveals the password field. Only one connection footer message shows at a time. A failed test marks the key field invalid. Correction level is disabled while post-processing mode is Disabled. Real mode and level values stay `disabled`, `provider_native`, `external_llm`, and light, medium, full.
 
@@ -71,7 +75,7 @@ The dictionary keeps scopes, counts (`0 entries`, `1 entry`, `N entries`), alias
 
 Agents: the editor replaces the list. Template is offered only when creating. Copy still duplicates by clearing the id. Delete, edit, and save call the same commands. The command field stays described by the existing command-help string.
 
-Usage keeps the quota switch, source list, editor, adapter picker, export save, and adapter list. Status strings stay the current ones (`No limits yet`, `1 limit`, `N limits`, `Last reading …`, `No reading yet`, `Disabled`, and error text). Output file and Replace are dimmed while Write is off; Choose can still pick a path, which is the current behaviour. Adapters start expanded. Open folder still opens the adapters folder.
+Usage keeps the quota switch, source list, editor, adapter picker, export save, and adapter list. Status strings stay the current ones (`No limits yet`, `1 limit`, `N limits`, `Last reading …`, `No reading yet`, `Disabled`, and error text). While Write is off, the path input and Replace are disabled. Choose can still pick a path. Midnight keeps Choose at full contrast, while other themes dim the Output file row. Adapters start expanded. Open folder still opens the adapters folder.
 
 ### Project Settings
 

@@ -103,7 +103,7 @@ export function ProjectAiSettings({
 
   const profiles = loaded?.library.profiles ?? []
   return (
-    <div data-testid={TEST_ID.settingsAiPanel} className="flex flex-col gap-3">
+    <div data-testid={TEST_ID.settingsAiPanel} className="nk-headless-profiles flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <SectionLabel title="Headless overrides" />
         <p className="text-xs text-ink-muted">Changes here apply at once, without Save.</p>

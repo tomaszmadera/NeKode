@@ -21,6 +21,7 @@ import { GlobalAgentProfilesSettings } from './GlobalAgentProfilesSettings'
 import { InstructionSettings } from './InstructionSettings'
 import { ResumeTemplatesSettings } from './ResumeTemplatesSettings'
 import { SessionTileSettings } from './SessionTileSettings'
+import { SettingsIcon } from './SettingsIcon'
 import { SettingsShell } from './SettingsShell'
 import {
   FieldRow,
@@ -269,11 +270,25 @@ export function AppSettings({
     }
   }, [])
 
+  const quickThemeControl = (
+    <SettingsSwitch
+      id="app-quick-theme-switch"
+      label="Quick theme switcher in the status bar"
+      checked={quickThemeSwitch}
+      divided
+      testId={TEST_ID.settingsQuickThemeSwitch}
+      onChange={onQuickThemeSwitchChange}
+    />
+  )
+
   return (
     <SettingsShell
+      midnight={theme === 'nekode-midnight'}
       labelledBy="app-settings-title"
       screenReaderTitle="App Settings"
-      leading={<Icon.settings size={16} aria-hidden className="shrink-0 text-ink-secondary" />}
+      leading={
+        <SettingsIcon icon={Icon.settings} size={16} className="shrink-0 text-ink-secondary" />
+      }
       title={theme === 'nekode-midnight' ? 'App Settings' : 'Settings'}
       pageLabel={pageLabel}
       closeLabel="Close app settings"
@@ -323,14 +338,7 @@ export function AppSettings({
                   ))}
                 </SettingsSelect>
               </FieldRow>
-              <SettingsSwitch
-                id="app-quick-theme-switch"
-                label="Quick theme switcher in the status bar"
-                checked={quickThemeSwitch}
-                divided
-                testId={TEST_ID.settingsQuickThemeSwitch}
-                onChange={onQuickThemeSwitchChange}
-              />
+              {theme !== 'nekode-midnight' && quickThemeControl}
               <FieldRow
                 label="Session groups"
                 htmlFor="app-session-groups"
@@ -347,6 +355,7 @@ export function AppSettings({
                   <option value="box">Box</option>
                 </SettingsSelect>
               </FieldRow>
+              {theme === 'nekode-midnight' && quickThemeControl}
               <SettingsSwitch
                 id="app-context-usage-visible"
                 label="Session context usage (beta)"
@@ -411,6 +420,7 @@ export function AppSettings({
               <SettingsSwitch
                 id="app-chat-switch"
                 label="Switch chats with Ctrl+Tab"
+                description={theme === 'nekode-midnight' ? 'Skips hidden ones.' : undefined}
                 checked={chatSwitch}
                 testId={TEST_ID.settingsChatSwitch}
                 onChange={onChatSwitchChange}
@@ -554,11 +564,17 @@ export function AppSettings({
                   <div
                     key={keys}
                     className={cn(
-                      'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-2',
+                      'nk-settings-shortcut grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-2',
                       index > 0 && 'border-t border-edge',
                     )}
                   >
-                    <span className="text-[13px] text-ink">{description}</span>
+                    <span className="text-[13px] text-ink">
+                      {theme === 'nekode-midnight' && keys === 'Ctrl+Tab'
+                        ? 'Switch to the next chat, in the order of the Sessions list without Hidden'
+                        : theme === 'nekode-midnight' && keys === 'Ctrl+Shift+Tab'
+                          ? 'Switch to the previous chat, in the order of the Sessions list without Hidden'
+                          : description}
+                    </span>
                     <ShortcutKeys chord={keys} />
                   </div>
                 ))}

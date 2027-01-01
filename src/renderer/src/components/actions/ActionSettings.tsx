@@ -22,6 +22,7 @@ import {
 } from '../../lib/icons'
 import { getProjectInitials } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
+import { useSettingsStore } from '../../stores/useSettingsStore'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { ProjectPluginsSettings, projectScopedPlugins } from '../plugins/ProjectPluginsSettings'
 import { AgentProfilesSettings } from '../settings/AgentProfilesSettings'
@@ -29,6 +30,7 @@ import { KanbanSettings } from '../settings/KanbanSettings'
 import { ProjectAiSettings } from '../settings/ProjectAiSettings'
 import { ProjectResumeSettings } from '../settings/ProjectResumeSettings'
 import type { ProjectSetupDrafts } from '../settings/project-setup-drafts'
+import { MidnightSettings, SettingsIcon } from '../settings/SettingsIcon'
 import { type SettingsNavItem, SettingsShell } from '../settings/SettingsShell'
 import { ShellTab } from '../settings/ShellTab'
 import {
@@ -292,6 +294,7 @@ export function ActionSettings({
   // explicit `initialTab` (the board's Configure button) overrides the default
   // for this mount only.
   const [selectedTab, setActiveTab] = useState<SettingsTabId>(initialTab ?? 'shell')
+  const midnight = useSettingsStore((state) => state.theme === 'nekode-midnight')
   const [localDrafts] = useState<ActionDrafts>(() => new Map())
   const drafts = sharedDrafts ?? localDrafts
   const [draft, setDraft] = useState<ActionDraft | null>(() => drafts.get(projectId) ?? null)
@@ -654,20 +657,27 @@ export function ActionSettings({
 
   return (
     <SettingsShell
+      midnight={midnight}
       ariaLabel="Project Settings"
       leading={
         <span
           aria-hidden
-          className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-button font-mono text-[10px] font-bold text-ink-secondary"
+          className="nk-project-avatar flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] bg-button font-mono text-[10px] font-bold text-ink-secondary"
+          data-color={projectColor?.toLowerCase()}
           style={
-            projectColor ? { color: projectColor, backgroundColor: `${projectColor}2e` } : undefined
+            projectColor
+              ? {
+                  color: projectColor,
+                  backgroundColor: `var(--midnight-avatar-background, ${projectColor}2e)`,
+                }
+              : undefined
           }
         >
           {initials}
         </span>
       }
       title={projectName ?? 'Project'}
-      titleNote="project settings"
+      titleNote={midnight ? 'Project Settings' : 'project settings'}
       pageLabel={pageLabel}
       closeLabel="Close settings"
       items={navItems}
@@ -765,7 +775,7 @@ export function ActionSettings({
                         )
                       }
                     >
-                      <Icon.plus size={14} aria-hidden />
+                      <SettingsIcon icon={Icon.plus} size={14} />
                       Add action
                     </button>
                   }
@@ -780,90 +790,106 @@ export function ActionSettings({
                     {fileStatus.message}
                   </p>
                 ) : null}
-                <GroupBox>
-                  <ul>
-                    {visible.map((action, index) => {
-                      const decoded = actionCommand(action.command)
-                      const locked = action.source === 'file' && !action.trusted
-                      const mode = RUN_MODE_LABELS[action.runMode]
-                      return (
-                        <li
-                          key={action.id}
-                          className={cn(
-                            'flex items-center gap-3 px-4 py-3',
-                            index > 0 && 'border-t border-edge',
-                          )}
-                        >
-                          <ActionIconTile icon={action.icon} />
-                          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span className="truncate text-[13px] font-semibold text-project-title">
-                              {action.title}
-                            </span>
-                            <code
-                              title={action.command}
-                              className="truncate font-mono text-xs text-ink-secondary"
-                            >
-                              {decoded.command}
-                            </code>
-                            <span className="text-[11px] text-ink-muted">
-                              {mode} · {action.scope}
-                              {action.group ? ` · Group: ${action.group}` : ''}
-                              {action.scope === 'project'
-                                ? ` · ${action.source === 'file' ? ACTION_FILE_PATH : 'Stored in NeKode'}`
-                                : ''}
-                            </span>
-                            {locked ? (
-                              <span
-                                id={`action-clone-locked-${index}`}
-                                className="text-xs text-ink-muted"
-                              >
-                                Confirm this file action before cloning it.
-                              </span>
-                            ) : null}
-                            {noteRowId === action.id ? (
-                              <span role="status" className="text-xs text-success">
-                                {note?.text}
-                              </span>
-                            ) : null}
-                          </span>
-                          <button
-                            ref={(element) => {
-                              if (element === null) editButtons.current.delete(action.id)
-                              else editButtons.current.set(action.id, element)
-                            }}
-                            type="button"
-                            className={quietClass}
-                            onClick={() => edit(action)}
-                          >
-                            <Icon.edit size={13} aria-hidden />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            disabled={guard.busy || locked}
-                            className={quietClass}
-                            aria-describedby={locked ? `action-clone-locked-${index}` : undefined}
-                            onClick={() => void clone(action)}
-                          >
-                            <Icon.copy size={13} aria-hidden />
-                            Clone
-                          </button>
-                          <button
-                            type="button"
-                            disabled={guard.busy}
-                            className={cn(quietClass, 'text-error')}
-                            onClick={() => {
-                              setActionToDelete(action)
-                            }}
-                          >
-                            <Icon.trash size={13} aria-hidden />
-                            Delete
-                          </button>
-                        </li>
+                {visible.length === 0 ? (
+                  <MidnightSettings.Consumer>
+                    {(midnight) =>
+                      midnight ? (
+                        <p className="nk-settings-help text-xs">
+                          No actions. Add one to get a button in the toolbar.
+                        </p>
+                      ) : (
+                        <GroupBox>
+                          <ul />
+                        </GroupBox>
                       )
-                    })}
-                  </ul>
-                </GroupBox>
+                    }
+                  </MidnightSettings.Consumer>
+                ) : (
+                  <GroupBox>
+                    <ul>
+                      {visible.map((action, index) => {
+                        const decoded = actionCommand(action.command)
+                        const locked = action.source === 'file' && !action.trusted
+                        const mode = RUN_MODE_LABELS[action.runMode]
+                        return (
+                          <li
+                            key={action.id}
+                            className={cn(
+                              'flex items-center gap-3 px-4 py-3',
+                              index > 0 && 'border-t border-edge',
+                            )}
+                          >
+                            <ActionIconTile icon={action.icon} />
+                            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                              <span className="truncate text-[13px] font-semibold text-project-title">
+                                {action.title}
+                              </span>
+                              <code
+                                title={action.command}
+                                className="truncate font-mono text-xs text-ink-secondary"
+                              >
+                                {decoded.command}
+                              </code>
+                              <span className="text-[11px] text-ink-muted">
+                                {mode} · {action.scope}
+                                {action.group ? ` · Group: ${action.group}` : ''}
+                                {action.scope === 'project'
+                                  ? ` · ${action.source === 'file' ? ACTION_FILE_PATH : 'Stored in NeKode'}`
+                                  : ''}
+                              </span>
+                              {locked ? (
+                                <span
+                                  id={`action-clone-locked-${index}`}
+                                  className="text-xs text-ink-muted"
+                                >
+                                  Confirm this file action before cloning it.
+                                </span>
+                              ) : null}
+                              {noteRowId === action.id ? (
+                                <span role="status" className="text-xs text-success">
+                                  {note?.text}
+                                </span>
+                              ) : null}
+                            </span>
+                            <button
+                              ref={(element) => {
+                                if (element === null) editButtons.current.delete(action.id)
+                                else editButtons.current.set(action.id, element)
+                              }}
+                              type="button"
+                              className={quietClass}
+                              onClick={() => edit(action)}
+                            >
+                              <SettingsIcon icon={Icon.edit} size={13} />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={guard.busy || locked}
+                              className={quietClass}
+                              aria-describedby={locked ? `action-clone-locked-${index}` : undefined}
+                              onClick={() => void clone(action)}
+                            >
+                              <SettingsIcon icon={Icon.copy} size={13} />
+                              Clone
+                            </button>
+                            <button
+                              type="button"
+                              disabled={guard.busy}
+                              className={cn(quietClass, 'text-error')}
+                              onClick={() => {
+                                setActionToDelete(action)
+                              }}
+                            >
+                              <SettingsIcon icon={Icon.trash} size={13} />
+                              Delete
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </GroupBox>
+                )}
                 {canMove || canCreateFile ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {canMove ? (
@@ -911,7 +937,7 @@ export function ActionSettings({
                   className={quietClass}
                   onClick={goBack}
                 >
-                  <Icon.back size={15} aria-hidden />
+                  <SettingsIcon icon={Icon.back} size={15} />
                 </button>
                 <h3 className="m-0 text-xs font-semibold tracking-[0.08em] text-ink-muted uppercase">
                   {editingId ? 'Edit action' : 'New action'}

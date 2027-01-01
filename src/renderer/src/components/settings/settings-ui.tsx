@@ -1,6 +1,8 @@
+import { useContext } from 'react'
 import { cn } from '../../lib/cn'
 import type { LucideIcon } from '../../lib/icons'
 import { Icon } from '../../lib/icons'
+import { MidnightSettings, SettingsIcon } from './SettingsIcon'
 
 /** Visible focus ring. The settings reference omits it; the product requires it. */
 export const focusRing =
@@ -24,12 +26,12 @@ export const primaryClass = cn(
 )
 
 export const secondaryClass = cn(
-  'inline-flex h-9 items-center justify-center rounded-[8px] border border-edge bg-button px-3.5 text-[13px] font-medium text-ink disabled:opacity-50',
+  'nk-settings-secondary inline-flex h-9 items-center justify-center rounded-[8px] border border-edge bg-button px-3.5 text-[13px] font-medium text-ink disabled:opacity-50',
   focusRing,
 )
 
 export const quietClass = cn(
-  'inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium text-ink-secondary hover:bg-highlight hover:text-ink disabled:opacity-50',
+  'nk-settings-quiet inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-xs font-medium text-ink-secondary hover:bg-highlight hover:text-ink disabled:opacity-50',
   focusRing,
 )
 
@@ -195,7 +197,13 @@ export function SettingsSwitch({
 }): React.JSX.Element {
   const descId = description ? `${id}-desc` : undefined
   return (
-    <div className={cn(rowGrid, 'grid-cols-[minmax(0,1fr)_auto]', split && divided)}>
+    <div
+      className={cn(
+        rowGrid,
+        'nk-settings-switch-row grid-cols-[minmax(0,1fr)_auto]',
+        split && divided,
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         <span id={id} className="nk-settings-label text-[13px] font-medium text-ink">
           {label}
@@ -225,8 +233,8 @@ export function RequiredMark(): React.JSX.Element {
 
 export function InfoStrip({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="flex items-start gap-2.5 border-t border-edge px-4 py-2.5 text-xs leading-normal text-ink-muted">
-      <Icon.info size={13} aria-hidden className="mt-0.5 shrink-0 text-ink-secondary" />
+    <div className="nk-settings-info flex items-start gap-2.5 border-t border-edge px-4 py-2.5 text-xs leading-normal text-ink-muted">
+      <SettingsIcon icon={Icon.info} size={13} className="mt-0.5 shrink-0 text-ink-secondary" />
       <span>{children}</span>
     </div>
   )
@@ -270,7 +278,7 @@ export function GroupFooter({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2.5 border-t border-edge bg-dialog px-4 py-3',
+        'nk-settings-footer flex flex-wrap items-center gap-2.5 border-t border-edge bg-dialog px-4 py-3',
         'rounded-b-[10px]',
       )}
     >
@@ -318,6 +326,7 @@ export const NOT_SAVED_MESSAGE = 'Not saved. The previous value is still in use.
 
 export function SettingsSelect({
   id,
+  describedBy,
   value,
   disabled = false,
   testId,
@@ -325,6 +334,7 @@ export function SettingsSelect({
   invalid = false,
   required = false,
   selectRef,
+  midnightChevronOnly = false,
   onChange,
   children,
 }: {
@@ -336,11 +346,15 @@ export function SettingsSelect({
   invalid?: boolean
   required?: boolean
   selectRef?: React.Ref<HTMLSelectElement>
+  midnightChevronOnly?: boolean
+  describedBy?: string
   onChange: (value: string) => void
   children: React.ReactNode
 }): React.JSX.Element {
+  const midnight = useContext(MidnightSettings)
+  const showChevron = !midnightChevronOnly || midnight
   return (
-    <span className="relative block">
+    <span className={showChevron ? 'relative block' : 'contents'}>
       <select
         ref={selectRef}
         id={id}
@@ -349,23 +363,26 @@ export function SettingsSelect({
         required={required}
         data-testid={testId}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
         onChange={(event) => onChange(event.target.value)}
         className={cn(selectClass, 'disabled:opacity-50', invalid && 'border-error')}
       >
         {children}
       </select>
-      <Icon.chevronDown
-        size={14}
-        aria-hidden
-        className="pointer-events-none absolute top-[11px] right-3 text-ink-secondary"
-      />
+      {showChevron && (
+        <SettingsIcon
+          icon={Icon.chevronDown}
+          size={14}
+          className="pointer-events-none absolute top-[11px] right-3 text-ink-secondary"
+        />
+      )}
     </span>
   )
 }
 
 export function NavIcon({ icon: Glyph }: { icon: LucideIcon }): React.JSX.Element {
-  return <Glyph size={16} aria-hidden className="shrink-0" />
+  return <SettingsIcon icon={Glyph} size={16} className="shrink-0" />
 }
 
 /**
@@ -422,7 +439,7 @@ export function MaskedKeyControl({
             invalid && 'rounded-[8px] border border-error px-2 py-1',
           )}
         >
-          {tone === 'stored' ? <Icon.checkSmall size={13} aria-hidden /> : null}
+          {tone === 'stored' ? <SettingsIcon icon={Icon.checkSmall} size={13} /> : null}
           {masked}
         </span>
         <button type="button" data-testid={editTestId} onClick={onEdit} className={secondaryClass}>

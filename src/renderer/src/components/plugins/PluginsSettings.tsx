@@ -27,6 +27,7 @@ import {
   aiProfileName,
   useAiProfileChoices,
 } from '../settings/AiProfileSelect'
+import { SettingsIcon } from '../settings/SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -189,7 +190,7 @@ export function PluginsSettings({
         <SectionLabel
           title="Installed plugins"
           action={
-            <div className="flex gap-2">
+            <div className="nk-plugin-actions flex gap-2">
               <button
                 type="button"
                 className={secondaryClass}
@@ -248,7 +249,7 @@ export function PluginsSettings({
               const panelId = `plugin-panel-${plugin.id.replace(/[^a-z0-9-]/gi, '-')}`
               return (
                 <div key={plugin.id} className={cn(index > 0 && 'border-t border-edge')}>
-                  <div className="grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2">
+                  <div className="nk-plugin-row grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2">
                     <button
                       type="button"
                       aria-expanded={open}
@@ -258,14 +259,14 @@ export function PluginsSettings({
                       className={secondaryClass}
                     >
                       {open ? (
-                        <Icon.chevronDown size={14} aria-hidden />
+                        <SettingsIcon icon={Icon.chevronDown} size={14} />
                       ) : (
-                        <Icon.chevronRight size={14} aria-hidden />
+                        <SettingsIcon icon={Icon.chevronRight} size={14} />
                       )}
                     </button>
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="text-[13px] font-medium text-ink">
-                        {plugin.name}{' '}
+                        <span className="nk-plugin-name">{plugin.name}</span>{' '}
                         <span className="font-normal text-ink-muted">
                           {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
                           {plugin.capabilities.length > 0
@@ -273,7 +274,7 @@ export function PluginsSettings({
                             : ''}
                         </span>
                       </span>
-                      <span className={cn('text-xs', statusClass(plugin.status))}>
+                      <span className={cn('nk-plugin-status text-xs', statusClass(plugin.status))}>
                         {PLUGIN_STATUS_LABEL[plugin.status]}
                       </span>
                       {plugin.update?.status === 'available' ? (
@@ -284,12 +285,13 @@ export function PluginsSettings({
                     </div>
                     <button
                       type="button"
-                      className={secondaryClass}
+                      className={cn(secondaryClass, 'nk-plugin-restart')}
                       aria-label={`Restart ${plugin.name}`}
                       disabled={!runnable || !plugin.enabled}
                       onClick={() => void run(plugin.id, () => api.restart(plugin.id))}
                     >
-                      Restart
+                      <SettingsIcon icon={Icon.update} size={16} className="hidden" />
+                      <span>Restart</span>
                     </button>
                     <SwitchControl
                       checked={plugin.enabled}

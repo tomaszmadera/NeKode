@@ -7,12 +7,13 @@ import {
   sshEnvironmentTarget,
 } from '@shared/project-environment'
 import type React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
 import { PROJECT_COLOR_PALETTE } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
 import { GitBranchesSettings } from './GitBranchesSettings'
+import { MidnightSettings } from './SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -28,6 +29,9 @@ import {
   StackedRow,
   secondaryClass,
 } from './settings-ui'
+
+const projectColorRing =
+  '0 0 0 2px var(--nk-shell-color-ring-gap, var(--color-dialog)), 0 0 0 4px var(--color-ink)'
 
 // Shell tab of the Project Settings modal (spec project-shell-selection).
 // Entering the tab runs exactly one detection (Behaviour 1): a visible
@@ -92,6 +96,7 @@ export function ShellTab({
   onSettingsChanged,
   onProjectColorChange,
 }: ShellTabProps): React.JSX.Element {
+  const midnight = useContext(MidnightSettings)
   const [shells, setShells] = useState<ShellInfo[]>([])
   const [detecting, setDetecting] = useState(true)
   const [detectError, setDetectError] = useState<string | null>(null)
@@ -231,7 +236,7 @@ export function ShellTab({
 
   const colorNames = ['Violet', 'Blue', 'Salmon', 'Green', 'Yellow', 'Pink', 'Teal']
   const shellNote =
-    'Applies to chats and bottom terminals created after the change. A shell that is later uninstalled falls back to the default for Local projects. WSL uses its distribution default for old host choices; an unavailable Linux shell shows an error.'
+    'A shell that is later uninstalled falls back to the default for Local projects. WSL uses its distribution default for old host choices; an unavailable Linux shell shows an error.'
   // Where new terminals will actually start: a stale `wsl:` choice that
   // detection no longer lists runs as a host shell (spec
   // project-environment-clarity Behaviour 11).
@@ -241,12 +246,22 @@ export function ShellTab({
 
   return (
     <div className="flex max-w-[660px] flex-col gap-7">
-      <PageIntro title="Shell" description="Terminal setup and colour for this project." />
+      <PageIntro
+        title="Shell"
+        description={
+          midnight
+            ? 'Terminal setup, colour and main Git branches for this project.'
+            : 'Terminal setup and colour for this project.'
+        }
+      />
       {environmentLines !== null ? (
         <SettingsGroup label="Environment">
           <SectionLabel title="Environment" />
           <GroupBox>
-            <div className="flex flex-col" data-testid={TEST_ID.settingsShellEnvironment}>
+            <div
+              className="nk-shell-environment flex flex-col"
+              data-testid={TEST_ID.settingsShellEnvironment}
+            >
               <div className="flex flex-col gap-0.5 border-b border-edge px-4 py-3">
                 <span className="text-[13px] font-medium text-ink">Location</span>
                 <span className="text-xs text-ink-secondary">{environmentLines.location}</span>
@@ -311,7 +326,11 @@ export function ShellTab({
                   </SettingsSelect>
                 </FieldRow>
               ) : null}
-              <InfoStrip>{shellNote}</InfoStrip>
+              <InfoStrip>
+                {midnight && projectId !== null
+                  ? shellNote
+                  : `Applies to chats and bottom terminals created after the change. ${shellNote}`}
+              </InfoStrip>
               {sshProject ? null : (
                 <>
                   <StackedRow
@@ -350,7 +369,9 @@ export function ShellTab({
                         Add
                       </button>
                     </span>
-                    <span>The shell is added to the list above.</span>
+                    <span className="nk-shell-path-help">
+                      The shell is added to the list above.
+                    </span>
                   </StackedRow>
                   {customError ? (
                     <p role="alert" className="border-t border-edge px-4 py-2 text-xs text-error">
@@ -390,7 +411,7 @@ export function ShellTab({
               <SectionLabel title="Appearance" />
               <GroupBox>
                 <div
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3"
+                  className="nk-shell-colors grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 px-4 py-3"
                   data-testid={TEST_ID.settingsProjectColorSection}
                 >
                   <div className="flex min-w-0 flex-col gap-0.5">
@@ -417,19 +438,12 @@ export function ShellTab({
                       />
                       <span
                         className={cn(
-                          'flex h-7 items-center rounded-[7px] border border-edge px-2.5 text-xs font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent',
+                          'nk-shell-color-auto flex h-7 items-center rounded-[7px] border border-edge px-2.5 text-xs font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent',
                           !savedColor
                             ? 'bg-selected text-project-title'
                             : 'bg-transparent text-ink-secondary',
                         )}
-                        style={
-                          !savedColor
-                            ? {
-                                boxShadow:
-                                  '0 0 0 2px var(--color-dialog), 0 0 0 4px var(--color-ink)',
-                              }
-                            : undefined
-                        }
+                        style={!savedColor ? { boxShadow: projectColorRing } : undefined}
                       >
                         Auto
                       </span>
@@ -453,9 +467,7 @@ export function ShellTab({
                             className="h-7 w-7 rounded-[7px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
                             style={{
                               backgroundColor: color,
-                              boxShadow: isSelected
-                                ? '0 0 0 2px var(--color-dialog), 0 0 0 4px var(--color-ink)'
-                                : undefined,
+                              boxShadow: isSelected ? projectColorRing : undefined,
                             }}
                           />
                         </label>

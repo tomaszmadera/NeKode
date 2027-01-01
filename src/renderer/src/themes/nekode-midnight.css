@@ -1321,12 +1321,490 @@
 /* App Settings and Project Settings share the dialog treatment. */
 [data-theme="nekode-midnight"] .nk-settings-shell {
   --color-edge: var(--midnight-settings-edge);
+  --color-button: #1e233a;
+  --color-button-hover: #262d4a;
+  --color-ink-secondary: var(--midnight-settings-help);
+  --color-ink-muted: var(--midnight-settings-help);
+  --color-error: #ff8fc2;
   font-size: 13px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell p:not([class*="whitespace-"]) {
+  text-wrap: pretty;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell > header > .nk-project-avatar {
+  font-size: 11px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-shell-environment .text-ink-secondary {
+  color: #b4bad0;
+}
+
+[data-theme="nekode-midnight"] :is(.nk-shell-environment, .nk-shell-colors) .font-medium {
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-shell-colors {
+  --nk-shell-color-ring-gap: var(--color-group);
+}
+
+[data-theme="nekode-midnight"] .nk-shell-colors > [role="radiogroup"] {
+  gap: 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-shell-color-auto {
+  border-color: var(--midnight-settings-field-edge);
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-dictation-correction-row {
+  opacity: 1;
+
+  select:disabled {
+    background-color: var(--midnight-sidebar-sunken);
+    opacity: 0.7;
+  }
+}
+
+[data-theme="nekode-midnight"] .nk-settings-info {
+  padding-block: 12px;
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-info > svg {
+  margin-top: 0;
+  width: 14px;
+  height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-shell-path-help {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--midnight-settings-help);
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell > header > .truncate {
+  font-size: 16px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-secondary {
+  border-color: var(--midnight-settings-field-edge);
+  padding-inline: 16px;
+  gap: 8px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-secondary > svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-secondary:hover:not(:disabled) {
+  background-color: var(--color-button-hover);
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-primary-button {
+  padding-inline: 16px;
+  background: #7a5af0;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-primary-button:hover:not(:disabled) {
+  background: #7251e4;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-primary-button:active:not(:disabled) {
+  background: #6b4be0;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-primary-button:disabled {
+  background: #453a80;
+  color: #b4bad0;
+  opacity: 1;
+}
+
+[data-theme="nekode-midnight"] :is(.nk-work-record-control, .nk-model-control) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+
+[data-theme="nekode-midnight"] .nk-work-record-control > span {
+  width: 100%;
+}
+
+[data-theme="nekode-midnight"] .nk-provider-note {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block: 12px;
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-provider-note svg {
+  width: 14px;
+  height: 16px;
+}
+
+[data-theme="nekode-midnight"] #settings-panel-general dl {
+  display: block;
+}
+
+[data-theme="nekode-midnight"] #settings-panel-general dl > div {
+  display: grid;
+  grid-template-columns: 13ch minmax(0, 1fr);
+  column-gap: 12px;
+  padding-block: 2px;
+}
+
+[data-theme="nekode-midnight"] #settings-panel-general label:has(~ dl) {
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-provider-note > span > span,
+[data-theme="nekode-midnight"] .nk-font-settings p:empty {
+  display: none;
+}
+
+[data-theme="nekode-midnight"] input.nk-settings-field.font-mono {
+  font-size: 12px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-font-settings input + p {
+  margin-top: 6px;
+}
+
+[data-theme="nekode-midnight"] .nk-font-settings fieldset button {
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-font-settings fieldset {
+  padding: 2px;
+  border-radius: 8px;
+}
+
+[data-theme="nekode-midnight"] #app-terminal-font-size,
+[data-theme="nekode-midnight"] #app-update .flex-col > .font-mono,
+[data-theme="nekode-midnight"] .nk-instructions label[for^="instruction-"],
+[data-theme="nekode-midnight"] label[for="app-main-branches"],
+[data-theme="nekode-midnight"] label[for="project-main-branches"] {
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-font-preview > section {
+  color: var(--midnight-terminal-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-font-preview,
+[data-theme="nekode-midnight"] .nk-font-preview > section {
+  padding-block: 12px;
+}
+
+[data-theme="nekode-midnight"] .nk-font-preview > span:first-child,
+[data-theme="nekode-midnight"] .nk-project-profiles > section h3.nk-settings-help {
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-project-profiles,
+[data-theme="nekode-midnight"] .nk-headless-profiles,
+[data-theme="nekode-midnight"] .nk-headless-profiles > div:first-child {
+  gap: 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row {
+  padding-block: 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row .nk-settings-secondary {
+  height: 28px;
+  padding-inline: 12px;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row button[aria-expanded] {
+  width: 28px;
+  padding: 0;
+  color: var(--color-ink-secondary);
+  border-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row button[aria-expanded]:not(:hover) {
+  background: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row > div > span {
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row > div > span:first-child {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-status {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-status.text-ink-muted {
+  color: #9aa0bb;
+}
+
+[data-theme="nekode-midnight"] .nk-plugin-row .nk-settings-switch {
+  width: 44px;
+  height: 22px;
+  justify-content: flex-start;
+}
+
+[data-theme="nekode-midnight"] .nk-empty-profiles {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-profile-cancel:not(:hover, :disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+
+[data-theme="nekode-midnight"] .nk-instructions {
+  max-width: 660px;
+  gap: 28px;
+}
+
+[data-theme="nekode-midnight"] .nk-instructions button.nk-instruction-small {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-instructions .nk-instruction-stop {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-instructions .nk-instruction-small.nk-settings-quiet {
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-footer .nk-settings-quiet {
+  height: 36px;
+  padding-inline: 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"]
+  .nk-settings-shell
+  div:has(> span > #ai-profile-kanban-ai-dictation) {
+  gap: 8px;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Keep the gap before the restore row when no term has been deleted. */
+[data-theme="nekode-midnight"] .nk-dictionary > .bg-group:last-child {
+  margin-bottom: 10px;
+}
+
+[data-theme="nekode-midnight"] #dictation-dictionary-title {
+  letter-spacing: 0.06em;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary fieldset {
+  padding: 2px;
+  border-radius: 8px;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary fieldset > button {
+  height: 28px;
+  color: #b4bad0;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary fieldset > button[aria-pressed="true"] {
+  background: #262d4a;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary fieldset ~ button {
+  width: 36px;
+  height: 36px;
+  color: var(--color-ink);
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary fieldset ~ button > svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary-empty {
+  padding-block: 24px;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary-empty > svg {
+  width: 20px;
+  height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-dictionary-empty p {
+  color: #b4bad0;
+}
+
+[data-theme="nekode-midnight"] .nk-instructions textarea,
+[data-theme="nekode-midnight"] #ai-dictation-instruction {
+  scrollbar-width: auto;
+  scrollbar-color: var(--midnight-settings-field-edge) transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  height: 114px;
+}
+
+[data-theme="nekode-midnight"] #ai-dictation-instruction {
+  height: 130px;
+}
+
+[data-theme="nekode-midnight"] #ai-dictation-instruction ~ .nk-settings-help {
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-secondary:disabled {
+  background: #13162b;
+  border-color: #272b45;
+  color: #5d627c;
+  opacity: 1;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-switch-row > .nk-settings-switch {
+  margin-block: -7px;
+  margin-left: -4px;
+  padding-right: 2px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-switch-row {
+  min-height: 60px;
+}
+
+[data-theme="nekode-midnight"] .nk-record-sources {
+  max-width: 660px;
+  gap: 28px;
+}
+
+[data-theme="nekode-midnight"] .nk-source-test {
+  border: none;
+  padding: 0;
+  gap: 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-source-test > h3,
+[data-theme="nekode-midnight"] .nk-quota-title,
+[data-theme="nekode-midnight"] .nk-usage-empty {
+  display: block;
+}
+
+[data-theme="nekode-midnight"] .nk-usage-page {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+[data-theme="nekode-midnight"] .nk-usage-page [aria-controls="usage-adapters"] {
+  min-height: 28px;
+}
+
+[data-theme="nekode-midnight"] .nk-usage-page #usage-adapters-label {
+  letter-spacing: 0.06em;
+  color: var(--color-ink-secondary);
+}
+
+[data-theme="nekode-midnight"] .nk-usage-page [aria-labelledby="usage-export-replace"]:disabled {
+  opacity: 1;
+
+  .nk-settings-switch-track {
+    box-shadow: inset 0 0 0 1px #272b45;
+
+    > span {
+      background-color: var(--color-ink-disabled);
+      box-shadow: none;
+    }
+  }
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell #app-update .flex-col:has(> .font-mono) {
+  gap: 4px;
+}
+
+[data-theme="nekode-midnight"] .nk-progress-read,
+[data-theme="nekode-midnight"] .nk-usage-description {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+[data-theme="nekode-midnight"] .nk-source-line,
+[data-theme="nekode-midnight"] .nk-source-box {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-edge);
+  border-radius: 10px;
+  background: var(--color-group);
+}
+
+[data-theme="nekode-midnight"] .nk-source-box {
+  flex-direction: column;
+}
+
+[data-theme="nekode-midnight"] :is(.nk-source-line, .nk-source-box) > label {
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-body > [role="tabpanel"] {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--midnight-settings-field-edge) transparent;
 }
 
 [data-theme="nekode-midnight"] .nk-settings-navigation {
   min-height: 0;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--midnight-settings-edge) transparent;
 }
 
 [data-theme="nekode-midnight"] .nk-settings-nav {
@@ -1344,13 +1822,43 @@
   font-weight: 600;
 }
 
-[data-theme="nekode-midnight"] .nk-settings-nav:focus-visible {
+[data-theme="nekode-midnight"] .nk-settings-label {
+  font-weight: 600;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-select {
+  font-weight: 500;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell h3.nk-settings-help {
+  letter-spacing: 0.06em;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell :focus-visible {
+  outline: 2px solid var(--midnight-focus);
+  outline-offset: 2px;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-nav:focus-visible {
   outline-offset: -2px;
 }
 
-[data-theme="nekode-midnight"] .nk-settings-label,
-[data-theme="nekode-midnight"] .nk-settings-select {
-  font-weight: 600;
+[data-theme="nekode-midnight"] .nk-settings-shell .nk-settings-field:focus-visible {
+  border-color: var(--midnight-focus);
+  outline-offset: -1px;
+}
+
+[data-theme="nekode-midnight"]
+  .nk-settings-shell
+  .nk-settings-field[aria-invalid="true"]:focus-visible {
+  border-color: var(--color-error);
+  outline-offset: 0;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-shortcut kbd {
+  padding-inline: 6px;
+  border-radius: var(--radius-sm);
+  font-weight: 400;
 }
 
 [data-theme="nekode-midnight"] .nk-settings-help {
@@ -1359,6 +1867,25 @@
 
 [data-theme="nekode-midnight"] .nk-settings-field {
   --color-edge: var(--midnight-settings-field-edge);
+}
+
+[data-theme="nekode-midnight"] .nk-settings-field::placeholder {
+  color: var(--midnight-settings-help);
+  opacity: 1;
+}
+
+[data-theme="nekode-midnight"] input.nk-settings-field {
+  min-height: 36px;
+  height: auto;
+}
+
+[data-theme="nekode-midnight"] .nk-settings-field:disabled {
+  border-color: #272b45;
+  color: var(--color-ink-disabled);
+}
+
+[data-theme="nekode-midnight"] .nk-settings-switch-track > span {
+  box-shadow: 0 1px 2px #05060f99;
 }
 
 [data-theme="nekode-midnight"] .nk-settings-select:hover:not(:disabled) {
@@ -1370,8 +1897,112 @@
 }
 
 @media (max-width: 860px) {
+  [data-theme="nekode-midnight"] .nk-shell-colors {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-shell-colors > [role="radiogroup"] {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-shell-color-auto {
+    padding-inline: 6px;
+  }
+
   [data-theme="nekode-midnight"] .nk-settings-field-row {
     grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  [data-theme="nekode-midnight"] .nk-font-settings .nk-settings-footer > div:first-child {
+    flex-basis: 100%;
+    line-height: 20px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-shell div:has(> .nk-plugin-actions) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-actions {
+    flex-wrap: wrap;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-actions button {
+    flex: 1 1 auto;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-row {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-row .nk-plugin-restart {
+    width: 28px;
+    padding: 0;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-restart svg {
+    display: block;
+  }
+
+  [data-theme="nekode-midnight"] .nk-plugin-restart span {
+    display: none;
+  }
+
+  [data-theme="nekode-midnight"] .nk-source-line {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  [data-theme="nekode-midnight"] .nk-source-line > label {
+    width: 100%;
+    flex: none;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-shell {
+    width: calc(100% - 16px);
+    height: calc(100% - 16px);
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-shell > header {
+    padding-left: 16px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-kind {
+    display: none;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-body {
+    flex-direction: column;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-navigation {
+    flex-direction: row;
+    width: auto;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--midnight-settings-edge);
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-nav {
+    width: auto;
+    white-space: nowrap;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-body > [role="tabpanel"] {
+    padding: 20px 16px 24px;
+  }
+
+  [data-theme="nekode-midnight"] .nk-settings-shortcut {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     gap: 8px;
   }
 }

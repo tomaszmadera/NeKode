@@ -30,6 +30,7 @@ import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { AiProfileSelect } from './AiProfileSelect'
+import { SettingsIcon } from './SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -499,7 +500,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
               disabled={guard.busy}
               onClick={goBack}
             >
-              <Icon.back size={14} aria-hidden />
+              <SettingsIcon icon={Icon.back} size={14} />
               {form.id === null ? 'New AI profile' : `Edit ${form.name}`}
             </button>
           </div>
@@ -746,7 +747,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                   className={secondaryClass}
                   onClick={() => openForm(EMPTY_FORM)}
                 >
-                  <Icon.plus size={14} aria-hidden />
+                  <SettingsIcon icon={Icon.plus} size={14} />
                   Add AI profile
                 </button>
               }
@@ -777,7 +778,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                         className={quietClass}
                         onClick={() => edit(profile, false)}
                       >
-                        <Icon.edit size={13} aria-hidden />
+                        <SettingsIcon icon={Icon.edit} size={13} />
                         Edit
                       </button>
                       <button
@@ -787,7 +788,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                         className={quietClass}
                         onClick={() => edit(profile, true)}
                       >
-                        <Icon.copy size={13} aria-hidden />
+                        <SettingsIcon icon={Icon.copy} size={13} />
                         Clone
                       </button>
                       <button
@@ -797,7 +798,7 @@ export function GlobalAgentProfilesSettings({ app }: { app: AppApi }): React.JSX
                         className={cn(quietClass, 'text-error')}
                         onClick={() => void askDelete(profile)}
                       >
-                        <Icon.trash size={13} aria-hidden />
+                        <SettingsIcon icon={Icon.trash} size={13} />
                         Delete
                       </button>
                     </div>

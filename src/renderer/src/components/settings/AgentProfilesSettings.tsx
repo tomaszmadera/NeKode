@@ -7,6 +7,7 @@ import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { SettingsIcon } from './SettingsIcon'
 import {
   FieldRow,
   GroupBox,
@@ -131,7 +132,10 @@ export function AgentProfilesSettings({
   const totalCount = library.profiles.length
 
   return (
-    <div data-testid={TEST_ID.settingsAgentsPanel} className="flex flex-col gap-3">
+    <div
+      data-testid={TEST_ID.settingsAgentsPanel}
+      className="nk-project-profiles flex flex-col gap-3"
+    >
       <SectionLabel title="Chat and task profiles" />
       {error !== null ? (
         <p role="alert" data-testid={TEST_ID.settingsAgentsError} className="text-xs text-error">
@@ -153,7 +157,7 @@ export function AgentProfilesSettings({
                 onClick={onManageAgents}
               >
                 Manage AI profiles
-                <Icon.external size={13} aria-hidden />
+                <SettingsIcon icon={Icon.external} size={13} />
               </button>
             }
           />
@@ -161,7 +165,7 @@ export function AgentProfilesSettings({
             {library.profiles.length === 0 ? (
               <p
                 data-testid={TEST_ID.settingsAgentsEmpty}
-                className="px-4 py-3 text-[13px] text-ink-secondary"
+                className="nk-empty-profiles px-4 py-3 text-[13px] text-ink-secondary"
               >
                 No AI profiles yet. Use Manage AI profiles to add one.
               </p>
@@ -197,7 +201,9 @@ export function AgentProfilesSettings({
                       aria-hidden
                       className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-edge bg-field peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
                     >
-                      {enabled ? <Icon.checkSmall size={12} className="text-on-accent" /> : null}
+                      {enabled ? (
+                        <SettingsIcon icon={Icon.checkSmall} size={12} className="text-on-accent" />
+                      ) : null}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="truncate text-[13px] font-semibold text-project-title">
@@ -257,7 +263,7 @@ export function AgentProfilesSettings({
                 type="button"
                 disabled={guard.busy}
                 onClick={() => change(saved)}
-                className={secondaryClass}
+                className={cn(secondaryClass, 'nk-profile-cancel')}
               >
                 Cancel
               </button>

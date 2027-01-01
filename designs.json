@@ -25,21 +25,21 @@
     },
     "/settings/work-record-sources": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-records"
       ]
     },
     "/settings/ai-profiles": {
       "prototype": "nekode",
-      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-profiles"
       ]
     },
     "/project-settings/ai-profiles": {
       "prototype": "nekode",
-      "revision": "661162ef43eb50d5ad5a1b88e426c91052436cf1",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-profiles"
       ]
@@ -91,7 +91,7 @@
     },
     "/project-settings/actions": {
       "prototype": "nekode",
-      "revision": "53fb4f4f062cf0da2a861871393a6a5e09901250",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-actions"
       ]
@@ -141,21 +141,21 @@
     },
     "/project-settings/work-items": {
       "prototype": "nekode",
-      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-work-items"
       ]
     },
     "/project-settings/work-record": {
       "prototype": "nekode",
-      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-work-record"
       ]
     },
     "/project-settings/step-progress": {
       "prototype": "nekode",
-      "revision": "33682c31cf81fc3751804ac32b328b0f5bd83167",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-progress"
       ]
@@ -184,14 +184,14 @@
     },
     "/settings/plugins": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-plugins"
       ]
     },
     "/project-settings/plugins": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "project-plugins"
       ],
@@ -208,14 +208,14 @@
     },
     "/settings/fonts": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-fonts"
       ]
     },
     "/settings/instructions": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-instructions"
       ],
@@ -225,14 +225,14 @@
     },
     "/settings/update": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-update"
       ]
     },
     "/settings/usage": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-usage"
       ]
@@ -246,7 +246,7 @@
     },
     "/settings/dictation": {
       "prototype": "nekode",
-      "revision": "fec7bdbe5814cbf62767e76c3be7284a121bb0a8",
+      "revision": "3bd8696312e20c4e5e2cc42518395cc6daad9915",
       "sections": [
         "settings-dictation"
       ]
