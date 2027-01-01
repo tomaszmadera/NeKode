@@ -27,7 +27,7 @@ const INVOKE_BACKSTOP_MS = 1_000
 const RPC_METHOD_NOT_FOUND = -32601
 
 /** Codes a plugin may report in `error.data.code` (Behaviour 7). */
-const PLUGIN_CODES = ['auth', 'network', 'notFound', 'config', 'internal'] as const
+const PLUGIN_CODES = ['auth', 'network', 'notFound', 'config', 'internal', 'rate_limited'] as const
 type PluginCode = (typeof PLUGIN_CODES)[number]
 
 export type KanbanAction =
@@ -35,6 +35,7 @@ export type KanbanAction =
   | 'listStates'
   | 'listItems'
   | 'getItem'
+  | 'getLaunchItem'
   | 'createItem'
   | 'updateItem'
   | 'listComments'
@@ -53,6 +54,7 @@ export interface KanbanPluginSource {
   directory: string
   agentSkill?: string
   requiresProjectDirectory?: true
+  launchItem?: true
 }
 
 /** The part of PluginService the domain uses (plugin-system spec, host API 3 rule 4). */
@@ -241,6 +243,7 @@ function pluginSource(plugin: DomainPluginDescriptor): KanbanPluginSource {
     ...(section?.requiresProjectDirectory === true
       ? { requiresProjectDirectory: true as const }
       : {}),
+    ...(section?.launchItem === true ? { launchItem: true as const } : {}),
   }
 }
 
@@ -269,12 +272,26 @@ function mapInvokeError(adapterId: string, action: KanbanAction, error: unknown)
         channel,
       )
     }
-    const data = rpc.data
-    const code =
-      typeof data === 'object' && data !== null ? (data as { code?: unknown }).code : undefined
+    const data =
+      typeof rpc.data === 'object' && rpc.data !== null
+        ? (rpc.data as { code?: unknown; retryAt?: unknown })
+        : undefined
+    const code = data?.code
     const mapped: PluginCode = PLUGIN_CODES.includes(code as PluginCode)
       ? (code as PluginCode)
       : 'internal'
+    const retryAt = data?.retryAt
+    if (
+      mapped === 'rate_limited' &&
+      typeof retryAt === 'number' &&
+      Number.isSafeInteger(retryAt) &&
+      retryAt * 1000 > Date.now() &&
+      retryAt <= 253_402_300_799
+    ) {
+      return new AppError(mapped, `${label}: ${rpc.message}`, channel, undefined, undefined, {
+        retryAt: String(retryAt),
+      })
+    }
     return new AppError(mapped, `${label}: ${rpc.message}`, channel)
   }
   if (error instanceof AppError) {

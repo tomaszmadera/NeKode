@@ -6,7 +6,7 @@ stdin and stdout (docs/features/kanban-adapter-interface/spec.md, section
 "Kanban adapters as plugins (NEKODE-210)"). NeKode sends `kanban/<action>`
 requests with `{config, project, params}`; each runs on its own thread, so
 `kanban/listStates` and `kanban/listItems` are answered concurrently. A failure
-is a JSON-RPC error whose `data.code` is auth|network|notFound|config|internal.
+is a JSON-RPC error whose `data.code` includes `rate_limited` for HTTP 429.
 Diagnostics go to stderr, which NeKode shows as plugin output and never parses.
 All configuration arrives in the request `config` object -- nothing is read
 from argv or the environment.
@@ -18,11 +18,13 @@ Endpoints, state-group handling and alias semantics mirror the harness
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
 import sys
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.parse
@@ -33,6 +35,8 @@ from typing import Any
 
 API_VERSION = 3
 HTTP_TIMEOUT = 20
+ACTION_TIMEOUT = 29  # Leave time for the reply before the host's 30-second deadline.
+MAX_ACTIVE_REQUESTS = 2  # Allow the board's parallel reads for one credential.
 PER_PAGE = 100
 
 # spec KanbanStateGroup enum. Plane additionally exposes the `triage` group,
@@ -132,10 +136,11 @@ def eprint(*args: Any) -> None:
 class AdapterError(Exception):
     """Adapter-reported failure carrying one of the protocol's error codes."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, retry_at: int | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.retry_at = retry_at
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +200,105 @@ def load_config(raw: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def rate_limited(retry_at: int | None) -> AdapterError:
+    return AdapterError("rate_limited", "Plane's API request limit was reached.", retry_at)
+
+
+def reset_time(headers: Any) -> int | None:
+    raw = headers.get("X-RateLimit-Reset", "").strip() if headers is not None else ""
+    if not re.fullmatch(r"[0-9]{1,12}", raw):
+        return None
+    seconds = int(raw)
+    return seconds if time.time() < seconds <= 253402300799 else None
+
+
+class RequestCancelled(Exception):
+    """The host stopped waiting for this action."""
+
+
+class PendingAction:
+    def __init__(self) -> None:
+        self.deadline = time.monotonic() + ACTION_TIMEOUT
+        self.cancelled = threading.Event()
+        self.budget: RequestBudget | None = None
+
+    def check_cancelled(self) -> None:
+        if self.cancelled.is_set():
+            raise RequestCancelled()
+
+
+class ActionCancellationHandler(urllib.request.BaseHandler):
+    def default_open(self, request: urllib.request.Request) -> None:
+        # urllib runs this hook for the initial request and each redirect.
+        pending: PendingAction | None = getattr(_REQUEST, "pending", None)
+        if pending is not None:
+            pending.check_cancelled()
+
+
+_HTTP_OPENER = urllib.request.build_opener(ActionCancellationHandler())
+
+
+class RequestBudget:
+    def __init__(self) -> None:
+        self.ready = threading.Condition()
+        self.active = 0
+        self.retry_at: int | None = None
+        self.waiting: list[tuple[int, object]] = []
+
+    def acquire(
+        self, priority: int, deadline: float, pending: PendingAction | None = None
+    ) -> None:
+        entry = (priority, object())
+        with self.ready:
+            self.waiting.append(entry)
+            try:
+                while True:
+                    if pending is not None:
+                        pending.check_cancelled()
+                    if self.retry_at is not None and time.time() < self.retry_at:
+                        raise rate_limited(self.retry_at)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise AdapterError("network", "Timed out waiting to contact Plane.")
+                    first = min(self.waiting, key=lambda waiting: waiting[0])
+                    if self.active < MAX_ACTIVE_REQUESTS and first == entry:
+                        self.active += 1
+                        return
+                    self.ready.wait(remaining)
+            finally:
+                self.waiting.remove(entry)
+                self.ready.notify_all()
+
+    def limit_until(self, retry_at: int | None) -> None:
+        if retry_at is None:
+            return
+        with self.ready:
+            self.retry_at = max(self.retry_at or 0, retry_at)
+            self.ready.notify_all()
+
+    def release(self) -> None:
+        with self.ready:
+            self.active -= 1
+            self.ready.notify_all()
+
+
+_BUDGETS_LOCK = threading.Lock()
+_BUDGETS: dict[tuple[str, str | None, int | None, str, bytes], RequestBudget] = {}
+
+
+def request_budget(cfg: dict[str, Any]) -> RequestBudget:
+    url = urllib.parse.urlsplit(cfg["api_base"])
+    port = url.port or {"https": 443, "http": 80}.get(url.scheme)
+    credential = hashlib.sha256(cfg["api_key"].encode()).digest()
+    key = (url.scheme, url.hostname, port, url.path, credential)
+    with _BUDGETS_LOCK:
+        budget = _BUDGETS.get(key)
+        if budget is None:
+            budget = RequestBudget()
+            _BUDGETS[key] = budget
+        return budget
+
+
 def _http_error(exc: urllib.error.HTTPError) -> AdapterError:
     detail = ""
     try:
@@ -252,14 +356,29 @@ def api_request(
         headers["Content-Type"] = "application/json"
 
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    pending: PendingAction | None = getattr(_REQUEST, "pending", None)
+    deadline = pending.deadline if pending is not None else time.monotonic() + ACTION_TIMEOUT
+    budget = (pending.budget if pending is not None else None) or request_budget(cfg)
+    budget.acquire(cfg.get("priority", 1), deadline, pending)
     try:
-        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AdapterError("network", "Timed out waiting to contact Plane.")
+        with _HTTP_OPENER.open(request, timeout=min(HTTP_TIMEOUT, remaining)) as response:
+            if response.headers.get("X-RateLimit-Remaining") == "0":
+                budget.limit_until(reset_time(response.headers))
             raw = response.read()
             if not raw:
                 return response.status, None
             return response.status, json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise _http_error(exc) from None
+        with exc:
+            exhausted = exc.headers is not None and exc.headers.get("X-RateLimit-Remaining") == "0"
+            retry_at = reset_time(exc.headers) if exc.code == 429 or exhausted else None
+            budget.limit_until(retry_at)
+            if exc.code == 429:
+                raise rate_limited(retry_at) from None
+            raise _http_error(exc) from None
     except TimeoutError:
         raise AdapterError(
             "network", f"request to Plane timed out after {HTTP_TIMEOUT}s"
@@ -275,6 +394,8 @@ def api_request(
         ) from None
     except (ValueError, UnicodeDecodeError) as exc:
         raise AdapterError("internal", f"invalid JSON from Plane: {exc}") from None
+    finally:
+        budget.release()
 
 
 def _results(data: Any) -> list[dict[str, Any]]:
@@ -516,6 +637,8 @@ def identifier_for(cfg: dict[str, Any], project_id: str) -> str:
             if isinstance(data, dict) and data.get("identifier"):
                 identifier = str(data["identifier"])
         except AdapterError as exc:
+            if exc.code == "rate_limited":
+                raise
             eprint(f"warning: could not read project identifier: {exc.message}")
         cache[project_id] = identifier
     return cache[project_id]
@@ -535,6 +658,8 @@ def member_map(cfg: dict[str, Any]) -> dict[str, str]:
                         member.get("display_name") or member.get("email") or member["id"]
                     )
         except AdapterError as exc:
+            if exc.code == "rate_limited":
+                raise
             eprint(f"warning: could not read workspace members: {exc.message}")
         cache["members"] = mapping
     return cache["members"]
@@ -662,6 +787,13 @@ def map_single_issue(cfg: dict[str, Any], issue: Any, project_id: str) -> dict[s
     return map_issue(cfg, issue, states_by_id, project_id)
 
 
+def prepare_write_result(cfg: dict[str, Any], project_id: str) -> None:
+    # Fill the action's memo so mapping a successful write needs no API quota.
+    states_for(cfg, project_id)
+    identifier_for(cfg, project_id)
+    member_map(cfg)
+
+
 # ---------------------------------------------------------------------------
 # stateRef resolution
 # ---------------------------------------------------------------------------
@@ -748,10 +880,10 @@ def action_list_items(cfg: dict[str, Any], params: dict[str, Any]) -> list[dict[
     return [map_issue(cfg, item, states_by_id, project_id) for item in items]
 
 
-def action_get_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+def read_issue(cfg: dict[str, Any], params: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
     ref = str(params.get("ref") or "").strip()
     if not ref:
-        raise AdapterError("config", "getItem requires a ref")
+        raise AdapterError("config", "A work item ref is required.")
     uuid, project_id, raw = resolve_issue_identity(cfg, ref)
     if raw is None:
         _, raw = api_request(
@@ -759,7 +891,27 @@ def action_get_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, An
             "GET",
             f"/workspaces/{cfg['workspace']}/projects/{project_id}/work-items/{uuid}/",
         )
+    if not isinstance(raw, dict) or not raw.get("id"):
+        raise AdapterError("internal", "Plane did not return a work item object")
+    return ref, project_id, raw
+
+
+def action_get_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    _, project_id, raw = read_issue(cfg, params)
     return map_single_issue(cfg, raw, project_id)
+
+
+def action_get_launch_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    ref, project_id, raw = read_issue(cfg, params)
+    prefix, _, _ = ref.rpartition("-")
+    sequence = raw.get("sequence_id")
+    return {
+        "id": str(raw["id"]),
+        "ref": f"{prefix.upper()}-{sequence}" if prefix and not _looks_like_uuid(ref) else str(raw["id"]),
+        "title": str(raw.get("name") or ""),
+        "description": description_of(raw),
+        "url": issue_url(cfg, str(raw.get("project") or project_id), raw["id"]),
+    }
 
 
 def action_create_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
@@ -778,6 +930,7 @@ def action_create_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str,
         payload["parent"] = str(params["parentId"])
 
     path = f"/workspaces/{cfg['workspace']}/projects/{cfg['project']}/work-items/"
+    prepare_write_result(cfg, cfg["project"])
     _, data = api_request(cfg, "POST", path, payload=payload)
     return map_single_issue(cfg, data, cfg["project"])
 
@@ -810,6 +963,7 @@ def action_update_item(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str,
     path = f"/workspaces/{cfg['workspace']}/projects/{project_id}/work-items/{uuid}/"
     if params.get("dryRun") is True:
         return {"dryRun": True, "method": "PATCH", "path": path, "payload": payload}
+    prepare_write_result(cfg, project_id)
     _, data = api_request(cfg, "PATCH", path, payload=payload)
     return map_single_issue(cfg, data, project_id)
 
@@ -848,6 +1002,7 @@ ACTIONS = {
     "listStates": action_list_states,
     "listItems": action_list_items,
     "getItem": action_get_item,
+    "getLaunchItem": action_get_launch_item,
     "createItem": action_create_item,
     "updateItem": action_update_item,
     "listComments": action_list_comments,
@@ -867,6 +1022,8 @@ DOMAIN_FAILURE = -32000
 
 # One whole line per message: concurrent request threads never interleave.
 _STDOUT_LOCK = threading.Lock()
+_ACTIONS_LOCK = threading.Lock()
+_ACTIVE_ACTIONS: dict[str | int | float | None, PendingAction] = {}
 
 
 def send(message: dict[str, Any]) -> None:
@@ -882,7 +1039,7 @@ def send_error(request_id: Any, code: int, message: str, data: Any = None) -> No
     send({"id": request_id, "error": error})
 
 
-def run_action(action: str, params: Any) -> Any:
+def run_action(action: str, params: Any, pending: PendingAction) -> Any:
     """Runs one Kanban action from `{config, project, params}`."""
     if not isinstance(params, dict):
         raise AdapterError("config", "request params must be an object")
@@ -892,20 +1049,31 @@ def run_action(action: str, params: Any) -> Any:
     if not isinstance(action_params, dict):
         raise AdapterError("config", "request params.params must be an object")
     cfg = load_config(params.get("config"))
+    budget = request_budget(cfg)
+    with _ACTIONS_LOCK:
+        pending.budget = budget
+    # Keep launch and other interactive calls ahead of queued board refreshes.
+    cfg["priority"] = 1 if action in ("listStates", "listItems") else 0
     return ACTIONS[action](cfg, action_params)
 
 
-def handle_action(request_id: Any, action: str, params: Any) -> None:
+def handle_action(request_id: Any, action: str, params: Any, pending: PendingAction) -> None:
     """Thread body of one `kanban/<action>` request."""
     _REQUEST.cache = {}
+    _REQUEST.pending = pending
     try:
-        result = run_action(action, params)
+        result = run_action(action, params, pending)
         # Encode here so an unserializable result is an `internal` error, not a
         # missing answer that NeKode can only report as a timeout.
         json.dumps(result, ensure_ascii=False)
+    except RequestCancelled:
+        return
     except AdapterError as exc:
         eprint(f"error: {action}: {exc.message}")
-        send_error(request_id, DOMAIN_FAILURE, exc.message, {"code": exc.code})
+        data: dict[str, Any] = {"code": exc.code}
+        if exc.retry_at is not None:
+            data["retryAt"] = exc.retry_at
+        send_error(request_id, DOMAIN_FAILURE, exc.message, data)
         return
     except Exception as exc:  # noqa: BLE001 - last-resort typed internal error
         eprint(traceback.format_exc())
@@ -913,7 +1081,25 @@ def handle_action(request_id: Any, action: str, params: Any) -> None:
             request_id, DOMAIN_FAILURE, f"unexpected adapter error: {exc}", {"code": "internal"}
         )
         return
-    send({"id": request_id, "result": result})
+    else:
+        send({"id": request_id, "result": result})
+    finally:
+        del _REQUEST.pending
+        with _ACTIONS_LOCK:
+            if _ACTIVE_ACTIONS.get(request_id) is pending:
+                del _ACTIVE_ACTIONS[request_id]
+
+
+def cancel_action(request_id: str | int) -> None:
+    with _ACTIONS_LOCK:
+        pending = _ACTIVE_ACTIONS.get(request_id)
+        if pending is None:
+            return
+        pending.cancelled.set()
+        budget = pending.budget
+    if budget is not None:
+        with budget.ready:
+            budget.ready.notify_all()
 
 
 def handle_message(message: Any) -> bool:
@@ -927,11 +1113,15 @@ def handle_message(message: Any) -> bool:
         return True
     params = message.get("params")
     if "id" not in message:
-        # Notifications: `initialized`, `config/changed`, `visibility/changed`
-        # and `$/cancelRequest` need no action. A cancelled request still
-        # finishes; NeKode drops its late answer.
+        if method == "$/cancelRequest" and isinstance(params, dict):
+            cancelled_id = params.get("id")
+            if isinstance(cancelled_id, (str, int)):
+                cancel_action(cancelled_id)
         return method != "exit"
     request_id = message["id"]
+    if request_id is not None and not isinstance(request_id, (str, int, float)):
+        send_error(None, INVALID_REQUEST, "request id must be a string, number or null")
+        return True
     if method == "initialize":
         version = params.get("apiVersion") if isinstance(params, dict) else None
         if version != API_VERSION:
@@ -946,8 +1136,11 @@ def handle_message(message: Any) -> bool:
     if action not in ACTIONS:
         send_error(request_id, METHOD_NOT_FOUND, f"Unknown method {method}")
         return True
+    pending = PendingAction()
+    with _ACTIONS_LOCK:
+        _ACTIVE_ACTIONS[request_id] = pending
     threading.Thread(
-        target=handle_action, args=(request_id, action, params), daemon=True
+        target=handle_action, args=(request_id, action, params, pending), daemon=True
     ).start()
     return True
 

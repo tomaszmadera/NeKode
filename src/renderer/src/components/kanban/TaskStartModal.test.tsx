@@ -1,4 +1,5 @@
 import type { AppApi, KanbanLaunchResult, WorkItem } from '@shared/ipc-contract'
+import { AppError } from '@shared/ipc-error'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type React from 'react'
 import { useState } from 'react'
@@ -84,6 +85,85 @@ describe('TaskStartModal', () => {
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
+  })
+
+  async function rateLimitedLaunch(resetDelay?: number): Promise<{
+    launch: ReturnType<typeof vi.mocked<AppApi['kanban']['launchTask']>>
+    onLaunched: ReturnType<typeof vi.fn>
+  }> {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2027-01-01T10:00:00Z'))
+    const app = appMock()
+    const launch = vi.mocked(app.kanban.launchTask)
+    const data =
+      resetDelay === undefined ? undefined : { retryAt: String(Date.now() / 1000 + resetDelay) }
+    launch.mockRejectedValue(
+      new AppError(
+        'rate_limited',
+        'Limit reached.',
+        'kanban:getLaunchItem',
+        undefined,
+        undefined,
+        data,
+      ),
+    )
+    const onLaunched = vi.fn()
+    render(<Harness app={app} onLaunched={onLaunched} onConfigureAgents={vi.fn()} />)
+    await act(async () => fireEvent.click(screen.getByTestId('opener')))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Start' })))
+    return { launch, onLaunched }
+  }
+
+  it('retries a short rate limit once with the same confirmation and selected profile', async () => {
+    const { launch, onLaunched } = await rateLimitedLaunch(2)
+    expect(screen.getByRole('status').textContent).toContain('Retrying in 2 s.')
+    const initialInput = launch.mock.calls[0]?.[0]
+    expect(initialInput?.profileId).toBe(profile.id)
+    launch.mockResolvedValueOnce({
+      chat: { id: 'chat-1', projectId: 'p1', name: 'Codex' },
+      delivered: true,
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(1_999))
+    expect(launch).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(launch).toHaveBeenCalledTimes(2)
+    expect(launch).toHaveBeenLastCalledWith(initialInput)
+    expect(onLaunched).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['Cancel', 'Escape'])('cancels the scheduled retry with %s', async (action) => {
+    const { launch, onLaunched } = await rateLimitedLaunch(2)
+    expect(screen.getByRole('status').textContent).toContain('Retrying')
+    if (action === 'Escape') fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    else fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(onLaunched).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 60])('leaves reset delay %s for manual retry', async (delay) => {
+    const { launch, onLaunched } = await rateLimitedLaunch(delay)
+    expect(screen.getByRole('alert').textContent).toContain(
+      delay ? 'Try again after' : 'Try again shortly.',
+    )
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(onLaunched).not.toHaveBeenCalled()
+  })
+
+  it('leaves a second rate limit for manual retry', async () => {
+    const { launch, onLaunched } = await rateLimitedLaunch(2)
+    launch.mockRejectedValueOnce(
+      new AppError('rate_limited', 'Limit reached.', 'kanban:getLaunchItem', undefined, undefined, {
+        retryAt: String(Date.now() / 1000 + 4),
+      }),
+    )
+    await act(async () => vi.advanceTimersByTimeAsync(10_000))
+    expect(screen.getByRole('alert').textContent).toContain('Try again after')
+    expect(launch).toHaveBeenCalledTimes(2)
+    expect(onLaunched).not.toHaveBeenCalled()
   })
 
   it('returns focus and creates no chat on Cancel, Escape, and backdrop dismiss', async () => {

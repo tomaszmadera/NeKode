@@ -25,9 +25,10 @@ import {
 import type { ResumeSourcesService } from '../handoffs/resume-sources-service'
 import type { ShellSpec } from '../terminal/terminal-service'
 import { validateWslExecutableAsync } from '../terminal/wsl'
+import type { LaunchItem } from './adapter-protocol'
 
 // Task launch (kanban task launch amendment, NEKODE-142). Main rechecks the project, the
-// adapter binding (via getItem), the profile, and the live item, then inserts
+// adapter binding, the profile, and the live item, then inserts
 // one chat named for the profile and spawns that profile. The prompt replaces
 // the single `{prompt}` argv element. It is never passed through a shell.
 // `handoffResume.autoSend` is the action-bar paste setting and is not read.
@@ -55,6 +56,7 @@ export interface TaskLaunchProfiles {
 
 export interface TaskLaunchKanban {
   getItem(projectId: string, ref: string): Promise<WorkItem>
+  getLaunchItem(projectId: string, ref: string): Promise<LaunchItem>
 }
 
 export interface TaskLaunchDeps {
@@ -101,7 +103,7 @@ interface PreparedLaunch {
  * default instruction reproduces the previous fixed text exactly.
  */
 export function buildStartPrompt(
-  item: WorkItem,
+  item: LaunchItem,
   instruction: string = DEFAULT_START_INSTRUCTION,
 ): string {
   return formatStartInstruction(instruction, {
@@ -318,7 +320,13 @@ export class TaskLaunchService {
     }
     const selection = 'selection' in input ? input.selection : undefined
     const picker = selection?.origin === 'picker'
-    const item = picker ? null : await this.#kanban.getItem(input.projectId, input.ref)
+    let item: LaunchItem | null = null
+    if (!picker) {
+      item =
+        'prompt' in input
+          ? await this.#kanban.getItem(input.projectId, input.ref)
+          : await this.#kanban.getLaunchItem(input.projectId, input.ref)
+    }
     if (this.#droppedProjects.has(input.projectId)) {
       throw new AppError('not_found', 'Project not found.', CHANNEL)
     }

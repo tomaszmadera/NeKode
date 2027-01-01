@@ -700,6 +700,51 @@ describe('KanbanService getItem', () => {
   })
 })
 
+describe('KanbanService launch item', () => {
+  it('uses the launch action only for a source that declares it', async () => {
+    const store = { 'project.kanbanAdapter:p1': 'demo' }
+    const launchItem = {
+      id: item.id,
+      ref: item.ref,
+      title: item.title,
+      description: item.description,
+      url: item.url,
+    }
+    const capable = makeService({
+      adapters: [{ ...DEMO_EMPTY_SCHEMA_ADAPTER, launchItem: true }],
+      store,
+      hostResult: launchItem,
+    })
+    await expect(capable.service.getLaunchItem('p1', item.ref)).resolves.toEqual(launchItem)
+    expect(capable.invoke).toHaveBeenCalledTimes(1)
+    expect(capable.invoke.mock.calls[0]?.[1]).toMatchObject({
+      action: 'getLaunchItem',
+      params: { ref: item.ref },
+    })
+
+    const legacy = makeService({ adapters: [DEMO_EMPTY_SCHEMA_ADAPTER], store, hostResult: item })
+    await expect(legacy.service.getLaunchItem('p1', item.ref)).resolves.toEqual(item)
+    expect(legacy.invoke).toHaveBeenCalledTimes(1)
+    expect(legacy.invoke.mock.calls[0]?.[1]).toMatchObject({
+      action: 'getItem',
+      params: { ref: item.ref },
+    })
+  })
+
+  it('rejects a malformed launch response without falling back to getItem', async () => {
+    const { service, invoke } = makeService({
+      adapters: [{ ...DEMO_EMPTY_SCHEMA_ADAPTER, launchItem: true }],
+      store: { 'project.kanbanAdapter:p1': 'demo' },
+      hostResult: { ...item, description: 1 },
+    })
+    await expect(service.getLaunchItem('p1', item.ref)).rejects.toMatchObject({
+      code: 'protocol',
+      channel: 'kanban:getLaunchItem',
+    })
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('KanbanService getComments', () => {
   it('rejects an empty ref before the adapter host', async () => {
     const { service, invoke } = makeService()

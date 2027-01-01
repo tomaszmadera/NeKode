@@ -132,7 +132,8 @@ describe.skipIf(!isWindowsHost)('WSL service wiring', () => {
     'runs a Local project profile in its selected WSL distribution for %s',
     async (mode) => {
       const { services, project } = setup('D:/My Project')
-      const item = vi.spyOn(KanbanService.prototype, 'getItem').mockResolvedValue({
+      const readItem = mode === 'start' ? 'getLaunchItem' : 'getItem'
+      const item = vi.spyOn(KanbanService.prototype, readItem).mockResolvedValue({
         id: 'item-1',
         ref: 'DEMO-1',
         title: 'Keep argv literal',

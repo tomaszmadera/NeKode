@@ -129,10 +129,12 @@ name (case-insensitive) or one of these group aliases:
 ## Protocol
 
 NeKode starts the process and sends `initialize` with `apiVersion: 3`; the
-plugin answers `{ "apiVersion": 3 }`. It accepts the notifications
-`initialized`, `config/changed`, `visibility/changed` and `$/cancelRequest`
-without action (a cancelled request still finishes; NeKode drops the late
-answer), answers `shutdown` with `{}`, and exits on `exit` or the end of stdin.
+plugin answers `{ "apiVersion": 3 }`. The notifications `initialized`,
+`config/changed` and `visibility/changed` need no action. A
+`$/cancelRequest` notification removes the action's queued Plane requests
+and prevents it from sending further requests. A Plane request already in
+flight may finish. The plugin answers `shutdown` with `{}` and exits on
+`exit` or the end of stdin.
 
 Each Kanban request has the method `kanban/<action>` and the params
 `{ "config": {...}, "project": { "root": "..." }, "params": {...} }`. The
@@ -146,6 +148,8 @@ result is the action's data:
   `parent` becomes `parentId`, absent without a parent), optionally
   filtered by `stateId` or `stateGroup`.
 - `kanban/getItem`: one work item by reference (a `PREFIX-<n>` ref or a UUID).
+- `kanban/getLaunchItem`: current task identity, title, description and URL in
+  one Plane request. The manifest declares `kanban.launchItem: true`.
 - `kanban/createItem`: create a work item. A `parentId` param is sent as the
   Plane `parent`.
 - `kanban/updateItem`: patch an existing work item; only provided fields change.
@@ -170,9 +174,12 @@ A failed action is a JSON-RPC error with code `-32000`, the message, and
 | `network` | The Plane instance could not be reached: connection refused, DNS failure, or a request timeout. Check `PLANE_BASE_URL` and that the server is running. |
 | `notFound` | Plane returned 404, or the named work item or state does not exist (including a malformed reference). Check `PLANE_WORKSPACE_SLUG`, `PLANE_PROJECT_ID`, and the reference. |
 | `config` | A required config field is missing, or an argument is invalid (for example an unknown priority or state group, or a missing title or ref). |
+| `rate_limited` | Plane returned HTTP 429 or the credential has an active cooldown. `data.retryAt` is the reset time in Unix seconds when known. |
 | `internal` | Unexpected plugin error, an unreadable or JSON-invalid Plane response, or an unmapped Plane API status. |
 
 An unknown method gets `-32601`, which NeKode reports as a `protocol` error.
+
+See the [launch and rate-limit contract](../../docs/features/kanban-adapter-interface/spec.md#plane-rate-limits-during-task-launch) for request priority and retry behavior.
 
 ## Smoke check
 

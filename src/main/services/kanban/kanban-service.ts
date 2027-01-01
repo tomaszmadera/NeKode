@@ -21,9 +21,11 @@ import { AppError } from '@shared/ipc-error'
 import { projectEnvironment } from '@shared/project-environment'
 import { AgentSkillFile, buildAgentSkill, readAdapterSkillBody } from '../agent-skill-file'
 import {
+  type LaunchItem,
   normalizeComments,
   normalizeItem,
   normalizeItems,
+  normalizeLaunchItem,
   normalizeStates,
 } from './adapter-protocol'
 import { LocalTaskFile } from './local-task-file'
@@ -645,6 +647,15 @@ export class KanbanService {
     )
   }
 
+  async getLaunchItem(projectId: string, ref: string): Promise<LaunchItem> {
+    if (this.boundToLocalFile(projectId)) return await this.getItem(projectId, ref)
+    return await this.invoke(projectId, 'getLaunchItem', undefined, { ref }, (data, adapter) =>
+      adapter.launchItem === true
+        ? normalizeLaunchItem(data)
+        : normalizeItem(data, 'getItem data', adapter.info.subtasks === true),
+    )
+  }
+
   /** Comments for one work item. Adapter action `listComments` with `{ ref }`. */
   async getComments(projectId: string, ref: string): Promise<KanbanComment[]> {
     if (typeof ref !== 'string' || ref.trim().length === 0) {
@@ -752,9 +763,10 @@ export class KanbanService {
     params: Record<string, unknown>,
     normalize: (data: unknown, adapter: KanbanPluginSource) => T,
   ): Promise<T> {
-    const channel = `kanban:${action}`
     const project = this.assertProject(projectId)
-    const adapter = this.boundAdapter(projectId, channel)
+    const adapter = this.boundAdapter(projectId, `kanban:${action}`)
+    const method = action === 'getLaunchItem' && adapter.launchItem !== true ? 'getItem' : action
+    const channel = `kanban:${method}`
     if (
       adapter.requiresProjectDirectory === true &&
       projectEnvironment(project.path).kind === 'ssh'
@@ -768,7 +780,7 @@ export class KanbanService {
       )
     }
     const config = this.effectiveConfig(projectId, valuesOverride)
-    const data = await this.#sources.invoke(adapter.info.id, action, {
+    const data = await this.#sources.invoke(adapter.info.id, method, {
       config,
       project: { root: project.path },
       params,
@@ -776,7 +788,7 @@ export class KanbanService {
     try {
       return normalize(data, adapter)
     } catch (error) {
-      throw normalizationError(adapter.info.id, action, error)
+      throw normalizationError(adapter.info.id, method, error)
     }
   }
 }

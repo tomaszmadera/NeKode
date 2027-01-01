@@ -160,6 +160,7 @@ function harness(
   })
   let current = liveItem()
   const getItem = vi.fn(async () => current)
+  const getLaunchItem = vi.fn(async () => current)
   const globalProfiles = new AgentProfilesService({ projects, state: new AppStateService({ db }) })
   const service = new TaskLaunchService({
     launchDirectory: options.launchDirectory,
@@ -169,7 +170,7 @@ function harness(
       : {
           get: () => ({ defaultId: profile.id, profiles: [options.profile ?? profile] }),
         },
-    kanban: { getItem },
+    kanban: { getItem, getLaunchItem },
     createChat: (projectId, name, identity) =>
       chats.createNamed(projectId, name, 'kanban:launchTask', identity),
     sessions: new AgentSessionRegistry(),
@@ -185,6 +186,7 @@ function harness(
     terminals,
     spawns,
     getItem,
+    getLaunchItem,
     setItem: (next: WorkItem) => {
       current = next
     },
@@ -385,7 +387,7 @@ describe('project opt-in at Kanban launch', () => {
     ).rejects.toMatchObject({ code: 'not_found' })
     expect(h.chats.list(h.project.id)).toEqual([])
     expect(h.spawns).toEqual([])
-    expect(h.getItem).not.toHaveBeenCalled()
+    expect(h.getLaunchItem).not.toHaveBeenCalled()
   })
 
   it('rechecks selection after an awaited adapter read and refuses a removed selection without chat creation', async () => {
@@ -394,14 +396,14 @@ describe('project opt-in at Kanban launch', () => {
       .profiles[0]
     h.globalProfiles.selectionSet(h.project.id, { selectedIds: [agent.id], defaultId: null })
     let resolveItem!: (item: WorkItem) => void
-    h.getItem.mockImplementation(
+    h.getLaunchItem.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveItem = resolve
         }),
     )
     const pending = h.service.launch(input({ projectId: h.project.id, profileId: agent.id }))
-    expect(h.getItem).toHaveBeenCalled()
+    expect(h.getLaunchItem).toHaveBeenCalled()
     h.globalProfiles.selectionSet(h.project.id, { selectedIds: [], defaultId: null })
     resolveItem(liveItem())
     await expect(pending).rejects.toMatchObject({ code: 'not_found' })
@@ -415,14 +417,14 @@ describe('project opt-in at Kanban launch', () => {
       .profiles[0]
     h.globalProfiles.selectionSet(h.project.id, { selectedIds: [agent.id], defaultId: null })
     let resolveItem!: (item: WorkItem) => void
-    h.getItem.mockImplementation(
+    h.getLaunchItem.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveItem = resolve
         }),
     )
     const pending = h.service.launch(input({ projectId: h.project.id, profileId: agent.id }))
-    expect(h.getItem).toHaveBeenCalled()
+    expect(h.getLaunchItem).toHaveBeenCalled()
     h.globalProfiles.put({
       id: agent.id,
       name: 'Edited',
@@ -465,8 +467,8 @@ describe('TaskLaunchService start', () => {
     const bundle = harness()
     const launch = input({ projectId: bundle.project.id })
     const result = await bundle.service.launch(launch)
-    expect(bundle.getItem).toHaveBeenCalledTimes(1)
-    expect(bundle.getItem).toHaveBeenCalledWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getLaunchItem).toHaveBeenCalledExactlyOnceWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getItem).not.toHaveBeenCalled()
     expect(result.delivered).toBe(true)
     expect(result.chat.name).toBe('[PowerShell] Codex')
     expect(result.chat.projectId).toBe(bundle.project.id)
@@ -491,22 +493,35 @@ describe('TaskLaunchService start', () => {
     expect(bundle.service.blocksProjectShell(result.chat.id)).toBe(false)
   })
 
-  it('uses a fresh getItem for a new confirmation', async () => {
+  it('uses a fresh item read for a new confirmation', async () => {
     const bundle = harness()
     await bundle.service.launch(input({ projectId: bundle.project.id, attemptId: 'a' }))
     bundle.setItem(liveItem({ title: 'Updated title' }))
     await bundle.service.launch(input({ projectId: bundle.project.id, attemptId: 'b' }))
-    expect(bundle.getItem).toHaveBeenCalledTimes(2)
+    expect(bundle.getLaunchItem).toHaveBeenCalledTimes(2)
     expect(bundle.spawns[1]?.args[2]).toContain('Work on task DEMO-1: Updated title.')
     expect(
       bundle.chats.list(bundle.project.id).filter((chat) => chat.name === '[PowerShell] Codex'),
     ).toHaveLength(2)
   })
 
+  it('retries the same confirmation after a rate limit without creating a duplicate chat', async () => {
+    const bundle = harness()
+    const launch = input({ projectId: bundle.project.id })
+    bundle.getLaunchItem.mockRejectedValueOnce(new AppError('rate_limited', 'Plane limit reached.'))
+    await expect(bundle.service.launch(launch)).rejects.toMatchObject({ code: 'rate_limited' })
+    expect(bundle.chats.list(bundle.project.id)).toHaveLength(0)
+    expect(bundle.spawns).toHaveLength(0)
+    const result = await bundle.service.launch(launch)
+    expect(result.delivered).toBe(true)
+    expect(bundle.chats.list(bundle.project.id)).toEqual([result.chat])
+    expect(bundle.spawns).toHaveLength(1)
+  })
+
   it('returns the same in-flight chat and does not spawn twice', async () => {
     const bundle = harness()
     let release: (item: WorkItem) => void = () => undefined
-    bundle.getItem.mockImplementation(
+    bundle.getLaunchItem.mockImplementation(
       () =>
         new Promise<WorkItem>((resolve) => {
           release = resolve
@@ -516,7 +531,7 @@ describe('TaskLaunchService start', () => {
     const first = bundle.service.launch(launch)
     const second = bundle.service.launch(launch)
     expect(second).toBe(first)
-    expect(bundle.getItem).toHaveBeenCalledTimes(1)
+    expect(bundle.getLaunchItem).toHaveBeenCalledTimes(1)
     release(liveItem())
     const [left, right] = await Promise.all([first, second])
     expect(left.chat.id).toBe(right.chat.id)
@@ -531,7 +546,7 @@ describe('TaskLaunchService start', () => {
     const again = await bundle.service.launch(launch)
     expect(again).toEqual(first)
     expect(bundle.spawns).toHaveLength(1)
-    expect(bundle.getItem).toHaveBeenCalledTimes(1)
+    expect(bundle.getLaunchItem).toHaveBeenCalledTimes(1)
     expect(bundle.chats.list(bundle.project.id)).toHaveLength(1)
   })
 
@@ -571,7 +586,7 @@ describe('TaskLaunchService start', () => {
   it('drops an in-flight start when the project is removed', async () => {
     const bundle = harness()
     let release: (item: WorkItem) => void = () => undefined
-    bundle.getItem.mockImplementation(
+    bundle.getLaunchItem.mockImplementation(
       () =>
         new Promise<WorkItem>((resolve) => {
           release = resolve
@@ -664,7 +679,8 @@ describe('TaskLaunchService draft (NEKODE-99)', () => {
   it('starts the profile without its prompt slot and returns the Start prompt', async () => {
     const bundle = harness()
     const result = await bundle.service.launch(draftInput({ projectId: bundle.project.id }))
-    expect(bundle.getItem).toHaveBeenCalledWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getLaunchItem).toHaveBeenCalledExactlyOnceWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getItem).not.toHaveBeenCalled()
     expect(result.delivered).toBe(true)
     expect(result.chat.name).toBe('[PowerShell] Codex')
     expect(result.chat.taskRef).toBe('DEMO-1')
@@ -739,6 +755,7 @@ describe('TaskLaunchService resume', () => {
     expect(h.spawns[0].cwd).toBe(`${projectPath}-linked`)
     await expect(h.service.launch(request)).rejects.toThrow('Removed owner')
     expect(h.getItem).not.toHaveBeenCalled()
+    expect(h.getLaunchItem).not.toHaveBeenCalled()
     expect(h.spawns).toHaveLength(1)
   })
   it('passes the prepared prompt as one argv element and keeps Start unchanged', async () => {
@@ -750,6 +767,8 @@ describe('TaskLaunchService resume', () => {
     const result = await bundle.service.launch(
       resumeInput({ projectId: bundle.project.id, prompt: resumePromptText }),
     )
+    expect(bundle.getItem).toHaveBeenCalledExactlyOnceWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getLaunchItem).toHaveBeenCalledExactlyOnceWith(bundle.project.id, 'DEMO-1')
     expect(result.delivered).toBe(true)
     expect(result.chat.name).toBe('[PowerShell] Codex')
     expect(bundle.chats.list(bundle.project.id)).toEqual([
@@ -825,6 +844,8 @@ describe('TaskLaunchService resume draft (2026-11-12)', () => {
     const result = await bundle.service.launch(
       resumeDraftInput({ projectId: bundle.project.id, prompt }),
     )
+    expect(bundle.getItem).toHaveBeenCalledExactlyOnceWith(bundle.project.id, 'DEMO-1')
+    expect(bundle.getLaunchItem).not.toHaveBeenCalled()
     expect(result.delivered).toBe(true)
     expect(result.chat.name).toBe('[PowerShell] Codex')
     expect(result.chat.taskRef).toBe('DEMO-1')

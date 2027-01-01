@@ -37,6 +37,8 @@ class FakePlane:
             return 200, {"results": STATES}
         if path == "/workspaces/ws/projects/proj/":
             return 200, {"identifier": "NK"}
+        if path == "/workspaces/ws/members-lite/":
+            return 200, {"results": []}
         if path == "/workspaces/ws/projects/proj/work-items/" and method == "GET":
             return 200, {"results": self.items}
         if path.startswith("/workspaces/ws/work-items/NK-"):

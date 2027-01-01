@@ -24,6 +24,10 @@ let server: Server
 let baseUrl: string
 /** Responses held back until the test releases them. */
 const held: Array<() => void> = []
+const requests: string[] = []
+const launchPath = '/api/v1/workspaces/ws/work-items/DEMO-308/'
+const projectPath = `/api/v1/workspaces/ws/projects/${PROJECT}/`
+let resetAt = 0
 
 function json(response: ServerResponse, body: unknown): void {
   response.writeHead(200, { 'Content-Type': 'application/json' })
@@ -32,17 +36,67 @@ function json(response: ServerResponse, body: unknown): void {
 
 function plane(request: IncomingMessage, response: ServerResponse): void {
   const path = request.url ?? ''
+  requests.push(path)
+  if (path === launchPath) {
+    const key = request.headers['x-api-key']
+    if (key === 'limited' || key === 'unknown-reset' || key === 'invalid-reset') {
+      if (key === 'limited') response.setHeader('X-RateLimit-Reset', String(resetAt))
+      if (key === 'invalid-reset') response.setHeader('X-RateLimit-Reset', 'later')
+      response.writeHead(429)
+      response.end(JSON.stringify({ error_code: 5900, error_message: 'RATE_LIMIT_EXCEEDED' }))
+      return
+    }
+    if (key === 'last-request') {
+      response.setHeader('X-RateLimit-Remaining', '0')
+      response.setHeader('X-RateLimit-Reset', String(resetAt))
+    }
+    json(response, {
+      id: 'item-308',
+      project: PROJECT,
+      sequence_id: 308,
+      name: 'Current title',
+      description_html: '<p>Current description</p>',
+      assignees: ['user-id'],
+      state: 's2',
+    })
+    return
+  }
   if (path.startsWith('/api/v1/users/me/')) {
     // `kanban/test` waits here until the test releases it.
     held.push(() => json(response, { display_name: 'Ada' }))
     return
   }
-  if (path.startsWith(`/api/v1/workspaces/ws/projects/${PROJECT}/states/`)) {
+  if (path.startsWith(`${projectPath}states/`)) {
     json(response, {
       results: [
         { id: 's2', name: 'Doing', group: 'started', sequence: 2 },
         { id: 's1', name: 'Backlog', group: 'backlog', sequence: 1 },
       ],
+    })
+    return
+  }
+  if (path === projectPath) {
+    json(response, { identifier: 'DEMO' })
+    return
+  }
+  if (path === '/api/v1/workspaces/ws/members-lite/') {
+    json(response, { results: [{ id: 'user-id', display_name: 'Ada' }] })
+    return
+  }
+  if (
+    (request.method === 'POST' && path === `${projectPath}work-items/`) ||
+    (request.method === 'PATCH' && path === `${projectPath}work-items/item-308/`)
+  ) {
+    request.resume()
+    response.setHeader('X-RateLimit-Remaining', '0')
+    response.setHeader('X-RateLimit-Reset', String(resetAt))
+    json(response, {
+      id: 'item-308',
+      project: PROJECT,
+      sequence_id: 308,
+      name: 'Saved title',
+      assignees: ['user-id'],
+      state: 's2',
     })
     return
   }
@@ -92,6 +146,7 @@ afterAll(async () => {
 
 describe('bundled Plane plugin (real Python process)', () => {
   it('initializes with API 3 and lists the kanban section of its manifest', () => {
+    expect(client.find('plane')?.launchItem).toBe(true)
     expect(client.list().map((source) => source.info)).toEqual([
       expect.objectContaining({
         id: 'plane',
@@ -108,6 +163,90 @@ describe('bundled Plane plugin (real Python process)', () => {
       }),
     ])
   })
+
+  it('reads a cold launch item with one Plane HTTP request', async () => {
+    const before = requests.length
+    await expect(
+      client.invoke('plane', 'getLaunchItem', { ...request({}), params: { ref: 'DEMO-308' } }),
+    ).resolves.toEqual({
+      id: 'item-308',
+      ref: 'DEMO-308',
+      title: 'Current title',
+      description: 'Current description',
+      url: `${baseUrl}/ws/projects/${PROJECT}/issues/item-308/`,
+    })
+    expect(requests.slice(before)).toEqual([launchPath])
+  })
+
+  it('forwards the reset time and stops other requests sharing the same API key', async () => {
+    resetAt = Math.floor(Date.now() / 1000) + 60
+    const limited = request({ PLANE_API_KEY: 'limited' })
+    const before = requests.length
+    await expect(
+      client.invoke('plane', 'getLaunchItem', { ...limited, params: { ref: 'DEMO-308' } }),
+    ).rejects.toMatchObject({ code: 'rate_limited', data: { retryAt: String(resetAt) } })
+    await expect(
+      client.invoke(
+        'plane',
+        'listStates',
+        request({ PLANE_API_KEY: 'limited', PLANE_PROJECT_ID: 'other' }),
+      ),
+    ).rejects.toMatchObject({ code: 'rate_limited', data: { retryAt: String(resetAt) } })
+    expect(requests.slice(before)).toEqual([launchPath])
+    await expect(client.invoke('plane', 'listStates', request({}))).resolves.toHaveLength(2)
+    expect(requests).toHaveLength(before + 2)
+  })
+
+  it('uses the reset header when a successful request exhausts its allowance', async () => {
+    resetAt = Math.floor(Date.now() / 1000) + 60
+    const last = request({ PLANE_API_KEY: 'last-request' })
+    const before = requests.length
+    await expect(
+      client.invoke('plane', 'getLaunchItem', { ...last, params: { ref: 'DEMO-308' } }),
+    ).resolves.toMatchObject({ ref: 'DEMO-308' })
+    await expect(client.invoke('plane', 'listStates', last)).rejects.toMatchObject({
+      code: 'rate_limited',
+      data: { retryAt: String(resetAt) },
+    })
+    expect(requests.slice(before)).toEqual([launchPath])
+  })
+
+  it.each([
+    ['createItem', { title: 'Saved title' }, `${projectPath}work-items/`],
+    ['updateItem', { ref: 'DEMO-308', title: 'Saved title' }, `${projectPath}work-items/item-308/`],
+  ] as const)(
+    'returns the saved work item when %s uses the last available request',
+    async (action, params, writePath) => {
+      resetAt = Math.floor(Date.now() / 1000) + 60
+      const config = request({ PLANE_API_KEY: `write-${action}` })
+      const before = requests.length
+      await expect(client.invoke('plane', action, { ...config, params })).resolves.toMatchObject({
+        id: 'item-308',
+        ref: 'DEMO-308',
+        title: 'Saved title',
+        stateName: 'Doing',
+        assignee: 'Ada',
+      })
+      const writeRequests = requests.slice(before)
+      expect(writeRequests.at(-1)).toBe(writePath)
+      await expect(client.invoke('plane', 'listStates', config)).rejects.toMatchObject({
+        code: 'rate_limited',
+      })
+      expect(requests.slice(before)).toEqual(writeRequests)
+    },
+  )
+
+  it.each(['unknown-reset', 'invalid-reset'])(
+    'returns a rate limit without a time for %s',
+    async (key) => {
+      await expect(
+        client.invoke('plane', 'getLaunchItem', {
+          ...request({ PLANE_API_KEY: key }),
+          params: { ref: 'DEMO-308' },
+        }),
+      ).rejects.toMatchObject({ code: 'rate_limited', data: undefined })
+    },
+  )
 
   it('answers a later request while an earlier one is still running', async () => {
     const test = client.invoke('plane', 'test', request({}))

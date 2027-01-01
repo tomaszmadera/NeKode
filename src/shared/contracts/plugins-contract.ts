@@ -121,6 +121,8 @@ export interface PluginKanbanSection {
   requiresProjectDirectory?: true
   /** Present only when the manifest declares `true` (NEKODE-212). */
   subtasks?: true
+  /** Supports the smaller `kanban/getLaunchItem` response for Start. */
+  launchItem?: true
 }
 
 /**

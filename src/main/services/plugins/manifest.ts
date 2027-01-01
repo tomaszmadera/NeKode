@@ -124,7 +124,13 @@ const MANIFEST_KEYS_V3 = new Set([
   'usage',
 ])
 const TASK_PROGRESS_KEYS = new Set(['environments', 'configSchema'])
-const KANBAN_KEYS = new Set(['configSchema', 'agentSkill', 'requiresProjectDirectory', 'subtasks'])
+const KANBAN_KEYS = new Set([
+  'configSchema',
+  'agentSkill',
+  'requiresProjectDirectory',
+  'subtasks',
+  'launchItem',
+])
 const USAGE_KEYS = new Set([
   'sourceKind',
   'capabilities',
@@ -372,6 +378,8 @@ function parseKanbanSection(raw: unknown): PluginKanbanSection {
     fail('kanban.requiresProjectDirectory must be a boolean')
   if (section.subtasks !== undefined && typeof section.subtasks !== 'boolean')
     fail('kanban.subtasks must be a boolean')
+  if (section.launchItem !== undefined && typeof section.launchItem !== 'boolean')
+    fail('kanban.launchItem must be a boolean')
   return {
     configSchema,
     ...(section.agentSkill === undefined
@@ -381,6 +389,7 @@ function parseKanbanSection(raw: unknown): PluginKanbanSection {
       ? { requiresProjectDirectory: true as const }
       : {}),
     ...(section.subtasks === true ? { subtasks: true as const } : {}),
+    ...(section.launchItem === true ? { launchItem: true as const } : {}),
   }
 }
 

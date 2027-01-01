@@ -140,6 +140,27 @@ export function normalizeItem(entry: unknown, what: string, subtasks = false): W
   }
 }
 
+export type LaunchItem = Pick<WorkItem, 'id' | 'ref' | 'title' | 'description' | 'url'>
+
+export function normalizeLaunchItem(entry: unknown): LaunchItem {
+  const what = 'getLaunchItem data'
+  if (!isRecord(entry)) throw new KanbanProtocolError(`${what} must be an object`)
+  const { description, url } = entry
+  if (description !== null && typeof description !== 'string') {
+    throw new KanbanProtocolError(`${what}: "description" must be a string or null`)
+  }
+  if (url !== null && typeof url !== 'string') {
+    throw new KanbanProtocolError(`${what}: "url" must be a string or null`)
+  }
+  return {
+    id: requireString(entry, 'id', what),
+    ref: requireString(entry, 'ref', what),
+    title: requireString(entry, 'title', what),
+    description,
+    url,
+  }
+}
+
 /** Parses and validates the listItems payload (an array of items). */
 export function normalizeItems(data: unknown, subtasks = false): WorkItem[] {
   if (!Array.isArray(data)) {

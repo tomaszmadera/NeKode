@@ -33,6 +33,8 @@ function errorMessage(error: unknown, fallback: string): string {
   return parseAppErrorPayload(error)?.message ?? fallback
 }
 
+const MAX_AUTO_RETRY_DELAY = 5_000
+
 /**
  * Start confirmation (kanban task launch amendment). The host renders this
  * outside the board so a hidden Kanban session cannot hide the dialog.
@@ -55,17 +57,21 @@ export function TaskStartModal({
   const dialogRef = useRef<HTMLElement>(null)
   const openRef = useRef(true)
   const busyRef = useRef(false)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [defaultId, setDefaultId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [retryMessage, setRetryMessage] = useState<string | null>(null)
 
   useEffect(() => {
     openRef.current = true
     return () => {
       openRef.current = false
+      if (retryTimer.current !== null) clearTimeout(retryTimer.current)
+      retryTimer.current = null
     }
   }, [])
 
@@ -100,6 +106,11 @@ export function TaskStartModal({
     if (busyRef.current) {
       return
     }
+    if (retryTimer.current !== null) {
+      clearTimeout(retryTimer.current)
+      retryTimer.current = null
+      setRetryMessage(null)
+    }
     onCancel()
   }
 
@@ -110,20 +121,32 @@ export function TaskStartModal({
   })
 
   function handleConfirm(): void {
-    if (busyRef.current || selectedId === null || phase !== 'ready') {
+    if (
+      busyRef.current ||
+      retryTimer.current !== null ||
+      selectedId === null ||
+      phase !== 'ready'
+    ) {
       return
     }
+    launch(
+      {
+        projectId,
+        itemId: item.id,
+        ref: item.ref,
+        profileId: selectedId,
+        attemptId: crypto.randomUUID(),
+        mode: draft ? 'draft' : 'start',
+      },
+      true,
+    )
+  }
+
+  function launch(input: KanbanLaunchTaskInput, mayRetry: boolean): void {
     busyRef.current = true
     setBusy(true)
     setError(null)
-    const input: KanbanLaunchTaskInput = {
-      projectId,
-      itemId: item.id,
-      ref: item.ref,
-      profileId: selectedId,
-      attemptId: crypto.randomUUID(),
-      mode: draft ? 'draft' : 'start',
-    }
+    setRetryMessage(null)
     void app.kanban
       .launchTask(input)
       .then((result) => {
@@ -138,7 +161,29 @@ export function TaskStartModal({
         }
         busyRef.current = false
         setBusy(false)
-        setError(errorMessage(launchError, 'Failed to start the task.'))
+        const failure = parseAppErrorPayload(launchError)
+        if (failure?.code !== 'rate_limited') {
+          setError(failure?.message ?? 'Failed to start the task.')
+          return
+        }
+        const retryAt = Number(failure.data?.retryAt) * 1000
+        const delay = retryAt - Date.now()
+        const hasReset = Number.isSafeInteger(retryAt) && retryAt <= 8.64e15 && delay > 0
+        if (mayRetry && hasReset && delay <= MAX_AUTO_RETRY_DELAY) {
+          setRetryMessage(
+            `Plane's API request limit was reached. Retrying in ${Math.ceil(delay / 1000)} s.`,
+          )
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = null
+            if (openRef.current) launch(input, false)
+          }, delay)
+          return
+        }
+        setError(
+          hasReset
+            ? `Plane's API request limit was reached. Try again after ${new Date(retryAt).toLocaleTimeString()}.`
+            : "Plane's API request limit was reached. Try again shortly.",
+        )
       })
   }
 
@@ -218,7 +263,10 @@ export function TaskStartModal({
             />
           ) : null}
           {ready && profiles.length > 0 ? (
-            <fieldset className="mt-3 min-w-0 border-0 p-0" disabled={busy}>
+            <fieldset
+              className="mt-3 min-w-0 border-0 p-0"
+              disabled={busy || retryMessage !== null}
+            >
               <legend className="text-[12.6px] font-semibold text-ink">Agent profile</legend>
               <div className="mt-2 flex flex-col gap-1">
                 {profiles.map((profile) => (
@@ -245,6 +293,11 @@ export function TaskStartModal({
               </div>
             </fieldset>
           ) : null}
+          {retryMessage !== null ? (
+            <p className="mt-3 text-[12.6px] text-ink-secondary" role="status">
+              {retryMessage}
+            </p>
+          ) : null}
           {error !== null ? (
             <p
               className="mt-3 text-[12.6px] text-error"
@@ -269,7 +322,7 @@ export function TaskStartModal({
               type="button"
               className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
               data-testid={TEST_ID.kanbanStartConfirm}
-              disabled={!ready || selectedId === null || busy}
+              disabled={!ready || selectedId === null || busy || retryMessage !== null}
               onClick={handleConfirm}
             >
               {draft ? 'Start without sending' : 'Start'}
