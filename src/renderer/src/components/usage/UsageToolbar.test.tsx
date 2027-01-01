@@ -207,7 +207,9 @@ describe('Usage panel', () => {
     await act(async () => {
       finish({ ...s, refresh: { read: ['account'], skipped: [] } })
     })
-    expect(screen.getByRole('status').textContent).toBe('Fixture account refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Fixture account refreshed.',
+    )
     await openGroupMenu('Fixture account')
     expect(refreshMenuItem('Fixture account').hasAttribute('disabled')).toBe(false)
     closeOpenMenu()
@@ -232,7 +234,9 @@ describe('Usage panel', () => {
       await clickRefresh('Fixture account')
     })
     expect(api.refresh).toHaveBeenCalledWith({ connectionId: 'account' })
-    expect(screen.getByRole('status').textContent).toBe('Fixture account refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Fixture account refreshed.',
+    )
     await openGroupMenu('Other')
     expect(refreshMenuItem('Other').getAttribute('aria-description')).toContain(
       'Other can refresh again in',
@@ -252,6 +256,7 @@ describe('Usage panel', () => {
     trigger.focus()
     fireEvent.click(trigger)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close usage panel' }))
+    expect(screen.getByText('Waiting for first reading...')).toBeDefined()
   })
   it('shows a rejected manual request and allows retry', async () => {
     const api = createAppApiStub().usage,
@@ -267,13 +272,18 @@ describe('Usage panel', () => {
       await clickRefresh('Fixture account')
     })
     expect(screen.getByText('Fixture refresh failed')).toBeDefined()
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Fixture account refresh failed.',
+    )
     await openGroupMenu('Fixture account')
     expect(refreshMenuItem('Fixture account').hasAttribute('disabled')).toBe(false)
     closeOpenMenu()
     await act(async () => {
       await clickRefresh('Fixture account')
     })
-    expect(screen.getByRole('status').textContent).toBe('Fixture account refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Fixture account refreshed.',
+    )
     expect(screen.queryByText('Fixture refresh failed')).toBeNull()
   })
   it('accepts the first snapshot under StrictMode without waiting for the polling interval', async () => {
@@ -380,7 +390,9 @@ describe('Usage panel', () => {
     )
     expect(document.activeElement).toBe(menuButton)
     expect(screen.getByText(/Cannot read usage file/)).toBeDefined()
-    expect(screen.getByRole('status').textContent).toBe('Fixture account refresh failed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Fixture account refresh failed.',
+    )
   })
   it('separates a source error that already ends with a period by one period', async () => {
     const api = createAppApiStub().usage,
@@ -401,7 +413,110 @@ describe('Usage panel', () => {
     expect(note.textContent).toBe(
       'Fixture account: Usage source config. Check the account and retry.',
     )
-    expect(document.querySelector('.usage-group-error')?.textContent).toBe('Error')
+    expect(screen.getByRole('button', { name: /Error details for Fixture account/ })).toBeDefined()
+  })
+  it('keeps three failures accessible at their own accounts and clears a recovered read', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-23T12:00:00Z'))
+    const api = createAppApiStub().usage
+    const makeSource = (id: string, label: string) => {
+      const source = snapshot().connections[0]
+      source.connection = { ...source.connection, id, label }
+      return source
+    }
+    const auth = makeSource('auth', 'CLI account')
+    auth.subscription = null
+    auth.error = { code: 'auth', message: 'Sign in with the CLI, then retry.' }
+    const network = makeSource('network', 'Network account')
+    network.error = { code: 'network', message: 'Usage source network. Check the connection.' }
+    if (!network.subscription) throw new Error('Fixture report is missing')
+    network.subscription.metrics[0].observedAt = '2026-10-23T10:00:00Z'
+    const hub = makeSource('hub', 'Hub account')
+    hub.subscription = null
+    hub.refreshResult = {
+      status: 'failed',
+      requestId: 'request-1',
+      sources: [{ sourceId: 'upstream', status: 'timed_out', windows: [] }],
+    }
+    const codex = makeSource('codex', 'Codex account')
+    if (!codex.subscription) throw new Error('Fixture report is missing')
+    codex.subscription.subscriptions = [{ id: 'chatgpt', label: 'ChatGPT' }]
+    codex.subscription.metrics = [
+      { ...codex.subscription.metrics[0], label: 'ChatGPT 5h', subscriptionId: 'chatgpt' },
+      {
+        id: 'codex.secondary',
+        label: 'ChatGPT secondary window',
+        subscriptionId: 'chatgpt',
+        kind: 'window',
+        observedAt: null,
+        state: 'unavailable',
+        reason: 'window_not_reported',
+      },
+    ]
+    const healthy = makeSource('healthy', 'Healthy account')
+    if (!healthy.subscription) throw new Error('Fixture report is missing')
+    healthy.subscription.metrics.push({
+      ...healthy.subscription.metrics[0],
+      id: 'unavailable',
+      state: 'unavailable',
+      reason: 'raw provider detail',
+    })
+    const initial = { ...snapshot(), connections: [auth, network, hub, codex, healthy] }
+    vi.mocked(api.read).mockResolvedValue(initial)
+    render(<UsageToolbar api={api} onConfigure={() => {}} />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+    const consoleToggle = screen.getByRole('button', { name: 'Errors (3)' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close usage errors' }))
+    expect(screen.queryByRole('region', { name: 'Usage errors' })).toBeNull()
+    expect(document.activeElement).toBe(consoleToggle)
+    const explanations = [
+      ['CLI account', 'Sign in with the CLI, then retry.'],
+      ['Network account', 'Usage source network. Check the connection.'],
+      ['Hub account', 'Hub account: source upstream: timed out.'],
+    ]
+    const panel = screen.getByRole('dialog', { name: 'Usage' })
+    for (const [label, message] of explanations) {
+      const disclosure = within(panel).getByRole('button', { name: `Error details for ${label}` })
+      const menu = within(panel).getByRole('button', { name: `Refresh options for ${label}` })
+      menu.focus()
+      fireEvent.keyDown(menu, { key: 'Tab' })
+      expect(document.activeElement).toBe(disclosure)
+      expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+      fireEvent.click(disclosure)
+      expect(disclosure.getAttribute('aria-expanded')).toBe('true')
+      expect(within(panel).getByText(message, { exact: false })).toBeDefined()
+    }
+    expect(within(panel).queryByText('No usage data yet')).toBeNull()
+    expect(within(panel).getByText('Showing earlier values.')).toBeDefined()
+    expect(
+      within(panel).getByRole('button', { name: /Network account, Test 7d, 47%.*Stale/ }),
+    ).toBeDefined()
+    expect(
+      within(panel).getByRole('button', { name: /Codex account, ChatGPT 5h, 47%/ }),
+    ).toBeDefined()
+    const missing = within(panel).getByRole('button', {
+      name: /ChatGPT secondary window, Window not reported/,
+    })
+    expect(missing.getAttribute('aria-disabled')).toBe('true')
+    expect(
+      within(panel).getByText('Window not reported', { selector: '.usage-window-status' }),
+    ).toBeDefined()
+    expect(panel.textContent).not.toContain('raw provider detail')
+    expect(within(panel).getAllByRole('button', { name: /Error details for/ })).toHaveLength(3)
+
+    vi.mocked(api.read).mockResolvedValue({
+      ...initial,
+      connections: [makeSource('auth', 'CLI account'), network, hub, codex, healthy],
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(within(panel).getByRole('button', { name: 'Errors (2)' })).toBeDefined()
+    expect(
+      within(panel).queryByRole('button', { name: 'Error details for CLI account' }),
+    ).toBeNull()
+    expect(within(panel).getByRole('button', { name: /CLI account, Test 7d, 47%/ })).toBeDefined()
   })
   it('shows short grouped labels and freshness dots while preserving full accessible names', async () => {
     const api = createAppApiStub().usage,
@@ -718,7 +833,9 @@ describe('Usage panel', () => {
     await act(async () => {
       finish({ ...s, refresh: { read: ['account'], skipped: [] } })
     })
-    expect(screen.getByRole('status').textContent).toBe('Claude in Fixture account refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: Claude in Fixture account refreshed.',
+    )
     await openGroupMenu('Claude in Fixture account')
     expect(refreshMenuItem('Claude in Fixture account').hasAttribute('disabled')).toBe(false)
     closeOpenMenu()
@@ -775,7 +892,7 @@ describe('Usage panel', () => {
       await clickRefresh('Fixture account')
     })
     expect(screen.getByRole('status').textContent).toContain(
-      'Fixture account refresh failed; earlier values were kept.',
+      'Fixture account refresh failed. Earlier values were kept.',
     )
     expect(
       screen.getByText('Fixture account: source claude: failed (network error).'),
@@ -786,7 +903,7 @@ describe('Usage panel', () => {
     // The existing row remains visible rather than becoming zero.
     expect(screen.getByRole('button', { name: /Fixture account, Test 7d, 47%/ })).toBeDefined()
   })
-  it.each(['account', 'subscription'] as const)(
+  it.each(['account', 'subscription', 'account without a previous reading'] as const)(
     'reports a failed %s refresh when its source has no windows',
     async (target) => {
       const api = createAppApiStub().usage,
@@ -796,6 +913,8 @@ describe('Usage panel', () => {
       source.subscription.metrics[0].subscriptionId = 'claude'
       source.subscription.subscriptions = [{ id: 'claude', label: 'Claude' }]
       source.subscriptions = [{ subscriptionId: 'claude', nextRefreshAt: null }]
+      const hasPreviousReading = target !== 'account without a previous reading'
+      if (!hasPreviousReading) source.subscription = null
       source.refreshResult = {
         status: 'failed',
         requestId: 'empty-windows',
@@ -821,7 +940,7 @@ describe('Usage panel', () => {
         ...(target === 'subscription' ? { subscriptionId: 'claude' } : {}),
       })
       expect(screen.getByRole('status').textContent).toBe(
-        `${label} refresh failed; earlier values were kept.`,
+        `Last manual refresh: ${label} refresh failed.${hasPreviousReading ? ' Earlier values were kept.' : ''}`,
       )
       expect(
         screen.getByText('Fixture account: source opaque-source: failed (network error).'),
@@ -888,7 +1007,7 @@ describe('Usage panel', () => {
       await clickRefresh('Claude in Fixture account')
     })
     expect(screen.getByRole('status').textContent).toBe(
-      'Claude in Fixture account refresh failed; earlier values were kept.',
+      'Last manual refresh: Claude in Fixture account refresh failed. Earlier values were kept.',
     )
     await act(async () => {
       await clickRefresh('ChatGPT in Fixture account')
@@ -897,7 +1016,9 @@ describe('Usage panel', () => {
       connectionId: 'account',
       subscriptionId: 'chatgpt',
     })
-    expect(screen.getByRole('status').textContent).toBe('ChatGPT in Fixture account refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: ChatGPT in Fixture account refreshed.',
+    )
     expect(screen.getByText('Fixture account: source hub-claude: failed.')).toBeDefined()
   })
   it('opens the group menu by right-click and keyboard, then restores focus on Escape', async () => {
@@ -1117,7 +1238,9 @@ describe('Usage panel', () => {
       connectionId: 'account',
       subscriptionId: 'opencode-go',
     })
-    expect(screen.getByRole('status').textContent).toBe('OpenCode Go in PDH refreshed.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'Last manual refresh: OpenCode Go in PDH refreshed.',
+    )
     expect(document.body.textContent).not.toMatch(/agent/i)
     // After the pin is saved, the next read reports it.
     vi.mocked(api.read).mockResolvedValue({

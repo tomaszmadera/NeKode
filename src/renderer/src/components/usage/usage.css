@@ -122,12 +122,17 @@
   font-weight: 600;
   color: var(--color-ink-muted, #8a90a6);
 }
-.usage-group-error {
-  padding: 0 6px;
+.usage-source-errors {
+  margin: 0 14px 4px;
+  color: var(--color-ink-secondary);
+  font-size: 11px;
+}
+.usage-source-error-toggle {
+  margin-right: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
   color: var(--usage-behind);
-  font-size: 10px;
   font-weight: 700;
-  text-transform: uppercase;
 }
 .usage-group-menu {
   width: 24px;
@@ -306,6 +311,12 @@
 .usage-row .usage-balance {
   grid-column: 2 / 4;
 }
+.usage-window-status {
+  grid-column: 2 / -1;
+  text-align: right;
+  color: var(--color-ink-secondary);
+  font-size: 11px;
+}
 .usage-hint {
   font-size: 11px;
   color: var(--color-ink-secondary, #a3a9bd);
@@ -376,6 +387,9 @@
   font-size: 11px;
   color: var(--color-ink-secondary, #a3a9bd);
   overflow-wrap: anywhere;
+}
+.usage-source-errors .usage-message {
+  margin: 4px 0;
 }
 .usage-panel header .usage-errors-toggle {
   width: auto;

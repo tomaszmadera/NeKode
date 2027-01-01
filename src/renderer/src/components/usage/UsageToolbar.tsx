@@ -10,7 +10,7 @@ import type {
 } from '@shared/contracts/usage-contract'
 import { usageFreshness, usagePercent, usageSlices } from '@shared/contracts/usage-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './usage.css'
 
@@ -31,7 +31,8 @@ function avatar(metric: UsageMetric): string {
   return metric.subscriptionId.slice(0, 2).toUpperCase()
 }
 function value(metric: UsageMetric): string {
-  if (metric.state === 'unavailable') return 'Unavailable'
+  if (metric.state === 'unavailable')
+    return metric.reason === 'window_not_reported' ? 'Window not reported' : 'Unavailable'
   if (metric.kind === 'balance') return `${metric.currency} ${metric.amount?.toFixed(2)}`
   const percent = usagePercent(metric)
   return percent === null
@@ -107,6 +108,15 @@ function tooltip(
 interface RefreshTarget {
   connectionId: string
   subscriptionId?: string
+}
+interface ManualRefresh {
+  target: RefreshTarget
+  result: UsageSnapshot | 'rejected' | null
+}
+interface UsageErrorItem {
+  key: string
+  text: string
+  signature: string
 }
 /** A group menu opened from its trigger or a right-click on the group heading (spec M2). */
 interface MenuState extends RefreshTarget {
@@ -320,11 +330,63 @@ function refreshOutcome(
   const failedWindows = sources
     .flatMap((s) => s.windows)
     .filter((w) => w.status !== 'succeeded').length
-  if (sources.length > 0 && failedSources === sources.length)
-    return `${label} refresh failed; earlier values were kept.`
+  if (sources.length > 0 && failedSources === sources.length) {
+    const retained = read.subscription?.metrics.some(
+      (metric) =>
+        metric.state !== 'unavailable' &&
+        (target.subscriptionId === undefined || metric.subscriptionId === target.subscriptionId),
+    )
+    return `${label} refresh failed.${retained ? ' Earlier values were kept.' : ''}`
+  }
   if (failedSources > 0 || failedWindows > 0)
     return `${label} refresh partially completed; ${failedSources} source(s) and ${failedWindows} window(s) failed.`
   return `${label} refreshed.`
+}
+function manualRefreshMessage(manual: ManualRefresh, snapshot: UsageSnapshot, now: number): string {
+  const { target, result } = manual
+  if (result && result !== 'rejected')
+    return `Last manual refresh: ${refreshOutcome(target, result, snapshot, now)}`
+  const source = snapshot.connections.find((c) => c.connection.id === target.connectionId)
+  const label = source ? targetLabel(source, target.subscriptionId) : target.connectionId
+  return result === 'rejected'
+    ? `Last manual refresh: ${label} refresh failed.`
+    : `Refreshing ${label}...`
+}
+function SourceErrors({
+  source,
+  items,
+}: {
+  source: UsageConnectionSnapshot
+  items: UsageErrorItem[]
+}): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false)
+  const detailId = useId()
+  const retained =
+    source.error && source.subscription?.metrics.some((m) => m.state !== 'unavailable')
+  return (
+    <div className="usage-source-errors">
+      <button
+        type="button"
+        className="usage-source-error-toggle"
+        aria-label={`Error details for ${source.connection.label}`}
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        onClick={() => setExpanded(!expanded)}
+      >
+        Error details
+      </button>
+      {retained ? <span>Showing earlier values.</span> : null}
+      <div id={detailId} hidden={!expanded}>
+        {expanded
+          ? items.map((item) => (
+              <p key={item.key} className="usage-message">
+                {item.text}
+              </p>
+            ))
+          : null}
+      </div>
+    </div>
+  )
 }
 export function UsageToolbar({
   api,
@@ -344,23 +406,25 @@ export function UsageToolbar({
   const [position, setPosition] = useState({ left: 12, top: 46 })
   // Spec A4-A5: pending targets, and the last clicked target with its result.
   const [pending, setPending] = useState<string[]>([]),
-    [manual, setManual] = useState<{ target: RefreshTarget; result: UsageSnapshot | null } | null>(
-      null,
-    )
+    [manual, setManual] = useState<ManualRefresh | null>(null)
   const manualFlights = useRef(new Set<string>()),
     manualSequence = useRef(0)
   const trigger = useRef<HTMLButtonElement>(null),
     dialog = useRef<HTMLElement>(null),
+    errorsToggle = useRef<HTMLButtonElement>(null),
     menuRef = useRef<HTMLDivElement>(null),
     menuReturnFocus = useRef<HTMLElement | null>(null)
   const readFlight = useRef<{ api: UsageApi; promise: Promise<UsageSnapshot> } | null>(null),
     alive = useRef(false),
     lastErrorSignature = useRef('')
-  const errorItems: { key: string; text: string; signature: string }[] = []
-  const addError = (key: string, text: string, signature = text) =>
-    errorItems.push({ key, text, signature })
-  if (error) addError('ipc', error)
+  const errorItems: UsageErrorItem[] = []
+  const sourceErrors = new Map<string, UsageErrorItem[]>()
+  const manualResult = manual?.result === 'rejected' ? null : manual?.result
+  if (error) errorItems.push({ key: 'ipc', text: error, signature: error })
   for (const source of snapshot.connections) {
+    const items: UsageErrorItem[] = []
+    const addError = (key: string, text: string, signature: string) =>
+      items.push({ key, text, signature })
     const label = source.connection.label
     if (source.error) {
       const text = `${label}: ${/[.!?]$/.test(source.error.message) ? source.error.message : `${source.error.message}.`}`
@@ -371,8 +435,8 @@ export function UsageToolbar({
       )
     }
     const detail =
-      manual?.result?.connections.find((c) => c.connection.id === source.connection.id)
-        ?.refreshResult ?? source.refreshResult
+      source.refreshResult ??
+      manualResult?.connections.find((c) => c.connection.id === source.connection.id)?.refreshResult
     for (const result of detail?.sources ?? []) {
       if (result.status !== 'succeeded')
         addError(
@@ -388,9 +452,13 @@ export function UsageToolbar({
             `${source.connection.id}\u0000${result.sourceId}\u0000${window.metricId}\u0000${window.status}\u0000${window.errorCode ?? ''}\u0000${window.nextAllowedAt ?? ''}`,
           )
     }
+    if (items.length) sourceErrors.set(source.connection.id, items)
+    errorItems.push(...items)
   }
-  if (snapshot.cacheError) addError('cache', snapshot.cacheError)
-  if (snapshot.exportError) addError('export', snapshot.exportError)
+  if (snapshot.cacheError)
+    errorItems.push({ key: 'cache', text: snapshot.cacheError, signature: snapshot.cacheError })
+  if (snapshot.exportError)
+    errorItems.push({ key: 'export', text: snapshot.exportError, signature: snapshot.exportError })
   const errorSignature = errorItems.map((item) => `${item.key}\u0000${item.signature}`).join('\n')
   useEffect(() => {
     if (!errorSignature) {
@@ -554,7 +622,7 @@ export function UsageToolbar({
       }
     } catch (e) {
       if (alive.current) {
-        if (sequence === manualSequence.current) setManual(null)
+        if (sequence === manualSequence.current) setManual({ target, result: 'rejected' })
         setError(formatErrorMessage(e))
       }
     } finally {
@@ -677,11 +745,6 @@ export function UsageToolbar({
             ? source.connection.label
             : subscriptionLabel(source, subscriptionId)}
         </Heading>
-        {subscriptionId === undefined && source.error ? (
-          <span className="usage-group-error" aria-hidden="true">
-            Error
-          </span>
-        ) : null}
         {hasMenu ? (
           <button
             type="button"
@@ -790,6 +853,7 @@ export function UsageToolbar({
                   </span>
                   {errorItems.length > 0 ? (
                     <button
+                      ref={errorsToggle}
                       type="button"
                       className="usage-errors-toggle"
                       aria-expanded={errorsOpen}
@@ -812,16 +876,7 @@ export function UsageToolbar({
                 </span>
                 {manual ? (
                   <p role="status" className="usage-message">
-                    {manual.result
-                      ? refreshOutcome(manual.target, manual.result, snapshot, now)
-                      : `Refreshing ${(() => {
-                          const source = snapshot.connections.find(
-                            (c) => c.connection.id === manual.target.connectionId,
-                          )
-                          return source
-                            ? targetLabel(source, manual.target.subscriptionId)
-                            : manual.target.connectionId
-                        })()}...`}
+                    {manualRefreshMessage(manual, snapshot, now)}
                   </p>
                 ) : null}
                 {snapshot.connections.length === 0 ? (
@@ -840,6 +895,7 @@ export function UsageToolbar({
                 ) : (
                   snapshot.connections.map((source) => {
                     const groups = subscriptionGroups(source)
+                    const issues = sourceErrors.get(source.connection.id)
                     const row = (metric: UsageMetric, shortLabel?: string) => {
                       const selected =
                         snapshot.pin?.connectionId === source.connection.id &&
@@ -857,7 +913,7 @@ export function UsageToolbar({
                           key={metric.id}
                           aria-pressed={selected}
                           aria-disabled={unavailable || undefined}
-                          aria-label={`${source.connection.label}, ${fullName}, ${value(metric)}, ${source.error ? `Error: ${source.error.message}, ` : ''}${freshness}${slices?.pace ? `, ${slices.pace}` : ''}`}
+                          aria-label={`${source.connection.label}, ${fullName}, ${value(metric)}${source.error ? `, Error: ${source.error.message}` : ''}${unavailable ? '' : `, ${freshness}`}${slices?.pace ? `, ${slices.pace}` : ''}`}
                           aria-description={description || undefined}
                           title={tooltip(source, metric, now, description)}
                           onClick={() => {
@@ -878,15 +934,21 @@ export function UsageToolbar({
                               {stale ? <span className="usage-name-age">{freshness}</span> : null}
                             </span>
                           </span>
-                          <UsageGraphic metric={metric} now={now} />
-                          <strong className={metric.kind === 'balance' ? 'usage-balance' : ''}>
-                            {value(metric)}
-                          </strong>
-                          <span
-                            className={`usage-hint ${slices?.pace?.startsWith('↑') ? 'usage-behind' : ''}`}
-                          >
-                            {slices?.pace?.startsWith('↑') ? slices.pace : reset(metric, now)}
-                          </span>
+                          {unavailable ? (
+                            <span className="usage-window-status">{value(metric)}</span>
+                          ) : (
+                            <>
+                              <UsageGraphic metric={metric} now={now} />
+                              <strong className={metric.kind === 'balance' ? 'usage-balance' : ''}>
+                                {value(metric)}
+                              </strong>
+                              <span
+                                className={`usage-hint ${slices?.pace?.startsWith('↑') ? 'usage-behind' : ''}`}
+                              >
+                                {slices?.pace?.startsWith('↑') ? slices.pace : reset(metric, now)}
+                              </span>
+                            </>
+                          )}
                           <span className="usage-row-detail" aria-hidden="true">
                             <span>{fullName}</span>
                             {description ? (
@@ -904,6 +966,7 @@ export function UsageToolbar({
                     return (
                       <div key={source.connection.id} className="usage-source">
                         {groupHead(source)}
+                        {issues ? <SourceErrors source={source} items={issues} /> : null}
                         {groups ? (
                           groups.map(([subscriptionId, metrics]) => {
                             const label = subscriptionLabel(source, subscriptionId)
@@ -928,11 +991,13 @@ export function UsageToolbar({
                           })
                         ) : source.subscription?.metrics.length ? (
                           source.subscription.metrics.map((metric) => row(metric))
-                        ) : (
+                        ) : issues ? null : (
                           <p className="usage-message">
                             {source.subscription?.status === 'unavailable'
                               ? 'Unavailable'
-                              : 'No usage data yet'}
+                              : source.refreshing && !source.subscription
+                                ? 'Waiting for first reading...'
+                                : 'No usage data yet'}
                           </p>
                         )}
                       </div>
@@ -946,7 +1011,10 @@ export function UsageToolbar({
                       <button
                         type="button"
                         aria-label="Close usage errors"
-                        onClick={() => setErrorsOpen(false)}
+                        onClick={() => {
+                          setErrorsOpen(false)
+                          errorsToggle.current?.focus()
+                        }}
                       >
                         ×
                       </button>
