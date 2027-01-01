@@ -45,9 +45,11 @@ data.
 
 ## Read the comparison
 
-- Exit 0 means the compared region in every selected pair has zero changed
-  pixels. Exit 1 reports at least one pixel difference in the region. Exit 2
-  reports a missing or invalid pair or a comparison error.
+- Exit 0 requires zero unexplained pixels and no failed checks in every
+  selected region. Without a review every changed pixel is unexplained.
+  Exit 1 means an unexplained difference or a failed check. Exit 2 takes
+  priority for invalid inputs or execution errors. Discard any old summary
+  after an error.
 - Read `measurements.json` for fixture actions, geometry, computed styles, DPI
   and teardown evidence. Read `diff-summary.json` for pixel counts, including
   the whole-window context. The app, reference and diff images show the same
@@ -65,6 +67,68 @@ data.
   the pinned workspace markup where it affects the compared region. The
   whole-window diff provides context for the sidebar comparison. Workspace
   content has its own comparison scope.
+
+## Midnight acceptance for NEKODE-314 and NEKODE-315
+
+Run the strict comparison first. Preserve the captures, raw diffs and
+summary in the original run. Work on a copy for review. Match data,
+selection, scroll, focus, hover, disabled and validation states where
+applicable. Inspect both images and measured positions, sizes, fonts,
+colors, icon paths and text. Exercise the corresponding controls, keyboard
+navigation and application actions. Record measurements and interaction
+test results in the evidence cited by each case. A false check fails even
+when the images match. The tool consumes these review findings. It cannot
+infer behavior from screenshots.
+
+Create a review JSON file for the measured run. Copy the SHA-256 values
+from the strict summary. Use its case identifier and scope. For cases with
+exceptions, copy the inspected app PNG beside the JSON as
+`reviewed-<case>.png` (use `reviewed-<case>-shadow.png` for drawer scope).
+Keep this copy fixed. For exact comparisons use an empty exceptions array
+and the hash of the current app PNG.
+For example, a synthetic focus case could have this review.
+
+```json
+{
+  "measurements": "<measurements hash>",
+  "cases": {
+    "focus": {
+      "scope": "window",
+      "design": "<design hash>",
+      "app": "<inspected app hash>",
+      "evidence": "focus-report.md, bounds and styles table and keyboard test",
+      "checks": {
+        "state": true, "geometry": true, "typography": true, "colors": true,
+        "icons": true, "content": true, "behavior": true
+      },
+      "exceptions": [
+        {"kind": "antialiasing", "rect": [40, 16, 2, 1], "reason": "Glyph edge at x40 differs by one red level, same font and foreground"}
+      ]
+    }
+  }
+}
+```
+
+```powershell
+pwsh -NoProfile -File scripts/visual-parity/compare.ps1 -CaptureDirectory tmp/visual-parity/replay -WholeWindow -ReviewFile tmp/visual-parity/review.json
+pwsh -NoProfile -File scripts/visual-parity/compare.test.ps1
+```
+
+Use the smallest affected rectangle in absolute physical pixels
+`[x,y,width,height]`. Inspect every changed pixel in it before recording
+the exception. Allowed causes are `terminal-grid` for cell rounding or
+cursor alignment spacing, `cursor-blink`, and minor `antialiasing` or
+`compositing` at glyphs, edges and corners. Additional allowances require
+measurements and explicit approval. The reference and measurements must
+match their hashes. Within a rectangle only exact matches to the reviewed
+app pixel at that coordinate count as accepted. A changed color or new
+difference still fails. Overlaps count once. Raw images and `changed`
+remain unfiltered. Check `accepted`, `unexplained` and `failedChecks`.
+
+Repeat review when state, inputs or behavior change. Complete a stage only
+after all planned views, sizes and action states pass, including affected
+shared styles, and all behavior tests and visual inspections pass. Resolve
+missing counterparts separately. A selected replay certifies only its scope.
 
 ## Current matrix and extension
 

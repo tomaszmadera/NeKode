@@ -8,9 +8,11 @@ public sealed class PixelComparison
 {
     public long WholeWindowChanged { get; private set; }
     public long RegionChanged { get; private set; }
+    public long Accepted { get; private set; }
 
     public static PixelComparison Compare(
-        string directory, string name, Rectangle region, int width, int height, string regionName)
+        string directory, string name, Rectangle region, int width, int height, string regionName,
+        Rectangle[] reviewed, string reviewedApp)
     {
         using var app = new Bitmap(Path.Combine(directory, $"app-{name}.png"));
         using var design = new Bitmap(Path.Combine(directory, $"design-{name}.png"));
@@ -23,6 +25,14 @@ public sealed class PixelComparison
 
         var first = ReadPixels(app, viewport);
         var second = ReadPixels(design, viewport);
+        byte[] approved = null;
+        if (reviewed.Length > 0)
+        {
+            using var baseline = new Bitmap(reviewedApp);
+            if (baseline.Width != width || baseline.Height != height)
+                throw new ArgumentException($"Wrong reviewed image size for {name}.");
+            approved = ReadPixels(baseline, viewport);
+        }
         var difference = new byte[first.Length];
         var result = new PixelComparison();
         int stride = width * 4;
@@ -40,8 +50,16 @@ public sealed class PixelComparison
                 if (difference[offset] == 0 && difference[offset + 1] == 0 && difference[offset + 2] == 0)
                     continue;
                 result.WholeWindowChanged++;
-                if (region.Contains(x, y))
-                    result.RegionChanged++;
+                if (!region.Contains(x, y)) continue;
+                result.RegionChanged++;
+                foreach (var area in reviewed)
+                {
+                    if (!area.Contains(x, y)) continue;
+                    if (first[offset] == approved[offset] && first[offset + 1] == approved[offset + 1] &&
+                        first[offset + 2] == approved[offset + 2] && approved[offset + 3] == 255)
+                        result.Accepted++;
+                    break;
+                }
             }
         }
 
