@@ -269,7 +269,7 @@ def write_settings(source, output, index, background, svg, projects, version):
     # The module group follows docs/features/usage-quota/spec.md (NEKODE-316), not the prototype.
     module = toggle("Usage Quota", "Show Usage in the toolbar and settings. Turning it off pauses all reads and exports and keeps your sources and pin.", True)
     listing = '<ul class="set-box" role="list">'
-    plugins = f'''<section class="set-group"><div class="plug-bar"><h3>Usage Quota</h3><div class="set-actions">{button("Configure")}</div></div>
+    plugins = f'''<section class="set-group"><div class="usage-bar-row"><h3>Usage Quota</h3>{button("Configure")}</div>
     <div class="set-box">{module}</div><div class="plug-bar"><h3>Usage adapters</h3></div>{listing}'''
     installed = f'</ul></section><section class="set-group"><div class="plug-bar"><h3>Installed plugins</h3><div class="set-actions">{actions}</div></div>{listing}'
     for name, origin in (("Usage Quota", "Bundled - Usage"), ("Docker", "Bundled"), ("Quick notes", "Bundled"), ("NeKode work record", "Bundled - Task progress"),
