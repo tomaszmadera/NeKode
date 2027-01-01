@@ -4,6 +4,7 @@ import type {
   UsageConnection,
   UsageSnapshot,
 } from '@shared/contracts/usage-contract'
+import { SUBSCRIPTION_FIELD } from '@shared/contracts/usage-quota-provider'
 import type { AppApi } from '@shared/ipc-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -23,6 +24,7 @@ import {
   secondaryClass,
 } from '../settings/settings-ui'
 import { UsageAccountEditor } from './UsageAccountEditor'
+import { UsageSourcePicker } from './UsageSourcePicker'
 
 type View =
   | { kind: 'list' }
@@ -153,10 +155,13 @@ export function UsageSettings({
       alive = false
     }
   }, [app])
-  async function action(operation: () => Promise<void>): Promise<void> {
-    setBusy(true)
+  function clearFeedback(): void {
     setError(null)
     setNotice(null)
+  }
+  async function action(operation: () => Promise<void>): Promise<void> {
+    setBusy(true)
+    clearFeedback()
     try {
       await operation()
     } catch (e) {
@@ -211,13 +216,27 @@ export function UsageSettings({
         isNew={view.isNew}
         switchOn={enabled}
         onCancel={() => setView({ kind: 'list' })}
+        onBack={view.isNew ? () => setView({ kind: 'pick' }) : undefined}
         onSave={async (c) => {
           const connections = view.isNew
             ? [...s.connections, c]
             : s.connections.map((x) => (x.id === c.id ? c : x))
           const saved = await app.usage.saveSettings({ ...s, connections })
           setSettings(saved)
-          setSnapshot(await app.usage.read())
+          try {
+            setSnapshot(await app.usage.read())
+          } catch (e) {
+            setSnapshot(
+              (previous) =>
+                previous && {
+                  ...previous,
+                  connections: previous.connections.filter(
+                    (source) => source.connection.id !== c.id,
+                  ),
+                },
+            )
+            setError(formatErrorMessage(e))
+          }
           setView({ kind: 'list' })
           setNotice(`Source saved: ${c.label}`)
           onSaved?.()
@@ -226,39 +245,24 @@ export function UsageSettings({
     )
   } else if (view.kind === 'pick') {
     sources = (
-      <fieldset className="space-y-2" aria-label="Choose an adapter">
-        <legend>Choose an adapter</legend>
-        {usable.map((a) => (
-          <button
-            key={`${a.id}:${a.directory ?? ''}`}
-            type="button"
-            className="block w-full rounded border border-edge p-2 text-left"
-            onClick={() =>
-              setView({
-                kind: 'edit',
-                isNew: true,
-                connection: {
-                  id: crypto.randomUUID(),
-                  label: '',
-                  serviceId: '',
-                  adapterId: a.id,
-                  enabled: true,
-                  config: {},
-                },
-              })
-            }
-          >
-            <span className="font-semibold">{a.name}</span>
-            <span className="ml-2 text-xs">{origin(a)}</span>
-            {a.enabled ? null : <span className="ml-2 text-xs">Disabled</span>}
-            {a.experimental ? <span className="ml-2 text-xs">Experimental</span> : null}
-            {a.summary ? <span className="block text-xs text-ink-muted">{a.summary}</span> : null}
-          </button>
-        ))}
-        <button type="button" onClick={() => setView({ kind: 'list' })}>
-          Back
-        </button>
-      </fieldset>
+      <UsageSourcePicker
+        adapters={usable}
+        onCancel={() => setView({ kind: 'list' })}
+        onPick={({ adapter, label, subscription }) =>
+          setView({
+            kind: 'edit',
+            isNew: true,
+            connection: {
+              id: crypto.randomUUID(),
+              label,
+              serviceId: '',
+              adapterId: adapter.id,
+              enabled: true,
+              config: subscription ? { [SUBSCRIPTION_FIELD]: subscription } : {},
+            },
+          })
+        }
+      />
     )
   } else {
     sources =
@@ -334,7 +338,11 @@ export function UsageSettings({
                         aria-label={`Edit ${c.label}`}
                         disabled={busy}
                         className={quietClass}
-                        onClick={() => setView({ kind: 'edit', isNew: false, connection: c })}
+                        onClick={() => {
+                          clearFeedback()
+                          setRemoving(null)
+                          setView({ kind: 'edit', isNew: false, connection: c })
+                        }}
                       >
                         <Icon.edit size={13} aria-hidden />
                         Edit
@@ -343,7 +351,10 @@ export function UsageSettings({
                         type="button"
                         aria-label={`Remove ${c.label}`}
                         className={cn(quietClass, 'text-error')}
-                        onClick={() => setRemoving(c.id)}
+                        onClick={() => {
+                          clearFeedback()
+                          setRemoving(c.id)
+                        }}
                       >
                         <Icon.trash size={13} aria-hidden />
                         Remove
@@ -397,7 +408,11 @@ export function UsageSettings({
               type="button"
               disabled={busy || usable.length === 0}
               className={cn(secondaryClass, 'gap-1.5')}
-              onClick={() => setView({ kind: 'pick' })}
+              onClick={() => {
+                clearFeedback()
+                setRemoving(null)
+                setView({ kind: 'pick' })
+              }}
             >
               <Icon.plus size={14} aria-hidden />
               Add source

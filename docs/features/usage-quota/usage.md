@@ -6,7 +6,7 @@ Turning `Show usage quota` off hides the title-bar button and stops all usage ac
 
 ## Read subscriptions directly
 
-Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on `Show usage quota`, choose `Add source` and select `Usage Quota`. Name the source and choose one subscription. Test and save each source separately.
+Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on `Show usage quota`, choose `Add source` and select the subscription you want to read. Test and save each source separately.
 
 | Subscription | Setup |
 |---|---|
@@ -18,10 +18,12 @@ Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on
 
 These sources work without Personal Data Hub. Sources saved with the removed Claude Code or Codex CLI adapters report a missing plugin. Add a Usage Quota source for Claude or ChatGPT and pin the new metric if needed. NeKode does not transfer or delete the old source.
 
+For OpenCode Go, leave the key field blank to keep a saved key. Use `Clear stored OpenCode Go API key` and save to remove it. Saving a change from OpenCode Go to another subscription also removes the key. Cancel discards changes to the draft.
+
 ## Add an account
 
-1. Turn on `Show usage quota`, choose `Add source`, then under `Choose an adapter` the adapter that reports the account's limits. Each service runs an adapter that reads the provider through its API or CLI; NeKode assigns the service id, so you never type an id. A service is the adapter or reporting endpoint (for example `codex-cli`, `claude-code` or `personal-data-hub`); it is not a subscription. A subscription is the paid plan whose allowance a metric describes (for example `chatgpt`, `claude`, `google-ai` or `opencode-go`).
-2. Enter a name and the service's fields, then `Test` and `Save`. Saving stores only this account. A failed save keeps the editor and your previous configuration. Changing the name or configuration clears the old observation and pin.
+1. Turn on `Show usage quota`, choose `Add source` and pick a service or an external source such as Personal Data Hub. If the service offers multiple connection methods, choose the one you want to use.
+2. Keep the suggested name or enter your own. Follow the setup shown in the editor, complete the source's fields, then choose `Test` and `Save`. Saving stores only this account. A failed save keeps the editor and your previous configuration. Changing the name or configuration clears the old observation and pin.
 3. Open Usage and choose a metric row to pin it. The initial toolbar has no pin. Removing or disabling the account clears its pin. A failed read retains the last known value with its age and error.
 
 For details on the experimental readers see [ChatGPT via Codex](codex.md) and [Claude via Claude Code](claude-code.md).
@@ -32,7 +34,7 @@ Usage adapters are [plugins](../plugin-system/spec.md) with the `usage` capabili
 
 Usage Quota is disabled at first. Enable it in `Settings > Plugins` before its accounts can read. `Add source` also offers a disabled plugin, tagged `Disabled`, and the source editor shows `Enable it in Settings > Plugins.`; you can save such an account. While its plugin is disabled, an account shows `Usage plugin "<name>" is disabled. Enable it in Settings > Plugins.`; while an enabled plugin is not running, it shows `Usage plugin "<name>" is not running (status: <status>). Check it in Settings > Plugins.`. Neither failure sends a request, grows the retry backoff or stops automatic reads: the account keeps its cached values and pin, and the next due read after you enable the plugin succeeds without a wait.
 
-To add your own adapter, for example one that reads a service collecting usage from several computers, install a plugin that declares the `usage` capability (see [Local plugin contract](#local-plugin-contract)) in `<userData>/plugins`, as described in the [plugin authoring guide](../plugin-system/authoring.md). A valid user plugin with the same id as a bundled one replaces it. Expand `Adapters` below the source list in `App Settings > Usage` to see each plugin's origin, status, directory, executable, arguments and manifest errors. `Open Plugins settings` is available even when no adapter can be selected. Invalid plugins are not offered in `Choose an adapter`. Reopen settings after adding one. A saved account whose plugin becomes invalid or is removed stays listed with a configuration error, keeps its cached values and pin, and is not read until you restore the plugin.
+To add your own adapter, for example one that reads a service collecting usage from several computers, install a plugin that declares the `usage` capability (see [Local plugin contract](#local-plugin-contract)) in `<userData>/plugins`, as described in the [plugin authoring guide](../plugin-system/authoring.md). A valid user plugin with the same id as a bundled one replaces it. Expand `Adapters` below the source list in `App Settings > Usage` to see each plugin's origin, status, directory, executable, arguments and manifest errors. `Open Plugins settings` is available even when no adapter can be selected. Invalid plugins appear only in diagnostics. Reopen settings after adding a plugin. A saved account whose plugin becomes invalid or is removed stays listed with a configuration error, keeps its cached values and pin, and is not read until you restore the plugin.
 
 NeKode no longer runs adapters from `<userData>/usage-adapters` (on Windows `%APPDATA%\nekode\usage-adapters`). An adapter folder there with a `usage-adapter.json` manifest is only listed in `Settings > Plugins` with a migration notice; it never runs. An account that used it shows `Usage plugin "<id>" is not installed.` followed by that notice. Rewrite such an adapter as a usage plugin to use it again.
 
@@ -74,7 +76,7 @@ A usage plugin is a plugin with host API 3 (`apiVersion: 3`) whose `capabilities
 
 - `sourceKind` (`api` or `cli`), `capabilities` (`window`, `credits`, `balance`) and `minimumRefreshSeconds` (1 to 86400) are required.
 - `configSchema` is the account configuration, at most 50 fields of type `text`, `secret`, `boolean`, `choice` or `file`, each with an optional `description` (at most 512 characters) shown as help. It is separate from the plugin's own `configSchema` in `Settings > Plugins`.
-- `serviceId` (same format as a plugin id; NeKode assigns it to every account of this plugin and checks it on each read; without it, accounts use the plugin id), `summary` (at most 160 characters, shown in `Choose an adapter`) and `experimental` (boolean, shown as `Experimental`) are optional service metadata.
+- `serviceId` (same format as a plugin id; NeKode assigns it to every account of this plugin and checks it on each read; without it, accounts use the plugin id), `summary` (at most 160 characters, shown during source selection) and `experimental` (boolean, shown as `Experimental`) are optional service metadata.
 - `errorActions`, `errorReasons` and `refreshOptions` are optional and described below.
 
 An unknown key in the section, including the removed `providerId`, `protocolVersion` and `description`, makes the plugin invalid. Plugins are trusted, not sandboxed: enabling one permits its executable to run with your user permissions.

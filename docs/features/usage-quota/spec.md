@@ -3,6 +3,7 @@
 Status: Delivered (Stages 1-3 implemented, reviewed and fully verified; live provider reads not run). Amendment "accounts settings flow" (task `usage-accounts-ux`, rules 21-28) approved by the user on 2026-10-22; implemented, in review.
 Path: `docs/features/usage-quota/spec.md`.
 Target behavior for the optional module is defined in [NEKODE-316](#optional-usage-quota-module-nekode-316).
+The source setup flow is specified in [NEKODE-319](#source-setup-by-service-nekode-319).
 Amendment "account and agent refresh" (NEKODE-148): approved by the user on 2026-10-31, see the last section.
 Amendment "refresh menu, error console and refreshable agents" (NEKODE-180): approved by the user on 2026-11-12, see the last section.
 
@@ -908,3 +909,29 @@ This amendment supersedes the switch placement and navigation in rules 1 and 21,
 - Keep service tests with a controlled clock, delayed responses and export spies. Disable during refresh, attempt manual calls while off, then re-enable. Assert cancellation, zero new calls or writes while off and rejection of obsolete results. Check shared-plugin isolation and failed switch persistence.
 - Upgrade fixtures must cover both values of each legacy switch, missing standalone adapters, two accounts for one provider, encrypted Go credentials, a user override, PDH and an interrupted retry. Compare stored identities, permissions and visible readings before and after upgrade. Assert no duplicate sources or unintended requests.
 - Exercise all five subscriptions through Usage Quota with controlled provider fixtures and verify packaged discovery. Install a fixture plugin with a new subscription using only the public contract. Verify configuration, refresh, pinning and isolated failure alongside a working bundled source. Update the usage guide and plugin settings documentation to match the verified behavior.
+
+## Source setup by service (NEKODE-319)
+
+This amendment replaces the picker and editor presentation in rule 22, rule 23 and acceptance criterion 15. The single bundled Usage Quota adapter and the existing Usage plugin contract supply the available connection methods. Module enablement and navigation are covered by NEKODE-316.
+
+### Goal
+
+In `App Settings > Usage`, let users add a quota source by recognizing its service and seeing the setup required for that service.
+
+### Invariants and contracts
+
+1. `Add source` lists ChatGPT, Claude, Google AI, Grok and OpenCode Go individually when provided by the bundled Usage Quota plugin. Selecting a service with one method opens its editor directly. When multiple discovered methods declare the same service identity, show a separate method choice with their names, origins and availability. Match methods by declared identity. Offer external sources independently when their identity differs or is absent. A hub remains one source configured according to its manifest and can report several subscriptions.
+2. The editor proposes the service name for a new source and lets the user edit it. Identify the selected method with text and show its sign-in requirements, experimental warning and disabled status as applicable before `Test`. External methods keep their manifest help and configuration fields. The bundled editor shows the selected subscription and omits fields belonging to the other subscriptions. A saved source retains its adapter binding. An existing bundled source can change its subscription within that binding.
+3. Only OpenCode Go shows the Go key field. An empty field keeps an existing key. Users can replace it or explicitly request removal on `Save`. Offer removal when the source has a stored key and removal is not already pending. With a missing key, show what is needed to test and allow saving a source for later setup. Show the effect on the stored key before saving a switch away from OpenCode Go. `Cancel` discards draft changes, including pending key removal. Moving between new-source choices discards the previous method's secret draft.
+4. The bundled adapter receives a Go key only for OpenCode Go. Enforce this in main before sending adapter requests, including tests and reads of older profiles. Changing a saved Go source to another subscription clears its Go key on successful `Save`; unrelated settings changes preserve their original source data. Retain the existing write-only and encrypted storage contract, source ids, and adapter bindings.
+5. Clear the previous operation's feedback when the next operation starts. Show feedback for the current `Test` or `Save` and keep the draft available after a failed test or save. Keyboard and mouse users can select a service or method, distinguish selection from focus, and read the options and fields in both light and dark themes on Windows.
+
+### Failure and edge behavior
+
+- An invalid adapter stays visible in diagnostics. A missing adapter or unsupported bundled subscription remains recoverable through the source settings. Preserve the stored configuration until the user saves a valid change.
+- Cancelling or testing a draft leaves saved sources unchanged. A failed save keeps the prior persisted configuration, including a stored key, and leaves the current draft available for retry.
+
+### Verification sources
+
+- In an isolated Windows Electron profile, verify options, selected state, focus and field styling with keyboard and mouse in both themes. Add ChatGPT and Claude in succession, exercise Go key entry, keep and removal, change selection, and walk through test, save, cancel and reopening. Include a fixture external source and the second method case.
+- Keep renderer regression coverage for method selection, source-specific fields and draft state. Keep service regression coverage for the configuration crossing into the bundled adapter and persistence of Go credentials on keep, clear and subscription change. Use fixture credentials and controlled provider responses or failures.

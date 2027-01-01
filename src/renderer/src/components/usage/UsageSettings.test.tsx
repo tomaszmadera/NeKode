@@ -47,7 +47,14 @@ const CODEX: UsageAdapter = {
   invocation: { command: 'C:/NeKode/nekode.exe', args: ['index.cjs'] },
   sourceKind: 'cli',
   capabilities: ['window'],
-  configSchema: [],
+  configSchema: [
+    {
+      key: 'subscription',
+      label: 'Subscription',
+      type: 'choice',
+      choices: ['ChatGPT', 'Claude', 'Google AI', 'Grok', 'OpenCode Go'],
+    },
+  ],
   directory: 'C:/NeKode/resources/plugins/usage-quota',
   bundled: true,
 }
@@ -88,9 +95,14 @@ const STORED: Settings = {
   export: { enabled: false, path: null },
 }
 
-function setup(settings: Settings = STORED, enabled = true, snapshot?: UsageSnapshot) {
+function setup(
+  settings: Settings = STORED,
+  enabled = true,
+  snapshot?: UsageSnapshot,
+  adapters = [OPENROUTER, CODEX, MINE, BROKEN],
+) {
   const app = createAppApiStub()
-  vi.mocked(app.usage.listAdapters).mockResolvedValue([OPENROUTER, CODEX, MINE, BROKEN])
+  vi.mocked(app.usage.listAdapters).mockResolvedValue(adapters)
   vi.mocked(app.usage.getSettings).mockResolvedValue(structuredClone(settings))
   vi.mocked(app.usage.getEnabled).mockResolvedValue(enabled)
   vi.mocked(app.usage.saveSettings).mockImplementation(async (s) => s)
@@ -101,7 +113,7 @@ function setup(settings: Settings = STORED, enabled = true, snapshot?: UsageSnap
 async function pick(name: RegExp) {
   fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
   fireEvent.click(
-    within(screen.getByRole('group', { name: 'Choose an adapter' })).getByRole('button', { name }),
+    within(screen.getByRole('group', { name: 'Choose a service' })).getByRole('button', { name }),
   )
 }
 
@@ -182,25 +194,54 @@ describe('Usage settings', () => {
     expect(JSON.stringify(saved)).not.toMatch(/providerId|agents/)
   })
   it('offers usable services with summary and tags, and hides invalid adapters', async () => {
-    setup()
+    setup(STORED, true, undefined, [
+      OPENROUTER,
+      CODEX,
+      MINE,
+      {
+        ...OPENROUTER,
+        id: 'alternate-claude',
+        name: 'Alternate Claude',
+        serviceId: 'claude',
+        running: false,
+      },
+      BROKEN,
+    ])
     fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
-    const picker = screen.getByRole('group', { name: 'Choose an adapter' })
+    const picker = screen.getByRole('group', { name: 'Choose a service' })
     expect(
-      within(picker).getByRole('button', { name: /Usage Quota.*Shipped.*Experimental/ }),
+      within(picker).getByRole('button', { name: /ChatGPT.*Shipped.*Experimental/ }),
     ).toBeTruthy()
     expect(within(picker).getByRole('button', { name: /My hub.*Added by you/ })).toBeTruthy()
-    expect(within(picker).getByText('Account balance in USD.')).toBeTruthy()
+    expect(
+      within(picker).getByRole('button', {
+        name: /OpenRouter account balance.*Account balance in USD/,
+      }),
+    ).toBeTruthy()
     expect(within(picker).queryByRole('button', { name: /broken/ })).toBeNull()
     expect(within(picker).queryByText('Built-in')).toBeNull()
+    fireEvent.click(within(picker).getByRole('button', { name: /Claude.*2 connection methods/ }))
+    const methods = screen.getByRole('group', { name: 'Connect to Claude' })
+    expect(
+      within(methods).getByRole('button', { name: /Alternate Claude.*Not running/ }),
+    ).toBeTruthy()
+    fireEvent.click(within(methods).getByRole('button', { name: 'Back' }))
     fireEvent.click(within(picker).getByRole('button', { name: 'Back' }))
     expect(screen.getByRole('list', { name: 'Sources' })).toBeTruthy()
+  })
+  it('shows the experimental warning before testing an external source', async () => {
+    const app = setup(STORED, true, undefined, [{ ...MINE, experimental: true }])
+    await pick(/My hub/)
+    const editor = screen.getByRole('form', { name: 'New My hub source' })
+    expect(within(editor).getByText(/This connection method is experimental/)).toBeTruthy()
+    expect(app.usage.test).not.toHaveBeenCalled()
   })
   it('saves only the new account without asking for ids and keeps the stored ones', async () => {
     const app = setup()
     await pick(/OpenRouter/)
-    const adapter = screen.getByRole('textbox', { name: 'Adapter' }) as HTMLInputElement
-    expect(adapter.value).toBe(OPENROUTER.name)
-    expect(adapter.readOnly).toBe(true)
+    expect(screen.getByText(`Connection method: ${OPENROUTER.name}`)).toBeTruthy()
+    expect(screen.queryByRole('textbox', { name: 'Adapter' })).toBeNull()
+    expect(screen.getByDisplayValue(OPENROUTER.name)).toBe(screen.getByLabelText('Name'))
     expect(screen.queryByRole('textbox', { name: /id/i })).toBeNull()
     expect(
       screen.getByText('A Management key can create and delete API keys for your account.'),
@@ -230,7 +271,7 @@ describe('Usage settings', () => {
   it('keeps the editor and reports the error after a failed save', async () => {
     const app = setup()
     vi.mocked(app.usage.saveSettings).mockRejectedValue(new Error('Cannot save fixture settings'))
-    await pick(/Usage Quota/)
+    await pick(/ChatGPT/)
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
       target: { value: 'Fixture account' },
     })
@@ -241,6 +282,33 @@ describe('Usage settings', () => {
     expect((screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
       'Fixture account',
     )
+  })
+  it('returns to the source list after saving even if reading the snapshot fails', async () => {
+    const edited = STORED.connections[0]
+    const other = { ...edited, id: 'other', label: 'Other account' }
+    const app = setup({ ...STORED, connections: [edited, other] }, true, {
+      connections: [edited, other].map((connection) => ({
+        connection,
+        subscription: null,
+        error: { code: 'network', message: `Old error for ${connection.label}` },
+        refreshing: false,
+        nextRefreshAt: null,
+      })),
+      pin: null,
+      cacheError: null,
+      exportError: null,
+    })
+    expect(await screen.findByText('Old error for Kept account')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Kept account' }))
+    vi.mocked(app.usage.read).mockRejectedValueOnce(new Error('Cannot read fixture snapshot'))
+    fireEvent.change(screen.getByLabelText('Management key'), { target: { value: 'replacement' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('button', { name: 'Edit Kept account' })).toBeTruthy()
+    expect(screen.getByText('Source saved: Kept account')).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('Cannot read fixture snapshot')
+    expect(app.usage.saveSettings).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Old error for Kept account')).toBeNull()
+    expect(screen.getByText('Old error for Other account')).toBeTruthy()
   })
   it('disables Test with a visible hint while Show usage quota is off', async () => {
     const app = setup(STORED, false)
@@ -273,17 +341,21 @@ describe('Usage settings', () => {
     })
     expect(vi.mocked(app.usage.saveSettings).mock.calls[0][0].connections).toEqual([])
   })
-  it('offers no JSON file or Claude snapshot service and no Claude setup (LA4)', async () => {
+  it('offers the direct services, external sources and no legacy snapshot services', async () => {
     const app = setup()
     fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
-    const picker = screen.getByRole('group', { name: 'Choose an adapter' })
+    const picker = screen.getByRole('group', { name: 'Choose a service' })
     expect(
       within(picker)
         .getAllByRole('button')
         .map((b) => b.textContent),
     ).toEqual([
       expect.stringContaining('OpenRouter account balance'),
-      expect.stringContaining('Usage Quota'),
+      expect.stringContaining('ChatGPT'),
+      expect.stringContaining('Claude'),
+      expect.stringContaining('Google AI'),
+      expect.stringContaining('Grok'),
+      expect.stringContaining('OpenCode Go'),
       expect.stringContaining('My hub'),
       'Back',
     ])
@@ -408,17 +480,17 @@ describe('Usage settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Adapters' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Add source' }))
-    expect(screen.getByRole('group', { name: 'Choose an adapter' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Choose a service' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /JSON export/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Adapters' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Usage Quota/ }))
-    expect(screen.getByRole('form', { name: 'New Usage Quota source' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /ChatGPT/ }))
+    expect(screen.getByRole('form', { name: 'New ChatGPT source' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save export settings' })).toBeNull()
     expect(screen.queryByRole('list', { name: 'Usage adapters' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(app.usage.saveSettings).not.toHaveBeenCalled()
 
-    await pick(/Usage Quota/)
+    await pick(/Claude/)
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
       target: { value: 'My subscription' },
     })
@@ -466,10 +538,10 @@ describe('Usage settings', () => {
   it('offers a disabled plugin tagged Disabled and saves its source with the enable hint (P3)', async () => {
     const app = setup()
     fireEvent.click(await screen.findByRole('button', { name: 'Add source' }))
-    const choices = screen.getByRole('group', { name: 'Choose an adapter' })
+    const choices = screen.getByRole('group', { name: 'Choose a service' })
     const mine = within(choices).getByRole('button', { name: /My hub/ })
     expect(mine.textContent).toContain('Disabled')
-    expect(within(choices).getByRole('button', { name: /Usage Quota/ }).textContent).not.toContain(
+    expect(within(choices).getByRole('button', { name: /ChatGPT/ }).textContent).not.toContain(
       'Disabled',
     )
     fireEvent.click(mine)

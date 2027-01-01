@@ -40,6 +40,12 @@ import {
   type UsageSnapshot,
   usageObject,
 } from '@shared/contracts/usage-contract'
+import {
+  GO_KEY_FIELD,
+  GO_SUBSCRIPTION,
+  isBundledUsageQuota,
+  SUBSCRIPTION_FIELD,
+} from '@shared/contracts/usage-quota-provider'
 import { AppError } from '@shared/ipc-error'
 import { assertLiveRefresh, UsagePluginUnavailableError, type UsageSources } from './plugin-client'
 
@@ -649,9 +655,28 @@ export class UsageService {
         `Unknown usage adapter configuration field "${unknown}".`,
       )
     for (const f of a.configSchema) {
-      let value = config[f.key]
+      let value: string | boolean | undefined = config[f.key]
+      const goKey = f.key === GO_KEY_FIELD && isBundledUsageQuota(a)
+      if (goKey && config[SUBSCRIPTION_FIELD] !== GO_SUBSCRIPTION) {
+        // Keep legacy storage on unrelated saves. A deliberate subscription change drops the key.
+        const kept =
+          previous?.config[SUBSCRIPTION_FIELD] === config[SUBSCRIPTION_FIELD]
+            ? previous?.config[f.key]
+            : undefined
+        if (kept === undefined) delete config[f.key]
+        else config[f.key] = kept
+        continue
+      }
       if (f.type === 'secret') {
-        if (value === undefined && previous) value = previous.config[f.key]
+        if (goKey && value === '') {
+          delete config[f.key]
+          continue
+        }
+        if (
+          value === undefined &&
+          (!goKey || previous?.config[SUBSCRIPTION_FIELD] === GO_SUBSCRIPTION)
+        )
+          value = previous?.config[f.key]
         else if (typeof value === 'string' && value !== '') {
           if (value.startsWith('encrypted:'))
             throw new AppError(
@@ -939,6 +964,8 @@ export class UsageService {
   }
   private secrets(c: UsageConnection, a: UsageAdapter): Record<string, string | boolean> {
     const config = { ...c.config }
+    if (isBundledUsageQuota(a) && config[SUBSCRIPTION_FIELD] !== GO_SUBSCRIPTION)
+      delete config[GO_KEY_FIELD]
     for (const f of a.configSchema.filter((f) => f.type === 'secret')) {
       const value = config[f.key]
       if (typeof value === 'string' && value.startsWith('encrypted:')) {

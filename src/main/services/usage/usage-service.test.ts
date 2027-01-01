@@ -1135,6 +1135,88 @@ describe('global usage service', () => {
     expect(restarted.read().connections[0].error?.message).toContain('Cannot decrypt')
     expect(read).not.toHaveBeenCalled()
   })
+
+  it('keeps the bundled Go key write-only and excludes it when changing subscription', async () => {
+    const f = fixture()
+    f.plugins.register(
+      usagePlugin({
+        id: 'usage-quota',
+        bundled: true,
+        configSchema: [
+          {
+            key: 'subscription',
+            label: 'Subscription',
+            type: 'choice',
+            choices: ['OpenCode Go', 'Claude'],
+          },
+          { key: 'goKey', label: 'OpenCode Go API key', type: 'secret' },
+        ],
+      }),
+    )
+    const decryptString = vi.fn((v: Buffer) => v.toString())
+    const deps = {
+      ...f.deps,
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: (v: string) => Buffer.from(v),
+        decryptString,
+      },
+    }
+    const service = new UsageService(deps)
+    services.push(service)
+    f.hostRead.mockImplementation(async () => adapterResult(f.live()))
+    const go = {
+      ...f.settings.connections[0],
+      adapterId: 'usage-quota',
+      config: { subscription: 'OpenCode Go', goKey: 'fixture-key' },
+    }
+    service.saveSettings({ ...f.settings, connections: [go] })
+    const savedGo = service.getSettings().connections[0]
+    expect(savedGo).toMatchObject({
+      config: { subscription: 'OpenCode Go' },
+      secretKeys: ['goKey'],
+    })
+    expect(savedGo.config).not.toHaveProperty('goKey')
+    service.saveSettings(service.getSettings())
+    await service.test(savedGo)
+    expect(f.hostRead.mock.lastCall?.[1]).toEqual({
+      subscription: 'OpenCode Go',
+      goKey: 'fixture-key',
+    })
+
+    const claude = { ...savedGo, config: { subscription: 'Claude' } }
+    decryptString.mockClear()
+    await service.test(claude)
+    expect(f.hostRead.mock.lastCall?.[1]).toEqual({ subscription: 'Claude' })
+    expect(decryptString).not.toHaveBeenCalled()
+    expect(service.getSettings().connections[0]).toEqual(savedGo)
+
+    service.saveSettings({ ...f.settings, connections: [claude] })
+    expect(service.getSettings().connections[0].secretKeys).toEqual([])
+
+    f.state.set(
+      USAGE_STATE_KEY,
+      JSON.stringify({
+        ...f.settings,
+        connections: [
+          {
+            ...claude,
+            config: {
+              ...claude.config,
+              goKey: `encrypted:${Buffer.from('fixture-key').toString('base64')}`,
+            },
+          },
+        ],
+      }),
+    )
+    const restarted = new UsageService(deps)
+    services.push(restarted)
+    f.hostRead.mockClear()
+    await poll(restarted)
+    expect(f.hostRead).toHaveBeenCalledOnce()
+    expect(f.hostRead.mock.lastCall?.[1]).toEqual({ subscription: 'Claude' })
+    expect(decryptString).not.toHaveBeenCalled()
+  })
 })
 
 describe('accounts settings flow (spec rules 21-28)', () => {
