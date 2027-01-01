@@ -168,10 +168,34 @@ reported file and test counts to confirm the intended scope. `pnpm run test:runn
 checks filter forwarding and failure exits in an isolated Vitest project and is
 included in `pnpm run verify`.
 
+### Full verification on Windows
+
+Run `pnpm run verify` or `node scripts/verify.mjs verify` with Git and Python 3
+(`python3`) on PATH. Local Windows requests share a FIFO queue across linked
+worktrees for your account. Each reads its own checkout when it starts.
+Use Ctrl+C to cancel your request. A cancelled check stops its process tree
+before the next check starts. CI, Linux and individual test commands bypass
+the queue.
+
+If coordination fails, check Git access, running verification jobs and write
+access to `%LOCALAPPDATA%\NeKode\verify`, then retry. Windows releases locks
+on exit. The next request clears stale tickets automatically. Keep tickets
+in place while any request is running. See the [verification contract](../features/local-verification/spec.md).
+
+### Command reference
+
 - `pnpm install`: install dependencies (the `allowBuilds` policy).
 - `pnpm dev`: the app in development mode (Vite HMR + Electron watch).
 - `pnpm build`: build the app (`out/`).
 - `pnpm test` / `pnpm test:watch`: Vitest 5 (the `node` and `jsdom` projects).
+  On local Windows these commands request BelowNormal priority. Both projects share
+  up to six active workers per invocation, subject to CPU and memory capacity.
+  At startup Vitest estimates one worker per full GiB of free RAM after reserving
+  2 GiB for desktop use, with a minimum of one worker. This estimate stays fixed
+  for watch reruns. Actual memory use varies, and a finished worker can still be
+  exiting when its replacement starts.
+  Use `pnpm test --maxWorkers=2` or `VITEST_MAX_WORKERS=2` to reduce concurrency.
+  The lowest limit wins. Separate invocations have independent limits.
 - `pnpm lint` / `pnpm format`: Biome 2: static analysis and formatting.
 - `pnpm run typecheck`: `tsc --noEmit` for tsconfig.node.json and tsconfig.web.json.
 - `pnpm run build:unpack` / `pnpm run build:win` / `pnpm run build:linux`: package / Windows installer / Linux AppImage.

@@ -30,8 +30,9 @@
     "test:adapters": "python3 -m unittest discover -s plugins/plane -p \"test_*.py\"",
     "test:release": "node --test scripts/release.test.mjs",
     "test:verify": "node --test scripts/verify.test.mjs",
-    "test:watch": "vitest",
-    "verify": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:runner && pnpm run test:package && pnpm run test:release && pnpm run test:verify && pnpm run test:adapters"
+    "test:watch": "node scripts/test.mjs --nekode-vitest-cli",
+    "verify": "node scripts/verify.mjs verify",
+    "verify:checks": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:runner && pnpm run test:package && pnpm run test:release && pnpm run test:verify && pnpm run test:adapters"
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",

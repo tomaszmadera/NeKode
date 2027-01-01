@@ -1,6 +1,6 @@
 # Local verification resource limits
 
-Status: Not delivered
+Status: Implemented
 Path: `docs/features/local-verification/spec.md`.
 
 ## Goal
