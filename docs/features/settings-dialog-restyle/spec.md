@@ -75,7 +75,7 @@ The dictionary keeps scopes, counts (`0 entries`, `1 entry`, `N entries`), alias
 
 Agents: the editor replaces the list. Template is offered only when creating. Copy still duplicates by clearing the id. Delete, edit, and save call the same commands. The command field stays described by the existing command-help string.
 
-Usage keeps the quota switch, source list, editor, adapter picker, export save, and adapter list. Status strings stay the current ones (`No limits yet`, `1 limit`, `N limits`, `Last reading …`, `No reading yet`, `Disabled`, and error text). While Write is off, the path input and Replace are disabled. Choose can still pick a path. Midnight keeps Choose at full contrast, while other themes dim the Output file row. Adapters start expanded. Open folder still opens the adapters folder.
+The Usage page is available while the [Usage Quota module](../usage-quota/spec.md#optional-usage-quota-module-nekode-316) is on; its switch is in Plugins. The page keeps the source list, editor, adapter picker, export save, and adapter list. Status strings stay the current ones (`No limits yet`, `1 limit`, `N limits`, `Last reading …`, `No reading yet`, `Disabled`, and error text). While Write is off, the path input and Replace are disabled. Choose can still pick a path. Midnight keeps Choose at full contrast, while other themes dim the Output file row. Adapters start expanded. Open folder still opens the adapters folder.
 
 ### Project Settings
 

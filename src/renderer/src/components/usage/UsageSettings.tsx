@@ -274,7 +274,11 @@ export function UsageSettings({
           aria-label="Sources"
         >
           {s.connections.map((c) => {
-            const sourceStatus = status(c, snapshot, now)
+            const adapter = adapters.find((a) => a.id === c.adapterId)
+            const sourceStatus =
+              c.enabled && adapter && !adapter.error && !adapter.enabled
+                ? 'Adapter paused in Plugins'
+                : status(c, snapshot, now)
             const fresh = sourceStatus.startsWith('Last reading')
             return (
               <li
@@ -293,7 +297,9 @@ export function UsageSettings({
                     'h-2 w-2 shrink-0 rounded-full',
                     fresh
                       ? 'bg-success'
-                      : sourceStatus === 'No reading yet' || sourceStatus === 'Disabled'
+                      : sourceStatus === 'No reading yet' ||
+                          sourceStatus === 'Disabled' ||
+                          sourceStatus === 'Adapter paused in Plugins'
                         ? 'bg-ink-muted'
                         : 'bg-error',
                   )}
@@ -301,7 +307,7 @@ export function UsageSettings({
                 <span className="min-w-0 flex-1">
                   <span className="block text-[13px] font-medium text-ink">{c.label}</span>
                   <span className="block text-xs text-ink-secondary">
-                    {adapters.find((a) => a.id === c.adapterId)?.name ?? c.adapterId}
+                    {adapter?.name ?? c.adapterId}
                   </span>
                   <span className="text-xs text-ink-secondary">{limitCount(c, snapshot)}</span>
                   <span className="ml-2 text-xs text-ink-muted">{sourceStatus}</span>
@@ -379,27 +385,6 @@ export function UsageSettings({
         title="Usage"
         description="Quota in the title bar, the sources that feed it, and an optional JSON export."
       />
-      <SettingsGroup label="Quota">
-        <h3 className="nk-settings-help nk-quota-title hidden text-xs font-semibold uppercase">
-          Quota
-        </h3>
-        <GroupBox>
-          <SettingsSwitch
-            id="usage-show-quota"
-            label="Show usage quota"
-            description="Off hides the title-bar button and stops every usage read, adapter process and export. Sources, the pin and cached values are kept."
-            checked={enabled}
-            disabled={busy}
-            onChange={(next) => {
-              void action(async () => {
-                setEnabled(await app.usage.setEnabled(next))
-                onSaved?.()
-                setSnapshot(await app.usage.read())
-              })
-            }}
-          />
-        </GroupBox>
-      </SettingsGroup>
       <section className="flex flex-col gap-2.5" aria-labelledby="usage-sources">
         <div className="flex items-center gap-3">
           <h3

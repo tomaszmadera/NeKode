@@ -39,7 +39,10 @@ function desktopDictation(error: string | null) {
   }
 }
 
-function renderSettings(initialTab: 'general' | 'dictation' | 'update' | 'usage') {
+function renderSettings(
+  initialTab: 'general' | 'dictation' | 'update' | 'usage',
+  usageEnabled = false,
+) {
   const app = createAppApiStub()
   const settingsStore = createSettingsStore({ app, reportError: vi.fn() })
   // The same settings fixture the props supplied before the settings store.
@@ -57,6 +60,7 @@ function renderSettings(initialTab: 'general' | 'dictation' | 'update' | 'usage'
     <SettingsStoreContext.Provider value={settingsStore}>
       <AppSettings
         app={app}
+        usageEnabled={usageEnabled}
         dictationApi={app.dictation}
         desktopDictation={desktopDictation(SAVE_ERROR)}
         initialTab={initialTab}
@@ -66,8 +70,14 @@ function renderSettings(initialTab: 'general' | 'dictation' | 'update' | 'usage'
   )
 }
 
-it('opens Plugins from Usage when there are no available adapters', async () => {
+it('redirects a stale Usage link to the module in Plugins when disabled', async () => {
   renderSettings('usage')
+  expect(screen.queryByRole('tab', { name: 'Usage' })).toBeNull()
+  expect(await screen.findByRole('switch', { name: 'Usage Quota' })).toBeTruthy()
+})
+
+it('opens Plugins from Usage when there are no available adapters', async () => {
+  renderSettings('usage', true)
   expect(await screen.findByText('No usage adapters available.')).toBeTruthy()
   const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add source' })
   expect(add.disabled).toBe(true)

@@ -21,11 +21,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
-const evidence = join(root, 'tmp', 'nekode-191-stage2-smoke')
+const evidence = join(root, 'tmp', 'nekode-316-smoke')
 mkdirSync(evidence, { recursive: true })
 const scratch = mkdtempSync(join(tmpdir(), 'nekode-usage-smoke-'))
 const profile = join(scratch, 'profile'),
   output = join(scratch, 'export.json')
+const mode = join(scratch, 'fixture-mode')
+writeFileSync(mode, 'normal')
 const hubDir = join(profile, 'plugins', 'fixture-hub'),
   invalidDir = join(profile, 'plugins', 'invalid-usage'),
   legacyDir = join(profile, 'usage-adapters', 'legacy-v2'),
@@ -149,7 +151,6 @@ async function launch() {
   for (let n = 0; n < 80; n++) {
     if (
       await evaluate(
-        // The title-bar button exists only while Show usage quota is on (spec rule 1).
         'typeof window.app?.usage?.read === "function" && Boolean(document.querySelector("[data-testid=title-bar]"))',
       )
     ) {
@@ -288,8 +289,24 @@ process.stdin.on('data', (chunk) => {
     if (message.id === undefined) continue
     if (message.method === 'initialize') send({ id: message.id, result: { apiVersion: 3 } })
     else if (message.method === 'shutdown') send({ id: message.id, result: {} })
-    else if (message.method === 'usage/read' || message.method === 'usage/refresh')
-      send({ id: message.id, result: usage(message.method, message.params || {}) })
+    else if (message.method === 'usage/read' || message.method === 'usage/refresh') {
+      const mode = ${JSON.stringify(mode)}
+      const state = fs.readFileSync(mode, 'utf8')
+      if (state === 'fail' && message.method === 'usage/refresh') {
+        send({ id: message.id, error: { code: -32603, message: 'Fixture failure' } })
+        continue
+      }
+      const result = usage(message.method, message.params || {})
+      if (state === 'hold' && message.method === 'usage/refresh') {
+        fs.writeFileSync(mode, 'waiting')
+        const timer = setInterval(() => {
+          if (fs.readFileSync(mode, 'utf8') !== 'release') return
+          clearInterval(timer)
+          send({ id: message.id, result })
+          fs.writeFileSync(mode, 'sent')
+        }, 50)
+      } else send({ id: message.id, result })
+    }
     else send({ id: message.id, error: { code: -32601, message: 'Unknown method' } })
   }
 })
@@ -393,12 +410,25 @@ process.stdin.on('end', () => process.exit(0))
   process.env.NEKODE_USAGE_TEST_BASE_URL = `http://127.0.0.1:${fakeApi.address().port}`
   await launch()
   await check(
-    'Show usage quota is off at fresh install and hides the title-bar button',
+    'Usage Quota is off at fresh install and hides the title-bar button',
     'window.app.usage.getEnabled().then(e=>e===false&&!document.querySelector(".usage-trigger"))',
   )
-  await evaluate('window.app.usage.setEnabled(true)')
-  await call('Page.reload')
-  await sleep(1000)
+  async function toggleModule(beforeClick) {
+    await evaluate('document.querySelector("[data-testid=app-settings-button]").click()')
+    assert.ok(await waitFor('!!document.querySelector("#settings-tab-plugins")', 5000))
+    await evaluate('document.querySelector("#settings-tab-plugins").click()')
+    const selector = '[aria-labelledby="usage-module"]'
+    assert.ok(await waitFor(`!!document.querySelector('${selector}')`, 5000))
+    const before = await evaluate('window.app.usage.getEnabled()')
+    assert.equal(await evaluate('!!document.querySelector("#settings-tab-usage")'), before)
+    await beforeClick?.()
+    await evaluate(`document.querySelector('${selector}').click()`)
+    assert.ok(await waitFor(`!!document.querySelector("#settings-tab-usage") === ${!before}`, 5000))
+    await shot(before ? 'module-off' : 'module-on')
+    await evaluate('document.querySelector(\'[aria-label="Close app settings"]\').click()')
+    await sleep(250)
+  }
+  await toggleModule()
   for (
     let n = 0;
     n < 50 && !(await evaluate('Boolean(document.querySelector(".usage-trigger"))'));
@@ -436,17 +466,11 @@ process.stdin.on('end', () => process.exit(0))
     export: { enabled: true, path: output },
   }
   await evaluate(`window.app.usage.saveSettings(${JSON.stringify(settings)})`)
-  // P5: usage plugins are disabled until enabled in Settings > Plugins.
-  await waitFor(
-    'window.app.usage.read().then(s=>s.connections[0]?.error?.message==="Usage plugin \\"Fixture hub\\" is disabled. Enable it in Settings > Plugins.")',
-    15000,
-  )
   await check(
-    'a source of a disabled usage plugin shows the enable message',
-    'window.app.usage.read().then(s=>s.connections[0]?.error?.code==="config")',
+    'a paused adapter hides readings and keeps its source',
+    'Promise.all([window.app.usage.read(),window.app.usage.getSettings()]).then(([s,c])=>!s.connections.length&&c.connections.length===1)',
   )
   await evaluate('window.app.plugins.setEnabled("fixture-hub", true)')
-  // P5 keeps the normal 60 s cadence after the disabled read. Allow one interval plus startup slack.
   assert.equal(
     await waitFor(
       'window.app.usage.read().then(s=>s.connections[0]?.subscription?.metrics.length===4)',
@@ -571,6 +595,49 @@ process.stdin.on('end', () => process.exit(0))
   )
   await evaluate('document.querySelector(\'[aria-label="Close usage panel"]\').click()')
   await shot('toolbar-pinned')
+  const whileOff = readFileSync(output, 'utf8')
+  const hubReading =
+    'window.app.usage.read().then(s=>s.connections.find(c=>c.connection.id==="hub").subscription.metrics)'
+  const preceding = await evaluate(hubReading)
+  await toggleModule(async () => {
+    await evaluate('document.querySelector(".usage-trigger").click()')
+    assert.ok(await waitFor('!!document.querySelector(".usage-panel")', 3000))
+    writeFileSync(mode, 'hold')
+    await evaluate('void window.app.usage.refresh({connectionId:"hub",subscriptionId:"chatgpt"})')
+    for (let i = 0; i < 60 && readFileSync(mode, 'utf8') !== 'waiting'; i++) await sleep(50)
+    assert.equal(readFileSync(mode, 'utf8'), 'waiting')
+    await check(
+      'refresh in progress with panel open',
+      'window.app.usage.read().then(s=>s.connections[0].refreshing && !!document.querySelector(".usage-panel"))',
+    )
+  })
+  await check(
+    'switching off hides the toolbar and panel',
+    '!document.querySelector(".usage-trigger,.usage-panel")',
+  )
+  writeFileSync(mode, 'release')
+  for (let i = 0; i < 60 && readFileSync(mode, 'utf8') !== 'sent'; i++) await sleep(50)
+  assert.equal(readFileSync(mode, 'utf8'), 'sent')
+  await sleep(200)
+  assert.deepEqual(await evaluate(hubReading), preceding)
+  assert.equal(readFileSync(output, 'utf8'), whileOff)
+  report.assertions.push('late response changed neither readings nor export')
+  writeFileSync(mode, 'normal')
+  await close()
+  await launch()
+  await check(
+    'restart keeps Usage off',
+    'window.app.usage.getEnabled().then(e=>!e&&!document.querySelector(".usage-trigger"))',
+  )
+  assert.equal(readFileSync(output, 'utf8'), whileOff)
+  await toggleModule()
+  assert.ok(
+    await waitFor(
+      'document.querySelector(".usage-trigger")?.textContent.includes("OpenCode Go 5h")',
+      10000,
+    ),
+  )
+  report.assertions.push('module restored the pin after restart without exporting while off')
   // U9, acceptance 7: the export is schema 2 with declared subscriptions and no reader name.
   const exported = JSON.parse(readFileSync(output, 'utf8'))
   assert.equal(exported.schemaVersion, 2)
@@ -628,6 +695,14 @@ process.stdin.on('end', () => process.exit(0))
     config: { subscription: 'Claude' },
   })
   await evaluate(`window.app.usage.saveSettings(${JSON.stringify(extra)})`)
+  const beforeFailure = await evaluate(hubReading)
+  writeFileSync(mode, 'fail')
+  await evaluate('window.app.usage.refresh({connectionId:"hub",subscriptionId:"claude"})')
+  await check(
+    'enabled hub reports an isolated failure',
+    'window.app.usage.read().then(s=>!!s.connections.find(c=>c.connection.id==="hub").error)',
+  )
+  assert.deepEqual(await evaluate(hubReading), beforeFailure)
   await evaluate('window.app.plugins.setEnabled("usage-quota", true)')
   await waitFor(
     'window.app.usage.listAdapters().then(a=>a.find(x=>x.id==="usage-quota")?.running===true)',
@@ -659,6 +734,15 @@ process.stdin.on('end', () => process.exit(0))
   )
   await check('the panel shows the Claude subscription rows', claudeRows)
   await shot('panel-claude')
+  await evaluate('window.app.plugins.setEnabled("fixture-hub", false)')
+  assert.ok(
+    await waitFor(
+      'window.app.usage.read().then(s=>s.pin && s.connections.length===1 && s.connections[0].connection.id==="claude-fixture" && !document.querySelector(".usage-trigger").textContent.includes("OpenCode Go"))',
+      10000,
+    ),
+  )
+  await check('a paused pin leaves Claude visible without a provider alert', claudeRows)
+  await shot('paused-pin')
   await evaluate('document.querySelector(\'[aria-label="Close usage panel"]\').click()')
   await close()
   // Claude Code credentials must not enter export, cache or the database.

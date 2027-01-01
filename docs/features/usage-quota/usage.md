@@ -1,12 +1,12 @@
 # Usage accounts
 
-The local panel reads subscription allowances independently of projects and chats. Open `App Settings > Usage` and turn on `Show usage quota`; it is off at fresh install. While it is on, `Usage quota` appears beside the NeKode brand and opens the panel, with `Configure usage` when no account is enabled.
+Open `App Settings > Plugins` and turn on the `Usage Quota` module. It starts off on a fresh install. Choose `Configure` or open `App Settings > Usage` to manage sources. The toolbar opens the same settings through `Configure usage` when no source is active.
 
-Turning `Show usage quota` off hides the title-bar button and stops all usage activity: no usage requests, network requests or export writes. Whether an enabled usage plugin's process runs is decided in `Settings > Plugins`, not by this switch. Accounts, the pin and cached values are kept, and turning it on resumes collection. `App Settings > Usage` stays available while it is off.
+Turning off the module hides the toolbar control and the Usage settings page. It cancels pending requests and stops polling, source tests and JSON exports. The previous export file remains in place. Turn the module back on to restore your sources, pin and cached readings. A plugin that also provides other features can continue running.
 
 ## Read subscriptions directly
 
-Enable `Usage Quota` in `Settings > Plugins`. In `App Settings > Usage`, turn on `Show usage quota`, choose `Add source` and select the subscription you want to read. Test and save each source separately.
+In `App Settings > Plugins`, enable the Usage Quota adapter under `Usage adapters`. Choose `Configure`, then `Add source`. Select a subscription and test and save each source separately.
 
 | Subscription | Setup |
 |---|---|
@@ -22,9 +22,9 @@ For OpenCode Go, leave the key field blank to keep a saved key. Use `Clear store
 
 ## Add an account
 
-1. Turn on `Show usage quota`, choose `Add source` and pick a service or an external source such as Personal Data Hub. If the service offers multiple connection methods, choose the one you want to use.
-2. Keep the suggested name or enter your own. Follow the setup shown in the editor, complete the source's fields, then choose `Test` and `Save`. Saving stores only this account. A failed save keeps the editor and your previous configuration. Changing the name or configuration clears the old observation and pin.
-3. Open Usage and choose a metric row to pin it. The initial toolbar has no pin. Removing or disabling the account clears its pin. A failed read retains the last known value with its age and error.
+1. Turn on the module in `Plugins`, choose `Add source` and pick a service or an external source such as Personal Data Hub. If the service offers multiple connection methods, choose the one you want to use.
+2. Keep the suggested name or enter your own. Follow the setup shown in the editor, complete the source's fields, then choose `Test` and `Save`. Saving stores only this account. A failed save keeps the editor and your previous configuration. Changing the connection configuration clears the old observation and pin.
+3. Open Usage and choose a metric row to pin it. The initial toolbar has no pin. Removing the account clears its pin. Pausing it keeps the pin and shows the generic toolbar button until you resume it or pin another metric. A failed read retains the last known value with its age and error.
 
 For details on the experimental readers see [ChatGPT via Codex](codex.md) and [Claude via Claude Code](claude-code.md).
 
@@ -32,7 +32,7 @@ The [OpenRouter adapter](openrouter.md) and [ElevenLabs adapter](elevenlabs.md) 
 
 Usage adapters are [plugins](../plugin-system/spec.md) with the `usage` capability. NeKode bundles only Usage Quota. It runs on NeKode's Node runtime and updates with the application.
 
-Usage Quota is disabled at first. Enable it in `Settings > Plugins` before its accounts can read. `Add source` also offers a disabled plugin, tagged `Disabled`, and the source editor shows `Enable it in Settings > Plugins.`; you can save such an account. While its plugin is disabled, an account shows `Usage plugin "<name>" is disabled. Enable it in Settings > Plugins.`; while an enabled plugin is not running, it shows `Usage plugin "<name>" is not running (status: <status>). Check it in Settings > Plugins.`. Neither failure sends a request, grows the retry backoff or stops automatic reads: the account keeps its cached values and pin, and the next due read after you enable the plugin succeeds without a wait.
+An adapter switch controls all sources that use that plugin. To pause one account, edit its source, turn off `Enabled` and save. Paused sources disappear from the panel without an error. When you resume them, due reads restart under the existing refresh limits. An enabled plugin that fails retains the dated reading and shows a diagnostic. Check its status in `App Settings > Plugins`.
 
 To add your own adapter, for example one that reads a service collecting usage from several computers, install a plugin that declares the `usage` capability (see [Local plugin contract](#local-plugin-contract)) in `<userData>/plugins`, as described in the [plugin authoring guide](../plugin-system/authoring.md). A valid user plugin with the same id as a bundled one replaces it. Expand `Adapters` below the source list in `App Settings > Usage` to see each plugin's origin, status, directory, executable, arguments and manifest errors. `Open Plugins settings` is available even when no adapter can be selected. Invalid plugins appear only in diagnostics. Reopen settings after adding a plugin. A saved account whose plugin becomes invalid or is removed stays listed with a configuration error, keeps its cached values and pin, and is not read until you restore the plugin.
 

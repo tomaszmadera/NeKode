@@ -39,6 +39,7 @@ import {
   SectionLabel,
   SettingsGroup,
   SettingsSelect,
+  SettingsSwitch,
   SwitchControl,
   secondaryClass,
   textClass,
@@ -77,9 +78,11 @@ function updateStatusText(plugin: PluginInfo, update: PluginUpdateInfo): string 
 export function PluginsSettings({
   api,
   ai,
+  usage,
 }: {
   api: PluginsApi
   ai?: AiProfilesApi
+  usage?: { enabled: boolean; configure(): void; save(enabled: boolean): Promise<void> }
 }): React.JSX.Element {
   const { plugins, error } = usePlugins(api)
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -175,6 +178,171 @@ export function PluginsSettings({
     }
   }
 
+  const adapters = usage ? plugins.filter((p) => p.capabilities.includes('usage')) : []
+  const installed = plugins.filter((p) => !adapters.includes(p))
+  const rows = (items: PluginInfo[]) =>
+    items.map((plugin, index) => {
+      const runnable = RUNNABLE.includes(plugin.status)
+      const open = expanded === plugin.id
+      const panelId = `plugin-panel-${plugin.id.replace(/[^a-z0-9-]/gi, '-')}`
+      return (
+        <div key={plugin.id} className={cn(index > 0 && 'border-t border-edge')}>
+          <div className="nk-plugin-row grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={panelId}
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${plugin.name}`}
+              onClick={() => setExpanded(open ? null : plugin.id)}
+              className={secondaryClass}
+            >
+              {open ? (
+                <SettingsIcon icon={Icon.chevronDown} size={14} />
+              ) : (
+                <SettingsIcon icon={Icon.chevronRight} size={14} />
+              )}
+            </button>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="nk-plugin-title text-[13px] font-medium text-ink">
+                <span className="nk-plugin-name">{plugin.name}</span>{' '}
+                <span className="font-normal text-ink-muted">
+                  {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
+                  {plugin.capabilities.length > 0
+                    ? ` - ${plugin.capabilities.map((cap) => PLUGIN_CAPABILITY_LABEL[cap]).join(', ')}`
+                    : ''}
+                </span>
+              </span>
+              <span
+                data-status={plugin.status}
+                className={cn('nk-plugin-status text-xs', statusClass(plugin.status))}
+              >
+                {PLUGIN_STATUS_LABEL[plugin.status]}
+              </span>
+              {plugin.update?.status === 'available' ? (
+                <span className="text-xs text-warning">
+                  Update available: {plugin.update.sourceVersion}
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className={cn(secondaryClass, 'nk-plugin-restart')}
+              aria-label={`Restart ${plugin.name}`}
+              disabled={!runnable || !plugin.enabled}
+              onClick={() => void run(plugin.id, () => api.restart(plugin.id))}
+            >
+              <SettingsIcon icon={Icon.update} size={16} className="hidden" />
+              <span>Restart</span>
+            </button>
+            <SwitchControl
+              checked={plugin.enabled}
+              disabled={!runnable}
+              label={`Enable ${plugin.name}${plugin.capabilities.includes('usage') ? ' adapter' : ''}`}
+              onChange={(next) => void run(plugin.id, () => api.setEnabled(plugin.id, next))}
+            />
+          </div>
+          {rowError?.id === plugin.id ? (
+            <p role="alert" className="px-4 pb-2 text-xs text-error">
+              {rowError.message}
+            </p>
+          ) : null}
+          {open ? (
+            <div id={panelId} className="flex flex-col gap-3 border-t border-edge px-4 py-3">
+              {plugin.description ? (
+                <p className="text-xs text-ink-secondary">{plugin.description}</p>
+              ) : null}
+              {runnable && plugin.configSchema.length > 0 ? (
+                <PluginConfigForm plugin={plugin} api={api} ai={ai} />
+              ) : null}
+              {runnable && plugin.slots.length > 0 ? (
+                <PluginDisplayIn plugin={plugin} api={api} />
+              ) : null}
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-ink">Last error</span>
+                <span className={cn('text-xs', plugin.error ? 'text-error' : 'text-ink-muted')}>
+                  {plugin.error ?? 'None'}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-ink">Plugin output</span>
+                {plugin.stderrTail ? (
+                  <pre className={cn(monoClass, 'max-h-40 overflow-auto whitespace-pre-wrap')}>
+                    {plugin.stderrTail}
+                  </pre>
+                ) : (
+                  <span className="text-xs text-ink-muted">None</span>
+                )}
+              </div>
+              {plugin.source !== 'bundled' && plugin.update ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-ink">Updates</span>
+                  <span
+                    className={cn(
+                      'text-xs',
+                      plugin.update.status === 'available'
+                        ? 'text-warning'
+                        : plugin.update.status === 'source-invalid' ||
+                            plugin.update.status === 'source-missing'
+                          ? 'text-error'
+                          : 'text-ink-secondary',
+                    )}
+                  >
+                    {updateStatusText(plugin, plugin.update)}
+                  </span>
+                  {'sourceDir' in plugin.update ? (
+                    <span className={cn(monoClass, 'break-all text-xs text-ink-muted')}>
+                      Source folder: {plugin.update.sourceDir}
+                    </span>
+                  ) : null}
+                  {plugin.update.status === 'available' ? (
+                    <div>
+                      <button
+                        type="button"
+                        className={secondaryClass}
+                        aria-label={`Update ${plugin.name}`}
+                        disabled={busy}
+                        onClick={() => startUpdate(plugin.id)}
+                      >
+                        Update
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {plugin.source === 'bundled' ? null : (
+                <div>
+                  <button
+                    type="button"
+                    className={secondaryClass}
+                    aria-label={`Remove ${plugin.name}`}
+                    disabled={busy}
+                    onClick={() => setRemoving(plugin)}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )
+    })
+  const [savingUsage, setSavingUsage] = useState(false)
+  const [usageError, setUsageError] = useState<string | null>(null)
+
+  async function toggleUsage(next: boolean): Promise<void> {
+    if (!usage) return
+    setSavingUsage(true)
+    setUsageError(null)
+    try {
+      await usage.save(next)
+    } catch (reason) {
+      setUsageError(formatErrorMessage(reason, 'Cannot save Usage Quota settings.'))
+    } finally {
+      setSavingUsage(false)
+    }
+  }
+
   return (
     <div className="flex max-w-[660px] flex-col gap-7">
       <PageIntro
@@ -185,6 +353,41 @@ export function PluginsSettings({
         <p role="alert" className="text-xs text-error">
           {error}
         </p>
+      ) : null}
+      {usage ? (
+        <SettingsGroup label="Usage Quota">
+          <SectionLabel
+            title="Usage Quota"
+            action={
+              usage.enabled ? (
+                <button type="button" className={secondaryClass} onClick={usage.configure}>
+                  Configure
+                </button>
+              ) : undefined
+            }
+          />
+          <GroupBox>
+            <SettingsSwitch
+              id="usage-module"
+              label="Usage Quota"
+              description="Show Usage in the toolbar and settings. Turning it off pauses all reads and exports and keeps your sources and pin."
+              checked={usage.enabled}
+              disabled={savingUsage}
+              onChange={(next) => void toggleUsage(next)}
+            />
+            {usageError ? (
+              <p role="alert" className="px-4 pb-2 text-xs text-error">
+                {usageError}
+              </p>
+            ) : null}
+          </GroupBox>
+          {adapters.length ? (
+            <>
+              <SectionLabel title="Usage adapters" />
+              <GroupBox>{rows(adapters)}</GroupBox>
+            </>
+          ) : null}
+        </SettingsGroup>
       ) : null}
       <SettingsGroup label="Installed plugins">
         <SectionLabel
@@ -238,166 +441,12 @@ export function PluginsSettings({
           </p>
         ) : null}
         <GroupBox>
-          {plugins.length === 0 ? (
+          {installed.length === 0 ? (
             <p className="px-4 py-3 text-[13px] text-ink-muted">
               No plugins found. Use Install plugin… to add one.
             </p>
           ) : (
-            plugins.map((plugin, index) => {
-              const runnable = RUNNABLE.includes(plugin.status)
-              const open = expanded === plugin.id
-              const panelId = `plugin-panel-${plugin.id.replace(/[^a-z0-9-]/gi, '-')}`
-              return (
-                <div key={plugin.id} className={cn(index > 0 && 'border-t border-edge')}>
-                  <div className="nk-plugin-row grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2">
-                    <button
-                      type="button"
-                      aria-expanded={open}
-                      aria-controls={panelId}
-                      aria-label={`${open ? 'Collapse' : 'Expand'} ${plugin.name}`}
-                      onClick={() => setExpanded(open ? null : plugin.id)}
-                      className={secondaryClass}
-                    >
-                      {open ? (
-                        <SettingsIcon icon={Icon.chevronDown} size={14} />
-                      ) : (
-                        <SettingsIcon icon={Icon.chevronRight} size={14} />
-                      )}
-                    </button>
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="nk-plugin-title text-[13px] font-medium text-ink">
-                        <span className="nk-plugin-name">{plugin.name}</span>{' '}
-                        <span className="font-normal text-ink-muted">
-                          {plugin.version} - {PLUGIN_SOURCE_LABEL[plugin.source]}
-                          {plugin.capabilities.length > 0
-                            ? ` - ${plugin.capabilities.map((cap) => PLUGIN_CAPABILITY_LABEL[cap]).join(', ')}`
-                            : ''}
-                        </span>
-                      </span>
-                      <span
-                        data-status={plugin.status}
-                        className={cn('nk-plugin-status text-xs', statusClass(plugin.status))}
-                      >
-                        {PLUGIN_STATUS_LABEL[plugin.status]}
-                      </span>
-                      {plugin.update?.status === 'available' ? (
-                        <span className="text-xs text-warning">
-                          Update available: {plugin.update.sourceVersion}
-                        </span>
-                      ) : null}
-                    </div>
-                    <button
-                      type="button"
-                      className={cn(secondaryClass, 'nk-plugin-restart')}
-                      aria-label={`Restart ${plugin.name}`}
-                      disabled={!runnable || !plugin.enabled}
-                      onClick={() => void run(plugin.id, () => api.restart(plugin.id))}
-                    >
-                      <SettingsIcon icon={Icon.update} size={16} className="hidden" />
-                      <span>Restart</span>
-                    </button>
-                    <SwitchControl
-                      checked={plugin.enabled}
-                      disabled={!runnable}
-                      label={`Enable ${plugin.name}`}
-                      onChange={(next) =>
-                        void run(plugin.id, () => api.setEnabled(plugin.id, next))
-                      }
-                    />
-                  </div>
-                  {rowError?.id === plugin.id ? (
-                    <p role="alert" className="px-4 pb-2 text-xs text-error">
-                      {rowError.message}
-                    </p>
-                  ) : null}
-                  {open ? (
-                    <div
-                      id={panelId}
-                      className="flex flex-col gap-3 border-t border-edge px-4 py-3"
-                    >
-                      {plugin.description ? (
-                        <p className="text-xs text-ink-secondary">{plugin.description}</p>
-                      ) : null}
-                      {runnable && plugin.configSchema.length > 0 ? (
-                        <PluginConfigForm plugin={plugin} api={api} ai={ai} />
-                      ) : null}
-                      {runnable && plugin.slots.length > 0 ? (
-                        <PluginDisplayIn plugin={plugin} api={api} />
-                      ) : null}
-                      <div className="flex flex-col gap-1">
-                        <span className="text-xs font-medium text-ink">Last error</span>
-                        <span
-                          className={cn('text-xs', plugin.error ? 'text-error' : 'text-ink-muted')}
-                        >
-                          {plugin.error ?? 'None'}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <span className="text-xs font-medium text-ink">Plugin output</span>
-                        {plugin.stderrTail ? (
-                          <pre
-                            className={cn(monoClass, 'max-h-40 overflow-auto whitespace-pre-wrap')}
-                          >
-                            {plugin.stderrTail}
-                          </pre>
-                        ) : (
-                          <span className="text-xs text-ink-muted">None</span>
-                        )}
-                      </div>
-                      {plugin.source !== 'bundled' && plugin.update ? (
-                        <div className="flex flex-col gap-1">
-                          <span className="text-xs font-medium text-ink">Updates</span>
-                          <span
-                            className={cn(
-                              'text-xs',
-                              plugin.update.status === 'available'
-                                ? 'text-warning'
-                                : plugin.update.status === 'source-invalid' ||
-                                    plugin.update.status === 'source-missing'
-                                  ? 'text-error'
-                                  : 'text-ink-secondary',
-                            )}
-                          >
-                            {updateStatusText(plugin, plugin.update)}
-                          </span>
-                          {'sourceDir' in plugin.update ? (
-                            <span className={cn(monoClass, 'break-all text-xs text-ink-muted')}>
-                              Source folder: {plugin.update.sourceDir}
-                            </span>
-                          ) : null}
-                          {plugin.update.status === 'available' ? (
-                            <div>
-                              <button
-                                type="button"
-                                className={secondaryClass}
-                                aria-label={`Update ${plugin.name}`}
-                                disabled={busy}
-                                onClick={() => startUpdate(plugin.id)}
-                              >
-                                Update
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {plugin.source === 'bundled' ? null : (
-                        <div>
-                          <button
-                            type="button"
-                            className={secondaryClass}
-                            aria-label={`Remove ${plugin.name}`}
-                            disabled={busy}
-                            onClick={() => setRemoving(plugin)}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              )
-            })
+            rows(installed)
           )}
         </GroupBox>
       </SettingsGroup>

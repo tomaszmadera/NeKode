@@ -118,17 +118,10 @@ async function pick(name: RegExp) {
 }
 
 describe('Usage settings', () => {
-  it('applies the Show usage quota switch immediately', async () => {
-    const app = setup(STORED, false)
-    const toggle = await screen.findByRole('switch', {
-      name: 'Show usage quota',
-    })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    await act(async () => {
-      fireEvent.click(toggle)
-    })
-    expect(app.usage.setEnabled).toHaveBeenCalledExactlyOnceWith(true)
-    expect(app.usage.saveSettings).not.toHaveBeenCalled()
+  it('leaves module enablement to Plugins', async () => {
+    setup()
+    expect(await screen.findByText('Kept account')).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: 'Show usage quota' })).toBeNull()
   })
   it('lists sources with adapter and status and explains account and hub sources', async () => {
     setup()
@@ -310,12 +303,12 @@ describe('Usage settings', () => {
     expect(screen.queryByText('Old error for Kept account')).toBeNull()
     expect(screen.getByText('Old error for Other account')).toBeTruthy()
   })
-  it('disables Test with a visible hint while Show usage quota is off', async () => {
+  it('disables Test with a visible hint while the module is off', async () => {
     const app = setup(STORED, false)
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Kept account' }))
     const test = screen.getByRole('button', { name: 'Test' }) as HTMLButtonElement
     expect(test.disabled).toBe(true)
-    expect(screen.getByText('Turn on Show usage quota to test sources.')).toBeTruthy()
+    expect(screen.getByText('Turn on Usage Quota in Plugins to test sources.')).toBeTruthy()
     fireEvent.click(test)
     expect(app.usage.test).not.toHaveBeenCalled()
   })
@@ -613,35 +606,40 @@ describe('Usage settings', () => {
     'shows $count retained limits and correct status (enabled=$enabled)',
     async ({ count, enabled, error, observedAt, status }) => {
       const connection = { ...STORED.connections[0], label: 'PDH', adapterId: MINE.id, enabled }
-      setup({ ...STORED, connections: [connection] }, true, {
-        connections: [
-          {
-            connection,
-            subscription: {
-              id: connection.id,
-              label: 'PDH',
-              serviceId: 'hub',
-              sourceKind: 'api',
-              status: 'available',
-              subscriptions: [{ id: 'hub', label: 'Hub' }],
-              metrics: Array.from({ length: count }, (_, i) => ({
-                id: `limit-${i}`,
-                label: `Hub ${i}`,
-                subscriptionId: 'hub',
-                kind: 'window',
-                state: i === 0 ? 'unavailable' : 'expired',
-                observedAt,
-              })),
+      setup(
+        { ...STORED, connections: [connection] },
+        true,
+        {
+          connections: [
+            {
+              connection,
+              subscription: {
+                id: connection.id,
+                label: 'PDH',
+                serviceId: 'hub',
+                sourceKind: 'api',
+                status: 'available',
+                subscriptions: [{ id: 'hub', label: 'Hub' }],
+                metrics: Array.from({ length: count }, (_, i) => ({
+                  id: `limit-${i}`,
+                  label: `Hub ${i}`,
+                  subscriptionId: 'hub',
+                  kind: 'window',
+                  state: i === 0 ? 'unavailable' : 'expired',
+                  observedAt,
+                })),
+              },
+              error,
+              refreshing: false,
+              nextRefreshAt: null,
             },
-            error,
-            refreshing: false,
-            nextRefreshAt: null,
-          },
-        ],
-        pin: null,
-        cacheError: null,
-        exportError: null,
-      })
+          ],
+          pin: null,
+          cacheError: null,
+          exportError: null,
+        },
+        [{ ...MINE, enabled: true }],
+      )
       const list = await screen.findByRole('list', { name: 'Sources' })
       expect(within(list).getAllByRole('listitem')).toHaveLength(1)
       expect(within(list).getByText(count === 1 ? '1 limit' : `${count} limits`)).toBeTruthy()

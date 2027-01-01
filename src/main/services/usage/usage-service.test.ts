@@ -915,7 +915,7 @@ describe('global usage service', () => {
     services.push(service)
     await expect(service.test(f.settings.connections[0])).rejects.toMatchObject({
       code: 'config',
-      message: 'Turn on Show usage quota to test sources.',
+      message: 'Turn on Usage Quota in Plugins to test sources.',
     })
     expect(f.hostRead).not.toHaveBeenCalled()
     service.setEnabled(true)
@@ -923,6 +923,83 @@ describe('global usage service', () => {
     expect(f.hostRead).toHaveBeenCalledTimes(1)
     // A connection test is not a manual refresh (spec L2).
     expect(f.hostRead.mock.calls[0][4]).toBe('read')
+  })
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    'keeps module=%s independent of adapter=%s across two profile loads',
+    async (enabled, adapterEnabled) => {
+      const f = fixture()
+      const { service } = plugin(f)
+      const connection = service.getSettings().connections[0]
+      const second = { ...connection, id: 'other', label: 'Second account', enabled: false }
+      service.saveSettings({ ...service.getSettings(), connections: [connection, second] })
+      f.state.set('usage.enabled', String(enabled))
+      f.plugins.register(
+        usagePlugin({ id: 'fixture', enabled: adapterEnabled, running: adapterEnabled }),
+      )
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const restored = new UsageService(f.deps)
+        services.push(restored)
+        expect(restored.getEnabled()).toBe(enabled)
+        expect(restored.getSettings().connections).toEqual([connection, second])
+        expect(restored.listAdapters().find((a) => a.id === 'fixture')?.enabled).toBe(
+          adapterEnabled,
+        )
+        await poll(restored)
+        expect(f.hostRead).toHaveBeenCalledTimes(enabled && adapterEnabled ? 1 : 0)
+        f.hostRead.mockClear()
+        restored.shutdown()
+      }
+    },
+  )
+
+  it('retains the pin and original cached reading across a paused source restart', async () => {
+    const f = fixture()
+    const { service } = plugin(f)
+    await service.refresh({ connectionId: 'account' })
+    const original = service.read().connections[0].subscription
+    expect(original?.metrics[0].usedPercent).toBe(42)
+    const pin = { connectionId: 'account', metricId: 'week' }
+    const settings = service.saveSettings({ ...service.getSettings(), pin })
+    const paused = { ...settings.connections[0], enabled: false }
+    service.saveSettings({ ...settings, connections: [paused] })
+    const restored = new UsageService(f.deps)
+    services.push(restored)
+    expect(restored.read()).toMatchObject({ pin, connections: [] })
+    await expect(restored.test({ ...paused, enabled: true })).rejects.toThrow(/Enable/)
+    expect(f.hostRead).not.toHaveBeenCalled()
+    restored.saveSettings({ ...restored.getSettings(), connections: settings.connections })
+    expect(restored.read()).toMatchObject({ pin, connections: [{ subscription: original }] })
+  })
+
+  it('cancels a source test and queued refresh across rapid re-enable', async () => {
+    const { service, read } = plugin(fixture())
+    const signals: AbortSignal[] = []
+    const completions: Array<() => void> = []
+    read.mockImplementation(
+      (_adapter, _config, _id, signal) =>
+        new Promise((_resolve, reject) => {
+          signals.push(signal)
+          completions.push(() => reject(new Error('late failure')))
+        }),
+    )
+    const test = service.test(service.getSettings().connections[0])
+    service.setVisible(true)
+    const refresh = service.refresh({ connectionId: 'account' })
+    service.setEnabled(false)
+    expect(signals).toHaveLength(2)
+    expect(signals.every((signal) => signal.aborted)).toBe(true)
+    service.setVisible(false)
+    service.setEnabled(true)
+    for (const complete of completions) complete()
+    await expect(test).rejects.toThrow()
+    expect((await refresh).refresh?.read).toEqual([])
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(service.read().connections[0].error).toBeNull()
   })
   it('aborts an in-flight adapter process read when the switch turns off and drops its late result', async () => {
     const f = fixture()
@@ -1183,6 +1260,22 @@ describe('global usage service', () => {
       subscription: 'OpenCode Go',
       goKey: 'fixture-key',
     })
+    const original = service.listAdapters().find((adapter) => adapter.id === 'usage-quota')
+    if (!original) throw new Error('Missing fixture adapter')
+    const override = vi
+      .spyOn(deps.sources, 'list')
+      .mockReturnValue([{ ...original, bundled: false }])
+    decryptString.mockClear()
+    await service.test(savedGo)
+    expect(f.hostRead.mock.lastCall?.[1]).not.toHaveProperty('goKey')
+    expect(decryptString).not.toHaveBeenCalled()
+    expect(() =>
+      service.saveSettings({
+        ...f.settings,
+        connections: [{ ...savedGo, config: { ...savedGo.config, goKey: 'new-key' } }],
+      }),
+    ).toThrow('cannot receive the OpenCode Go key')
+    override.mockRestore()
 
     const claude = { ...savedGo, config: { subscription: 'Claude' } }
     decryptString.mockClear()
@@ -1216,6 +1309,123 @@ describe('global usage service', () => {
     expect(f.hostRead).toHaveBeenCalledOnce()
     expect(f.hostRead.mock.lastCall?.[1]).toEqual({ subscription: 'Claude' })
     expect(decryptString).not.toHaveBeenCalled()
+  })
+})
+
+describe('a saved source whose adapter is missing (NEKODE-316)', () => {
+  const missing = (enabled: boolean, config: Record<string, string>) => ({
+    id: 'old',
+    label: 'Old source',
+    serviceId: 'old-service',
+    adapterId: 'claude-code',
+    enabled,
+    config,
+  })
+
+  it.each([true, false])(
+    'keeps saves, cache and export of other sources working (enabled: %s)',
+    async (enabled) => {
+      const f = fixture()
+      const old = missing(enabled, { token: 'encrypted:c2VjcmV0', region: 'eu' })
+      f.state.set(USAGE_STATE_KEY, JSON.stringify({ ...f.settings, connections: [old] }))
+      const service = new UsageService(f.deps)
+      services.push(service)
+      service.saveSettings({
+        ...service.getSettings(),
+        connections: [...service.getSettings().connections, f.settings.connections[0]],
+        export: { enabled: true, path: f.output },
+      })
+      expect(JSON.parse(f.state.get(USAGE_STATE_KEY) ?? '').connections[0]).toEqual(old)
+      await service.refresh({ connectionId: 'account' })
+      expect(service.read()).toMatchObject({ cacheError: null, exportError: null })
+      const exported = JSON.parse(readFileSync(f.output, 'utf8')) as UsageReportDocument
+      expect(exported.reports.map((r) => [r.id, r.metrics[0]?.usedPercent])).toEqual([
+        ['account', 42],
+      ])
+      const restarted = new UsageService(f.deps)
+      services.push(restarted)
+      const healthy = restarted.read().connections.find((c) => c.connection.id === 'account')
+      expect(healthy?.subscription?.metrics[0].usedPercent).toBe(42)
+    },
+  )
+
+  it('migrates a legacy service id when the adapter returns after a save and restart', () => {
+    const f = fixture()
+    const { serviceId: _serviceId, ...old } = missing(true, {})
+    f.state.set(
+      USAGE_STATE_KEY,
+      JSON.stringify({ ...f.settings, connections: [{ ...old, providerId: 'codex' }] }),
+    )
+    const service = new UsageService(f.deps)
+    services.push(service)
+    service.saveSettings({
+      ...service.getSettings(),
+      connections: [...service.getSettings().connections, f.settings.connections[0]],
+    })
+    f.plugins.register(usagePlugin({ id: 'claude-code', serviceId: 'codex-cli', configSchema: [] }))
+    const restarted = new UsageService(f.deps)
+    services.push(restarted)
+    expect(restarted.getSettings().connections.map((c) => c.serviceId)).toEqual([
+      'codex-cli',
+      'fixture',
+    ])
+  })
+
+  it('keeps a legacy service id provisional when a read clears a stale pin', async () => {
+    const f = fixture()
+    const { serviceId: _serviceId, ...old } = missing(true, {})
+    f.state.set(
+      USAGE_STATE_KEY,
+      JSON.stringify({
+        ...f.settings,
+        connections: [{ ...old, providerId: 'codex' }, f.settings.connections[0]],
+        pin: { connectionId: 'account', metricId: 'gone' },
+      }),
+    )
+    const service = new UsageService(f.deps)
+    services.push(service)
+    await service.refresh({ connectionId: 'account' })
+    expect(service.read().pin).toBeNull()
+    f.plugins.register(usagePlugin({ id: 'claude-code', serviceId: 'codex-cli', configSchema: [] }))
+    const restarted = new UsageService(f.deps)
+    services.push(restarted)
+    expect(restarted.getSettings().pin).toBeNull()
+    expect(restarted.getSettings().connections[0].serviceId).toBe('codex-cli')
+  })
+
+  it('resumes scheduled reads when the adapter returns', async () => {
+    const f = fixture()
+    const { service, read } = plugin(f)
+    const entry = service.listAdapters().find((a) => a.id === 'fixture')
+    if (!entry) throw new Error('Missing fixture adapter')
+    f.plugins.remove('fixture')
+    await poll(service)
+    expect(service.read().connections[0].error?.message).toContain('is not installed')
+    f.plugins.register(entry)
+    f.advance(60_000)
+    await poll(service)
+    expect(read).toHaveBeenCalledOnce()
+    expect(service.read().connections[0]).toMatchObject({ error: null })
+  })
+
+  it('rejects a changed configuration and an export over a stored path', () => {
+    const f = fixture()
+    const old = missing(true, { path: f.input })
+    f.state.set(USAGE_STATE_KEY, JSON.stringify({ ...f.settings, connections: [old] }))
+    const service = new UsageService(f.deps)
+    services.push(service)
+    expect(() =>
+      service.saveSettings({
+        ...f.settings,
+        connections: [{ ...old, config: { path: f.output } }],
+      }),
+    ).toThrow('is not installed')
+    expect(() =>
+      service.saveSettings({
+        ...service.getSettings(),
+        export: { enabled: true, path: f.input, replaceExisting: true },
+      }),
+    ).toThrow('must differ from every input')
   })
 })
 
@@ -2967,7 +3177,6 @@ describe('usage plugins through the plugin client (NEKODE-211 P5, acceptance 2)'
       })
     }
     const state = new Map<string, string>([['usage.enabled', 'true']])
-    // Counts every read the service starts, so a disabled due read is proven to have run.
     const client = new UsagePluginClient({ plugins: h.plugins, userDataPath: h.userDataPath })
     const reads = vi.spyOn(client, 'read')
     const service = new UsageService({
@@ -2986,10 +3195,6 @@ describe('usage plugins through the plugin client (NEKODE-211 P5, acceptance 2)'
     services.push(service)
     try {
       const account = () => service.read().connections[0]
-      const disabled = {
-        code: 'config',
-        message: 'Usage plugin "Demo" is disabled. Enable it in Settings > Plugins.',
-      }
       service.saveSettings({
         connections: [
           {
@@ -3008,27 +3213,24 @@ describe('usage plugins through the plugin client (NEKODE-211 P5, acceptance 2)'
       await vi.waitFor(() => expect(service.listAdapters()[0]?.running).toBe(true))
       service.setVisible(true)
       await vi.waitFor(() => expect(account().subscription?.metrics[0]?.usedPercent).toBe(1))
+      await h.plugins.setEnabled('demo', false)
+      const pin = { connectionId: 'account', metricId: 'week' }
+      expect(() => service.saveSettings({ ...service.getSettings(), pin })).toThrow(/disabled/)
+      expect(service.read().pin).toBeNull()
+      await h.plugins.setEnabled('demo', true)
+      await vi.waitFor(() => expect(service.listAdapters()[0]?.running).toBe(true))
       service.saveSettings({
         ...service.getSettings(),
         pin: { connectionId: 'account', metricId: 'week' },
       })
       await h.plugins.setEnabled('demo', false)
       await vi.waitFor(() => expect(service.listAdapters()[0]?.enabled).toBe(false))
-      // Two due reads while disabled, one adapter minimum apart: each runs and reports P5. A
-      // suspension or backoff after the first would leave the second one not due.
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        reads.mockClear()
-        now += 60_000
-        service.setVisible(true)
-        await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1))
-        await expect(reads.mock.results[0]?.value).rejects.toThrow(disabled.message)
-        await vi.waitFor(() => expect(account().refreshing).toBe(false))
-        expect(account().error).toEqual(disabled)
-      }
-      // A manual refresh while disabled fails the same way and leaves the 60 s limit unused.
+      reads.mockClear()
+      now += 60_000
+      await poll(service)
       await service.refresh({ connectionId: 'account' })
-      expect(account().error).toEqual(disabled)
-      expect(account().subscription?.metrics[0]?.usedPercent).toBe(1)
+      expect(reads).not.toHaveBeenCalled()
+      expect(service.read().connections).toEqual([])
       expect(service.read().pin).toEqual({ connectionId: 'account', metricId: 'week' })
       expect(requests).toEqual(['usage/read'])
       // Acceptance 2: after enabling, the next due read (exactly one adapter minimum later)

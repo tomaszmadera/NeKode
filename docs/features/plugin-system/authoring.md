@@ -2,6 +2,8 @@
 
 This guide is for plugin authors. The behavioral contract is [spec.md](spec.md); when this guide and the spec differ, the spec wins. A complete working plugin is in [`plugins/example`](../../../plugins/example) (plain Node.js, no build step). It is not shipped with NeKode.
 
+App settings > Plugins groups plugins with the `usage` capability under Usage adapters. The Usage Quota module switch pauses usage requests across all adapters and leaves the plugin host in control of their processes. Disabling a plugin there affects all its capabilities. See [Usage configuration](../usage-quota/usage.md).
+
 ## What a plugin is
 
 A plugin is a folder with a `plugin.json` manifest and a program. NeKode starts the program as its own long-lived process and talks to it with JSON-RPC 2.0 over stdin and stdout. The plugin publishes data (a view); NeKode renders it with its own components. A plugin cannot add React components, HTML, CSS or scripts to the NeKode window.

@@ -1378,6 +1378,23 @@ async function captureSettingsScroll(app, design, name, suffix, targets, atEnd =
   evidence.cases.push(caseName)
 }
 
+async function setUsageModule(app, enabled) {
+  const toggle = 'button[aria-labelledby="usage-module"]'
+  await click(app, '#settings-tab-plugins')
+  await retry(() => evaluate(app, (css) => Boolean(document.querySelector(css)), toggle), 'module')
+  const current = await evaluate(
+    app,
+    (css) => document.querySelector(css).getAttribute('aria-checked') === 'true',
+    toggle,
+  )
+  if (current !== enabled) await click(app, toggle)
+  await retry(
+    () =>
+      evaluate(app, (on) => Boolean(document.querySelector('#settings-tab-usage')) === on, enabled),
+    `usage module ${enabled ? 'on' : 'off'}`,
+  )
+}
+
 async function captureSettings() {
   evidence.cases = []
   evidence.regions = {}
@@ -1385,6 +1402,10 @@ async function captureSettings() {
   const design = await launch('static-reference', true)
   await referencePage(design, 'projects', false)
   await click(app, 'button[aria-label="App Settings"],button[aria-label="App settings"]')
+  // Usage has a settings page only while its module is on (NEKODE-316).
+  await setUsageModule(app, true)
+  await click(app, '#settings-tab-general')
+  await evaluate(app, () => document.querySelector('#app-theme').focus())
   await referencePage(design, 'settings-general')
   await evaluate(design, () => {
     document.querySelector('#settings').showModal()
@@ -1545,6 +1566,7 @@ async function captureSettings() {
   for (const [prefix, keys] of Object.entries(pages)) {
     const project = prefix === 'project'
     if (project) {
+      await setUsageModule(app, false)
       await click(app, '.nk-settings-shell header button')
       await click(app, '.nk-project-settings')
       await retry(

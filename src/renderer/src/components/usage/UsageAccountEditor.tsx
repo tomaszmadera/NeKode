@@ -38,7 +38,6 @@ export function UsageAccountEditor({
   adapter: UsageAdapter | undefined
   initial: UsageConnection
   isNew: boolean
-  /** Global `Show usage quota` switch; tests need it on (spec rule 12). */
   switchOn: boolean
   onSave(connection: UsageConnection): Promise<void>
   onCancel(): void
@@ -60,12 +59,14 @@ export function UsageAccountEditor({
     c.config[GO_KEY_FIELD] === undefined ? storedGoKey : !!c.config[GO_KEY_FIELD]
   const canSave = !busy && c.label.trim() !== '' && (!services.length || !!selected)
   const testHint = !switchOn
-    ? 'Turn on Show usage quota to test sources.'
-    : go && !goKeyAvailable
-      ? 'Enter an OpenCode Go API key to test this source.'
-      : services.length && !selected
-        ? 'Choose a subscription to test this source.'
-        : null
+    ? 'Turn on Usage Quota in Plugins to test sources.'
+    : !adapter?.enabled || !c.enabled || !initial.enabled
+      ? 'Enable the adapter and save the enabled source before testing.'
+      : go && !goKeyAvailable
+        ? 'Enter an OpenCode Go API key to test this source.'
+        : services.length && !selected
+          ? 'Choose a subscription to test this source.'
+          : null
 
   function clearFeedback(): void {
     setError(null)

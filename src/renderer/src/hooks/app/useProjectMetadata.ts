@@ -59,9 +59,7 @@ export function useActionsList(app: AppApi, setNotice: SetNotice) {
   return { actions, actionFiles, refreshActions }
 }
 
-// Global `Show usage quota` switch (spec rule 1), off until main reports it
-// on. A failed read keeps the button hidden; Usage settings shows the error
-// when it loads the switch.
+// Keep the panel and settings navigation on the same confirmed module state.
 export function useUsageQuota(app: AppApi) {
   const [usageVersion, setUsageVersion] = useState(0)
   const [usageEnabled, setUsageEnabled] = useState(false)
@@ -79,10 +77,10 @@ export function useUsageQuota(app: AppApi) {
       alive = false
     }
   }, [app])
-  const handleUsageSaved = useCallback(() => {
+  const handleUsageSaved = useCallback((enabled?: boolean) => {
     setUsageVersion((v) => v + 1)
-    app.usage.getEnabled().then(setUsageEnabled, () => setUsageEnabled(false))
-  }, [app])
+    if (enabled !== undefined) setUsageEnabled(enabled)
+  }, [])
   return { usageEnabled, usageVersion, handleUsageSaved }
 }
 

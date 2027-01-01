@@ -212,8 +212,7 @@ def write_settings(source, output, index, background, svg, projects, version):
     test = f'''<div class="set-stack"><label class="set-label">Test project</label>{select("Choose a registered project", "source-select")}
         <div class="set-actions">{button("Test saved source", disabled=True)}</div></div>'''
     render("records", sources + group("Test", test), module="settings-records")
-    quota = toggle("Show usage quota", "Off hides the title-bar button and stops every usage read, adapter process and export. Sources, the pin and cached values are kept.")
-    render("usage", group("Quota", quota) + f'''<section class="set-group"><div class="usage-bar-row"><h3>Sources</h3>{button(svg("i-plus") + "Add source")}</div>
+    render("usage", f'''<section class="set-group"><div class="usage-bar-row"><h3>Sources</h3>{button(svg("i-plus") + "Add source")}</div>
     <p class="set-help">Each source reads quota limits through an adapter and shows them in the title bar. One source can report one account or, like a hub, several subscriptions.</p>
     <p class="set-help">No sources yet.</p></section>
     <section class="set-group"><h3>JSON export</h3>
@@ -267,12 +266,19 @@ def write_settings(source, output, index, background, svg, projects, version):
     instructions += '<p class="set-help">A saved change applies only to the action you saved, in every project.</p>'
     render("instructions", instructions, module="settings-instructions")
     actions = button("Check for updates") + button("Reload plugins") + button("Install plugin…")
-    plugins = f'<section class="set-group"><div class="plug-bar"><h3>Installed plugins</h3><div class="set-actions">{actions}</div></div><ul class="set-box" role="list">'
-    for name, origin in (("Docker", "Bundled"), ("Quick notes", "Bundled"), ("NeKode work record", "Bundled - Task progress"),
-                         ("Agent Harness", "Bundled - Task progress"), ("Plane (CE)", "Bundled - Kanban"), ("Usage Quota", "Bundled - Usage"), ("Example", "User")):
+    # The module group follows docs/features/usage-quota/spec.md (NEKODE-316), not the prototype.
+    module = toggle("Usage Quota", "Show Usage in the toolbar and settings. Turning it off pauses all reads and exports and keeps your sources and pin.", True)
+    listing = '<ul class="set-box" role="list">'
+    plugins = f'''<section class="set-group"><div class="plug-bar"><h3>Usage Quota</h3><div class="set-actions">{button("Configure")}</div></div>
+    <div class="set-box">{module}</div><div class="plug-bar"><h3>Usage adapters</h3></div>{listing}'''
+    installed = f'</ul></section><section class="set-group"><div class="plug-bar"><h3>Installed plugins</h3><div class="set-actions">{actions}</div></div>{listing}'
+    for name, origin in (("Usage Quota", "Bundled - Usage"), ("Docker", "Bundled"), ("Quick notes", "Bundled"), ("NeKode work record", "Bundled - Task progress"),
+                         ("Agent Harness", "Bundled - Task progress"), ("Plane (CE)", "Bundled - Kanban"), ("Example", "User")):
         plugins += f'''<li class="plug"><div class="plug__head">{button(svg("i-chevron-right"), "ghost plug__toggle")}
         <div class="plug__text"><p><span class="set-label">{name}</span> <span class="plug__about">1.0.0 - {origin}</span></p>
         <p class="plugin-status" data-tone="neutral"><span class="plugin-dot" data-tone="neutral"></span>Disabled</p></div>
         {button(svg("i-refresh") + "<span>Restart</span>", "secondary plug__restart", True)}
         <label class="switch plug__switch"><input class="switch__input" type="checkbox" role="switch"></label></div></li>'''
+        if origin == "Bundled - Usage":
+            plugins += installed
     render("plugins", plugins + "</ul></section>", module="settings-plugins")

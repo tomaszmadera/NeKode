@@ -2,7 +2,7 @@ import { AppError } from '../ipc-error'
 
 export const USAGE_MAX_BYTES = 1024 * 1024
 export const USAGE_STATE_KEY = 'usage.settings'
-/** Global `Show usage quota` switch (spec rule 1); a missing value means off. */
+/** Usage Quota module switch in Settings > Plugins; a missing value means off. */
 export const USAGE_ENABLED_KEY = 'usage.enabled'
 export type UsageErrorCode =
   | 'validation_error'
@@ -230,7 +230,7 @@ export interface UsageApi {
   refresh(request: UsageRefreshRequest): Promise<UsageSnapshot>
   test(connection: UsageConnection): Promise<void>
   pickFile(output: boolean): Promise<string | null>
-  /** Read the global `Show usage quota` switch. */
+  /** Read the Usage Quota module switch. */
   getEnabled(): Promise<boolean>
   /** Persist the switch; off stops all usage activity and keeps settings. Returns the new value. */
   setEnabled(enabled: boolean): Promise<boolean>

@@ -355,7 +355,7 @@ export class UsageService {
   private timer?: ReturnType<typeof setInterval>
   private visible = false
   private stopped = false
-  /** Global `Show usage quota` switch (spec rule 1); off schedules nothing. */
+  private readonly tests = new Map<AbortController, UsageConnection>()
   private enabled: boolean
   private revision = 0
   private cacheError: string | null = null
@@ -431,7 +431,13 @@ export class UsageService {
       }
     }
     this.loadRefreshResults()
-    if (deps.startTimer !== false) {
+    this.syncTimer()
+  }
+
+  private syncTimer(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = undefined
+    if (this.enabled && this.deps.startTimer !== false && !this.stopped) {
       this.timer = setInterval(() => this.tick(), 1000)
       this.timer.unref?.()
     }
@@ -510,14 +516,43 @@ export class UsageService {
       this.deps.state.set(USAGE_ENABLED_KEY, enabled ? 'true' : 'false'),
     )
     this.enabled = enabled
-    if (!enabled) for (const r of this.runtime.values()) r.controller?.abort()
+    this.syncTimer()
+    if (!enabled) this.cancelRequests()
     else {
       this.exportDocument()
       this.tick()
     }
     return this.enabled
   }
-  /** NEKODE-211 P2: the usage plugins, read from the plugin system on every call. */
+  private cancelRequests(adapterId?: string): void {
+    for (const [controller, c] of this.tests)
+      if (!adapterId || c.adapterId === adapterId) controller.abort()
+    for (const c of this.settings.connections) {
+      if (adapterId && c.adapterId !== adapterId) continue
+      const r = this.runtimeFor(c.id)
+      if (!r.controller) continue
+      r.controller.abort()
+      // Separate queued refreshes from the new runtime across a rapid re-enable.
+      this.runtime.set(c.id, {
+        ...r,
+        controller: undefined,
+        refreshing: false,
+        flight: undefined,
+        flightAction: undefined,
+        flightSubscriptions: undefined,
+        due: r.retryUntil,
+      })
+    }
+  }
+
+  adapterPaused(id: string): void {
+    this.cancelRequests(id)
+  }
+
+  private paused(c: UsageConnection, adapters = this.discover()): boolean {
+    return adapters.some((a) => a.id === c.adapterId && !a.error && !a.enabled)
+  }
+
   listAdapters(): UsageAdapter[] {
     return this.discover()
   }
@@ -549,6 +584,9 @@ export class UsageService {
         `Usage plugin "${entry.name}" is invalid. Check it in Settings > Plugins.`,
       )
     return entry
+  }
+  private resolvable(c: UsageConnection, adapters = this.discover()): boolean {
+    return adapters.some((a) => a.id === c.adapterId && !a.error)
   }
   private checkedPath(path: string, mustExist: boolean): string {
     if (!isAbsolute(path) || path.includes('\0') || path.split(/[\\/]/).includes('..'))
@@ -585,6 +623,12 @@ export class UsageService {
     for (const c of settings.connections) {
       // Spec L7: a removed source reads nothing, so its stored paths are not inputs.
       if (removedSource(c)) continue
+      if (!this.resolvable(c)) {
+        // Without a schema, protect every stored absolute path from the export.
+        for (const value of Object.values(c.config))
+          if (typeof value === 'string' && isAbsolute(value)) inputs.push(resolve(value))
+        continue
+      }
       const a = this.adapter(c)
       for (const f of a.configSchema) {
         if (f.type !== 'file' || typeof c.config[f.key] !== 'string' || !c.config[f.key]) continue
@@ -643,6 +687,16 @@ export class UsageService {
       if (!previous) throw new AppError('config', USAGE_REMOVED_ADAPTER_MESSAGE)
       return { ...c, serviceId: previous.serviceId, config: previous.config }
     }
+    if (previous && !this.resolvable(c)) {
+      // A missing or invalid adapter must not block saving the other sources.
+      const visible = Object.fromEntries(
+        Object.entries(previous.config).filter(
+          ([, value]) => typeof value !== 'string' || !value.startsWith('encrypted:'),
+        ),
+      )
+      if (sameConfig(c.config, visible))
+        return { ...c, serviceId: previous.serviceId, config: previous.config }
+    }
     const a = this.adapter(c),
       config = { ...c.config }
     // Spec rule 20: a stored field the adapter no longer declares is dropped; a new one is rejected.
@@ -682,6 +736,11 @@ export class UsageService {
             throw new AppError(
               'validation_error',
               'Secret values must be supplied through the write-only field.',
+            )
+          if (a.id === 'usage-quota' && !a.bundled && f.key === GO_KEY_FIELD)
+            throw new AppError(
+              'config',
+              'A plugin that replaces Usage Quota cannot receive the OpenCode Go key. Use the bundled plugin for this source.',
             )
           if (!this.deps.safeStorage?.isEncryptionAvailable())
             throw new AppError(
@@ -743,15 +802,30 @@ export class UsageService {
     invalidated: Set<string>,
     kept: boolean,
   ): string | null {
-    if (!next.connections.some((c) => c.id === pin.connectionId && c.enabled))
+    const source = next.connections.find((c) => c.id === pin.connectionId)
+    if (!source || (!kept && (!source.enabled || this.paused(source))))
       return 'Cannot pin this metric: its source is removed or disabled.'
     if (invalidated.has(pin.connectionId))
       return 'Cannot pin this metric: its source settings changed. Pin it after the next refresh.'
     const report = this.runtime.get(pin.connectionId)?.subscription
-    if (kept && !report) return null
+    if (kept && (!report || !source.enabled || this.paused(source))) return null
     if (!report?.metrics.some((m) => m.id === pin.metricId && m.state !== 'unavailable'))
       return 'Cannot pin this metric: its source reports no value for it.'
     return null
+  }
+  /**
+   * U8: a service id stays provisional until its adapter resolves. Its connection is stored in the
+   * legacy form, so the next start migrates it again.
+   */
+  private storedForm(settings: UsageSettings, pending: Set<string>): object {
+    return {
+      ...settings,
+      connections: settings.connections.map((c) => {
+        if (!pending.has(c.id)) return c
+        const { serviceId, ...connection } = c
+        return { ...connection, providerId: serviceId }
+      }),
+    }
   }
   saveSettings(raw: UsageSettings): UsageSettings {
     const next = parseUsageSettings(raw)
@@ -767,7 +841,9 @@ export class UsageService {
         previous.serviceId !== c.serviceId ||
         previous.adapterId !== c.adapterId ||
         JSON.stringify(
-          removedSource(c) ? previous.config : this.declared(previous.config, this.adapter(c)),
+          removedSource(c) || !this.resolvable(c)
+            ? previous.config
+            : this.declared(previous.config, this.adapter(c)),
         ) !== JSON.stringify(c.config)
       )
         invalidated.add(c.id)
@@ -788,13 +864,23 @@ export class UsageService {
         invalidated.has(c.id) ? randomUUID() : (this.connectionRevisions[c.id] ?? randomUUID()),
       ]),
     )
+    const pending = new Set(
+      next.connections
+        .filter((c) => this.pendingServiceIds.has(c.id) && !this.resolvable(c))
+        .map((c) => c.id),
+    )
     this.deps.state.transaction(() => {
-      this.deps.state.set(USAGE_STATE_KEY, JSON.stringify(next))
+      this.deps.state.set(USAGE_STATE_KEY, JSON.stringify(this.storedForm(next, pending)))
       this.deps.state.set(CONNECTION_REVISIONS_KEY, JSON.stringify(revisions))
     })
     this.connectionRevisions = revisions
-    // Every connection was prepared and stored with a resolved service id (U8).
-    this.pendingServiceIds.clear()
+    this.pendingServiceIds = pending
+    for (const [controller, c] of this.tests)
+      if (
+        invalidated.has(c.id) ||
+        next.connections.some((item) => item.id === c.id && !item.enabled)
+      )
+        controller.abort()
     const old = this.runtime
     const retained = new Map(old)
     for (const [id, r] of retained)
@@ -844,7 +930,7 @@ export class UsageService {
     const at = (plan: ManualPlan) =>
       'skip' in plan ? new Date(plan.skip.until).toISOString() : null
     const connections: UsageConnectionSnapshot[] = this.settings.connections
-      .filter((c) => c.enabled)
+      .filter((c) => c.enabled && !this.paused(c, adapters))
       .map((c) => {
         const { config: _config, ...connection } = c
         const r = this.runtimeFor(c.id)
@@ -964,7 +1050,10 @@ export class UsageService {
   }
   private secrets(c: UsageConnection, a: UsageAdapter): Record<string, string | boolean> {
     const config = { ...c.config }
-    if (isBundledUsageQuota(a) && config[SUBSCRIPTION_FIELD] !== GO_SUBSCRIPTION)
+    if (
+      a.id === 'usage-quota' &&
+      (!isBundledUsageQuota(a) || config[SUBSCRIPTION_FIELD] !== GO_SUBSCRIPTION)
+    )
       delete config[GO_KEY_FIELD]
     for (const f of a.configSchema.filter((f) => f.type === 'secret')) {
       const value = config[f.key]
@@ -1118,7 +1207,8 @@ export class UsageService {
   }
   async test(raw: UsageConnection): Promise<void> {
     // Rule 12: while off, even an explicit test reads no file and starts no process.
-    if (!this.enabled) throw new AppError('config', 'Turn on Show usage quota to test sources.')
+    if (!this.enabled)
+      throw new AppError('config', 'Turn on Usage Quota in Plugins to test sources.')
     const settings = parseUsageSettings({
       ...this.getSettings(),
       connections: [raw],
@@ -1128,7 +1218,21 @@ export class UsageService {
     const c = this.prepare(settings.connections[0])
     settings.connections = [c]
     this.validatePaths(settings)
-    await this.load(c, new AbortController().signal, 'read', this.now())
+    if (
+      this.stopped ||
+      !c.enabled ||
+      this.paused(c) ||
+      this.settings.connections.some((saved) => saved.id === c.id && !saved.enabled)
+    )
+      throw new AppError('config', 'Enable the adapter and source before testing.')
+    const controller = new AbortController()
+    this.tests.set(controller, c)
+    try {
+      await this.load(c, controller.signal, 'read', this.now())
+      if (controller.signal.aborted) throw new AppError('config', 'Usage test cancelled.')
+    } finally {
+      this.tests.delete(controller)
+    }
   }
   private async collect(
     c: UsageConnection,
@@ -1154,7 +1258,7 @@ export class UsageService {
       if (this.stopped || this.runtime.get(c.id) !== r || r.flight === running) return null
     }
     // Spec L7: an account of a removed source is never collected.
-    if (this.stopped || removedSource(c)) return null
+    if (this.stopped || !this.enabled || removedSource(c)) return null
     // Spec L5, A9 and the partial contract: a manual refresh honours only the 60-second limits and
     // provider retry deadlines; it ignores the adapter minimum interval, growing backoff and
     // suspension. Retry is per source, so blocked sources keep their typed result.
@@ -1172,6 +1276,14 @@ export class UsageService {
       refreshSources = plan.sources
       refreshSubscriptions = plan.subscriptions
     } else if (r.suspended || this.now() < r.due) return null
+    let minimum = 60_000
+    try {
+      const adapter = this.adapter(c)
+      if (!adapter.enabled) return null
+      minimum = Math.max(60_000, adapter.minimumRefreshSeconds * 1000)
+    } catch {
+      /* Collection reports the actionable configuration failure. */
+    }
     const selection = refreshSubscriptions
     const revision = this.revision,
       controller = new AbortController(),
@@ -1179,12 +1291,6 @@ export class UsageService {
     r.controller = controller
     r.refreshing = true
     r.suspended = false
-    let minimum = 60_000
-    try {
-      minimum = Math.max(60_000, this.adapter(c).minimumRefreshSeconds * 1000)
-    } catch {
-      /* Collection reports the actionable configuration failure. */
-    }
     // NEKODE-211 P5: a disabled or stopped plugin gets no request, so its failure restores these.
     const manualStartedAt = r.manualStartedAt
     const subscriptionManualStartedAt = new Map(r.subscriptionManualStartedAt)
@@ -1267,7 +1373,10 @@ export class UsageService {
         ) {
           const settings = { ...this.settings, pin: null }
           this.deps.state.transaction(() =>
-            this.deps.state.set(USAGE_STATE_KEY, JSON.stringify(settings)),
+            this.deps.state.set(
+              USAGE_STATE_KEY,
+              JSON.stringify(this.storedForm(settings, this.pendingServiceIds)),
+            ),
           )
           this.settings = settings
         }
@@ -1291,8 +1400,8 @@ export class UsageService {
         )
           return
         const failure = safeFailure(error)
-        if (error instanceof UsagePluginUnavailableError) {
-          // NEKODE-211 P5: not a provider failure. No backoff, suspension or retry deadline; the
+        if (error instanceof UsagePluginUnavailableError || !this.resolvable(c)) {
+          // NEKODE-211 P5: not a provider failure, also when the plugin is missing. No backoff, suspension or retry deadline; the
           // next due read checks the plugin again. Cache and pin stay.
           if (explicit) {
             r.refreshError = failure
@@ -1340,11 +1449,17 @@ export class UsageService {
     })()
     return { read: true, result: await r.flight }
   }
-  private document(): UsageReportDocument {
+  private document(cache = false): UsageReportDocument {
+    const adapters = this.discover()
     return {
       schemaVersion: 2,
       reports: this.settings.connections
-        .filter((c) => c.enabled)
+        .filter((c) => cache || (c.enabled && !this.paused(c, adapters)))
+        // Without a reading or a manifest there is nothing to report for this source.
+        .filter(
+          (c) =>
+            this.runtimeFor(c.id).subscription || removedSource(c) || this.resolvable(c, adapters),
+        )
         .map((c) => {
           const r = this.runtimeFor(c.id)
           return r.subscription
@@ -1469,7 +1584,7 @@ export class UsageService {
       }
       mkdirSync(this.cacheDirectory, { recursive: true })
       this.checkedPath(this.cachePath, false)
-      this.atomicWrite(this.cachePath, this.document(), this.connectionRevisions)
+      this.atomicWrite(this.cachePath, this.document(true), this.connectionRevisions)
       this.cacheError = null
       this.persistRefreshResults()
     } catch {
@@ -1498,6 +1613,6 @@ export class UsageService {
     this.stopped = true
     this.revision++
     if (this.timer) clearInterval(this.timer)
-    for (const r of this.runtime.values()) r.controller?.abort()
+    this.cancelRequests()
   }
 }

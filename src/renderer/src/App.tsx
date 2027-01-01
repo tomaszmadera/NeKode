@@ -1054,6 +1054,7 @@ function AppContent({
         <AppSettings
           app={app}
           initialTab={appSettings.initialTab}
+          usageEnabled={usage.usageEnabled}
           onUsageSaved={usage.handleUsageSaved}
           dictationApi={app.dictation}
           desktopDictation={desktopDictation}

@@ -224,6 +224,10 @@ export function createServices(
     sources: new UsagePluginClient({ plugins, userDataPath: options.userDataPath }),
     safeStorage: options.safeStorage,
   })
+  const unsubscribeUsage = plugins.onChanged(({ plugins: entries }) => {
+    for (const entry of entries)
+      if (!entry.enabled && entry.capabilities.includes('usage')) usage.adapterPaused(entry.id)
+  })
   const desktopDictation = new DesktopDictation(
     state,
     options.desktopShortcut ??
@@ -571,7 +575,10 @@ export function createServices(
       getEnabled: () => usage.getEnabled(),
       setEnabled: (enabled) => usage.setEnabled(enabled),
       setVisible: (visible) => usage.setVisible(visible),
-      shutdown: () => usage.shutdown(),
+      shutdown: () => {
+        unsubscribeUsage()
+        usage.shutdown()
+      },
       pickFile: (output) => options.pickUsageFile?.(output) ?? Promise.resolve(null),
     },
     appUpdate,

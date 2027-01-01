@@ -35,7 +35,8 @@ import {
 } from './settings-ui'
 
 interface AppSettingsProps {
-  onUsageSaved?: () => void
+  usageEnabled?: boolean
+  onUsageSaved?: (enabled?: boolean) => void
   app: AppApi
   initialTab?: SettingsTab
   dictationApi: AppApi['dictation']
@@ -128,6 +129,7 @@ const SHORTCUT_SECTIONS: Array<{ heading: string; rows: Array<[string, string]> 
 ]
 
 export function AppSettings({
+  usageEnabled = false,
   onUsageSaved,
   app,
   initialTab = 'general',
@@ -251,7 +253,11 @@ export function AppSettings({
       onResetActionBarLayout: state.resetActionBarLayout,
     })),
   )
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
+  const [selectedTab, setActiveTab] = useState<SettingsTab>(initialTab)
+  const activeTab = selectedTab === 'usage' && !usageEnabled ? 'plugins' : selectedTab
+  useEffect(() => {
+    if (!usageEnabled && selectedTab === 'usage') setActiveTab('plugins')
+  }, [selectedTab, usageEnabled])
   const selectRef = useRef<HTMLSelectElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const pageLabel = SETTINGS_TABS.find((tab) => tab.id === activeTab)?.label ?? 'General'
@@ -292,7 +298,7 @@ export function AppSettings({
       title={theme === 'nekode-midnight' ? 'App Settings' : 'Settings'}
       pageLabel={pageLabel}
       closeLabel="Close app settings"
-      items={SETTINGS_TABS.map((tab) => ({
+      items={SETTINGS_TABS.filter((tab) => usageEnabled || tab.id !== 'usage').map((tab) => ({
         id: tab.id,
         label: tab.label,
         icon: tab.icon,
@@ -518,7 +524,18 @@ export function AppSettings({
           onOpenPlugins={() => setActiveTab('plugins')}
         />
       ) : activeTab === 'plugins' ? (
-        <PluginsSettings api={app.plugins} ai={app} />
+        <PluginsSettings
+          api={app.plugins}
+          ai={app}
+          usage={{
+            enabled: usageEnabled,
+            configure: () => setActiveTab('usage'),
+            save: async (next) => {
+              const saved = await app.usage.setEnabled(next)
+              onUsageSaved?.(saved)
+            },
+          }}
+        />
       ) : activeTab === 'agents' ? (
         <GlobalAgentProfilesSettings app={app} />
       ) : activeTab === 'fonts' ? (
