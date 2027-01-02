@@ -57,7 +57,23 @@ export function UsageAccountEditor({
     initial.secretKeys?.includes(GO_KEY_FIELD)
   const goKeyAvailable =
     c.config[GO_KEY_FIELD] === undefined ? storedGoKey : !!c.config[GO_KEY_FIELD]
-  const canSave = !busy && c.label.trim() !== '' && (!services.length || !!selected)
+  const canSave = !busy && (!services.length || !!selected)
+  /** Default source name when Name is left blank (settings-usage.name). */
+  function defaultSourceName(): string {
+    if (selected) return selected.subscription
+    if (adapter) {
+      const rawSubs = c.config.subscriptions
+      if (typeof rawSubs === 'string') {
+        const items = rawSubs
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
+        if (items.length === 1) return items[0]
+      }
+      return adapter.name
+    }
+    return initial.label
+  }
   const testHint = !switchOn
     ? 'Turn on Usage Quota in Plugins to test sources.'
     : !adapter?.enabled || !c.enabled || !initial.enabled
@@ -90,11 +106,12 @@ export function UsageAccountEditor({
     clearFeedback()
   }
   function sourceForOperation(): UsageConnection {
-    if (!services.length || go) return c
+    const label = c.label.trim() || defaultSourceName()
+    if (!services.length || go) return { ...c, label }
     const config = { ...c.config }
     delete config[GO_KEY_FIELD]
     const secretKeys = c.secretKeys?.filter((key) => key !== GO_KEY_FIELD)
-    return { ...c, config, secretKeys }
+    return { ...c, label, config, secretKeys }
   }
   async function action(operation: () => Promise<void>): Promise<void> {
     setBusy(true)
@@ -181,6 +198,7 @@ export function UsageAccountEditor({
         <input
           ref={focusName}
           className={textClass}
+          placeholder={defaultSourceName()}
           value={c.label}
           disabled={busy}
           onChange={(e) => {
@@ -332,8 +350,9 @@ export function UsageAccountEditor({
           aria-describedby={testHint ? 'usage-test-hint' : undefined}
           onClick={() =>
             void action(async () => {
-              await app.usage.test(sourceForOperation())
-              setNotice(`Test succeeded: ${c.label || adapter.name}`)
+              const target = sourceForOperation()
+              await app.usage.test(target)
+              setNotice(`Test succeeded: ${target.label}`)
             })
           }
         >

@@ -103,11 +103,15 @@ function graphicDescription(metric: UsageMetric, segmented: boolean): string {
 }
 function tooltip(
   source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
   metric: UsageMetric,
   now: number,
   description: string,
 ): string {
-  return `${source.connection.label}; ${metricName(source, metric)}; ${value(metric)}; ${source.error?.message ?? usageFreshness(metric, now)}; observation ${metric.observedAt ?? 'unknown'}; collected ${metric.collectedAt ?? source.subscription?.collectedAt ?? 'unknown'}; source ${source.connection.adapterId}; reset ${metric.resetsAt ?? 'unknown'}.${description ? ` ${description}` : ''}`
+  const status = source.error
+    ? `${freshnessText(source, metric, now)}; ${source.error.message}`
+    : usageFreshness(metric, now)
+  return `${sourceTitle(source, connections)}; ${metricName(source, metric)}; ${value(metric)}; ${status}; observation ${metric.observedAt ?? 'unknown'}; collected ${metric.collectedAt ?? source.subscription?.collectedAt ?? 'unknown'}; source ${source.connection.adapterId}; reset ${metric.resetsAt ?? 'unknown'}.${description ? ` ${description}` : ''}`
 }
 /** One manual refresh target (spec A6, U7): an account, or one subscription of it. */
 interface RefreshTarget {
@@ -141,33 +145,89 @@ function subscriptionLabel(source: UsageConnectionSnapshot, subscriptionId: stri
   )
 }
 /**
- * Full metric name for the pin, grouped rows and accessible labels (U4), including the subscription.
+ * Full metric name for the pin, tooltips and accessible labels (U4), including the subscription.
  */
 function metricName(source: UsageConnectionSnapshot, metric: UsageMetric): string {
   const label = subscriptionLabel(source, metric.subscriptionId)
   return metric.label.includes(label) ? metric.label : `${label} ${metric.label}`
 }
-function targetLabel(source: UsageConnectionSnapshot, subscriptionId?: string): string {
-  const label = source.connection.label
-  return subscriptionId === undefined
-    ? label
-    : `${subscriptionLabel(source, subscriptionId)} in ${label}`
+/**
+ * Short row label (usage-window.labels): strips the leading group/subscription name and trailing
+ * "Limit Remaining", "limit", or "window", then capitalises the first character.
+ */
+function shortMetricName(source: UsageConnectionSnapshot, metric: UsageMetric): string {
+  const group = subscriptionLabel(source, metric.subscriptionId)
+  const full = metricName(source, metric)
+  const withoutGroup = full.startsWith(`${group} `) ? full.slice(group.length + 1) : full
+  const stripped = withoutGroup.replace(/ (limit remaining|limit|window)$/i, '').trim()
+  if (!stripped) return full
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1)
 }
 /**
  * Rows grouped by subscription (U11): declared subscriptions in report order, then any undeclared
- * retained subscription in first-appearance order. An account whose report declares subscriptions
- * always shows its subscription headings; a subscription without metrics gets no group (R3).
- * Null when the report declares none or has no metric.
+ * retained subscription in first-appearance order. Unreported/unavailable limits are omitted
+ * (usage-window.unreported). A subscription without visible metrics gets no group (R3).
+ * Null when the report declares none or has no visible metric.
  */
 function subscriptionGroups(source: UsageConnectionSnapshot): [string, UsageMetric[]][] | null {
   const report = source.subscription
   if (!report || report.subscriptions.length === 0) return null
   const groups = new Map<string, UsageMetric[]>(report.subscriptions.map((item) => [item.id, []]))
-  for (const metric of report.metrics)
+  for (const metric of report.metrics) {
+    if (metric.state === 'unavailable') continue
     groups.set(metric.subscriptionId, [...(groups.get(metric.subscriptionId) ?? []), metric])
+  }
   const filled = [...groups].filter(([, metrics]) => metrics.length > 0)
-  // Without any metric the account shows its empty message instead of headings (rule 11).
+  // Without any visible metric the account shows its empty message instead of headings (rule 11).
   return filled.length > 0 ? filled : null
+}
+function sourceSubscriptions(source: UsageConnectionSnapshot): [string, string][] {
+  const groups = subscriptionGroups(source)
+  if (!groups) return []
+  return groups.map(([id]) => [id, subscriptionLabel(source, id)])
+}
+/**
+ * Heading name of a source (usage-window.single): a single-subscription source shows its
+ * subscription label unless another enabled source provides the same subscription.
+ */
+function sourceTitle(
+  source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
+): string {
+  const subs = sourceSubscriptions(source)
+  if (subs.length !== 1) return source.connection.label
+  const [onlyId, onlyLabel] = subs[0]
+  const collision = connections.some(
+    (other) =>
+      other.connection.id !== source.connection.id &&
+      sourceSubscriptions(other).some(([id, label]) => id === onlyId || label === onlyLabel),
+  )
+  return collision ? source.connection.label : onlyLabel
+}
+/**
+ * True when this is the only enabled source, has multiple subscriptions, and refreshes them
+ * individually (usage-window.only-source). Its source heading is omitted.
+ */
+function isUnnamedOnlySource(
+  source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
+): boolean {
+  if (connections.length !== 1) return false
+  const groups = subscriptionGroups(source)
+  if (!groups || groups.length <= 1) return false
+  return source.subscriptions != null && source.subscriptions.length > 0
+}
+function targetLabel(
+  source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
+  subscriptionId?: string,
+): string {
+  const subs = sourceSubscriptions(source)
+  if (subscriptionId === undefined || subs.length === 1) return sourceTitle(source, connections)
+  const subLabel = subscriptionLabel(source, subscriptionId)
+  return isUnnamedOnlySource(source, connections)
+    ? subLabel
+    : `${subLabel} in ${source.connection.label}`
 }
 /** Subscription of the metrics a refresh source covers, when they all belong to one. */
 function sourceSubscription(
@@ -187,11 +247,12 @@ function sourceSubscription(
 /** Spec A4: refreshing, countdown from the absolute deadline, or ready, for one group. */
 function refreshState(
   source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
   now: number,
   subscriptionId?: string,
   pending = false,
 ): string {
-  const label = targetLabel(source, subscriptionId)
+  const label = targetLabel(source, connections, subscriptionId)
   if (pending || (subscriptionId === undefined && source.refreshing))
     return `${label} is refreshing`
   const until =
@@ -270,6 +331,7 @@ function retainedValue(source: UsageConnectionSnapshot, metricId: string, now: n
 function refreshSourceLine(
   result: UsageRefreshSourceResult,
   source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
   now: number,
 ): string {
   const status = refreshStatusText(result.status, result.errorCode)
@@ -285,12 +347,13 @@ function refreshSourceLine(
     source.subscription?.metrics.every(
       (metric) => metric.subscriptionId !== subscriptionId || failed.has(metric.id),
     )
-  const label = targetLabel(source, subscriptionId)
+  const label = targetLabel(source, connections, subscriptionId)
   return `${label}: ${whole ? 'all limits' : `source ${result.sourceId}`} ${status}.${retry ? ` ${retry}` : ''}`
 }
 function refreshWindowLine(
   window: UsageRefreshWindowResult,
   source: UsageConnectionSnapshot,
+  connections: UsageConnectionSnapshot[],
   now: number,
 ): string {
   const status = refreshStatusText(window.status, window.errorCode)
@@ -298,8 +361,8 @@ function refreshWindowLine(
   const retained =
     window.status === 'succeeded' ? '' : ` ${retainedValue(source, window.metricId, now)}`
   const metric = source.subscription?.metrics.find((item) => item.id === window.metricId)
-  const label = targetLabel(source, metric?.subscriptionId)
-  return `${label}: ${metric ? metricName(source, metric) : window.metricId} ${status}.${retry ? ` ${retry}` : ''}${retained}`.trim()
+  const label = targetLabel(source, connections, metric?.subscriptionId)
+  return `${label}: ${metric ? shortMetricName(source, metric) : window.metricId} ${status}.${retry ? ` ${retry}` : ''}${retained}`.trim()
 }
 /** Spec A5: the outcome of the last manual request, naming its account or subscription. */
 function refreshOutcome(
@@ -312,12 +375,17 @@ function refreshOutcome(
   const source =
     current.connections.find((c) => c.connection.id === target.connectionId) ??
     snapshot.connections.find((c) => c.connection.id === target.connectionId)
-  const label = source ? targetLabel(source, target.subscriptionId) : target.connectionId
+  const connections = current.connections.length ? current.connections : snapshot.connections
+  const label = source
+    ? targetLabel(source, connections, target.subscriptionId)
+    : target.connectionId
   const skip = result?.skipped.find((s) => s.connectionId === target.connectionId)
   if (skip) {
     const reason = skip.reason === 'backoff' ? 'provider backoff' : '60-second limit'
     const skipped = `${label} was skipped (${reason}).`
-    return source ? `${skipped} ${refreshState(source, now, target.subscriptionId)}.` : skipped
+    return source
+      ? `${skipped} ${refreshState(source, connections, now, target.subscriptionId)}.`
+      : skipped
   }
   const read = snapshot.connections.find(
     (c) => c.connection.id === target.connectionId && result?.read.includes(c.connection.id),
@@ -355,13 +423,12 @@ function refreshOutcome(
 }
 function manualRefreshMessage(manual: ManualRefresh, snapshot: UsageSnapshot, now: number): string {
   const { target, result } = manual
-  if (result && result !== 'rejected')
-    return `Last manual refresh: ${refreshOutcome(target, result, snapshot, now)}`
+  if (result && result !== 'rejected') return refreshOutcome(target, result, snapshot, now)
   const source = snapshot.connections.find((c) => c.connection.id === target.connectionId)
-  const label = source ? targetLabel(source, target.subscriptionId) : target.connectionId
-  return result === 'rejected'
-    ? `Last manual refresh: ${label} refresh failed.`
-    : `Refreshing ${label}...`
+  const label = source
+    ? targetLabel(source, snapshot.connections, target.subscriptionId)
+    : target.connectionId
+  return result === 'rejected' ? `${label} refresh failed.` : `Refreshing ${label}...`
 }
 export function UsageToolbar({
   api,
@@ -400,7 +467,7 @@ export function UsageToolbar({
     const items: UsageErrorItem[] = []
     const addError = (key: string, text: string, signature: string) =>
       items.push({ key, text, signature })
-    const label = source.connection.label
+    const label = sourceTitle(source, snapshot.connections)
     if (source.error) {
       const text = `${label}: ${/[.!?]$/.test(source.error.message) ? source.error.message : `${source.error.message}.`}`
       addError(
@@ -416,14 +483,14 @@ export function UsageToolbar({
       if (result.status !== 'succeeded')
         addError(
           `refresh:${source.connection.id}:${result.sourceId}`,
-          refreshSourceLine(result, source, now),
+          refreshSourceLine(result, source, snapshot.connections, now),
           `${source.connection.id}\u0000${result.sourceId}\u0000${result.status}\u0000${result.errorCode ?? ''}\u0000${result.nextAllowedAt ?? ''}`,
         )
       for (const window of result.windows)
         if (window.status !== 'succeeded')
           addError(
             `window:${source.connection.id}:${result.sourceId}:${window.metricId}`,
-            refreshWindowLine(window, source, now),
+            refreshWindowLine(window, source, snapshot.connections, now),
             `${source.connection.id}\u0000${result.sourceId}\u0000${window.metricId}\u0000${window.status}\u0000${window.errorCode ?? ''}\u0000${window.nextAllowedAt ?? ''}`,
           )
     }
@@ -680,50 +747,49 @@ export function UsageToolbar({
         </button>
       )
     const busy = isPending(target)
-    const state = `${refreshState(source, now, target.subscriptionId, busy)}.`
+    const label = targetLabel(source, snapshot.connections, target.subscriptionId)
+    const state = `${refreshState(source, snapshot.connections, now, target.subscriptionId, busy)}.`
     return (
       <button
         type="button"
         role="menuitem"
         className="usage-menu-item"
-        aria-label={`Refresh ${targetLabel(source, target.subscriptionId)}`}
+        aria-label={`Refresh ${label}`}
         aria-description={state}
         title={state}
         disabled={busy}
         onClick={() => runMenu(target)}
       >
-        <span>Refresh {targetLabel(source, target.subscriptionId)}</span>
+        <span>Refresh {label}</span>
         <span className="usage-menu-state">
           {refreshShortState(source, now, target.subscriptionId, busy)}
         </span>
       </button>
     )
   }
-  /** Spec M2: a visible menu trigger on every group, plus the same menu from a heading right-click. */
+  /** Spec M2: a menu trigger on every group, plus the same menu from a heading right-click. */
   function groupHead(
     source: UsageConnectionSnapshot,
+    headingLevel: 3 | 4,
+    headingText: string,
     subscriptionId?: string,
     failed = false,
   ): React.JSX.Element {
-    const label = targetLabel(source, subscriptionId)
+    const label = targetLabel(source, snapshot.connections, subscriptionId)
     const hasMenu = subscriptionId === undefined || source.subscriptions != null
     const expanded =
       menu?.connectionId === source.connection.id && menu.subscriptionId === subscriptionId
-    const Heading = subscriptionId === undefined ? 'h3' : 'h4'
+    const Heading = headingLevel === 3 ? 'h3' : 'h4'
     return (
       <div
-        className="usage-group-head"
+        className={`usage-group-head usage-group-head--${headingLevel}`}
         role="group"
         aria-label={label}
         onContextMenu={
           hasMenu ? (event) => openMenuFromHeading(event, source, subscriptionId) : undefined
         }
       >
-        <Heading>
-          {subscriptionId === undefined
-            ? source.connection.label
-            : subscriptionLabel(source, subscriptionId)}
-        </Heading>
+        <Heading>{headingText}</Heading>
         {failed ? <span className="usage-head-error">Error</span> : null}
         {hasMenu ? (
           <button
@@ -780,7 +846,7 @@ export function UsageToolbar({
         className="usage-trigger no-drag"
         aria-label={
           pinned && pinnedSource
-            ? `Usage quota: ${tooltip(pinnedSource, pinned, now, graphicDescription(pinned, usageSlices(pinned, now) !== null))}`
+            ? `Usage quota: ${tooltip(pinnedSource, snapshot.connections, pinned, now, graphicDescription(pinned, usageSlices(pinned, now) !== null))}`
             : 'Usage quota'
         }
         title={
@@ -830,10 +896,12 @@ export function UsageToolbar({
               >
                 <header>
                   <h2 id="usage-title">Usage</h2>
-                  <span className="usage-head-note">
-                    {refreshing
-                      ? 'Refreshing usage...'
-                      : `${snapshot.connections.length} ${snapshot.connections.length === 1 ? 'source' : 'sources'}`}
+                  <span className="usage-head-note" role="status">
+                    {manual
+                      ? manualRefreshMessage(manual, snapshot, now)
+                      : refreshing
+                        ? 'Refreshing usage...'
+                        : ''}
                   </span>
                   {errorItems.length > 0 ? (
                     <button
@@ -858,11 +926,6 @@ export function UsageToolbar({
                 <span className="usage-row-status" aria-live="polite">
                   {errorItems.length > 0 ? `${errorItems.length} usage errors` : ''}
                 </span>
-                {manual ? (
-                  <p role="status" className="usage-message">
-                    {manualRefreshMessage(manual, snapshot, now)}
-                  </p>
-                ) : null}
                 {snapshot.connections.length === 0 ? (
                   <div className="usage-empty">
                     <p>No usage sources enabled.</p>
@@ -877,113 +940,104 @@ export function UsageToolbar({
                     </button>
                   </div>
                 ) : (
-                  snapshot.connections.map((source) => {
-                    const groups = subscriptionGroups(source)
-                    const issues = sourceErrors.get(source.connection.id)
-                    const failed =
-                      source.error !== null ||
-                      (issues !== undefined &&
-                        !source.subscription?.metrics.some(
+                  <div className="usage-rows">
+                    {snapshot.connections.map((source) => {
+                      const groups = subscriptionGroups(source)
+                      const single = groups !== null && groups.length === 1
+                      const unnamed = !single && isUnnamedOnlySource(source, snapshot.connections)
+                      const issues = sourceErrors.get(source.connection.id)
+                      const visibleMetrics =
+                        source.subscription?.metrics.filter(
                           (metric) => metric.state !== 'unavailable',
-                        ))
-                    const row = (metric: UsageMetric) => {
-                      const selected =
-                        snapshot.pin?.connectionId === source.connection.id &&
-                        snapshot.pin.metricId === metric.id
-                      const freshness = freshnessText(source, metric, now),
-                        slices = usageSlices(metric, now),
-                        stale = freshness.startsWith('Stale'),
-                        aging = freshness.startsWith('Aging')
-                      const fullName = metricName(source, metric)
-                      const description = graphicDescription(metric, slices !== null)
-                      const unavailable = metric.state === 'unavailable'
-                      // A value kept after a failed read shows its age, however new it is.
-                      const kept = source.error !== null && !unavailable
-                      return (
-                        <button
-                          type="button"
-                          className={`usage-row ${selected ? 'usage-pinned' : ''} ${stale || kept || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
-                          key={metric.id}
-                          aria-pressed={selected}
-                          aria-disabled={unavailable || undefined}
-                          aria-label={`${source.connection.label}, ${fullName}, ${value(metric)}${source.error ? `, Error: ${source.error.message}` : ''}${unavailable ? '' : `, ${freshness}`}${slices?.pace ? `, ${slices.pace}` : ''}`}
-                          aria-description={description || undefined}
-                          title={tooltip(source, metric, now, description)}
-                          onClick={() => {
-                            if (unavailable) return
-                            setOpen(false)
-                            void pin(source.connection.id, metric.id)
-                          }}
-                        >
-                          <span className="usage-name">
-                            <span
-                              className={`usage-avatar ${badge(source, metric, now)}`}
-                              aria-hidden="true"
-                            >
-                              {avatar(metric)}
-                            </span>
-                            <span className="usage-name-text">
-                              <span className="usage-row-label">
-                                {groups ? fullName : metric.label}
-                              </span>
-                              {aging || stale || kept ? (
-                                <span className="usage-name-age">{freshness}</span>
-                              ) : null}
-                            </span>
-                          </span>
-                          {unavailable ? (
-                            <span className="usage-window-status">{value(metric)}</span>
-                          ) : (
-                            <>
-                              <UsageGraphic metric={metric} now={now} />
-                              <strong className={metric.kind === 'balance' ? 'usage-balance' : ''}>
-                                {value(metric)}
-                              </strong>
+                        ) ?? []
+                      const failed =
+                        source.error !== null ||
+                        (issues !== undefined && visibleMetrics.length === 0)
+                      const title = sourceTitle(source, snapshot.connections)
+                      const row = (metric: UsageMetric, nested: boolean) => {
+                        const selected =
+                          snapshot.pin?.connectionId === source.connection.id &&
+                          snapshot.pin.metricId === metric.id
+                        const freshness = freshnessText(source, metric, now),
+                          slices = usageSlices(metric, now),
+                          stale = freshness.startsWith('Stale')
+                        const fullName = metricName(source, metric)
+                        const shortName = shortMetricName(source, metric)
+                        const description = graphicDescription(metric, slices !== null)
+                        // A value kept after a failed read is old, however new it is (usage-window.kept).
+                        const kept = source.error !== null
+                        const ownerPrefix =
+                          snapshot.connections.length > 1 && !fullName.startsWith(title)
+                            ? `${title}, `
+                            : ''
+                        return (
+                          <button
+                            type="button"
+                            className={`usage-row ${nested ? 'usage-row--nested' : ''} ${selected ? 'usage-pinned' : ''} ${stale || kept || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
+                            key={metric.id}
+                            aria-pressed={selected}
+                            aria-label={`${ownerPrefix}${fullName}, ${value(metric)}${source.error ? `, Error: ${source.error.message}` : ''}, ${freshness}${slices?.pace ? `, ${slices.pace}` : ''}`}
+                            aria-description={description || undefined}
+                            title={tooltip(source, snapshot.connections, metric, now, description)}
+                            onClick={() => {
+                              setOpen(false)
+                              void pin(source.connection.id, metric.id)
+                            }}
+                          >
+                            <span className="usage-name" title={`${fullName}: ${freshness}`}>
                               <span
-                                className={`usage-hint ${slices?.pace?.startsWith('↑') ? 'usage-behind' : ''}`}
-                              >
-                                {slices?.pace?.startsWith('↑') ? slices.pace : reset(metric, now)}
-                              </span>
-                            </>
+                                className={`usage-age ${badge(source, metric, now)}`}
+                                aria-hidden="true"
+                              />
+                              <span className="usage-name-text">{shortName}</span>
+                            </span>
+                            <UsageGraphic metric={metric} now={now} />
+                            <strong className={metric.kind === 'balance' ? 'usage-balance' : ''}>
+                              {value(metric)}
+                            </strong>
+                            <span className="usage-hint">{reset(metric, now)}</span>
+                            <span className="usage-row-status">
+                              {source.error ? 'Error; ' : ''}
+                              {freshness}
+                              {slices?.pace ? `; ${slices.pace}` : ''}
+                            </span>
+                          </button>
+                        )
+                      }
+                      return (
+                        <div key={source.connection.id} className="usage-source">
+                          {unnamed ? null : groupHead(source, 3, title, undefined, failed)}
+                          {groups ? (
+                            single ? (
+                              groups[0][1].map((metric) => row(metric, false))
+                            ) : (
+                              groups.map(([subscriptionId, metrics]) => (
+                                <div key={subscriptionId} className="usage-subscription">
+                                  {groupHead(
+                                    source,
+                                    unnamed ? 3 : 4,
+                                    subscriptionLabel(source, subscriptionId),
+                                    subscriptionId,
+                                  )}
+                                  {metrics.map((metric) => row(metric, !unnamed))}
+                                </div>
+                              ))
+                            )
+                          ) : visibleMetrics.length > 0 ? (
+                            visibleMetrics.map((metric) => row(metric, false))
+                          ) : (
+                            <p className="usage-message">
+                              {source.subscription?.status === 'unavailable'
+                                ? 'Unavailable'
+                                : source.refreshing && !source.subscription
+                                  ? 'Waiting for first reading...'
+                                  : 'No usage data yet'}
+                            </p>
                           )}
-                          <span className="usage-row-detail" aria-hidden="true">
-                            <span>{fullName}</span>
-                            {description ? (
-                              <span className="usage-row-explanation">{description}</span>
-                            ) : null}
-                          </span>
-                          <span className="usage-row-status">
-                            {source.error ? 'Error; ' : ''}
-                            {freshness}
-                            {slices?.pace === 'Ahead of pace' ? '; Ahead of pace' : ''}
-                          </span>
-                        </button>
+                        </div>
                       )
-                    }
-                    return (
-                      <div key={source.connection.id} className="usage-source">
-                        {groupHead(source, undefined, failed)}
-                        {groups ? (
-                          groups.map(([subscriptionId, metrics]) => (
-                            <div key={subscriptionId} className="usage-subscription">
-                              {groupHead(source, subscriptionId)}
-                              {metrics.map(row)}
-                            </div>
-                          ))
-                        ) : source.subscription?.metrics.length ? (
-                          source.subscription.metrics.map(row)
-                        ) : (
-                          <p className="usage-message">
-                            {source.subscription?.status === 'unavailable'
-                              ? 'Unavailable'
-                              : source.refreshing && !source.subscription
-                                ? 'Waiting for first reading...'
-                                : 'No usage data yet'}
-                          </p>
-                        )}
-                      </div>
-                    )
-                  })
+                    })}
+                  </div>
                 )}
                 {errorItems.length > 0 && errorsOpen ? (
                   <section id="usage-errors" aria-label="Usage errors" className="usage-errors">
@@ -1013,7 +1067,7 @@ export function UsageToolbar({
                   <div
                     ref={menuRef}
                     role="menu"
-                    aria-label={`Actions for ${targetLabel(menuSource, menu.subscriptionId)}`}
+                    aria-label={`Actions for ${targetLabel(menuSource, snapshot.connections, menu.subscriptionId)}`}
                     className="usage-menu"
                     style={{ left: menu.x, top: menu.y }}
                     tabIndex={-1}

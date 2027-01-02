@@ -312,18 +312,30 @@ describe('Usage settings', () => {
     fireEvent.click(test)
     expect(app.usage.test).not.toHaveBeenCalled()
   })
-  it('keeps Save disabled while the account name is blank or only whitespace', async () => {
-    setup()
+  it('defaults a blank Name to the single subscription or adapter name (settings-usage.name)', async () => {
+    const app = setup()
+    // External adapter without a single subscription defaults to the adapter name.
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Kept account' }))
     const name = screen.getByRole('textbox', { name: 'Name' })
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
     expect(save.disabled).toBe(false)
-    fireEvent.change(name, { target: { value: '' } })
-    expect(save.disabled).toBe(true)
     fireEvent.change(name, { target: { value: '   ' } })
-    expect(save.disabled).toBe(true)
-    fireEvent.change(name, { target: { value: 'Renamed account' } })
     expect(save.disabled).toBe(false)
+    await act(async () => {
+      fireEvent.click(save)
+    })
+    expect(vi.mocked(app.usage.saveSettings).mock.calls[0][0].connections[0].label).toBe(
+      'OpenRouter account balance',
+    )
+
+    // Bundled single-subscription source defaults to its subscription name.
+    await pick(/ChatGPT/)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: '' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    })
+    const saved = vi.mocked(app.usage.saveSettings).mock.calls[1][0].connections
+    expect(saved[saved.length - 1].label).toBe('ChatGPT')
   })
   it('removes an account only after confirmation', async () => {
     const app = setup()

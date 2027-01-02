@@ -4346,9 +4346,9 @@
 }
 
 [data-theme="nekode-midnight"] .usage-source + .usage-source {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--usage-border);
+  margin-top: 16px;
+  padding-top: 0;
+  border-top: 0;
 }
 
 [data-theme="nekode-midnight"] .usage-group-head {
@@ -4358,13 +4358,20 @@
 
   :is(h3, h4) {
     padding: 0;
-    color: inherit;
+    color: var(--color-ink);
+  }
+
+  h3 {
     font-weight: 700;
+  }
+
+  h4 {
+    font-weight: 600;
   }
 }
 
-[data-theme="nekode-midnight"] .usage-subscription .usage-group-head {
-  padding-left: 20px;
+[data-theme="nekode-midnight"] .usage-group-head--4 {
+  padding-left: 24px;
 }
 
 [data-theme="nekode-midnight"] .usage-group-menu {
@@ -4383,24 +4390,28 @@
 }
 
 [data-theme="nekode-midnight"] .usage-row {
-  grid-template-columns: minmax(0, 10.75rem) minmax(0, 1fr) minmax(36px, max-content) 60px;
+  grid-template-columns: minmax(0, 1fr) min(22vw, 92px) 36px 60px;
   gap: 0 8px;
-  padding: 4px 12px;
+  padding: 4px 12px 4px 24px;
 
-  :is(strong, .usage-hint, .usage-window-status) {
-    font-family: var(--font-mono);
+  &.usage-row--nested {
+    padding-left: 36px;
   }
 
-  :is(.usage-hint:not(.usage-behind), .usage-name-age) {
+  .usage-name {
     color: var(--midnight-panel-quiet);
   }
 
-  .usage-name-age {
-    line-height: 16px;
+  &.usage-pinned .usage-name {
+    color: var(--color-ink);
   }
 
-  /* One line at every width, also where the other themes use two. */
+  :is(strong, .usage-hint) {
+    font-family: var(--font-mono);
+  }
+
   .usage-hint {
+    color: var(--midnight-panel-quiet);
     grid-column: auto;
   }
 }
