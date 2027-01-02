@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseSshTarget, type SshTarget } from '@shared/ssh-target'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SshClient, type SshRunResult } from './ssh-client'
+import { AGENT_SCRIPT, quotePosix, SshClient, type SshRunResult } from './ssh-client'
 
 // End-to-end assembly through the fake ssh harness (spec ssh-projects Required
 // tests: "Fake SSH harness: an executable that joins its arguments and runs
@@ -99,7 +99,7 @@ describe('fake ssh harness', { timeout: 15_000 }, () => {
     const line = readFileSync(capture, 'utf8')
     // Nothing is interpolated into the script text: the argv lives only after
     // the positional boundary and every word is single-quoted.
-    expect(line.startsWith('sh -c \'cd "$1" || exit 111; shift; exec "$@"\' nekode ')).toBe(true)
+    expect(line.startsWith(`sh -c ${quotePosix(AGENT_SCRIPT)} nekode `)).toBe(true)
     expect(line).toContain("'codex' '--flag' 'a b' 'it'\\''s' '$(rm -rf /)' '`id`' 'ünïcode' ''")
   })
 
@@ -145,6 +145,48 @@ describe('fake ssh harness', { timeout: 15_000 }, () => {
     expect(result.stdout).toBe('')
     expect(result.stderr).toMatch(/No such file or directory|can't cd/i)
   })
+
+  it.skipIf(!shellAvailable)(
+    'resolves an agent installed in a login-shell PATH and preserves hostile argv',
+    () => {
+      const base = mkdtempSync(join(tmpdir(), 'nekode-ssh-login-agent-'))
+      tempDirs.push(base)
+      const projectDir = join(base, 'proj')
+      const homeDir = join(base, 'home')
+      const binDir = join(homeDir, 'custom-bin')
+      mkdirSync(projectDir)
+      mkdirSync(binDir, { recursive: true })
+      const agentPath = join(binDir, 'nekode-test-agent')
+      writeFileSync(agentPath, '#!/bin/sh\nprintf \'%s\\n\' "$@"\n', 'utf8')
+      chmodSync(agentPath, 0o755)
+      const posixBase = `/tmp/${base.slice(tmpdir().length + 1).replace(/\\/g, '/')}`
+      const posixHome = `${posixBase}/home`
+      const profileLine = `export PATH="$HOME/custom-bin:$PATH"\n`
+      writeFileSync(join(homeDir, '.profile'), profileLine, 'utf8')
+      writeFileSync(join(homeDir, '.bash_profile'), profileLine, 'utf8')
+
+      const ssh = new SshClient({ platform: 'linux' })
+      const launch = target(`ssh://host${posixBase}/proj`)
+      const command = {
+        file: 'nekode-test-agent',
+        args: ['a b', "it's", '$(rm -rf /)', '`id`', 'ünïcode'],
+      }
+      const spawn = ssh.terminalCommand(launch, command)
+      const result = runHarness(spawn.args, {
+        HOME: posixHome,
+        SHELL: '/bin/bash',
+        CHERE_INVOKING: '1',
+      })
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout.split('\n').slice(0, -1)).toEqual([
+        'a b',
+        "it's",
+        '$(rm -rf /)',
+        '`id`',
+        'ünïcode',
+      ])
+    },
+  )
 })
 
 describe('script run through the fake ssh harness', { timeout: 15_000 }, () => {

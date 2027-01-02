@@ -53,8 +53,23 @@ export const SSH_MAX_BUFFER_BYTES = 16 * 1024 * 1024
  */
 export const SSH_CD_FAILED_EXIT = 111
 
-/** The agent launch form: positional argv, never interpolated into the script. */
-const AGENT_SCRIPT = `cd "$1" || exit ${SSH_CD_FAILED_EXIT}; shift; exec "$@"`
+/**
+ * The agent launch form: changes to the project directory, then runs the
+ * positional argv through the remote user's login shell so user-installed CLIs
+ * (such as `~/.local/bin`, nvm, pnpm) resolve from login startup files.
+ * Positional arguments are never interpolated into the script.
+ */
+export const AGENT_SCRIPT = [
+  `cd "$1" || exit ${SSH_CD_FAILED_EXIT};`,
+  'shift;',
+  'if test -x "$SHELL"; then',
+  'case "${SHELL##*/}" in',
+  'bash|zsh|ksh|mksh|ash|dash|sh) exec "$SHELL" -lc \'exec "$@"\' nekode "$@";;',
+  'fish) exec "$SHELL" -l -c \'exec $argv\' -- "$@";;',
+  'esac;',
+  'fi;',
+  'exec "$@"',
+].join(' ')
 
 /** The script and its positional arguments for one terminal launch. */
 function terminalRemoteCommand(

@@ -3,6 +3,7 @@ import { AppError } from '@shared/ipc-error'
 import { parseSshTarget, type SshTarget } from '@shared/ssh-target'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  AGENT_SCRIPT,
   quotePosix,
   realRunner,
   remoteCommandLine,
@@ -28,8 +29,6 @@ vi.mock('node:child_process', async (importOriginal) => {
 // terminal word array, script word array, `--`, RemoteCommand=none,
 // BatchMode only for non-interactive calls, forced TTY only for terminals,
 // hostile agent argv as positional arguments, stderr classification).
-
-const AGENT_SCRIPT = 'cd "$1" || exit 111; shift; exec "$@"'
 
 function target(value: string): SshTarget {
   const parsed = parseSshTarget(value)
@@ -151,7 +150,7 @@ describe('terminal assembly', () => {
     expect(spawn.args.slice(5)).toEqual([
       'sh',
       '-c',
-      `'${AGENT_SCRIPT}'`,
+      quotePosix(AGENT_SCRIPT),
       'nekode',
       "'/srv/My $ Project'",
       "'codex'",
@@ -168,7 +167,7 @@ describe('terminal assembly', () => {
       [
         'sh',
         '-c',
-        `'${AGENT_SCRIPT}'`,
+        quotePosix(AGENT_SCRIPT),
         'nekode',
         "'/srv/My $ Project'",
         "'codex'",
