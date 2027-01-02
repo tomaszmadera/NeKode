@@ -342,9 +342,33 @@ describe('kanban binding reactivity (spec Behaviour 14, AC14)', () => {
     )
     expect(app.kanban.listBoard).toHaveBeenCalledTimes(3)
     vi.mocked(app.kanban.listBoard).mockReturnValue(new Promise(() => {}))
+    // The project name opens the list, not the task shown last (NEKODE-328).
     openProjectHome(screen.getByTestId(testIdFor.projectSelect('p1')))
     expect(board.parentElement?.style.display).toBe('flex')
-    expect(screen.getByTestId(TEST_ID.kanbanReview)).toBe(review)
+    expect(within(board).queryByTestId(TEST_ID.kanbanReview)).toBeNull()
+    expect(within(board).getByTestId(TEST_ID.kanbanList)).toBeTruthy()
+    expect(board.scrollTop).toBe(0)
+  })
+
+  it('opens the list from the name of the current project and keeps a changed Edit as a draft (NEKODE-328)', async () => {
+    vi.mocked(app.projects.list).mockResolvedValue([projectA])
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(fixture)
+    render(<App app={app} />)
+    const name = await screen.findByTestId(testIdFor.projectSelect('p1'))
+    openProjectHome(name)
+    fireEvent.click(await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewEdit))
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanReviewEditTitle), {
+      target: { value: 'Half a thought' },
+    })
+    openProjectHome(name)
+    expect(screen.queryByTestId(TEST_ID.kanbanReview)).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanList)).toBeTruthy()
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    expect(screen.getByTestId(TEST_ID.kanbanReviewEditTitle)).toHaveProperty(
+      'value',
+      'Half a thought',
+    )
   })
 
   it('invalidates a saved configuration immediately and excludes a superseded request', async () => {

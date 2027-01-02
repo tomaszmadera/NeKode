@@ -227,7 +227,9 @@ extends AC14. It changes renderer presentation only; adapter protocol v1 and
   entries, remove absent entries, and update changed fields and ordering.
   Preserve unchanged item identity and existing keyed DOM nodes where an item
   stays in the same group. Moving an item between states updates its group.
-- Preserve scroll position and the open review across tab switches. A changed
+- Preserve scroll position and the open review across tab switches. Opening the
+  project by its name shows the list instead (NEKODE-328, project-home
+  Behaviour 4). A changed
   reviewed item updates in place; removing it returns to the list. No
   additional request is made for the review.
 - Refresh failures retain the last successful board and show the typed error

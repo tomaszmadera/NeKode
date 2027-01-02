@@ -123,6 +123,8 @@ interface KanbanBoardProps {
   active?: boolean
   /** A new number loads the board again: the settings of the same source were saved. */
   reloadToken?: number
+  /** A new number closes the task details: the project was opened by its name. */
+  listToken?: number
   /**
    * External toolbar control bridge (e.g. ActionBar host). When supplied,
    * KanbanBoard omits its internal header.
@@ -176,6 +178,7 @@ export function KanbanBoard({
   onResumeDraft,
   active = true,
   reloadToken = 0,
+  listToken = 0,
   onToolbarControls,
   dictation,
   desktopDictation,
@@ -861,6 +864,16 @@ export function KanbanBoard({
     if (message !== null) notify(message, { topic: 'kept' })
   }
 
+  /** The project name opens the list, whatever task was open (NEKODE-328). */
+  function showList(): void {
+    if (reviewRef === null) return
+    clearNotice('kept')
+    const message = leaveEdit()
+    closeReview()
+    if (scrollerRef.current !== null) scrollerRef.current.scrollTop = 0
+    if (message !== null) notify(message, { topic: 'kept' })
+  }
+
   function openEdit(item: WorkItem): void {
     if (reviewBusy.current) return
     clearNotice('kept', 'discarded')
@@ -919,11 +932,27 @@ export function KanbanBoard({
   }
 
   // The toolbar, the message and a load keep their callbacks over several renders.
-  const callbacks = { goBack, openNewTask, openSpoken, restoreNewTask, restoreEdit, sayEditKept }
+  const callbacks = {
+    goBack,
+    showList,
+    openNewTask,
+    openSpoken,
+    restoreNewTask,
+    restoreEdit,
+    sayEditKept,
+  }
   const latest = useRef(callbacks)
   latest.current = callbacks
   const handleBack = useCallback((): void => latest.current.goBack(), [])
   const handleNewTask = useCallback((): void => latest.current.openNewTask(), [])
+
+  // Before paint, so the details never flash when the board shows again.
+  const seenList = useRef(listToken)
+  useLayoutEffect(() => {
+    if (seenList.current === listToken) return
+    seenList.current = listToken
+    latest.current.showList()
+  }, [listToken])
 
   // The board can still be loading: the load above has then marked `pending`.
   const seenSpoken = useRef<SpokenTranscript | null>(null)

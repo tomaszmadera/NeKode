@@ -14,6 +14,8 @@ interface Props {
   versions: Readonly<Record<string, number>>
   /** A new number loads the board again and keeps its state. */
   reloads?: Readonly<Record<string, number>>
+  /** A new number closes the task details and shows the list. */
+  listRequests?: Readonly<Record<string, number>>
   /** Projects bound to the built-in `local-file` source. */
   localFileProjectIds?: ReadonlySet<string>
   /** Projects whose bound source declares `subtasks` (NEKODE-212). */
@@ -45,6 +47,7 @@ function KanbanSessionItem({
   id,
   version,
   reloadToken,
+  listToken,
   active,
   subtasks,
   onUseLocalTaskList,
@@ -63,6 +66,7 @@ function KanbanSessionItem({
   id: string
   version: number
   reloadToken: number
+  listToken: number
   active: boolean
   subtasks: boolean
   onUseLocalTaskList?: (projectId: string) => Promise<void>
@@ -126,6 +130,7 @@ function KanbanSessionItem({
         projectId={id}
         active={active}
         reloadToken={reloadToken}
+        listToken={listToken}
         onUseLocalTaskList={onUseLocalTaskList === undefined ? undefined : handleUseLocalTaskList}
         onConfigure={onConfigure}
         onConfigureHandoffs={
@@ -152,6 +157,7 @@ export function KanbanSessions({
   activeProjectId,
   versions,
   reloads,
+  listRequests,
   localFileProjectIds,
   subtaskProjectIds,
   onUseLocalTaskList,
@@ -191,6 +197,7 @@ export function KanbanSessions({
           id={id}
           version={version}
           reloadToken={reloads?.[id] ?? 0}
+          listToken={listRequests?.[id] ?? 0}
           active={activeProjectId === id}
           subtasks={subtaskProjectIds?.has(id) === true}
           onUseLocalTaskList={localFileProjectIds?.has(id) ? onUseLocalTaskList : undefined}

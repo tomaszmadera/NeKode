@@ -759,6 +759,7 @@ function AppContent({
                 attentionActiveIndicatorEnabled={settings.attentionSettings.activeIndicator}
                 onSelectProject={(projectId) => {
                   closeDrawer(false)
+                  kanban.requestKanbanList(projectId)
                   selection.handleOpenProjectKanban(projectId)
                 }}
                 onToggleProject={selection.handleToggleProject}
@@ -969,6 +970,7 @@ function AppContent({
                 activeProjectId={activeKanbanProjectId}
                 versions={kanban.kanbanVersions}
                 reloads={kanban.kanbanReloads}
+                listRequests={kanban.kanbanListRequests}
                 localFileProjectIds={localFileProjectIds}
                 subtaskProjectIds={subtaskProjectIds}
                 onUseLocalTaskList={kanban.handleUseLocalTaskList}

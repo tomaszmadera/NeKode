@@ -45,6 +45,7 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   const kanbanBindingsGeneration = useRef(0)
   const [kanbanVersions, setKanbanVersions] = useState<Record<string, number>>({})
   const [kanbanReloads, setKanbanReloads] = useState<Record<string, number>>({})
+  const [kanbanListRequests, setKanbanListRequests] = useState<Record<string, number>>({})
   const [kanbanToolbarByProject, setKanbanToolbarByProject] = useState<
     Record<string, KanbanToolbarControls | null>
   >({})
@@ -67,6 +68,14 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
     },
     [projectsRef],
   )
+
+  /** The project was opened by its name: its board shows the list (project-home Behaviour 4). */
+  const requestKanbanList = useCallback((projectId: string): void => {
+    setKanbanListRequests((previous) => ({
+      ...previous,
+      [projectId]: (previous[projectId] ?? 0) + 1,
+    }))
+  }, [])
 
   const handleKanbanToolbarControls = useCallback(
     (projectId: string, controls: KanbanToolbarControls | null) => {
@@ -184,8 +193,10 @@ export function useKanbanHome(runtime: WorkspaceRuntime) {
   return {
     kanbanVersions,
     kanbanReloads,
+    kanbanListRequests,
     kanbanToolbarByProject,
     invalidateKanban,
+    requestKanbanList,
     handleKanbanToolbarControls,
     refreshKanbanBindings,
     handleUseLocalTaskList,
