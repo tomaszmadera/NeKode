@@ -232,14 +232,14 @@
     },
     "/settings/usage": {
       "prototype": "nekode",
-      "revision": "d2d57a43643a55257b8a9d93711b71de4e6213cc",
+      "revision": "407d65c47258105bd0dc2e0046cd94cceb9d16e1",
       "sections": [
         "settings-usage"
       ]
     },
     "/usage-window": {
       "prototype": "nekode",
-      "revision": "d2d57a43643a55257b8a9d93711b71de4e6213cc",
+      "revision": "407d65c47258105bd0dc2e0046cd94cceb9d16e1",
       "sections": [
         "usage-window"
       ]

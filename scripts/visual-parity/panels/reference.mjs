@@ -99,8 +99,8 @@ export function drawPanel(state) {
     minutes >= 1440
       ? `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`
       : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-  const avatar = (limit, sub) =>
-    `<span class="usage-avatar${isOld(limit) ? ' is-stale' : limit.ageMinutes > 5 ? ' is-aging' : ''}" aria-hidden="true">${sub.label.slice(0, 2).toUpperCase()}</span>`
+  const ageDot = (limit) =>
+    `<span class="usage-age${isOld(limit) ? ' is-stale' : limit.ageMinutes > 5 ? ' is-aging' : ''}" aria-hidden="true"></span>`
   const dayOf = ({ weekly, resetMinutes }) =>
     weekly ? Math.floor((7 * 1440 - resetMinutes) / 1440) : undefined
   const pace = (limit) => {
@@ -128,24 +128,26 @@ export function drawPanel(state) {
     }).join('')}</span>`
   }
   const { subscriptions = [], usageErrors = [], usageMenu } = state
-  const pinned = subscriptions.find(({ limits }) => limits.some(({ pin }) => pin))
-  const pin = pinned?.limits.find((limit) => limit.pin)
+  const pin = subscriptions.flatMap(({ limits }) => limits).find((limit) => limit.pin)
   const chevron = svg('i-chevron-down', 'usage-chip__chevron')
   byId('usage-chip').innerHTML = pin
-    ? `${avatar(pin, pinned)}<span class="usage-chip__label">${pin.label}</span>${graphic(pin)}<span class="usage-chip__pct">${pin.percent}%</span><span class="usage-chip__fresh">${freshness(pin)}</span>${chevron}`
+    ? `${ageDot(pin)}<span class="usage-chip__label">${pin.label}</span>${graphic(pin)}<span class="usage-chip__pct">${pin.percent}%</span>${chevron}`
     : `${svg('i-gauge', 'usage-chip__mark')}<span class="usage-chip__word">Usage</span>${chevron}`
   const head = (level, label) =>
-    `<div class="usage-head usage-head--${level}"><h${level}>${esc(label)}</h${level}>${level === 3 && state.usageFailed ? '<span class="usage-head__error" aria-hidden="true">Error</span>' : ''}<button type="button" class="usage-more" data-at="more:${esc(label)}">⋯</button></div>`
-  const usageRow = (limit, sub) => {
-    const lead = pace(limit)
-    const behind = lead?.startsWith('↑')
-    return `<button type="button" class="usage-row${isOld(limit) ? ' is-old' : ''}" data-metric="${limit.id}" aria-pressed="${limit.pin === true}"><span class="usage-name">${avatar(limit, sub)}<span class="usage-name__text"><span>${limit.label}</span>${limit.ageMinutes > 5 || state.usageFailed ? `<span class="usage-name__age">${freshness(limit)}</span>` : ''}</span></span>${graphic(limit)}<strong>${limit.percent}%</strong><span class="usage-hint${behind ? ' is-behind' : ''}">${behind ? lead : resetText(limit)}</span></button>`
+    `<div class="usage-head usage-head--${level}"><h${level}>${esc(label)}</h${level}>${label === 'PDH' && state.usageFailed ? '<span class="usage-head__error" aria-hidden="true">Error</span>' : ''}<button type="button" class="usage-more" data-at="more:${esc(label)}">⋯</button></div>`
+  const shortName = (limit, sub) => {
+    const name = (
+      limit.label.startsWith(`${sub.label} `)
+        ? limit.label.slice(sub.label.length + 1)
+        : limit.label
+    ).replace(/ (limit remaining|limit|window)$/i, '')
+    return name.charAt(0).toUpperCase() + name.slice(1)
   }
+  const usageRow = (limit, sub) =>
+    `<button type="button" class="usage-row${isOld(limit) ? ' is-old' : ''}" data-metric="${limit.id}" aria-pressed="${limit.pin === true}"><span class="usage-name">${ageDot(limit)}<span class="usage-name__text">${esc(shortName(limit, sub))}</span></span>${graphic(limit)}<strong>${limit.percent}%</strong><span class="usage-hint">${resetText(limit)}</span></button>`
   const usage = byId('usage-panel')
-  usage.querySelector('.usage-panel__note').textContent =
-    subscriptions.length || state.usageFailed ? '1 source' : '0 sources'
   usage
-    .querySelector('.usage-panel__note')
+    .querySelector('#usage-message')
     .insertAdjacentHTML(
       'afterend',
       usageErrors.length
@@ -155,7 +157,7 @@ export function drawPanel(state) {
   byId('usage-message').textContent = state.usageMessage ?? ''
   byId('usage-rows').innerHTML =
     subscriptions.length || state.usageFailed
-      ? `<div class="usage-source">${head(3, 'PDH')}${subscriptions.map((sub) => head(4, sub.label) + sub.limits.map((limit) => usageRow(limit, sub)).join('')).join('') || '<p class="usage-panel__message">No usage data yet</p>'}</div>`
+      ? `<div class="usage-source">${subscriptions.length > 1 ? '' : head(3, 'PDH')}${subscriptions.map((sub) => (subscriptions.length > 1 ? head(3, sub.label) : '') + sub.limits.map((limit) => usageRow(limit, sub)).join('')).join('') || '<p class="usage-panel__message">No usage data yet</p>'}</div>`
       : '<p class="usage-panel__message usage-empty">No usage sources enabled.</p>'
   if (usageErrors.length)
     byId('usage-rows').insertAdjacentHTML(

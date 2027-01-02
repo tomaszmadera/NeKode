@@ -4120,7 +4120,6 @@
 }
 
 @media (max-width: 900px) {
-  [data-theme="nekode-midnight"] .usage-trigger-age,
   [data-theme="nekode-midnight"]
     .plugin-dictation-trigger
     + .plugin-trigger
@@ -4130,20 +4129,16 @@
 }
 
 @container title-bar (width < 620px) {
-  [data-theme="nekode-midnight"] .usage-trigger > :is(.usage-trigger-period, .usage-graphic) {
-    display: none;
-  }
-}
-
-@container title-bar (width < 560px) {
-  [data-theme="nekode-midnight"] .nk-app-brand {
+  /* The name of the limit matters more than its chart and the name of the app. */
+  [data-theme="nekode-midnight"] :is(.nk-app-brand, .usage-trigger > .usage-graphic) {
     display: none;
   }
 }
 
 @container title-bar (width < 430px) {
-  [data-theme="nekode-midnight"] .usage-trigger > strong {
-    display: none;
+  [data-theme="nekode-midnight"] .usage-trigger {
+    gap: 4px;
+    padding-inline: 4px;
   }
 }
 
@@ -4198,6 +4193,17 @@
     display: none;
   }
 
+  /* The dot and the percent keep their room; a long balance is cut. */
+  [data-theme="nekode-midnight"] .usage-trigger {
+    flex-shrink: 0;
+
+    > strong {
+      max-width: 9ch;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
   [data-theme="nekode-midnight"]
     .plugin-trigger:not(.plugin-dictation-trigger, .plugin-dictation-trigger + .plugin-trigger) {
     padding-inline: 6px;
@@ -4236,19 +4242,11 @@
 }
 
 [data-theme="nekode-midnight"] .usage-trigger {
-  .usage-avatar {
-    display: grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    color: var(--color-ink);
-  }
-
   .usage-graphic {
     width: 40px;
   }
 
-  :is(.usage-trigger-period, .usage-trigger-age) {
+  .usage-trigger-period {
     font-size: 12px;
   }
 
@@ -4270,7 +4268,6 @@
 [data-theme="nekode-midnight"] .usage-trigger > span:has(> .usage-trigger-word) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   font-size: 0;
 
   &::before {
@@ -4282,6 +4279,7 @@
   }
 
   .usage-trigger-word {
+    margin-left: 6px;
     font-size: 12px;
   }
 }
@@ -4346,7 +4344,7 @@
 }
 
 [data-theme="nekode-midnight"] .usage-source + .usage-source {
-  margin-top: 16px;
+  margin-top: 8px;
   padding-top: 0;
   border-top: 0;
 }
@@ -4378,15 +4376,6 @@
   border-radius: var(--radius-md);
   font-size: 12px;
   line-height: 20px;
-}
-
-[data-theme="nekode-midnight"] .usage-avatar {
-  border-radius: var(--radius-sm);
-}
-
-[data-theme="nekode-midnight"] .usage-avatar:not(.usage-aging)::after {
-  width: 6px;
-  height: 6px;
 }
 
 [data-theme="nekode-midnight"] .usage-row {
@@ -4468,7 +4457,7 @@
 }
 
 [data-theme="nekode-midnight"] .usage-empty {
-  padding: 12px 0 4px;
+  padding: 18px 0 4px;
 
   p {
     margin: 0 0 4px;

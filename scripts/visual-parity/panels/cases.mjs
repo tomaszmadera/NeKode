@@ -80,6 +80,8 @@ const withCaption = (open) => async (live) => {
   await live.evaluate(() => {
     document.querySelector('.nk-app-shell > .nk-title-bar').style.paddingInlineEnd = '138px'
   })
+  // The buttons move when the bar gets narrower; a click needs their final place.
+  await settled(live)
   await open(live)
 }
 
@@ -957,7 +959,7 @@ export const CASES = [
     name: 'usage-menu',
     region: ['.usage-menu', '#usage-menu'],
     sizes: WIDE,
-    design: { open: 'usage', usageMenu: 'ChatGPT in PDH' },
+    design: { open: 'usage', usageMenu: 'ChatGPT' },
     app: async (live) => {
       await openUsage(live)
       await live.click('.usage-subscription .usage-group-menu')
@@ -970,9 +972,7 @@ export const CASES = [
     sizes: ['1280x800', '640x800', '380x800'],
     design: {
       open: 'usage',
-      usageErrors: [
-        'ChatGPT in PDH: ChatGPT weekly failed (network error). Earlier value Stale - 2h 0m old.',
-      ],
+      usageErrors: ['ChatGPT: Weekly failed (network error). Earlier value Stale - 2h 0m old.'],
     },
     app: async (live) => {
       await live.evaluate(() =>
@@ -1032,7 +1032,8 @@ export const CASES = [
           await live.click(USAGE)
           await settled(live)
         }
-        await live.wait('.usage-head-error')
+        // The only source has no heading of its own while its subscriptions have theirs.
+        await live.wait(kept ? '.usage-trigger .usage-stale' : '.usage-head-error')
         await live.wait('.usage-errors')
       } finally {
         await fs.rm(file, { force: true })

@@ -15,8 +15,10 @@ assemblies shipped with PowerShell on Windows.
 1. Export `nekode` from the exact committed Designs revision using the studio's
    `APPLY.md` procedure. The export directory must contain `nekode/` and
    `_system/`. For the Midnight baseline the Designs revision is
-   `3bd8696312e20c4e5e2cc42518395cc6daad9915`. `tasks.mjs` and `panels.mjs`
-   follow `bd1a618c288acba6054dcda9de16d7ac140cd66a`.
+   `3bd8696312e20c4e5e2cc42518395cc6daad9915`. `tasks.mjs`
+   follows `bd1a618c288acba6054dcda9de16d7ac140cd66a`. The Usage cases of
+   `panels.mjs` follow `407d65c47258105bd0dc2e0046cd94cceb9d16e1`, the others
+   follow the same revision as `tasks.mjs`.
 2. Record the application commit and any source changes included in the capture.
    The initial application baseline is
    `3aac6e1cebe378ae7b946d3d8a7e41ed73683753`. Build the desired application

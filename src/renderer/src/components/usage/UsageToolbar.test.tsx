@@ -1276,8 +1276,15 @@ describe('Usage panel', () => {
       ).toBeDefined(),
     )
     const pinned = screen.getByRole('button', { name: /^Usage quota: PDH; OpenCode Go 5h/ })
-    expect(pinned.querySelector('.usage-avatar')?.textContent).toBe('OP')
-    expect(pinned.textContent).toContain('OpenCode Go 5h')
+    // Dot, name, chart, percent and chevron, without initials or an age (usage-window.chip).
+    expect([...pinned.children].map((part) => part.classList[0] ?? part.tagName)).toEqual([
+      'usage-age',
+      'usage-trigger-period',
+      'usage-graphic',
+      'STRONG',
+      'nk-trigger-chevron',
+    ])
+    expect(pinned.textContent).toBe('OpenCode Go 5h20%⌄')
   })
   it.each(['OpenCode Go 5h', '5h'])(
     'names the subscription and limit of a failed window sent as "%s" (U11, E1, usage-window.single)',
@@ -1404,7 +1411,7 @@ describe('Usage panel', () => {
     [1, 'failed', 'Expired - refresh required', 'usage-stale', { state: 'expired' as const }],
     [1, 'failed', 'Age unknown', 'usage-stale', { observedAt: null }],
   ])(
-    'a reading %i minutes old (read error: %s) keeps a single-line row with %s (usage-window.dot, usage-window.aging, usage-window.kept, usage-window.chip-tip)',
+    'a reading %i minutes old (read error: %s) keeps a single-line row with %s (usage-window.dot, usage-window.aging, usage-window.kept, usage-window.chip, usage-window.chip-tip)',
     async (minutes, failure, text, dotClass, rest) => {
       const api = createAppApiStub().usage,
         s = snapshot(),
@@ -1438,7 +1445,9 @@ describe('Usage panel', () => {
       render(<UsageToolbar api={api} onConfigure={() => {}} />)
       const trigger = await screen.findByRole('button', { name: /^Usage quota: / })
       expect(trigger.title).toMatch(new RegExp(`Claude 5h: ${text}$`))
-      expect(trigger.querySelector('.usage-trigger-age')?.textContent).toBe(text)
+      expect(trigger.getAttribute('aria-label')).toContain(text)
+      expect(trigger.textContent).not.toContain(text)
+      expect(trigger.querySelector(`.usage-age.${dotClass}`)).toBeTruthy()
       fireEvent.click(trigger)
       const row = screen.getByRole('button', { name: new RegExp(`Claude 5h, .*, ${text}`) })
       expect(row.querySelector(`.usage-age.${dotClass}`)).toBeTruthy()

@@ -32,9 +32,6 @@ function freshnessText(source: UsageConnectionSnapshot, metric: UsageMetric, now
   const freshness = usageFreshness(metric, now)
   return source.error ? freshness.replace(/^(?:Fresh|Aging|Stale) - /, 'Not updated - ') : freshness
 }
-function avatar(metric: UsageMetric): string {
-  return metric.subscriptionId.slice(0, 2).toUpperCase()
-}
 function value(metric: UsageMetric): string {
   if (metric.state === 'unavailable')
     return metric.reason === 'window_not_reported' ? 'Window not reported' : 'Unavailable'
@@ -860,13 +857,10 @@ export function UsageToolbar({
       >
         {pinned && pinnedSource ? (
           <>
-            <span className={`usage-avatar ${badge(pinnedSource, pinned, now)}`}>
-              {avatar(pinned)}
-            </span>
+            <span className={`usage-age ${badge(pinnedSource, pinned, now)}`} aria-hidden="true" />
             <span className="usage-trigger-period">{metricName(pinnedSource, pinned)}</span>
             <UsageGraphic metric={pinned} now={now} />
             <strong>{value(pinned)}</strong>
-            <span className="usage-trigger-age">{freshnessText(pinnedSource, pinned, now)}</span>
           </>
         ) : (
           <span>
