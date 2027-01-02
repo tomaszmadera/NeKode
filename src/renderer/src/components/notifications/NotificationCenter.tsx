@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { NOTIFICATION_KIND_ICON } from './NotificationToasts'
 import { useFocusHandover } from './useFocusHandover'
 import { type NotificationsWithActions, withNote } from './useNotificationActions'
@@ -146,7 +147,7 @@ export function NotificationCenter({
         title="Notifications"
         onClick={toggle}
       >
-        <Icon.bell size={13} aria-hidden />
+        <TaskIcon icon={Icon.bell} size={13} />
         {unread > 0 && (
           <span className="notification-badge" aria-hidden="true">
             {unreadBadge(unread)}
@@ -193,7 +194,7 @@ export function NotificationCenter({
                     aria-label="Close notifications"
                     onClick={close}
                   >
-                    <Icon.close size={14} aria-hidden />
+                    <TaskIcon icon={Icon.close} size={14} />
                   </button>
                 </header>
                 <p className="sr-only" role="status" aria-atomic="false">
@@ -208,6 +209,7 @@ export function NotificationCenter({
                 {load === 'failed' && (
                   <div className="notification-load-failed">
                     <p className="notification-center-error" role="alert">
+                      <TaskIcon icon={Icon.fail} size={14} />
                       Cannot load notifications.
                     </p>
                     <button
@@ -258,7 +260,7 @@ export function NotificationCenter({
                         )
                       return (
                         <li key={entry.id} className={`notification-kind-${entry.kind}`}>
-                          <KindIcon size={14} className="notification-kind-icon" aria-hidden />
+                          <TaskIcon icon={KindIcon} size={14} className="notification-kind-icon" />
                           <div className="notification-text">
                             <p className="notification-title">
                               {entry.title}

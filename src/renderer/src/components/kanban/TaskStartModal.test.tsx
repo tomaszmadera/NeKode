@@ -177,7 +177,7 @@ describe('TaskStartModal', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.kanbanStartCancel))
     })
-    expect(screen.getByTestId(TEST_ID.kanbanStartTask).textContent).toBe('NK-1: Ship the launch')
+    expect(screen.getByTestId(TEST_ID.kanbanStartTask).textContent).toBe('NK-1 Ship the launch')
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanStartCancel))
     await waitFor(() => {
       expect(document.activeElement).toBe(opener)
@@ -498,6 +498,11 @@ describe('TaskStartModal draft variant (NEKODE-99)', () => {
       />,
     )
     expect(screen.getByRole('dialog').textContent).toContain('Start task without sending')
+    expect(
+      screen.getByText(
+        'The instruction waits in the message field of the new session until you send it.',
+      ).id,
+    ).toBe('kanban-start-draft-hint')
     const confirm = await screen.findByTestId(TEST_ID.kanbanStartConfirm)
     expect(confirm.textContent).toBe('Start without sending')
     await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false))

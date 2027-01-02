@@ -1,0 +1,11 @@
+{
+  "id": "panel-docker",
+  "name": "Docker",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Fixed Docker view for the visual parity capture. Reads view.json beside it.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "slots": ["titleBar", "rightPanel", "leftNavigation"],
+  "defaultSlots": ["titleBar", "rightPanel", "leftNavigation"],
+  "configSchema": []
+}

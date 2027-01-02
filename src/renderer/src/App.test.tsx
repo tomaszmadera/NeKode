@@ -3,6 +3,7 @@ import type {
   ActionControl,
   AgentProfile,
   AgentProfilesDocument,
+  AppNotification,
   ChatInfo,
   KanbanBoard as KanbanBoardData,
   ProjectInfo,
@@ -31,6 +32,7 @@ import { QUICK_THEME_SWITCH_STORAGE_KEY, THEME_IDS, THEME_STORAGE_KEY } from './
 import { createAppApiStub as appApiStub } from './test/app-api-stub'
 import { restoreClipboard, stubClipboard } from './test/clipboard-stub'
 import { resetMockFitAddons } from './test/fit-addon-mock'
+import { kanbanBoardFixture } from './test/kanban-fixtures'
 import { mockEditors, resetMockMonaco } from './test/monaco-mock'
 import { openProjectHome } from './test/open-project-home'
 import { emitShellPrompt } from './test/shell-prompt'
@@ -3070,7 +3072,8 @@ describe('project and chat data flow', () => {
     expect(panel().queryByRole('button', { name: /closed Completed/ })).toBeNull()
     active.focus()
     fireEvent.click(active)
-    expect(panel().getByRole('heading', { name: 'Work Current phase' })).toBeTruthy()
+    // The name of an only phase is not shown.
+    expect(panel().queryByRole('heading', { name: 'Work' })).toBeNull()
     const taskSteps = panel().getByRole('region', { name: 'Task steps' })
     expect(panel().queryByText('Checklist progress: 1/2')).toBeNull()
     expect(panel().queryByText('Done')).toBeNull()
@@ -3089,7 +3092,7 @@ describe('project and chat data flow', () => {
     expect(detailItems[0].textContent).toContain('Plan')
     expect(detailItems[0].textContent).toContain('Done')
     expect(detailItems[1].textContent).toContain('Build')
-    expect(detailItems[1].textContent).toContain('Pending')
+    expect(detailItems[1].textContent).not.toContain('Pending')
     expect(detailItems[1].textContent).toContain('Current')
 
     fireEvent.click(panel().getByRole('button', { name: /blocked Blocked/ }))
@@ -3199,7 +3202,7 @@ describe('project and chat data flow', () => {
     expect(panel().queryByText('Checklist progress: 1/2')).toBeNull()
     expect(panel().queryByText('Waiting (from record)')).toBeNull()
     expect(panel().getByRole('heading', { name: 'Investigation' })).toBeTruthy()
-    expect(panel().getByRole('heading', { name: 'Root cause Current phase' })).toBeTruthy()
+    expect(panel().getByRole('heading', { name: 'Root cause' })).toBeTruthy()
     const reopenedChips = within(panel().getByRole('region', { name: 'Task steps' })).getAllByRole(
       'listitem',
     )
@@ -3212,7 +3215,7 @@ describe('project and chat data flow', () => {
     expect(within(reopenedDetails).getByText('Waiting (from record)')).toBeTruthy()
     const reopenedStep = within(reopenedDetails).getAllByRole('listitem')[1]
     expect(reopenedStep.textContent).toContain('Verify reopened fix')
-    expect(reopenedStep.textContent).toContain('Pending')
+    expect(reopenedStep.textContent).not.toContain('Pending')
     expect(reopenedStep.textContent).toContain('Current')
     expect(reopenedStep.querySelector('time[datetime="2026-12-05T00:20:00Z"]')).toBeTruthy()
     expect(within(reopenedDetails).getByText('Ongoing')).toBeTruthy()
@@ -3258,7 +3261,9 @@ describe('project and chat data flow', () => {
     expect(panel().getByRole('heading', { name: /First project/ })).toBeTruthy()
     emit({ ...archived, tasks: [] })
     expect(panel().queryByText('Out of date')).toBeNull()
-    expect(panel().getByText('No task records.')).toBeTruthy()
+    expect(
+      panel().getByText('No work records yet. A record appears here when an agent starts a task.'),
+    ).toBeTruthy()
     expect(panel().getByText('The selected task record is no longer available.')).toBeTruthy()
     emit(first)
     expect(panel().queryByRole('heading', { name: /First project/ })).toBeNull()
@@ -3359,6 +3364,173 @@ describe('project and chat data flow', () => {
     expect(badges()?.hasAttribute('data-unlisted')).toBe(true)
     fireEvent.click(panel().getByRole('checkbox', { name: 'Show completed' }))
     expect(badges()?.hasAttribute('data-unlisted')).toBe(false)
+  })
+
+  it('stands under the toolbar with Show completed before Close, and resets the filter when it closes', async () => {
+    const { trigger, panel, region } = await openProjectProgress(readSnapshot({ title: 'First' }))
+    expect(trigger.closest('[role="toolbar"]')?.contains(region())).toBe(false)
+    const completed = panel().getByRole<HTMLInputElement>('checkbox', { name: 'Show completed' })
+    const close = panel().getByRole('button', { name: 'Close task progress' })
+    expect(completed.compareDocumentPosition(close) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(completed)
+    expect(completed.checked).toBe(true)
+    fireEvent.click(close)
+    expect(document.activeElement).toBe(trigger)
+    fireEvent.click(trigger)
+    expect(
+      panel().getByRole<HTMLInputElement>('checkbox', { name: 'Show completed' }).checked,
+    ).toBe(false)
+  })
+
+  it('stays open in Midnight on an outside click, and leaves Escape to a field and a window', async () => {
+    const { trigger, panel, region } = await openProjectProgress(readSnapshot({ title: 'First' }))
+    const isOpen = () => trigger.getAttribute('aria-expanded') === 'true'
+    fireEvent.click(document.body)
+    expect(isOpen()).toBe(true)
+
+    const field = document.body.appendChild(document.createElement('input'))
+    fireEvent.keyDown(field, { key: 'Escape' })
+    field.remove()
+    expect(isOpen()).toBe(true)
+    const settings = screen.getByTestId(TEST_ID.appSettingsButton)
+    fireEvent.click(settings)
+    const dialog = screen.getByRole('dialog', { name: 'App Settings' })
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close app settings' }), {
+      key: 'Escape',
+    })
+    expect(screen.queryByRole('dialog', { name: 'App Settings' })).toBeNull()
+    expect(isOpen()).toBe(true)
+
+    fireEvent.keyDown(region(), { key: 'Escape' })
+    expect(isOpen()).toBe(false)
+    fireEvent.click(trigger)
+    fireEvent.click(panel().getByRole('button', { name: 'Close task progress' }))
+    expect(isOpen()).toBe(false)
+    fireEvent.click(trigger)
+    fireEvent.click(trigger)
+    expect(isOpen()).toBe(false)
+  })
+
+  /** The project panel open in Midnight beside a loaded board and one toast. */
+  async function openProgressBesideBoard() {
+    const note: AppNotification = {
+      id: 'n1',
+      kind: 'error',
+      title: 'Quick notes',
+      message: 'Not saved',
+      createdAt: new Date(Date.now() + 60_000).toISOString(),
+      source: { type: 'app' },
+      read: false,
+    }
+    let notify: Parameters<AppApi['notifications']['onChanged']>[0] = () => undefined
+    vi.mocked(app.notifications.onChanged).mockImplementation((callback) => {
+      notify = callback
+      return () => undefined
+    })
+    vi.mocked(app.kanban.listBoard).mockResolvedValue(kanbanBoardFixture)
+    vi.mocked(app.state.get).mockImplementation(async (key) =>
+      key === projectKanbanAdapterKey('p1') ? 'demo' : null,
+    )
+    const { trigger } = await openProjectProgress(readSnapshot({ title: 'First' }))
+    await screen.findByTestId(TEST_ID.kanbanList)
+    act(() => notify({ notifications: [note], unreadCount: 1 }))
+    return {
+      trigger,
+      isOpen: () => trigger.getAttribute('aria-expanded') === 'true',
+      /** Escape on the element that has the focus. */
+      escapeFrom: (element: HTMLElement) => {
+        element.focus()
+        expect(document.activeElement).toBe(element)
+        return fireEvent.keyDown(element, { key: 'Escape' })
+      },
+    }
+  }
+
+  // task-progress-adapters, rule 37.
+  it('leaves Escape to Files beside the open panel in Midnight', async () => {
+    const { isOpen, escapeFrom } = await openProgressBesideBoard()
+    fireEvent.click(screen.getByTestId(testIdFor.projectFiles('p1')))
+    await screen.findByTestId(TEST_ID.fileTree)
+    expect(isOpen()).toBe(true)
+    escapeFrom(screen.getByTestId(TEST_ID.filesBackButton))
+    await waitFor(() => expect(screen.queryByTestId(TEST_ID.fileTree)).toBeNull())
+    expect(isOpen()).toBe(true)
+  })
+
+  it('leaves Escape to the message of the board beside the open panel in Midnight', async () => {
+    const { isOpen, escapeFrom } = await openProgressBesideBoard()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTask))
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), {
+      target: { value: 'Draft' },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCancel))
+    escapeFrom(screen.getByTestId(TEST_ID.kanbanNoticeUndo))
+    expect(screen.queryByTestId(TEST_ID.kanbanNotice)).toBeNull()
+    expect(isOpen()).toBe(true)
+  })
+
+  it('leaves Escape to a toast beside the open panel in Midnight', async () => {
+    const { isOpen, escapeFrom } = await openProgressBesideBoard()
+    escapeFrom(screen.getByRole('button', { name: 'Dismiss notification' }))
+    expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+    expect(isOpen()).toBe(true)
+  })
+
+  it('closes the panel in Midnight on Escape without focus, in the toolbar and on the board', async () => {
+    const { trigger, isOpen, escapeFrom } = await openProgressBesideBoard()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(isOpen()).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+    for (const target of [
+      trigger,
+      screen.getByTestId(TEST_ID.kanbanNewTask),
+      screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')),
+    ]) {
+      fireEvent.click(trigger)
+      expect(isOpen()).toBe(true)
+      expect(escapeFrom(target)).toBe(false)
+      expect(isOpen()).toBe(false)
+      expect(document.activeElement).toBe(trigger)
+    }
+
+    // From the details the panel closes first, and the next Escape goes back.
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    const details = document.querySelector<HTMLElement>('[data-task-details]')
+    if (details === null) throw new Error('no task details')
+    fireEvent.click(trigger)
+    escapeFrom(details)
+    expect(isOpen()).toBe(false)
+    expect(document.activeElement).toBe(details)
+    escapeFrom(details)
+    expect(document.querySelector('[data-task-details]')).toBeNull()
+    expect(screen.getByTestId(TEST_ID.kanbanList)).toBeTruthy()
+  })
+
+  it('marks the sides of the timeline where more steps follow', async () => {
+    const { panel } = await openProjectProgress(readSnapshot({ title: 'First' }))
+    fireEvent.click(panel().getByRole('button', { name: /First/ }))
+    const timeline = panel().getByRole('region', { name: 'Task steps' })
+    let clientWidth = 400
+    Object.defineProperty(timeline, 'scrollWidth', { configurable: true, value: 1000 })
+    Object.defineProperty(timeline, 'clientWidth', { configurable: true, get: () => clientWidth })
+    const sides = () =>
+      ['left', 'right'].filter((side) => timeline.parentElement?.hasAttribute(`data-more-${side}`))
+    const scrollTo = (left: number) => {
+      timeline.scrollLeft = left
+      fireEvent.scroll(timeline)
+    }
+    scrollTo(0)
+    expect(sides()).toEqual(['right'])
+    scrollTo(300)
+    expect(sides()).toEqual(['left', 'right'])
+    scrollTo(600)
+    expect(sides()).toEqual(['left'])
+    clientWidth = 200
+    fireEvent(window, new Event('resize'))
+    expect(sides()).toEqual(['left', 'right'])
+    clientWidth = 1000
+    fireEvent(window, new Event('resize'))
+    expect(sides()).toEqual([])
   })
 
   it('scrolls to the record on selection and Show details in one column only', async () => {
@@ -3566,6 +3738,16 @@ describe('project and chat data flow', () => {
     expect(document.activeElement).toBe(panel().getByRole('button', { name: 'Try again' }))
   })
 
+  it('moves the focus to Show completed when a retry gives only completed records', async () => {
+    const failed = { ...readSnapshot(), status: 'stale' as const, receivedAt: null }
+    const { panel, emit } = await openProjectProgress({ ...failed, error: readFailure })
+    fireEvent.click(panel().getByRole('button', { name: 'Try again' }))
+    await act(async () => undefined)
+    emit(readSnapshot({ title: 'Closed', state: 'completed' }))
+    expect(panel().getByText('No records match the filter.')).toBeTruthy()
+    expect(document.activeElement).toBe(panel().getByRole('checkbox', { name: 'Show completed' }))
+  })
+
   it('keeps kept data, the selection and a moved focus through a retry', async () => {
     const snapshot = readSnapshot({ title: 'First' }, { id: 'other', ref: 'O-1', title: 'Other' })
     const { panel, emit } = await openProjectProgress({
@@ -3661,19 +3843,25 @@ describe('project and chat data flow', () => {
       status: 'stale',
       error: { code: 'environment_unsupported', message: 'This adapter requires a local project.' },
     })
-    expect(panel().getByText('Project environment is unsupported')).toBeTruthy()
+    expect(panel().getByText('Project environment is unsupported.')).toBeTruthy()
     expect(panel().getByText('This adapter requires a local project.')).toBeTruthy()
     expect(panel().queryByText('Out of date')).toBeNull()
-    expect(panel().queryByText('No task records.')).toBeNull()
+    expect(
+      panel().queryByText(
+        'No work records yet. A record appears here when an agent starts a task.',
+      ),
+    ).toBeNull()
     emit({
       ...snapshot,
       status: 'stale',
       error: { code: 'unsupported_source', message: 'Cannot read this kind of task record.' },
     })
-    expect(panel().getByText('Task record source is unsupported')).toBeTruthy()
+    expect(panel().getByText('Task record source is unsupported.')).toBeTruthy()
     emit({ ...snapshot, receivedAt: '2026-12-05T00:00:00Z' })
-    expect(panel().getByText('No task records.')).toBeTruthy()
-    expect(panel().queryByText('Task record source is unsupported')).toBeNull()
+    expect(
+      panel().getByText('No work records yet. A record appears here when an agent starts a task.'),
+    ).toBeTruthy()
+    expect(panel().queryByText('Task record source is unsupported.')).toBeNull()
   })
 
   it.each(['get', 'observe', 'getBinding'] as const)(
@@ -3689,7 +3877,11 @@ describe('project and chat data flow', () => {
         getBinding: 'Could not read the task progress settings.',
       }
       expect(await panel().findByText(expected[operation])).toBeTruthy()
-      expect(panel().queryByText('No task records.')).toBeNull()
+      expect(
+        panel().queryByText(
+          'No work records yet. A record appears here when an agent starts a task.',
+        ),
+      ).toBeNull()
     },
   )
 

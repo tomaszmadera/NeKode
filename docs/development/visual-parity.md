@@ -68,6 +68,72 @@ data.
   whole-window diff provides context for the sidebar comparison. Workspace
   content has its own comparison scope.
 
+## Task views
+
+`scripts/visual-parity/tasks.mjs` captures the task board, task details, the
+forms, Start, Resume, the record list and Task progress. It runs on Linux and
+Windows and compares in the same step. On Linux give it a virtual display, for
+example `Xvfb`, so no window opens on the desktop of the user.
+
+```bash
+pnpm run build
+DISPLAY=:97 node scripts/visual-parity/tasks.mjs /path/to/export <run-name>
+```
+
+`--only=<text>` limits the cases by name and `--size=640x800` the viewport. Exit
+0 means every capture finished, not that the images match. The fixture project,
+records and profiles are in `scripts/visual-parity/tasks/`. The reference is the
+exported page with its scripts removed, filled with the fixture by the templates
+in `tasks/reference.mjs`. The list uses the default sort and groups of the
+application. A Task progress case also has an `-app-content` pair. Its reference
+has what the application keeps on purpose: the Close button and `Try again`
+after a read error. A difference that only the other pair shows is one of these.
+The prototype has no Close in this panel, so the `-app-content` reference draws
+it with the values of the application. Only the strict pair can show an error in
+the style of Close. `diff-summary.json` has the strict count and the count by
+size of the color difference: 1, 2, 3-8 and above 8 levels. Text edges are gray
+on both sides, because color edges depend on the layer of the text.
+
+## Panels and small windows
+
+`scripts/visual-parity/panels.mjs` captures the notification bell, center and
+pop-ups, Quick notes, a plugin in the title bar, its window and both side
+sections, the Usage button and window, Add Project, Teach agents, the recovered
+transcript and the confirmation windows. It takes the same arguments as
+`tasks.mjs` and writes the same files. Both scripts share `runner.mjs`, which
+starts and stops the isolated windows, and `tasks/seed.mjs`, which writes the
+fixture profile.
+
+```bash
+pnpm run build
+DISPLAY=:97 node scripts/visual-parity/panels.mjs /path/to/export <run-name>
+```
+
+Some states need an answer that the isolated app cannot get: a failed read of
+the notifications, a changed or locked skill file, a plugin from the folder
+picker. `fakeApi` in `panels/cases.mjs` replaces these methods in the props of
+the shell. The dictation cases replace the microphone and the speech service
+in the controller, so nothing is recorded or sent. `usage-failed*` put a file
+named `down` beside the quota fixture, which then fails every read.
+
+In `tasks.mjs` the `board-right` cases open the right panel. At 1100 and 901 px
+the strict pair differs on purpose: the board stacks its rows, and the
+prototype cuts the titles.
+
+Two fixture plugins in `panels/` stand in for Docker and a quota source, so no
+container and no provider is read. Docker, notes, readings, notifications and
+WSL answers come from `panels/fixture.mjs`, and the reference is drawn by
+`panels/reference.mjs` with the same values. Windows that the app and the
+prototype place at a different point are compared by their own box. The size of
+the box is part of the comparison, its position is not.
+
+On Linux, Electron needs `chrome-sandbox` owned by root with mode 4755. When a
+reinstall replaced that file, `VISUAL_PARITY_NO_SANDBOX=1` runs these isolated
+fixture windows without the sandbox, and `diff-summary.json` then has
+`"sandbox": false`. Do not share `node_modules` with a second copy of the
+repository by a link: `pnpm run` in the copy makes the next `pnpm run` here
+reinstall, which removes the Electron binary.
+
 ## Midnight acceptance for NEKODE-314 and NEKODE-315
 
 Run the strict comparison first. Preserve the captures, raw diffs and

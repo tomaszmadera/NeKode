@@ -10,6 +10,8 @@ import { flushSync } from 'react-dom'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { stepDisplayLabel } from '../../lib/task-progress'
+import { dateTimeText } from '../kanban/kanban-board-logic'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { RangeText } from './TaskProgressText'
 
 const taskStateAppearance: Record<TaskProgressTaskState, { label: string; tone: string }> = {
@@ -22,13 +24,6 @@ const recordActivityLabels: Record<TaskProgressActivity, string> = {
   working: 'Working (from record)',
   waiting: 'Waiting (from record)',
   idle: 'Idle (from record)',
-}
-
-function formatUtcTimestamp(iso: string): string {
-  return iso
-    .replace('T', ' ')
-    .replace(/\.\d+Z$/, ' UTC')
-    .replace(/Z$/, ' UTC')
 }
 
 function formatDuration(seconds: number): string {
@@ -52,7 +47,7 @@ function uniqueKey(counts: Map<string, number>, base: string): string {
 
 export function TaskProgressArchivedBadge(): React.JSX.Element {
   return (
-    <span className="shrink-0 rounded-sm bg-highlight px-2 py-0.5 text-xs text-ink-secondary">
+    <span className="nk-progress-state shrink-0 rounded-sm bg-highlight px-2 py-0.5 text-xs text-ink-secondary">
       Archived
     </span>
   )
@@ -71,18 +66,21 @@ export function TaskProgressStatus({
     return (
       <span
         className={cn(
-          'inline-flex shrink-0 items-center gap-1 rounded-sm bg-highlight px-2 py-0.5 text-xs',
+          'nk-progress-state inline-flex shrink-0 items-center gap-1 rounded-sm bg-highlight px-2 py-0.5 text-xs',
           invalid ? 'task-progress-invalid' : 'text-warning',
         )}
       >
-        {invalid ? <Icon.fail size={13} aria-hidden="true" /> : null}
+        {invalid ? <TaskIcon icon={Icon.fail} size={13} /> : null}
         {invalid ? 'Invalid record' : 'Unsupported record'}
       </span>
     )
   }
   const { label, tone } = taskStateAppearance[state]
   return (
-    <span className={cn('shrink-0 rounded-sm bg-highlight px-2 py-0.5 text-xs', tone)}>
+    <span
+      className={cn('nk-progress-state shrink-0 rounded-sm bg-highlight px-2 py-0.5 text-xs', tone)}
+      data-state={state}
+    >
       {label}
     </span>
   )
@@ -99,7 +97,7 @@ export function TaskProgressTitle({
 }): React.JSX.Element {
   return (
     <>
-      <span className="font-mono text-xs font-medium text-accent">{identifier}</span>
+      <span className="nk-task-id font-mono text-xs font-medium text-accent">{identifier}</span>
       {title ? (
         inline ? (
           <>
@@ -114,7 +112,7 @@ export function TaskProgressTitle({
         ) : (
           <>
             {' '}
-            <span className="block font-semibold">
+            <span className="nk-progress-name block font-semibold">
               <RangeText>{title}</RangeText>
             </span>
           </>
@@ -164,7 +162,6 @@ type TaskProgressDetailsProps = Pick<
   /** Runs once the details are on screen. */
   onDetailsShown?: () => void
   phaseHeading: 'h3' | 'h4'
-  showCurrentPhase?: boolean
   reviews?: number
   corrections?: number
 }
@@ -184,7 +181,6 @@ export function TaskProgressDetails({
   badges,
   onDetailsShown,
   phaseHeading: PhaseHeading,
-  showCurrentPhase = false,
   reviews = 0,
   corrections = 0,
 }: TaskProgressDetailsProps): React.JSX.Element {
@@ -194,6 +190,8 @@ export function TaskProgressDetails({
   const allSteps = phases.flatMap((phase) => phase.steps)
   const totalSteps = allSteps.length
   const visiblePhases = totalSteps > 0 ? phases : []
+  // The name of an only phase says nothing that the steps do not.
+  const phaseNamesShown = visiblePhases.length > 1
   const phaseKeyCounts = new Map<string, number>()
   const completedSteps = allSteps.filter((step) => step.done).length
   const stepIds = new Set(allSteps.map((step) => step.id))
@@ -261,7 +259,7 @@ export function TaskProgressDetails({
         action={
           <button
             type="button"
-            className="nk-tb"
+            className="nk-tb nk-progress-disclose"
             aria-expanded={detailsOpen}
             aria-controls={detailsOpen ? detailsId : undefined}
             onClick={() => {
@@ -271,9 +269,9 @@ export function TaskProgressDetails({
             }}
           >
             {detailsOpen ? 'Hide details' : 'Show details'}
-            <Icon.chevronDown
+            <TaskIcon
+              icon={Icon.chevronDown}
               size={14}
-              aria-hidden="true"
               className={detailsOpen ? 'rotate-180' : undefined}
             />
           </button>
@@ -281,19 +279,19 @@ export function TaskProgressDetails({
       >
         {badges}
         {blockers ? (
-          <p className="text-warning [overflow-wrap:anywhere]">
+          <p className="nk-progress-blocked text-warning [overflow-wrap:anywhere]">
             <span className="font-semibold">Blocked:</span>{' '}
             <span className="whitespace-pre-wrap">{blockers}</span>
           </p>
         ) : null}
         {nextAction ? (
-          <p className="text-ink-secondary [overflow-wrap:anywhere]">
+          <p className="nk-progress-next text-ink-secondary [overflow-wrap:anywhere]">
             <span className="font-semibold text-info">Next:</span>{' '}
             <span className="whitespace-pre-wrap">{nextAction}</span>
           </p>
         ) : null}
         {currentStep && currentDisplay !== null ? (
-          <p className="text-ink-secondary [overflow-wrap:anywhere]">
+          <p className="nk-progress-step text-ink-secondary [overflow-wrap:anywhere]">
             <span className="font-semibold text-ink">
               Step {currentPosition}/{totalSteps}
             </span>
@@ -312,109 +310,106 @@ export function TaskProgressDetails({
           </p>
         ) : null}
       </TaskProgressHeader>
-      <section
-        ref={timelineRef}
-        className={timelineColumns > 0 ? 'task-progress-timeline' : 'px-4 py-3'}
-        aria-label="Task steps"
-        tabIndex={timelineColumns > 0 ? 0 : undefined}
-        style={
-          timelineColumns > 0
-            ? ({ '--task-progress-steps': timelineColumns } as React.CSSProperties)
-            : undefined
-        }
-      >
-        {visiblePhases.length === 0 ? (
-          <p className="text-sm text-ink-secondary">No steps recorded</p>
-        ) : null}
-        {visiblePhases.map((phase) => {
-          const currentPhase =
-            showCurrentPhase && phase.steps.some((step) => step.id === currentStepId)
-          const phaseColumns = Math.max(1, phase.steps.length)
-          const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
-          return (
-            <div
-              key={phaseKey}
-              className="task-progress-timeline-phase"
-              style={{ gridColumn: `span ${phaseColumns}` }}
-            >
-              <PhaseHeading className="task-progress-timeline-phase-heading">
-                {phase.name}
-                {currentPhase ? (
-                  <>
-                    {' '}
-                    <span className="pl-1 text-info">Current phase</span>
-                  </>
+      {/* Holds the faded edges: useTaskProgressPanel.ts marks the sides with more steps. */}
+      <div className="task-progress-timeline-frame">
+        <section
+          ref={timelineRef}
+          className={timelineColumns > 0 ? 'task-progress-timeline' : 'px-4 py-3'}
+          aria-label="Task steps"
+          tabIndex={timelineColumns > 0 ? 0 : undefined}
+          style={
+            timelineColumns > 0
+              ? ({ '--task-progress-steps': timelineColumns } as React.CSSProperties)
+              : undefined
+          }
+        >
+          {visiblePhases.length === 0 ? (
+            <p className="text-sm text-ink-secondary">No steps recorded</p>
+          ) : null}
+          {visiblePhases.map((phase) => {
+            const phaseColumns = Math.max(1, phase.steps.length)
+            const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
+            return (
+              <div
+                key={phaseKey}
+                className="task-progress-timeline-phase"
+                style={{ gridColumn: `span ${phaseColumns}` }}
+              >
+                {phaseNamesShown ? (
+                  <PhaseHeading className="task-progress-timeline-phase-heading">
+                    {phase.name}
+                  </PhaseHeading>
                 ) : null}
-              </PhaseHeading>
-              {phase.steps.length === 0 ? (
-                <div className="task-progress-timeline-steps">
-                  <div
-                    className="task-progress-timeline-step task-progress-timeline-placeholder"
-                    data-placeholder="true"
-                  >
-                    <span className="task-progress-timeline-track" aria-hidden="true">
-                      <span className="task-progress-timeline-point task-progress-timeline-point-placeholder">
-                        …
+                {phase.steps.length === 0 ? (
+                  <div className="task-progress-timeline-steps">
+                    <div
+                      className="task-progress-timeline-step task-progress-timeline-placeholder"
+                      data-placeholder="true"
+                    >
+                      <span className="task-progress-timeline-track" aria-hidden="true">
+                        <span className="task-progress-timeline-point task-progress-timeline-point-placeholder">
+                          …
+                        </span>
                       </span>
-                    </span>
-                    <span className="task-progress-timeline-label text-ink-secondary">
-                      No steps yet
-                    </span>
+                      <span className="task-progress-timeline-label text-ink-secondary">
+                        No steps yet
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <ol className="task-progress-timeline-steps" aria-label={phase.name}>
-                  {phase.steps.map((step) => {
-                    const isCurrent = currentStepId === step.id
-                    const state = step.done ? 'done' : isCurrent ? 'current' : 'pending'
-                    const stateLabel = isCurrent
-                      ? step.done
-                        ? 'Current, Done'
-                        : 'Current'
-                      : step.done
-                        ? 'Done'
-                        : 'Pending'
-                    const displayName = stepDisplayLabel(step)
-                    const gradientSegment =
-                      gradientStartId === step.id
-                        ? 'start'
-                        : gradientStartId && isCurrent
-                          ? 'end'
-                          : undefined
-                    return (
-                      <li
-                        key={step.id}
-                        className="task-progress-timeline-step"
-                        data-state={state}
-                        data-done={step.done ? 'true' : 'false'}
-                        data-current-connection={gradientSegment}
-                        aria-current={isCurrent ? 'step' : undefined}
-                        aria-label={`${step.label} (${stateLabel})`}
-                        title={`${step.label} (${stateLabel})`}
-                      >
-                        <span className="task-progress-timeline-track" aria-hidden="true">
-                          <span className="task-progress-timeline-point">
-                            {state === 'done' ? (
-                              <Icon.checkSmall size={14} />
-                            ) : state === 'current' ? (
-                              <span className="task-progress-timeline-current" />
-                            ) : (
-                              <span className="task-progress-timeline-number" />
-                            )}
+                ) : (
+                  <ol className="task-progress-timeline-steps" aria-label={phase.name}>
+                    {phase.steps.map((step) => {
+                      const isCurrent = currentStepId === step.id
+                      const state = step.done ? 'done' : isCurrent ? 'current' : 'pending'
+                      const stateLabel = isCurrent
+                        ? step.done
+                          ? 'Current, Done'
+                          : 'Current'
+                        : step.done
+                          ? 'Done'
+                          : 'Pending'
+                      const displayName = stepDisplayLabel(step)
+                      const gradientSegment =
+                        gradientStartId === step.id
+                          ? 'start'
+                          : gradientStartId && isCurrent
+                            ? 'end'
+                            : undefined
+                      return (
+                        <li
+                          key={step.id}
+                          className="task-progress-timeline-step"
+                          data-state={state}
+                          data-done={step.done ? 'true' : 'false'}
+                          data-current-connection={gradientSegment}
+                          aria-current={isCurrent ? 'step' : undefined}
+                          aria-label={`${step.label} (${stateLabel})`}
+                          title={`${step.label} (${stateLabel})`}
+                        >
+                          <span className="task-progress-timeline-track" aria-hidden="true">
+                            <span className="task-progress-timeline-point">
+                              {state === 'done' ? (
+                                <TaskIcon icon={Icon.checkSmall} size={14} />
+                              ) : state === 'current' ? (
+                                <span className="task-progress-timeline-current" />
+                              ) : (
+                                <span className="task-progress-timeline-number" />
+                              )}
+                            </span>
                           </span>
-                        </span>
-                        <span className="task-progress-timeline-label">
-                          <RangeText>{displayName}</RangeText>
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ol>
-              )}
-            </div>
-          )
-        })}
-      </section>
+                          <span className="task-progress-timeline-label">
+                            <RangeText>{displayName}</RangeText>
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+              </div>
+            )
+          })}
+        </section>
+      </div>
       {detailsOpen ? (
         <section id={detailsId} aria-label="Task details" className="task-progress-details">
           {totalSteps > 0 || showCounters || hasMetadata ? (
@@ -443,7 +438,7 @@ export function TaskProgressDetails({
                       <dt className="font-semibold text-ink-secondary">Created</dt>
                       <dd className="font-mono text-ink-secondary">
                         <time dateTime={createdAt} title={createdAt}>
-                          {formatUtcTimestamp(createdAt)}
+                          {dateTimeText(createdAt)}
                         </time>
                       </dd>
                     </div>
@@ -453,7 +448,7 @@ export function TaskProgressDetails({
                       <dt className="font-semibold text-ink-secondary">Updated</dt>
                       <dd className="font-mono text-ink-secondary">
                         <time dateTime={updatedAt} title={updatedAt}>
-                          {formatUtcTimestamp(updatedAt)}
+                          {dateTimeText(updatedAt)}
                         </time>
                       </dd>
                     </div>
@@ -463,7 +458,7 @@ export function TaskProgressDetails({
                       <dt className="font-semibold text-ink-secondary">Completed</dt>
                       <dd className="font-mono text-ink-secondary">
                         <time dateTime={completedAt} title={completedAt}>
-                          {formatUtcTimestamp(completedAt)}
+                          {dateTimeText(completedAt)}
                         </time>
                       </dd>
                     </div>
@@ -475,40 +470,45 @@ export function TaskProgressDetails({
           {visiblePhases.length > 0 ? (
             <div className="task-progress-details-column">
               <div className="space-y-2">
-                <p className="font-semibold text-ink-secondary">Steps</p>
+                <p className="nk-progress-details-title font-semibold text-ink-secondary">Steps</p>
                 {visiblePhases.map((phase) => {
                   const phaseKey = uniqueKey(phaseKeyCounts, phase.steps[0]?.id ?? phase.name)
                   return (
                     <div key={phaseKey} className="space-y-1">
-                      <p className="font-medium text-ink-secondary [overflow-wrap:anywhere]">
-                        {phase.name}
-                      </p>
+                      {phaseNamesShown ? (
+                        <p className="font-medium text-ink-secondary [overflow-wrap:anywhere]">
+                          {phase.name}
+                        </p>
+                      ) : null}
                       {phase.steps.length === 0 ? (
                         <p className="text-ink-secondary">No steps yet</p>
                       ) : (
                         <ol className="space-y-1">
                           {phase.steps.map((step) => {
-                            const isCurrent = currentStepId === step.id
+                            const isCurrent = currentStepId === step.id && !step.done
                             const checkpointAt = checkpointByStep.get(step.id)
                             return (
                               <li
                                 key={step.id}
                                 className="task-progress-detail-row"
                                 data-current={isCurrent ? 'true' : undefined}
+                                data-done={step.done ? 'true' : 'false'}
                               >
-                                <span className="min-w-0 [overflow-wrap:anywhere]">
+                                <span className="nk-progress-row-label min-w-0 [overflow-wrap:anywhere]">
                                   <RangeText>{step.label}</RangeText>
                                 </span>
                                 <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                  <span className="flex items-baseline gap-2">
-                                    {isCurrent ? (
-                                      <span className="font-medium text-info">Current</span>
-                                    ) : null}
-                                    <span
-                                      className={step.done ? 'text-success' : 'text-ink-secondary'}
-                                    >
-                                      {step.done ? 'Done' : 'Pending'}
-                                    </span>
+                                  <span
+                                    className={cn(
+                                      'nk-progress-row-state',
+                                      step.done
+                                        ? 'text-success'
+                                        : isCurrent
+                                          ? 'font-medium text-info'
+                                          : 'text-ink-secondary',
+                                    )}
+                                  >
+                                    {step.done ? 'Done' : isCurrent ? 'Current' : 'Pending'}
                                   </span>
                                   {checkpointAt !== undefined ? (
                                     <time
@@ -516,13 +516,17 @@ export function TaskProgressDetails({
                                       title={checkpointAt}
                                       className="font-mono text-[11px] text-ink-secondary"
                                     >
-                                      {formatUtcTimestamp(checkpointAt)}
+                                      {dateTimeText(checkpointAt)}
                                     </time>
                                   ) : step.done && showMissingCheckpoint ? (
                                     <span className="text-[11px] text-ink-secondary">
                                       No checkpoint
                                     </span>
                                   ) : null}
+                                </span>
+                                {/* Shown before the name, in NeKode Midnight only. */}
+                                <span aria-hidden="true" className="nk-progress-row-mark hidden">
+                                  {step.done ? <TaskIcon icon={Icon.checkSmall} size={16} /> : null}
                                 </span>
                               </li>
                             )
@@ -537,7 +541,9 @@ export function TaskProgressDetails({
           ) : null}
           <div className="task-progress-details-column">
             <div className="space-y-2">
-              <p className="font-semibold text-ink-secondary">Measurements</p>
+              <p className="nk-progress-details-title font-semibold text-ink-secondary">
+                Measurements
+              </p>
               {unmappedCheckpoints.length > 0 ? (
                 <div className="space-y-1">
                   <p className="font-medium text-ink-secondary">Additional checkpoints</p>
@@ -549,7 +555,7 @@ export function TaskProgressDetails({
                         </dt>
                         <dd className="shrink-0 font-mono text-ink-secondary">
                           <time dateTime={checkpoint.completedAt} title={checkpoint.completedAt}>
-                            {formatUtcTimestamp(checkpoint.completedAt)}
+                            {dateTimeText(checkpoint.completedAt)}
                           </time>
                         </dd>
                       </div>
@@ -620,7 +626,7 @@ export function TaskProgressDetails({
                                     title={entry.startedAt as string}
                                     className="font-mono text-[11px] text-ink-secondary"
                                   >
-                                    {formatUtcTimestamp(entry.startedAt as string)}
+                                    {dateTimeText(entry.startedAt as string)}
                                   </time>
                                 </span>
                               ) : (

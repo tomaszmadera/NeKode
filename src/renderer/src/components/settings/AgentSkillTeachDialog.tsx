@@ -115,7 +115,7 @@ function TeachPreview({
         </code>
       </p>
       {preview.exists ? (
-        <p className="mt-2 text-warning" data-testid={testIds.replace}>
+        <p className="nk-teach-warning mt-2 text-warning" data-testid={testIds.replace}>
           This replaces {preview.path}.
         </p>
       ) : (
@@ -178,26 +178,16 @@ export function AgentSkillTeachDialog({
     <ConfirmDialog
       title="Teach agents"
       body={body}
-      confirmLabel="Write skill file"
+      confirmLabel={writing ? 'Writing skill file…' : 'Write skill file'}
       confirmDisabled={writing || preview === null}
+      confirmBusy={writing}
       wide
       onConfirm={onConfirm}
       onCancel={() => {
         if (!writing) onCancel()
       }}
     >
-      <div className="mt-3 text-xs text-ink-secondary">
-        {notice !== null ? (
-          <p
-            ref={noticeRef}
-            role="status"
-            tabIndex={-1}
-            className="mb-3 text-warning"
-            data-testid={testIds.notice}
-          >
-            {notice}
-          </p>
-        ) : null}
+      <div className="nk-teach mt-3 text-xs text-ink-secondary">
         {preview === null ? null : (
           <TeachPreview
             preview={preview}
@@ -222,8 +212,22 @@ export function AgentSkillTeachDialog({
             No agent profile is selected for this project.
           </p>
         )}
+      </div>
+      {/* In sight while the text above scrolls. */}
+      <div className="nk-teach-message sticky bottom-0 bg-panel text-xs">
+        {notice !== null ? (
+          <p
+            ref={noticeRef}
+            role="status"
+            tabIndex={-1}
+            className="nk-teach-warning pt-3 text-warning"
+            data-testid={testIds.notice}
+          >
+            {notice}
+          </p>
+        ) : null}
         {error !== null ? (
-          <p role="alert" className="mt-3 text-error" data-testid={testIds.error}>
+          <p role="alert" className="pt-3 text-error" data-testid={testIds.error}>
             {error}
           </p>
         ) : null}

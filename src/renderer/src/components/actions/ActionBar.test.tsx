@@ -370,7 +370,7 @@ describe('ActionBar', () => {
     expect(within(details).getByText('No timing measurements recorded')).toBeTruthy()
     expect(within(details).getAllByRole('listitem')).toHaveLength(3)
     expect(within(details).getByText('Inspect the record')).toBeTruthy()
-    expect(within(details).getAllByText('Pending')).toHaveLength(2)
+    expect(within(details).getAllByText('Pending')).toHaveLength(1)
     expect(within(details).getByText('Done')).toBeTruthy()
     expect(within(details).getByText('Current')).toBeTruthy()
 
@@ -612,7 +612,7 @@ describe('ActionBar', () => {
     expect(within(step2).getByText('Done')).toBeTruthy()
     expect(within(step2).getByText('No checkpoint')).toBeTruthy()
 
-    expect(within(step3).getByText('Pending')).toBeTruthy()
+    expect(within(step3).queryByText('Pending')).toBeNull()
     expect(within(step3).getByText('Current')).toBeTruthy()
     expect(within(step3).queryByText('No checkpoint')).toBeNull()
 

@@ -1,4 +1,4 @@
-import type { WorkItem } from '@shared/ipc-contract'
+import type { KanbanBoard, WorkItem } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
@@ -205,7 +205,9 @@ describe('KanbanListView', () => {
 
   it('reports no match while filtering an empty result and disables group toggles', () => {
     renderList({ columns: [], isFiltering: true })
-    expect(screen.getByRole('status').textContent).toBe('No matching tasks.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'No matching tasks. Clear the search to see all tasks.',
+    )
     cleanup()
 
     renderList({ columns: boardColumns(kanbanBoardFixture).slice(0, 1), isFiltering: true })
@@ -217,9 +219,45 @@ describe('KanbanListView', () => {
 })
 
 describe('useKanbanListPrefs', () => {
+  const board: KanbanBoard = {
+    states: [
+      { id: 'a', name: 'Ideas', group: 'backlog', order: 0 },
+      { id: 'b', name: 'Backlog', group: 'backlog', order: 1 },
+      { id: 'c', name: 'Todo', group: 'unstarted', order: 2 },
+      { id: 'd', name: 'In progress', group: 'started', order: 3 },
+      { id: 'e', name: 'Shipped', group: 'completed', order: 4 },
+      { id: 'f', name: 'Dropped', group: 'cancelled', order: 5 },
+    ],
+    items: [],
+  }
+
+  it('starts with the newest ref first and Ideas, completed and cancelled groups closed', () => {
+    const { result } = renderHook(() => useKanbanListPrefs('p1', board))
+    expect(result.current.sortState).toEqual({ sortBy: 'slug', direction: 'desc' })
+    expect([...result.current.collapsedStates]).toEqual(['a', 'e', 'f'])
+    // Nothing is saved until the user changes something.
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('saves the whole resulting set when one group opens or closes', () => {
+    const { result } = renderHook(() => useKanbanListPrefs('p1', board))
+    act(() => result.current.onToggleCollapse('e'))
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_KEY_P1) ?? '')).toEqual(['a', 'f'])
+    act(() => result.current.onToggleCollapse('b'))
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_KEY_P1) ?? '')).toEqual(['a', 'f', 'b'])
+  })
+
+  it('keeps a saved sort and saved groups, also when none is closed', () => {
+    localStorage.setItem(COLLAPSED_KEY_P1, '[]')
+    localStorage.setItem(SORT_KEY_P1, JSON.stringify({ sortBy: 'slug', direction: 'asc' }))
+    const { result } = renderHook(() => useKanbanListPrefs('p1', board))
+    expect(result.current.collapsedStates.size).toBe(0)
+    expect(result.current.sortState).toEqual({ sortBy: 'slug', direction: 'asc' })
+  })
+
   it('loads, persists, and reloads the collapsed groups and the sort per project', () => {
     localStorage.setItem(COLLAPSED_KEY_P1, JSON.stringify(['s1']))
-    const { result } = renderHook(() => useKanbanListPrefs('p1'))
+    const { result } = renderHook(() => useKanbanListPrefs('p1', kanbanBoardFixture))
     expect([...result.current.collapsedStates]).toEqual(['s1'])
     expect(result.current.sortState).toEqual(DEFAULT_KANBAN_SORT)
 
@@ -229,11 +267,11 @@ describe('useKanbanListPrefs', () => {
       result.current.onToggleSortDirection()
     })
     expect(result.current.collapsedStates.size).toBe(0)
-    expect(localStorage.getItem(COLLAPSED_KEY_P1)).toBeNull()
-    expect(result.current.sortState).toEqual({ sortBy: 'priority', direction: 'desc' })
+    expect(localStorage.getItem(COLLAPSED_KEY_P1)).toBe('[]')
+    expect(result.current.sortState).toEqual({ sortBy: 'priority', direction: 'asc' })
     expect(JSON.parse(localStorage.getItem(SORT_KEY_P1) ?? '')).toEqual({
       sortBy: 'priority',
-      direction: 'desc',
+      direction: 'asc',
     })
 
     localStorage.setItem(COLLAPSED_KEY_P2, JSON.stringify(['s2']))
@@ -294,7 +332,7 @@ describe('KanbanListView subtask text', () => {
     const refs = within(backlog)
       .getAllByRole('listitem')
       .map((row) => row.querySelector('button')?.textContent)
-    expect(refs).toEqual(['NK-1', 'NK-3'])
+    expect(refs).toEqual(['NK-3', 'NK-1'])
   })
 
   it('shows no subtask text without the capability', () => {

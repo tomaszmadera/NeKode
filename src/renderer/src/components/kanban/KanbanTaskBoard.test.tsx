@@ -185,6 +185,7 @@ describe('drafts', () => {
   })
 
   it('rule 6: New task and New subtask of each task keep separate drafts', async () => {
+    localStorage.setItem(COLLAPSED_KEY, '[]')
     await open()
     click(TEST_ID.kanbanNewTask)
     type(TEST_ID.kanbanNewTaskTitle, 'Plain')
@@ -235,6 +236,7 @@ describe('drafts', () => {
   })
 
   it('rule 6: Back from an open Edit keeps it for its task, and opening the task shows it again', async () => {
+    localStorage.setItem(COLLAPSED_KEY, '[]')
     await open()
     fireEvent.click(row('NK-1'))
     click(TEST_ID.kanbanReviewEdit)
@@ -497,6 +499,7 @@ describe('board states', () => {
   })
 
   it('rule 10: New subtask starts with Todo and Medium', async () => {
+    localStorage.setItem(COLLAPSED_KEY, '[]')
     await open()
     fireEvent.click(row('NK-3'))
     click(TEST_ID.kanbanReviewNewSubtask)
@@ -540,6 +543,19 @@ describe('writes and messages', () => {
     await create()
     expect(queryId(testIdFor.kanbanItem('NK-9'))).toBeNull()
     expect(document.activeElement).toBe(byId(testIdFor.kanbanGroupToggle('s1')))
+  })
+
+  it('rule 12: Create focuses the group of the new task when it is closed by default', async () => {
+    vi.mocked(app.kanban.createItem).mockResolvedValue({
+      ...created,
+      stateId: 's3',
+      stateName: 'Done',
+      stateGroup: 'completed',
+    })
+    await open()
+    await create()
+    expect(queryId(testIdFor.kanbanItem('NK-9'))).toBeNull()
+    expect(document.activeElement).toBe(byId(testIdFor.kanbanGroupToggle('s3')))
   })
 
   it('rule 13: a failed Create keeps its error in the form and gives no confirmation', async () => {

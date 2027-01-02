@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { TaskIcon } from './TaskIcon'
 
 export function KanbanSearch({
   query,
@@ -15,8 +16,8 @@ export function KanbanSearch({
 }): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null)
   return (
-    <div className="flex h-[30px] items-center gap-2 px-2.5">
-      <Icon.search size={14} aria-hidden className="shrink-0 text-ink-muted" />
+    <div className="nk-task-search flex h-[30px] items-center gap-2 px-2.5">
+      <TaskIcon icon={Icon.search} size={14} className="shrink-0 text-ink-muted" />
       <input
         ref={inputRef}
         type="text"
@@ -41,13 +42,13 @@ export function KanbanSearch({
         <button
           type="button"
           aria-label="Clear search"
-          className="flex size-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="nk-task-search-clear flex size-5 shrink-0 items-center justify-center rounded text-ink-muted hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           onClick={() => {
             onQueryChange('')
             inputRef.current?.focus()
           }}
         >
-          <Icon.close size={14} aria-hidden />
+          <TaskIcon icon={Icon.close} size={14} />
         </button>
       ) : null}
     </div>

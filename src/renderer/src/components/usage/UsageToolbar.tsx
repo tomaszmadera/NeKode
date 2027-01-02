@@ -10,7 +10,7 @@ import type {
 } from '@shared/contracts/usage-contract'
 import { usageFreshness, usagePercent, usageSlices } from '@shared/contracts/usage-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import './usage.css'
 
@@ -136,17 +136,11 @@ function subscriptionLabel(source: UsageConnectionSnapshot, subscriptionId: stri
   )
 }
 /**
- * Full metric name for the pin and accessible labels (U4), including the subscription.
+ * Full metric name for the pin, grouped rows and accessible labels (U4), including the subscription.
  */
 function metricName(source: UsageConnectionSnapshot, metric: UsageMetric): string {
   const label = subscriptionLabel(source, metric.subscriptionId)
   return metric.label.includes(label) ? metric.label : `${label} ${metric.label}`
-}
-function groupedMetricLabel(metric: UsageMetric, label: string): string {
-  const prefix = `${label} `
-  return metric.label.startsWith(prefix)
-    ? metric.label.slice(prefix.length).trimStart() || metric.label
-    : metric.label
 }
 function targetLabel(source: UsageConnectionSnapshot, subscriptionId?: string): string {
   const label = source.connection.label
@@ -264,7 +258,10 @@ function retainedValue(source: UsageConnectionSnapshot, metricId: string, now: n
   if (!metric || metric.state === 'unavailable') return 'No earlier value.'
   return `Earlier value ${usageFreshness(metric, now)}.`
 }
-/** U11: a console line names its account and, when known, the subscription; a source id is a source. */
+/**
+ * U11: a console line names its account and, when known, the subscription; a source id is a source.
+ * A source that lost every limit of its one subscription needs no id.
+ */
 function refreshSourceLine(
   result: UsageRefreshSourceResult,
   source: UsageConnectionSnapshot,
@@ -272,8 +269,19 @@ function refreshSourceLine(
 ): string {
   const status = refreshStatusText(result.status, result.errorCode)
   const retry = retryMessage(result.nextAllowedAt, now)
-  const label = targetLabel(source, sourceSubscription(source, result))
-  return `${label}: source ${result.sourceId}: ${status}.${retry ? ` ${retry}` : ''}`
+  const subscriptionId = sourceSubscription(source, result)
+  const failed = new Set(
+    result.windows
+      .filter((window) => window.status !== 'succeeded')
+      .map((window) => window.metricId),
+  )
+  const whole =
+    subscriptionId !== undefined &&
+    source.subscription?.metrics.every(
+      (metric) => metric.subscriptionId !== subscriptionId || failed.has(metric.id),
+    )
+  const label = targetLabel(source, subscriptionId)
+  return `${label}: ${whole ? 'all limits' : `source ${result.sourceId}`} ${status}.${retry ? ` ${retry}` : ''}`
 }
 function refreshWindowLine(
   window: UsageRefreshWindowResult,
@@ -284,11 +292,9 @@ function refreshWindowLine(
   const retry = retryMessage(window.nextAllowedAt, now)
   const retained =
     window.status === 'succeeded' ? '' : ` ${retainedValue(source, window.metricId, now)}`
-  const label = targetLabel(
-    source,
-    source.subscription?.metrics.find((metric) => metric.id === window.metricId)?.subscriptionId,
-  )
-  return `${label}: ${window.metricId}: ${status}.${retry ? ` ${retry}` : ''}${retained}`.trim()
+  const metric = source.subscription?.metrics.find((item) => item.id === window.metricId)
+  const label = targetLabel(source, metric?.subscriptionId)
+  return `${label}: ${metric ? metricName(source, metric) : window.metricId} ${status}.${retry ? ` ${retry}` : ''}${retained}`.trim()
 }
 /** Spec A5: the outcome of the last manual request, naming its account or subscription. */
 function refreshOutcome(
@@ -351,42 +357,6 @@ function manualRefreshMessage(manual: ManualRefresh, snapshot: UsageSnapshot, no
   return result === 'rejected'
     ? `Last manual refresh: ${label} refresh failed.`
     : `Refreshing ${label}...`
-}
-function SourceErrors({
-  source,
-  items,
-}: {
-  source: UsageConnectionSnapshot
-  items: UsageErrorItem[]
-}): React.JSX.Element {
-  const [expanded, setExpanded] = useState(false)
-  const detailId = useId()
-  const retained =
-    source.error && source.subscription?.metrics.some((m) => m.state !== 'unavailable')
-  return (
-    <div className="usage-source-errors">
-      <button
-        type="button"
-        className="usage-source-error-toggle"
-        aria-label={`Error details for ${source.connection.label}`}
-        aria-expanded={expanded}
-        aria-controls={detailId}
-        onClick={() => setExpanded(!expanded)}
-      >
-        Error details
-      </button>
-      {retained ? <span>Showing earlier values.</span> : null}
-      <div id={detailId} hidden={!expanded}>
-        {expanded
-          ? items.map((item) => (
-              <p key={item.key} className="usage-message">
-                {item.text}
-              </p>
-            ))
-          : null}
-      </div>
-    </div>
-  )
 }
 export function UsageToolbar({
   api,
@@ -725,7 +695,11 @@ export function UsageToolbar({
     )
   }
   /** Spec M2: a visible menu trigger on every group, plus the same menu from a heading right-click. */
-  function groupHead(source: UsageConnectionSnapshot, subscriptionId?: string): React.JSX.Element {
+  function groupHead(
+    source: UsageConnectionSnapshot,
+    subscriptionId?: string,
+    failed = false,
+  ): React.JSX.Element {
     const label = targetLabel(source, subscriptionId)
     const hasMenu = subscriptionId === undefined || source.subscriptions != null
     const expanded =
@@ -745,6 +719,7 @@ export function UsageToolbar({
             ? source.connection.label
             : subscriptionLabel(source, subscriptionId)}
         </Heading>
+        {failed ? <span className="usage-head-error">Error</span> : null}
         {hasMenu ? (
           <button
             type="button"
@@ -827,7 +802,9 @@ export function UsageToolbar({
             ◴ <span className="usage-trigger-word">Usage</span>
           </span>
         )}
-        <span aria-hidden="true">⌄</span>
+        <span className="nk-trigger-chevron" aria-hidden="true">
+          ⌄
+        </span>
       </button>
       {open
         ? createPortal(
@@ -849,7 +826,9 @@ export function UsageToolbar({
                 <header>
                   <h2 id="usage-title">Usage</h2>
                   <span className="usage-head-note">
-                    {refreshing ? 'Refreshing usage...' : `${snapshot.connections.length} sources`}
+                    {refreshing
+                      ? 'Refreshing usage...'
+                      : `${snapshot.connections.length} ${snapshot.connections.length === 1 ? 'source' : 'sources'}`}
                   </span>
                   {errorItems.length > 0 ? (
                     <button
@@ -896,7 +875,13 @@ export function UsageToolbar({
                   snapshot.connections.map((source) => {
                     const groups = subscriptionGroups(source)
                     const issues = sourceErrors.get(source.connection.id)
-                    const row = (metric: UsageMetric, shortLabel?: string) => {
+                    const failed =
+                      source.error !== null ||
+                      (issues !== undefined &&
+                        !source.subscription?.metrics.some(
+                          (metric) => metric.state !== 'unavailable',
+                        ))
+                    const row = (metric: UsageMetric) => {
                       const selected =
                         snapshot.pin?.connectionId === source.connection.id &&
                         snapshot.pin.metricId === metric.id
@@ -906,10 +891,12 @@ export function UsageToolbar({
                       const fullName = metricName(source, metric)
                       const description = graphicDescription(metric, slices !== null)
                       const unavailable = metric.state === 'unavailable'
+                      // A value kept after a failed read shows its age, however new it is.
+                      const kept = source.error !== null && !unavailable
                       return (
                         <button
                           type="button"
-                          className={`usage-row ${selected ? 'usage-pinned' : ''} ${stale || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
+                          className={`usage-row ${selected ? 'usage-pinned' : ''} ${stale || kept || freshness.startsWith('Expired') ? 'usage-old' : ''}`}
                           key={metric.id}
                           aria-pressed={selected}
                           aria-disabled={unavailable || undefined}
@@ -924,14 +911,18 @@ export function UsageToolbar({
                         >
                           <span className="usage-name">
                             <span
-                              className={`${shortLabel === undefined ? 'usage-avatar' : 'usage-freshness'} ${badge(source, metric, now)}`}
+                              className={`usage-avatar ${badge(source, metric, now)}`}
                               aria-hidden="true"
                             >
-                              {shortLabel === undefined ? avatar(metric) : null}
+                              {avatar(metric)}
                             </span>
                             <span className="usage-name-text">
-                              <span className="usage-row-label">{shortLabel ?? metric.label}</span>
-                              {stale ? <span className="usage-name-age">{freshness}</span> : null}
+                              <span className="usage-row-label">
+                                {groups ? fullName : metric.label}
+                              </span>
+                              {stale || kept ? (
+                                <span className="usage-name-age">{freshness}</span>
+                              ) : null}
                             </span>
                           </span>
                           {unavailable ? (
@@ -965,33 +956,17 @@ export function UsageToolbar({
                     }
                     return (
                       <div key={source.connection.id} className="usage-source">
-                        {groupHead(source)}
-                        {issues ? <SourceErrors source={source} items={issues} /> : null}
+                        {groupHead(source, undefined, failed)}
                         {groups ? (
-                          groups.map(([subscriptionId, metrics]) => {
-                            const label = subscriptionLabel(source, subscriptionId)
-                            const shortLabels = metrics.map((metric) =>
-                              groupedMetricLabel(metric, label),
-                            )
-                            return (
-                              <div key={subscriptionId} className="usage-subscription">
-                                {groupHead(source, subscriptionId)}
-                                {metrics.map((metric, index) => {
-                                  const shortLabel = shortLabels[index]
-                                  return row(
-                                    metric,
-                                    shortLabels.indexOf(shortLabel) ===
-                                      shortLabels.lastIndexOf(shortLabel)
-                                      ? shortLabel
-                                      : metric.label,
-                                  )
-                                })}
-                              </div>
-                            )
-                          })
+                          groups.map(([subscriptionId, metrics]) => (
+                            <div key={subscriptionId} className="usage-subscription">
+                              {groupHead(source, subscriptionId)}
+                              {metrics.map(row)}
+                            </div>
+                          ))
                         ) : source.subscription?.metrics.length ? (
-                          source.subscription.metrics.map((metric) => row(metric))
-                        ) : issues ? null : (
+                          source.subscription.metrics.map(row)
+                        ) : (
                           <p className="usage-message">
                             {source.subscription?.status === 'unavailable'
                               ? 'Unavailable'

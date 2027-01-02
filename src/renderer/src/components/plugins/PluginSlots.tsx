@@ -8,6 +8,7 @@ import {
 } from '@shared/contracts/plugins-contract'
 import { useId, useState } from 'react'
 import { Icon } from '../../lib/icons'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { PluginViewBody } from './PluginView'
 import './plugins.css'
 
@@ -66,7 +67,9 @@ export function pluginHasWarningMark(plugin: PluginInfo): boolean {
 export function PluginSummaryMark({ plugin }: { plugin: PluginInfo }): React.JSX.Element {
   const tone = pluginSummaryTone(plugin)
   if (pluginHasWarningMark(plugin))
-    return <Icon.warning size={12} aria-hidden className={`plugin-warning plugin-tone-${tone}`} />
+    return (
+      <TaskIcon icon={Icon.warning} size={12} className={`plugin-warning plugin-tone-${tone}`} />
+    )
   return <span className={`plugin-dot plugin-tone-${tone}`} aria-hidden="true" />
 }
 
@@ -131,9 +134,9 @@ function PluginSlotSection({
         onClick={() => setExpanded((value) => !value)}
       >
         {expanded ? (
-          <Icon.chevronDown size={12} aria-hidden className="shrink-0" />
+          <TaskIcon icon={Icon.chevronDown} size={12} className="nk-slot-chevron shrink-0" />
         ) : (
-          <Icon.chevronRight size={12} aria-hidden className="shrink-0" />
+          <TaskIcon icon={Icon.chevronRight} size={12} className="nk-slot-chevron shrink-0" />
         )}
         <span className="plugin-slot-name">{plugin.name}</span>
         <PluginSummaryMark plugin={plugin} />

@@ -15,6 +15,7 @@ import {
 import { ProjectFilesPanel } from './components/files/ProjectFilesPanel'
 import { KanbanNotice, useKanbanNotice } from './components/kanban/KanbanNotice'
 import { KanbanSessions } from './components/kanban/KanbanSessions'
+import { TaskIconTheme } from './components/kanban/TaskIcon'
 import { TaskResumeModal } from './components/kanban/TaskResumeModal'
 import { TaskStartModal } from './components/kanban/TaskStartModal'
 import { AddProject } from './components/layout/AddProject'
@@ -104,7 +105,9 @@ export function App({ app = window.app }: { app?: typeof window.app }): React.JS
   const [notice, setNotice] = useState<string | null>(null)
   return (
     <AppStoresProvider app={app} reportError={setNotice}>
-      <AppContent app={app} notice={notice} setNotice={setNotice} />
+      <TaskIconTheme>
+        <AppContent app={app} notice={notice} setNotice={setNotice} />
+      </TaskIconTheme>
     </AppStoresProvider>
   )
 }

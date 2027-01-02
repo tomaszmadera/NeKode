@@ -1,8 +1,23 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { clampMenuPosition } from '../../lib/menu-position'
+import { isBoardEscape } from '../kanban/kanban-board-logic'
+
+/** Place under the action row for a panel that pushes the board down. */
+export const TaskProgressSlot = createContext<HTMLElement | null>(null)
 
 /** Open menu of the panel; it lives in the body and handles its own keys and clicks. */
 const PANEL_MENU = '[data-task-progress-menu]'
+
+/** What takes Escape while it is open. The scrim is in the page only with an open left drawer. */
+const ESCAPE_OWNERS = '[role="menu"], [role="dialog"], dialog[open], .nk-left-drawer-overlay'
+
+/** An open menu, dialog or drawer takes Escape before the panel and the task details. */
+export function escapeHasOwner(): boolean {
+  return [...document.querySelectorAll(ESCAPE_OWNERS)].some(
+    // Other tabs and projects stay mounted without a box.
+    (element) => !('checkVisibility' in element) || element.checkVisibility(),
+  )
+}
 
 /** Least room below the title that stays on top: one step (2rem) above the faded edge (3rem). */
 const LEAST_ROOM_REM = 5
@@ -44,7 +59,18 @@ function positionPanel(button: HTMLButtonElement, panel: HTMLElement): void {
   )
 }
 
-export function useTaskProgressDisclosure(identity?: string) {
+/** Marks the sides where the steps go on outside the visible part of the timeline. */
+function markTimelineEdges(panel: HTMLElement): void {
+  const timeline = panel.querySelector<HTMLElement>('.task-progress-timeline')
+  const frame = timeline?.parentElement
+  if (!timeline || !frame) return
+  const rest = timeline.scrollWidth - timeline.clientWidth
+  frame.toggleAttribute('data-more-left', rest > 2 && timeline.scrollLeft > 2)
+  frame.toggleAttribute('data-more-right', rest > 2 && timeline.scrollLeft < rest - 2)
+}
+
+/** `staysOpen`: a click outside leaves the panel open, so it is open beside other controls. */
+export function useTaskProgressDisclosure(identity?: string, staysOpen = false) {
   const [disclosure, setDisclosure] = useState({ identity, isOpen: false })
   const isOpen = disclosure.identity === identity && disclosure.isOpen
   if (disclosure.identity !== identity) setDisclosure({ identity, isOpen: false })
@@ -76,6 +102,10 @@ export function useTaskProgressDisclosure(identity?: string) {
       if (target instanceof Element && target.closest('[role="menu"]') !== null) return
       // On its buttons a running task dictation is cancelled first.
       if (target instanceof Element && target.closest('[data-takes-escape]') !== null) return
+      // A panel that stays open takes the key only in it and in the board below:
+      // windows, menus, fields and all other surfaces keep their own Escape.
+      const inside = target instanceof Node && (panel.contains(target) || button.contains(target))
+      if (staysOpen && (escapeHasOwner() || !(inside || isBoardEscape(target)))) return
       event.preventDefault()
       event.stopPropagation()
       close()
@@ -85,13 +115,13 @@ export function useTaskProgressDisclosure(identity?: string) {
       button.focus()
     }
 
-    document.addEventListener('click', closeOutside, true)
+    if (!staysOpen) document.addEventListener('click', closeOutside, true)
     window.addEventListener('keydown', closeOnEscape, true)
     return () => {
       document.removeEventListener('click', closeOutside, true)
       window.removeEventListener('keydown', closeOnEscape, true)
     }
-  }, [isOpen])
+  }, [isOpen, staysOpen])
 
   // Marks the panel and the list of records in it when their content goes on
   // below the visible part: the faded edge with an arrow in TaskProgressButton.css.
@@ -100,6 +130,7 @@ export function useTaskProgressDisclosure(identity?: string) {
     if (!isOpen || !panel) return
     const update = (): void => {
       placeTitle(panel)
+      markTimelineEdges(panel)
       for (const box of [panel, panel.querySelector('.task-progress-project-list')]) {
         if (box === null) continue
         const below = box.scrollHeight - box.clientHeight - box.scrollTop
@@ -111,7 +142,7 @@ export function useTaskProgressDisclosure(identity?: string) {
     content.observe(panel, { childList: true, characterData: true, subtree: true })
     const size = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
     size?.observe(panel)
-    // Scroll events do not bubble; the capture phase also gets those of the list.
+    // Scroll events do not bubble; the capture phase also gets those of the list and the timeline.
     panel.addEventListener('scroll', update, { capture: true, passive: true })
     window.addEventListener('resize', update)
     return () => {
@@ -136,8 +167,8 @@ export function useTaskProgressDisclosure(identity?: string) {
   }
 }
 
-export function useTaskProgressPanel() {
-  const disclosure = useTaskProgressDisclosure()
+export function useTaskProgressPanel(staysOpen: boolean) {
+  const disclosure = useTaskProgressDisclosure(undefined, staysOpen)
   const { buttonRef, panelRef, isOpen } = disclosure
 
   useLayoutEffect(() => {

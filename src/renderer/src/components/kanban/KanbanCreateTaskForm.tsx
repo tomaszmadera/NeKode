@@ -32,7 +32,7 @@ import { type KanbanDictationField, TASK_CREATING_REASON } from './useOwnDictati
 // select (default `None`) sets the new item's parent (NEKODE-212 rule 14).
 
 const QUIET_BUTTON_CLASS =
-  'h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+  'nk-task-button h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 
 export interface KanbanCreateTaskFormProps {
   app: Pick<AppApi, 'ai' | 'state'>
@@ -207,7 +207,7 @@ export function KanbanCreateTaskForm({
     <form
       ref={formRef}
       tabIndex={-1}
-      className="@container mb-3 flex max-w-[56rem] shrink-0 flex-col gap-3 rounded-[10px] border border-edge bg-ink/[0.02] p-4 outline-none"
+      className="nk-task-form @container mb-3 flex max-w-[56rem] shrink-0 flex-col gap-3 rounded-[10px] border border-edge bg-ink/[0.02] p-4 outline-none"
       aria-label="New task"
       data-testid={TEST_ID.kanbanNewTaskForm}
       // Settings open over the mounted form: coming back reads the profile again.
@@ -232,10 +232,10 @@ export function KanbanCreateTaskForm({
         onKeep()
       }}
     >
-      <h3 className="text-[14.7px] font-semibold text-ink">New task</h3>
-      <div className="grid grid-cols-2 gap-3 @min-[641px]:grid-cols-[1fr_1fr_2fr]">
+      <h3 className="nk-task-form-title text-[14.7px] font-semibold text-ink">New task</h3>
+      <div className="nk-task-form-row grid grid-cols-2 gap-3 @min-[641px]:grid-cols-[1fr_1fr_2fr]">
         <div className="flex flex-col gap-1">
-          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskStatus}>
+          <label className="nk-task-label text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskStatus}>
             Status
           </label>
           <select
@@ -256,7 +256,10 @@ export function KanbanCreateTaskForm({
           </select>
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskPriority}>
+          <label
+            className="nk-task-label text-ink-secondary"
+            htmlFor={TEST_ID.kanbanNewTaskPriority}
+          >
             Priority
           </label>
           <select
@@ -276,8 +279,11 @@ export function KanbanCreateTaskForm({
           </select>
         </div>
         {parentOptions !== undefined ? (
-          <div className="flex min-w-0 flex-col gap-1 @max-[640px]:col-span-2">
-            <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskParent}>
+          <div className="nk-task-form-wide flex min-w-0 flex-col gap-1 @max-[640px]:col-span-2">
+            <label
+              className="nk-task-label text-ink-secondary"
+              htmlFor={TEST_ID.kanbanNewTaskParent}
+            >
               Parent
             </label>
             <select
@@ -302,7 +308,7 @@ export function KanbanCreateTaskForm({
       </div>
       <div className="flex flex-col gap-1">
         <div className="flex gap-1">
-          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskTitle}>
+          <label className="nk-task-label text-ink-secondary" htmlFor={TEST_ID.kanbanNewTaskTitle}>
             Title
           </label>
           <RequiredMark />
@@ -324,8 +330,10 @@ export function KanbanCreateTaskForm({
       </div>
       <div className="flex flex-col gap-1">
         <div className="flex gap-1 text-ink-secondary">
-          <label htmlFor={TEST_ID.kanbanNewTaskDescription}>Description</label>
-          <span>(optional)</span>
+          <label className="nk-task-label" htmlFor={TEST_ID.kanbanNewTaskDescription}>
+            Description
+          </label>
+          <span className="nk-task-label-note">(optional)</span>
         </div>
         <textarea
           id={TEST_ID.kanbanNewTaskDescription}
@@ -380,7 +388,7 @@ export function KanbanCreateTaskForm({
       <div className="flex flex-wrap gap-2">
         <button
           type="submit"
-          className="h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
+          className="nk-task-button nk-task-button-primary h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50"
           data-testid={TEST_ID.kanbanNewTaskCreate}
           disabled={!canCreate}
           title={!hasTitle ? ENTER_TITLE_FIRST : dictating ? FINISH_DICTATION_FIRST : undefined}

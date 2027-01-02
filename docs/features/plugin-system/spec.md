@@ -141,7 +141,7 @@ This contract supersedes the "no plugin registry" deferral in [project-environme
 
 17. A view contains:
     - `summary` (optional): `{text, tone, tooltip?, short?}`. `text` and `short` each have at most 40 characters; `tone` is one of `neutral`, `ok`, `warning`, `error`. When `short` is present, slot headers (title-bar popover header and side-panel section headers) display it instead of repeating `summary.text` or showing a generic `Running` status (`plugin-docker.window`). When `tone` is `warning` and `tooltip` is present, title-bar triggers and panel section headers show a warning icon in place of the status dot and append `(<tooltip>)` to their accessible name (`plugin-docker.unhealthy`).
-    - `notice` (optional): `{text, tone}` with at most 200 characters, shown above the sections.
+    - `notice` (optional): `{text, tone}` with at most 200 characters, shown above the sections. A notice with a tone other than `neutral`, an action error and a link error start with an alert icon.
     - `sections`: at most 50.
     - `emptyText` (optional): text shown when there are no items.
 

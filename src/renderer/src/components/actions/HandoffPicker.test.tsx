@@ -69,7 +69,7 @@ describe('Resume prompt selection', () => {
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'chosen' } })
     fireEvent.click(screen.getByText('Start and send'))
     expect((await screen.findByRole('alert')).textContent).toBe('The selected record changed.')
-    fireEvent.click(screen.getByText('Retry'))
+    fireEvent.click(screen.getByText('Try again'))
     fireEvent.click(await screen.findByTestId(TEST_ID.handoffPickerEntry))
     expect((await screen.findByRole<HTMLSelectElement>('combobox')).value).toBe('chosen')
     expect(app.resumeSources.cancel).toHaveBeenCalledWith(
@@ -239,18 +239,56 @@ describe('work record list (task-launch.blocked, task-launch.updated)', () => {
       ],
       rejections: [],
     })
-    render(<HandoffPicker {...props} taskSnapshot={blockedTaskSnapshot('a', 'Await approval')} />)
+    const snapshot = blockedTaskSnapshot('a', 'Await approval')
+    snapshot.tasks[0].ref = 'A-1'
+    render(<HandoffPicker {...props} taskSnapshot={snapshot} />)
     const [blocked, active] = await screen.findAllByTestId(TEST_ID.handoffPickerEntry)
-    const updated = `Updated ${new Date(base.modifiedAt).toLocaleString()} · tasks/a/task.md`
+    const updated = `Updated ${new Date(base.modifiedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} tasks/a/task.md`
     expect([...blocked.children].map((line) => line.textContent)).toEqual([
-      'A',
+      'A-1 A',
       'Blocked: Await approval',
       'Next: Ask the user',
       updated,
     ])
-    expect([...active.children].map((line) => line.textContent)).toEqual([
-      'B',
-      `${updated} · active`,
-    ])
+    expect([...active.children].map((line) => line.textContent)).toEqual(['b B', updated])
+  })
+
+  it('lists the newest change first and a record without a readable date last', async () => {
+    const { app, props } = setup()
+    const record = (id: string, modifiedAt: string) => ({
+      token: id,
+      id,
+      title: id,
+      displayPath: `${id}.md`,
+      modifiedAt,
+    })
+    vi.mocked(app.resumeSources.discover).mockResolvedValue({
+      projectId: 'p1',
+      templateId: 'agent-harness',
+      revision: 1,
+      candidates: [
+        record('undated', ''),
+        record('old', '2026-10-17T10:00:00Z'),
+        record('new', '2026-10-18T09:00:00+02:00'),
+      ],
+      rejections: [],
+    })
+    render(<HandoffPicker {...props} />)
+    const entries = await screen.findAllByTestId(TEST_ID.handoffPickerEntry)
+    expect(entries.map((entry) => entry.title)).toEqual(['new.md', 'old.md', 'undated.md'])
+  })
+
+  it('offers Check again when no record is unfinished', async () => {
+    const { app, props } = setup()
+    vi.mocked(app.resumeSources.discover).mockResolvedValue({
+      projectId: 'p1',
+      templateId: 'agent-harness',
+      revision: 1,
+      candidates: [],
+      rejections: [],
+    })
+    render(<HandoffPicker {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(app.resumeSources.discover).toHaveBeenCalledTimes(2))
   })
 })

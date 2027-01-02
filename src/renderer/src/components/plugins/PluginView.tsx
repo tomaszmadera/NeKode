@@ -6,8 +6,25 @@ import {
 } from '@shared/contracts/plugins-contract'
 import { formatErrorMessage } from '@shared/ipc-error'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Icon } from '../../lib/icons'
+import { Icon, type LucideIcon } from '../../lib/icons'
+import { TaskIcon } from '../kanban/TaskIcon'
 import './plugins.css'
+
+/** An error or a warning: the icon stands on the first line of the text. */
+function AlertText({
+  text,
+  icon = Icon.fail,
+}: {
+  text: string
+  icon?: LucideIcon
+}): React.JSX.Element {
+  return (
+    <span className="plugin-alert">
+      <TaskIcon icon={icon} size={14} />
+      <span>{text}</span>
+    </span>
+  )
+}
 
 /** Spec rule 20: an action error stays next to its target for 10 s. */
 export const ACTION_ERROR_MS = 10_000
@@ -220,7 +237,7 @@ export function PluginViewBody({
               {running ? (
                 <Icon.running size={12} aria-hidden className="animate-spin" />
               ) : Glyph ? (
-                <Glyph size={12} aria-hidden />
+                <TaskIcon icon={Glyph} size={12} />
               ) : null}
               <span>{action.label}</span>
             </button>
@@ -233,8 +250,15 @@ export function PluginViewBody({
   const view = plugin.view
   if (!view)
     return (
-      <p className="plugin-placeholder" role="status">
-        {plugin.error ?? `${PLUGIN_STATUS_LABEL[plugin.status]}…`}
+      <p
+        className={plugin.error ? 'plugin-notice plugin-tone-error' : 'plugin-placeholder'}
+        role="status"
+      >
+        {plugin.error ? (
+          <AlertText text={plugin.error} />
+        ) : (
+          `${PLUGIN_STATUS_LABEL[plugin.status]}…`
+        )}
       </p>
     )
   const itemCount = view.sections.reduce((total, section) => total + section.items.length, 0)
@@ -263,12 +287,19 @@ export function PluginViewBody({
     >
       {view.notice ? (
         <p className={`plugin-notice plugin-tone-${view.notice.tone}`} role="status">
-          {view.notice.text}
+          {view.notice.tone === 'neutral' ? (
+            view.notice.text
+          ) : (
+            <AlertText
+              text={view.notice.text}
+              icon={view.notice.tone === 'warning' ? Icon.warning : Icon.fail}
+            />
+          )}
         </p>
       ) : null}
       {linkError ? (
         <p className="plugin-error" role="alert">
-          {linkError}
+          <AlertText text={linkError} />
         </p>
       ) : null}
       {view.sections.map((section) => {
@@ -291,7 +322,7 @@ export function PluginViewBody({
             </header>
             {sectionError ? (
               <p className="plugin-error" role="alert">
-                {sectionError}
+                <AlertText text={sectionError} />
               </p>
             ) : null}
             <ul>
@@ -339,7 +370,7 @@ export function PluginViewBody({
                     )}
                     {itemError ? (
                       <p className="plugin-error" role="alert">
-                        {itemError}
+                        <AlertText text={itemError} />
                       </p>
                     ) : null}
                   </li>

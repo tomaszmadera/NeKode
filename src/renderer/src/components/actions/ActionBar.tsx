@@ -30,10 +30,11 @@ import type { FileViewMode } from '../files/markdown-path'
 import { KanbanSearch } from '../kanban/KanbanSearch'
 import type { KanbanSortBy, KanbanToolbarControls } from '../kanban/kanban-board-logic'
 import { AddTaskGroup, type SpokenTaskControl, SpokenTaskStatus } from '../kanban/SpokenTaskButtons'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
 import { NewChatAgentMenu } from '../layout/LeftNavigation'
 import { SessionTaskProgressPanel, TaskProgressButton } from '../task-progress/TaskProgressButton'
-import { useTaskProgressDisclosure } from '../task-progress/useTaskProgressPanel'
+import { TaskProgressSlot, useTaskProgressDisclosure } from '../task-progress/useTaskProgressPanel'
 import { ActionContextMenu } from './ActionContextMenu'
 import { ActionGlyph } from './ActionGlyph'
 import {
@@ -284,6 +285,7 @@ export function ActionBar({
   layout = DEFAULT_LAYOUT,
 }: ActionBarProps): React.JSX.Element | null {
   const sessionTask = isKanban || projectTaskProgress != null ? undefined : task
+  const [progressSlot, setProgressSlot] = useState<HTMLElement | null>(null)
   const taskPanel = useTaskProgressDisclosure(
     sessionTask ? JSON.stringify([projectId, activeChatId, sessionTask.details.id]) : undefined,
   )
@@ -795,11 +797,19 @@ export function ActionBar({
         }
       }}
     >
-      <Icon.newChat
-        size={15}
-        aria-hidden
-        className={!projectId || !onNewChat ? 'text-ink-disabled' : 'text-ink-secondary'}
-      />
+      {isKanban ? (
+        <TaskIcon
+          icon={Icon.newChat}
+          size={15}
+          className={!projectId || !onNewChat ? 'text-ink-disabled' : 'text-ink-secondary'}
+        />
+      ) : (
+        <Icon.newChat
+          size={15}
+          aria-hidden
+          className={!projectId || !onNewChat ? 'text-ink-disabled' : 'text-ink-secondary'}
+        />
+      )}
     </button>
   )
 
@@ -956,7 +966,7 @@ export function ActionBar({
         disabled={kanbanControls.creatingBusy}
         onClick={kanbanControls.onNewTask}
       >
-        <Icon.plus size={15} aria-hidden className="text-ink-secondary" />
+        <TaskIcon icon={Icon.plus} size={15} className="nk-tb-icon text-ink-secondary" />
         New task
       </button>
     ) : null
@@ -975,7 +985,7 @@ export function ActionBar({
       {isKanban ? (
         <>
           {kanbanControls?.isReviewing ? (
-            <div className="nk-btn-group shrink-0">
+            <div className="nk-btn-group nk-btn-solo shrink-0">
               <button
                 type="button"
                 className="nk-tb"
@@ -984,13 +994,13 @@ export function ActionBar({
                 title="Back"
                 onClick={kanbanControls.onCloseReview}
               >
-                <Icon.back size={15} aria-hidden className="text-ink-secondary" />
+                <TaskIcon icon={Icon.back} size={15} className="nk-tb-icon text-ink-secondary" />
                 Back
               </button>
             </div>
           ) : null}
-          <div className="nk-btn-group shrink-0">{newChatButton}</div>
-          <div className="nk-btn-group shrink-0">
+          <div className="nk-btn-group nk-btn-solo nk-btn-icon shrink-0">{newChatButton}</div>
+          <div className="nk-btn-group nk-btn-solo nk-btn-icon shrink-0">
             <button
               type="button"
               className="nk-tb !px-2"
@@ -1000,9 +1010,9 @@ export function ActionBar({
               disabled={!kanbanControls || kanbanControls.refreshing}
               onClick={kanbanControls?.onRefresh}
             >
-              <Icon.retry
+              <TaskIcon
+                icon={Icon.retry}
                 size={15}
-                aria-hidden
                 className={cn('text-ink-secondary', kanbanControls?.refreshing && 'animate-spin')}
               />
             </button>
@@ -1015,7 +1025,7 @@ export function ActionBar({
           {spokenTask ? <SpokenTaskStatus phase={spokenTask.phase} /> : null}
           {kanbanControls?.listShown ? (
             <>
-              <fieldset className="nk-btn-group shrink-0" data-list-controls>
+              <fieldset className="nk-btn-group nk-task-sort shrink-0" data-list-controls>
                 <legend className="sr-only">Task sort</legend>
                 <label htmlFor="kanban-sort-by" className="sr-only">
                   Sort by
@@ -1032,7 +1042,7 @@ export function ActionBar({
                   <option value="slug">Slug</option>
                   <option value="priority">Priority</option>
                 </select>
-                <span aria-hidden="true" className="h-4 w-px bg-edge" />
+                <span aria-hidden="true" className="nk-btn-divider h-4 w-px bg-edge" />
                 <button
                   type="button"
                   className="nk-tb !px-2"
@@ -1046,13 +1056,13 @@ export function ActionBar({
                   onClick={kanbanControls.onToggleSortDirection}
                 >
                   {kanbanControls.sortState.direction === 'asc' ? (
-                    <Icon.sortAsc size={15} aria-hidden className="text-ink-secondary" />
+                    <TaskIcon icon={Icon.sortAsc} size={15} className="text-ink-secondary" />
                   ) : (
-                    <Icon.sortDesc size={15} aria-hidden className="text-ink-secondary" />
+                    <TaskIcon icon={Icon.sortDesc} size={15} className="text-ink-secondary" />
                   )}
                 </button>
               </fieldset>
-              <div className="nk-btn-group shrink-0" data-list-controls>
+              <div className="nk-btn-group nk-task-search-group shrink-0" data-list-controls>
                 <KanbanSearch
                   query={kanbanControls.searchQuery}
                   onQueryChange={kanbanControls.onSearchQueryChange}
@@ -1061,7 +1071,7 @@ export function ActionBar({
               </div>
             </>
           ) : null}
-          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <div className="nk-action-end ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {actionsCluster}
             {fileControls}
           </div>
@@ -1125,7 +1135,10 @@ export function ActionBar({
   return (
     <>
       {filePath === undefined ? (
-        toolbar
+        <>
+          <TaskProgressSlot.Provider value={progressSlot}>{toolbar}</TaskProgressSlot.Provider>
+          {projectTaskProgress ? <div ref={setProgressSlot} className="contents" /> : null}
+        </>
       ) : (
         <div role="toolbar" aria-label="File controls" className="nk-file-bar">
           <h1 className="nk-file-bar-path" title={filePath}>

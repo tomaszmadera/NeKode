@@ -1070,6 +1070,7 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
     // The confirm keeps focus (no `disabled` attribute), so keys stay in the dialog.
     expect(confirm.hasAttribute('disabled')).toBe(false)
     expect(document.activeElement).toBe(confirm)
+    expect(confirm.textContent).toBe('Writing skill file…')
 
     fireEvent.click(confirm)
     fireEvent.click(screen.getByTestId(TEST_ID.confirmDialogCancel))
@@ -1081,6 +1082,7 @@ describe('KanbanSettings - Teach agents (project-home spec Behaviour 11, 13, AC8
     fail({ nekodeAppError: true, code: 'unknown', message: `Could not write ${SKILL_PATH}.` })
     await screen.findByTestId(TEST_ID.settingsKanbanTeachError)
     expect(confirm.hasAttribute('aria-disabled')).toBe(false)
+    expect(confirm.textContent).toBe('Write skill file')
     expect(dialog.contains(document.activeElement)).toBe(true)
     // After the write ends, Escape closes the dialog again.
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' })

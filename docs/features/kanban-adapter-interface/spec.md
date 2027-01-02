@@ -74,7 +74,7 @@ Pole `Search titles` filtruje lokalnie wszystkie pozycje już pobrane dla aktywn
 
 Filtr zawsze korzysta z pełnego aktualnego zbioru. Zachowuje sortowanie i kolejność grup statusów. Niepuste zapytanie ukrywa grupy bez dopasowań; grupy z wynikami są rozwinięte i mają licznik pasujących pozycji. Podczas filtrowania ich zwijanie jest nieaktywne. Wyczyszczenie przywraca poprzednie zwinięcia i wszystkie pozycje, bez zmiany zapisanych preferencji. Zapytanie złożone wyłącznie ze spacji działa jak puste.
 
-Brak dopasowań pokazuje `No matching tasks.`, niezależnie od stanu pustej tablicy. Przycisk `Clear search` czyści tekst i przenosi fokus do pola; Escape w polu także czyści zapytanie. Podczas podglądu zadania pole w pasku aplikacji jest nieaktywne.
+Brak dopasowań pokazuje `No matching tasks. Clear the search to see all tasks.`, niezależnie od stanu pustej tablicy. Przycisk `Clear search` czyści tekst i przenosi fokus do pola; Escape w polu także czyści zapytanie. Podczas podglądu zadania pole w pasku aplikacji jest nieaktywne.
 
 Zapytanie pozostaje w pamięci sesji Kanban projektu podczas odświeżenia, podglądu zadania i zmiany aktywnego widoku. Projekty mają niezależne zapytania; aplikacja nie zapisuje ich trwale. Odświeżenie, utworzenie i aktualizacja zadania stosują filtr do nowych danych.
 
@@ -1094,7 +1094,7 @@ User decision 2026-11-12: the Resume control on the board and in the item review
 
 ### Modal and launch
 
-1. `Resume without sending` opens the same Resume confirmation in its draft variant: title `Resume task without sending`, confirm label `Resume without sending`, and helper text `The resume instruction is pasted into the console without sending.` Agent-profile selection, read-only context, Refresh, Cancel, empty, ambiguous, warning, error and Configure states stay as in the regular Resume modal.
+1. `Resume without sending` opens the same Resume confirmation in its draft variant: title `Resume task without sending`, confirm label `Resume without sending`, and helper text `The instruction waits in the message field of the new session until you send it.` Agent-profile selection, read-only context, Refresh, Cancel, empty, ambiguous, warning, error and Configure states stay as in the regular Resume modal.
 2. Main performs the same project, adapter item, profile, template binding and fingerprint revalidation as Resume. It creates exactly one chat with the same name and launch identity.
 3. The agent starts with the interactive argv used by Start without sending: `interactiveArgs` when the profile has them, otherwise the profile args without the `{prompt}` slot. Process arguments contain no Resume instruction.
 4. After a successful launch NeKode activates the new chat and pastes the prepared Resume prompt into that chat's console through the existing prompt injection, without an appended CR. Enter or Send submits the current terminal input; editing and line handling belong to the running program.
@@ -1281,8 +1281,8 @@ Source: designs prototype `nekode`, section `task-launch`.
 2. `task-launch.no-profiles`: both windows follow the rule in the launch amendment above.
 3. `task-launch.running`: Start task, also without sending, counts the project's open sessions whose `taskRef` equals the task ref, hidden ones included. One session shows `This task already has an open session. Start opens another one.` and `Go to the open session`. More show their number and `Go to the latest session`, the newest by creation order. The button closes the window and selects that session; it creates none. Start stays enabled. During a launch the button is disabled.
 4. `task-launch.blocked`: a blocked record shows `Blocked: <reason>`. A state reported by the work record source wins; when the source reports none, the project's Task progress snapshot decides. The reason always comes from the valid, blocked snapshot entry with the same record id. Without a known reason the text is `Blocked`. NeKode does not parse Agent Harness records to find it, and a missing snapshot neither delays nor blocks Resume. Blocked is information only: Resume stays enabled. In the Resume task window a reason taller than 12rem scrolls inside its own block and the window does not grow with that reason. Line breaks in the reason stay, and the text above that height remains in the block. The work record list and the Task progress panel show the same words with no height limit. `designs.json` key `/task-launch` names the `nekode` revision whose rule `task-launch.blocked` states this limit.
-5. `task-launch.updated`: the modification date of the record follows `Updated`.
-6. `task-launch.record`: Resume uses the record found by the project's work record source, as defined above.
+5. `task-launch.updated`: the modification date of the record follows `Updated`, in local time, such as `Dec 5, 2026, 6:47 PM`. Comments use the same form.
+6. `task-launch.record`: Resume uses the record found by the project's work record source, as defined above. Under `Work record` it shows the path, the blocker, `Next:` when the record has a next action, and the date.
 
 ## Task board prototype amendment (NEKODE-277)
 
@@ -1302,6 +1302,7 @@ Rules named `task-board` come from the designs prototype `nekode`, section `task
 12. After Create the search is cleared and the focus moves to the new task, or to its group when the group is collapsed.
 13. Create, Save, a changed field and a copy each show a short confirmation, in the same place as the draft messages. When a message would overlap the notification toasts in the window corner, also ones shown later, it stands above them and stays there until it goes away (`task-board.message-place`). A failed write keeps its error where it is shown today and gives no confirmation.
 14. Ctrl+Enter saves the Edit form under the same conditions as Save.
+15. Without a saved sort the list starts with Slug descending, so the newest task is first. Without saved groups the Completed and Cancelled groups and the state named `Ideas` (in the Backlog group, ignoring case) start closed, and the others open. A saved value wins, also one with no closed group. Opening or closing one group saves the whole resulting set per project. User decision of 2027-01-02 (NEKODE-315).
 
 ## Plane rate limits during task launch
 

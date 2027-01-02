@@ -3,6 +3,7 @@ import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
 import type { KanbanBoardPhase } from './kanban-board-logic'
 import { LoadingTasks, UseLocalTaskListButton } from './ProjectHomeWelcome'
+import { TaskIcon } from './TaskIcon'
 
 // Inline board states beneath the header, centred in the board with their
 // button (NEKODE-277 rule 9): loading, not-configured with Configure (Project
@@ -12,10 +13,10 @@ import { LoadingTasks, UseLocalTaskListButton } from './ProjectHomeWelcome'
 // error of a failed refresh, over the kept tasks.
 
 const BUTTON_CLASS =
-  'h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
+  'nk-task-button nk-task-button-outline h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
 /** Auto margins centre the state; when the page scrolls it starts under the toolbar. */
 const STATE_CLASS =
-  'm-auto flex max-w-[65ch] flex-col items-center gap-2 px-4 py-10 text-center text-[12.6px] text-ink-secondary'
+  'nk-task-state m-auto flex max-w-[65ch] flex-col items-center gap-2 px-4 py-10 text-center text-[12.6px] text-ink-secondary'
 
 export interface KanbanBoardStatusProps {
   phase: KanbanBoardPhase
@@ -74,14 +75,14 @@ export function KanbanBoardStatus({
   if (phase === 'error') {
     return (
       <section className={STATE_CLASS}>
-        <h2 className="flex items-center gap-2 text-[14.7px] font-semibold text-error">
-          <Icon.fail size={16} aria-hidden className="shrink-0" />
+        <h2 className="nk-task-state-title flex items-center gap-2 text-[14.7px] font-semibold text-error">
+          <TaskIcon icon={Icon.fail} size={16} className="shrink-0" />
           Tasks could not be loaded
         </h2>
         <p role="alert" className="break-words" data-testid={TEST_ID.kanbanBoardError}>
           {error}
         </p>
-        <div className="mt-2 flex flex-wrap justify-center gap-2">
+        <div className="nk-task-state-actions mt-2 flex flex-wrap justify-center gap-2">
           {pluginUnavailable ? (
             <button
               type="button"
@@ -108,7 +109,7 @@ export function KanbanBoardStatus({
   return (
     <>
       {error !== null ? (
-        <div className="mb-3 flex shrink-0 flex-wrap items-center gap-3">
+        <div className="nk-task-notices mb-3 flex shrink-0 flex-wrap items-center gap-3">
           <p
             role="alert"
             className="min-w-0 text-[12.6px] break-words text-error"
@@ -121,7 +122,7 @@ export function KanbanBoardStatus({
       ) : null}
       {phase === 'empty' ? (
         <section className={STATE_CLASS} data-testid={TEST_ID.kanbanBoardEmpty}>
-          <h2 className="text-[14.7px] font-semibold text-ink">No tasks yet</h2>
+          <h2 className="nk-task-state-title text-[14.7px] font-semibold text-ink">No tasks yet</h2>
           <p>
             {canAddTask
               ? 'Click New task to add the first task of this project.'

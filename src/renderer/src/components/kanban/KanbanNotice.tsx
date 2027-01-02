@@ -165,7 +165,7 @@ function NoticeMessage({
     <div
       ref={boxRef}
       className={cn(
-        'flex max-w-[min(90%,480px)] items-center gap-3 rounded-[8px] border border-edge bg-dialog px-3 py-2 text-[13px] text-ink shadow-lg',
+        'nk-task-message flex max-w-[min(90%,480px)] items-center gap-3 rounded-[8px] border border-edge bg-dialog px-3 py-2 text-[13px] text-ink shadow-lg',
         shell && undo === undefined ? 'pointer-events-none' : 'pointer-events-auto',
       )}
       data-testid={TEST_ID.kanbanNotice}
@@ -179,7 +179,7 @@ function NoticeMessage({
         <button
           ref={undoRef}
           type="button"
-          className="shrink-0 rounded-sm px-1 font-semibold text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="nk-task-message-undo shrink-0 rounded-sm px-1 font-semibold text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           data-testid={TEST_ID.kanbanNoticeUndo}
           onClick={() => {
             onClose()

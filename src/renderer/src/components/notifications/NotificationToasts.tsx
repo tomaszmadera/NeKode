@@ -2,6 +2,7 @@ import type { AppNotification, NotificationKind } from '@shared/contracts/notifi
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type LucideIcon } from '../../lib/icons'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { useFocusHandover } from './useFocusHandover'
 import { type NotificationAction, withNote } from './useNotificationActions'
 import { useToastStack } from './useToastStack'
@@ -167,7 +168,7 @@ function NotificationToast({
         }
       }}
     >
-      <KindIcon size={14} className="notification-kind-icon" aria-hidden />
+      <TaskIcon icon={KindIcon} size={14} className="notification-kind-icon" />
       <div className="notification-text">
         <p className="notification-title">{notification.title}</p>
         <p className="notification-message">{withNote(notification.message, action)}</p>
@@ -185,7 +186,7 @@ function NotificationToast({
         onMouseDown={(event) => event.preventDefault()}
         onClick={(event) => onDismiss(event.detail > 0)}
       >
-        <Icon.close size={14} aria-hidden />
+        <TaskIcon icon={Icon.close} size={14} />
       </button>
     </div>
   )

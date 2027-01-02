@@ -13,6 +13,8 @@ import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
 import { Icon } from '../../lib/icons'
 import { blockedRecordText } from '../../lib/task-progress'
 import { TEST_ID } from '../../lib/test-ids'
+import { dateTimeText } from '../kanban/kanban-board-logic'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { focusRing, primaryClass, secondaryClass } from '../settings/settings-ui'
 
 // Resume picker (spec handoff-resume-flow Behaviour 4-5, NEKODE-142): the list
@@ -39,6 +41,17 @@ interface HandoffPickerProps {
 
 function errorMessage(error: unknown, fallback: string): string {
   return parseAppErrorPayload(error)?.message ?? fallback
+}
+
+/** Newest change first; a date that does not parse is last, in the order of the source. */
+function newestFirst(candidates: ResumeDiscoveryCandidate[]): ResumeDiscoveryCandidate[] {
+  const time = ({ modifiedAt }: ResumeDiscoveryCandidate): number => Date.parse(modifiedAt) || 0
+  return [...candidates].sort((a, b) => time(b) - time(a))
+}
+
+/** The ref from Task progress of the same record, else the id the source reports. */
+function recordRef({ id }: ResumeDiscoveryCandidate, snapshot?: TaskProgressSnapshot): string {
+  return snapshot?.tasks.find((task) => task.id.toLowerCase() === id.toLowerCase())?.ref ?? id
 }
 
 export function HandoffPicker({
@@ -97,7 +110,7 @@ export function HandoffPicker({
       }
       const discovery = await app.resumeSources.discover(projectId, requestId)
       if (discoveryIdRef.current !== requestId) return
-      setCandidates(discovery.candidates)
+      setCandidates(newestFirst(discovery.candidates))
       setPhase('ready')
     } catch (cause) {
       if (discoveryIdRef.current !== requestId) return
@@ -182,7 +195,7 @@ export function HandoffPicker({
     <>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: backdrop dismiss on mouse down outside dialog */}
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+        className="nk-task-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/60"
         role="presentation"
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) {
@@ -195,40 +208,50 @@ export function HandoffPicker({
           role="dialog"
           aria-modal="true"
           aria-label="Resume task"
-          className="flex max-h-[85vh] w-[min(40rem,calc(100%-48px))] flex-col overflow-hidden rounded-[12px] border border-edge bg-dialog text-ink shadow-xl"
+          className="nk-task-dialog nk-task-records flex max-h-[85vh] w-[min(40rem,calc(100%-48px))] flex-col overflow-hidden rounded-[12px] border border-edge bg-dialog text-ink shadow-xl"
           data-testid={TEST_ID.handoffPicker}
         >
-          <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-edge pr-2.5 pl-5">
-            <h2 className="text-[15px] font-semibold text-project-title">Resume task</h2>
+          <div className="nk-task-records-head flex h-[52px] shrink-0 items-center justify-between border-b border-edge pr-2.5 pl-5">
+            <h2 className="nk-task-dialog-title text-[15px] font-semibold text-project-title">
+              Resume task
+            </h2>
             <button
               type="button"
               aria-label="Close handoff picker"
               title="Close handoff picker"
-              className={`flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-secondary hover:bg-highlight hover:text-ink ${focusRing}`}
+              className={`nk-task-records-close flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-secondary hover:bg-highlight hover:text-ink ${focusRing}`}
               onClick={close}
             >
-              <Icon.close size={16} aria-hidden />
+              <TaskIcon icon={Icon.close} size={16} />
             </button>
           </div>
-          <div className="min-h-0 overflow-y-auto px-7 pt-6 pb-8">
+          {destination === null ? (
+            <p className="nk-task-dialog-line nk-task-quiet px-7 pt-4 text-xs text-ink-secondary">
+              Choose the work to continue in this session.
+            </p>
+          ) : null}
+          <div className="nk-task-records-body min-h-0 overflow-y-auto px-7 pt-6 pb-8">
             {phase === 'loading' ? (
               <p
-                className="mt-4 text-xs text-ink-secondary"
+                className="nk-task-quiet mt-4 text-xs text-ink-secondary"
                 data-testid={TEST_ID.handoffPickerLoading}
               >
                 Loading Resume candidates...
               </p>
             ) : null}
             {phase === 'unconfigured' ? (
-              <div className="mt-4 text-xs" data-testid={TEST_ID.handoffPickerUnconfigured}>
-                <p className="text-ink-secondary">
-                  No work record source is configured for this project. Set it in Project Settings
-                  to resume tasks.
+              <div
+                className="nk-task-problem mt-4 text-xs"
+                data-testid={TEST_ID.handoffPickerUnconfigured}
+              >
+                <p className="nk-task-quiet text-ink-secondary">
+                  No work record source is configured for this project. Choose one to resume tasks
+                  here.
                 </p>
                 <div className="mt-3 flex gap-2">
                   <button
                     type="button"
-                    className={primaryClass}
+                    className={`nk-task-button nk-task-button-outline ${primaryClass}`}
                     data-testid={TEST_ID.handoffPickerConfigure}
                     onClick={onConfigure}
                   >
@@ -238,7 +261,7 @@ export function HandoffPicker({
               </div>
             ) : null}
             {error !== null ? (
-              <div className="mt-4 flex flex-col gap-2">
+              <div className="nk-task-problem mt-4 flex flex-col gap-2">
                 <p
                   className="text-xs text-error"
                   role="alert"
@@ -248,23 +271,23 @@ export function HandoffPicker({
                 </p>
                 <button
                   type="button"
-                  className={`${secondaryClass} self-start text-xs`}
+                  className={`nk-task-button nk-task-button-outline ${secondaryClass} self-start text-xs`}
                   onClick={() => void load()}
                 >
-                  Retry
+                  Try again
                 </button>
               </div>
             ) : null}
             {destination && (
-              <div className="grid gap-3 text-sm">
+              <div className="nk-task-destination grid gap-3 text-sm">
                 <p className="break-all">
                   New session for {destination.id} in {destination.worktree?.directory}
                 </p>
                 {profiles.length ? (
                   <label>
-                    Agent profile
+                    AI profile
                     <select
-                      className="ml-2 bg-group"
+                      className="nk-task-field ml-2 bg-group"
                       disabled={pending}
                       value={profileId}
                       onChange={(event) => setProfileId(event.target.value)}
@@ -282,7 +305,7 @@ export function HandoffPicker({
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    className={secondaryClass}
+                    className={`nk-task-button ${secondaryClass}`}
                     disabled={pending}
                     onClick={() => setDestination(null)}
                   >
@@ -290,7 +313,7 @@ export function HandoffPicker({
                   </button>
                   <button
                     type="button"
-                    className={primaryClass}
+                    className={`nk-task-button nk-task-button-primary ${primaryClass}`}
                     disabled={pending || !profileId}
                     onClick={() => void pickCandidate(destination)}
                   >
@@ -302,21 +325,21 @@ export function HandoffPicker({
             {phase === 'ready' && !destination ? (
               candidates.length === 0 ? (
                 <div
-                  className="mt-4 flex flex-col gap-2 text-xs text-ink-secondary"
+                  className="nk-task-problem mt-4 flex flex-col gap-2 text-xs text-ink-secondary"
                   data-testid={TEST_ID.handoffPickerEmpty}
                 >
-                  <p>No work records found for the configured work record source.</p>
+                  <p>No unfinished work records in this project.</p>
                   <button
                     type="button"
-                    className={`${secondaryClass} self-start text-xs`}
+                    className={`nk-task-button nk-task-button-outline ${secondaryClass} self-start text-xs`}
                     onClick={() => void load()}
                   >
-                    Retry
+                    Check again
                   </button>
                 </div>
               ) : (
                 <ul
-                  className="overflow-hidden rounded-[10px] border border-edge bg-group"
+                  className="nk-task-records-list overflow-hidden rounded-[10px] border border-edge bg-group"
                   data-testid={TEST_ID.handoffPickerList}
                 >
                   {candidates.map((candidate) => {
@@ -325,7 +348,7 @@ export function HandoffPicker({
                       <li key={candidate.token} className="border-edge not-first:border-t">
                         <button
                           type="button"
-                          className={`grid w-full min-w-0 gap-y-1 px-4 py-3 text-left hover:bg-highlight disabled:opacity-50 ${focusRing}`}
+                          className={`nk-task-records-item grid w-full min-w-0 gap-y-1 px-4 py-3 text-left hover:bg-highlight disabled:opacity-50 ${focusRing}`}
                           title={candidate.displayPath}
                           data-testid={TEST_ID.handoffPickerEntry}
                           disabled={pending}
@@ -333,8 +356,9 @@ export function HandoffPicker({
                             void pickCandidate(candidate)
                           }}
                         >
-                          <span className="min-w-0 truncate text-[13px] font-medium text-ink">
-                            {candidate.title || candidate.id}
+                          <span className="nk-task-records-name min-w-0 truncate text-[13px] font-medium text-ink">
+                            <span className="nk-task-id">{recordRef(candidate, taskSnapshot)}</span>{' '}
+                            {candidate.title}
                           </span>
                           {candidate.worktree && (
                             <span className="break-all text-xs">
@@ -344,21 +368,20 @@ export function HandoffPicker({
                           )}
                           {blocked !== null ? (
                             <span
-                              className="min-w-0 whitespace-pre-wrap break-words text-xs text-warning"
+                              className="nk-task-records-more nk-task-blocked min-w-0 whitespace-pre-wrap break-words text-xs text-warning"
                               data-testid={TEST_ID.handoffPickerBlocked}
                             >
                               {blocked}
                             </span>
                           ) : null}
                           {candidate.next_action ? (
-                            <span className="min-w-0 break-words text-xs text-ink-secondary">
+                            <span className="nk-task-records-more min-w-0 break-words text-xs text-ink-secondary">
                               Next: {candidate.next_action}
                             </span>
                           ) : null}
-                          <span className="min-w-0 break-words text-xs text-ink-muted">
-                            Updated {new Date(candidate.modifiedAt).toLocaleString()} ·{' '}
-                            {candidate.displayPath}
-                            {candidate.status && blocked === null ? ` · ${candidate.status}` : ''}
+                          <span className="nk-task-records-more min-w-0 break-words text-xs text-ink-muted">
+                            Updated {dateTimeText(candidate.modifiedAt)}{' '}
+                            <span className="nk-task-path ml-3">{candidate.displayPath}</span>
                           </span>
                         </button>
                       </li>

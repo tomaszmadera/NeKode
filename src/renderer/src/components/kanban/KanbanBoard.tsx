@@ -13,6 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 import { TEST_ID } from '../../lib/test-ids'
+import { escapeHasOwner } from '../task-progress/useTaskProgressPanel'
 import { KanbanBoardStatus } from './KanbanBoardStatus'
 import { KanbanCreateTaskForm } from './KanbanCreateTaskForm'
 import { HandoffNotices, useHandoffAvailability } from './KanbanHandoffNotices'
@@ -22,8 +23,10 @@ import { KanbanItemReview, ReviewTextMenu, useReviewComments } from './KanbanIte
 import { ItemCopyMenu, KanbanListView, useKanbanListPrefs } from './KanbanListView'
 import { KanbanNotice, useKanbanNotice } from './KanbanNotice'
 import {
+  BOARD_TOOLBAR,
   defaultNewTaskStateRef,
   hasTypedText,
+  isBoardEscape,
   isEditChanged,
   isNewTaskChanged,
   isNotConfigured,
@@ -160,16 +163,6 @@ const WRITE_CONTROL: Record<ReviewField, string> = {
 
 const EMPTY_EDITS: ReadonlyMap<string, ReviewEdit> = new Map()
 
-/** An open menu, dialog or drawer takes Escape before the task details. */
-function escapeHasOwner(): boolean {
-  return [...document.querySelectorAll('[role="menu"], [role="dialog"], dialog[open]')].some(
-    // Other tabs and projects stay mounted without a box.
-    (element) => !('checkVisibility' in element) || element.checkVisibility(),
-  )
-}
-/** The toolbar above the board: its controls belong to the board for the keyboard. */
-const TOOLBAR = '.nk-action-row'
-
 export function KanbanBoard({
   app,
   projectId,
@@ -214,7 +207,7 @@ export function KanbanBoard({
     anchor: HTMLElement
   } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const prefs = useKanbanListPrefs(projectId)
+  const prefs = useKanbanListPrefs(projectId, board)
   const { sortState, reload: reloadPrefs } = prefs
   const [searchQuery, setSearchQuery] = useState('')
   const { columns, isFiltering } = visibleBoardColumns(board, searchQuery)
@@ -288,13 +281,13 @@ export function KanbanBoard({
       focused !== null &&
       focused !== document.body &&
       !surface.contains(focused) &&
-      focused.closest(TOOLBAR) === null
+      focused.closest(BOARD_TOOLBAR) === null
     )
       return
     for (const selector of focusTargets.current) {
       const target =
         surface.querySelector<HTMLElement>(selector) ??
-        document.querySelector<HTMLElement>(`${TOOLBAR} ${selector}`)
+        document.querySelector<HTMLElement>(`${BOARD_TOOLBAR} ${selector}`)
       if (target !== null) {
         target.focus()
         return
@@ -932,14 +925,7 @@ export function KanbanBoard({
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || taken) return
-      const { target } = event
-      if (!(target instanceof Element) || target.closest('input, select, textarea') !== null) return
-      if (
-        target !== document.body &&
-        scrollerRef.current?.contains(target) !== true &&
-        target.closest(TOOLBAR) === null
-      )
-        return
+      if (!isBoardEscape(event.target)) return
       event.preventDefault()
       latest.current.goBack()
     }
@@ -1032,7 +1018,7 @@ export function KanbanBoard({
       <div
         ref={scrollerRef}
         tabIndex={-1}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2.5 pb-6 text-[12.6px] outline-none"
+        className="nk-task-board flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2.5 pb-6 text-[12.6px] outline-none"
         data-testid={TEST_ID.kanbanBoard}
       >
         {onToolbarControls ? null : <KanbanHeader {...toolbarControls} />}

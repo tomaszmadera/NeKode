@@ -1,7 +1,7 @@
 import type React from 'react'
 import { Fragment } from 'react'
 
-export const inlineCodeClass = 'rounded bg-highlight px-1 py-0.5 font-mono text-xs'
+export const inlineCodeClass = 'nk-progress-code rounded bg-highlight px-1 py-0.5 font-mono text-xs'
 
 /** Splits by position, so equal parts of one text keep stable keys. */
 function parts(text: string, pattern: RegExp): { key: number; value: string; match: boolean }[] {

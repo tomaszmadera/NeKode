@@ -46,7 +46,7 @@ describe('KanbanHeader', () => {
     expect(props.onSortByChange).toHaveBeenCalledWith('priority')
 
     const direction = screen.getByTestId(TEST_ID.kanbanSortDirection)
-    expect(direction.getAttribute('aria-label')).toBe('Sort ascending')
+    expect(direction.getAttribute('aria-label')).toBe('Sort descending')
     fireEvent.click(direction)
     expect(props.onToggleSortDirection).toHaveBeenCalledTimes(1)
 

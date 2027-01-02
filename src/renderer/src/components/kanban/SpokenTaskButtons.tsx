@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
+import { TaskIcon } from './TaskIcon'
 
 // The microphone beside New task (spec kanban-ai-dictation, Task from the
 // toolbar microphone, NEKODE-277). useSpokenTask owns the dictation.
@@ -20,7 +21,7 @@ export interface SpokenTaskControl {
   cancel: () => void
 }
 
-const DIVIDER = <span aria-hidden="true" className="h-4 w-px bg-edge" />
+const DIVIDER = <span aria-hidden="true" className="nk-btn-divider h-4 w-px bg-edge" />
 
 export const TASK_ALREADY_ADDED = 'The task is already being added.'
 
@@ -111,8 +112,8 @@ export function AddTaskGroup({
       >
         {idle ? (
           <>
-            <Icon.dictation size={15} aria-hidden />
-            <Icon.sparkles size={12} aria-hidden className="-ml-1" />
+            <TaskIcon icon={Icon.dictation} size={15} />
+            <TaskIcon icon={Icon.sparkles} size={12} className="nk-task-voice-ai -ml-1" />
           </>
         ) : phase === 'recording' ? (
           <>
@@ -139,7 +140,7 @@ export function AddTaskGroup({
             onClick={cancel}
             {...track}
           >
-            <Icon.close size={15} aria-hidden />
+            <TaskIcon icon={Icon.close} size={15} />
           </button>
         </>
       )}

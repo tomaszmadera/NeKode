@@ -19,13 +19,16 @@ export function OrphanedTranscriptBanner({
     <div
       role="status"
       data-testid="orphaned-transcript-banner"
-      className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-info/40 bg-panel px-3 py-1.5 text-xs text-ink"
+      className="nk-transcript flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-info/40 bg-panel px-3 py-1.5 text-xs text-ink"
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="nk-transcript-text flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="break-words font-semibold text-ink-bright">
           Recovered transcript for {label}
         </span>
-        <span className="truncate font-mono text-[11px] text-ink-muted" title={transcript.text}>
+        <span
+          className="nk-transcript-quote truncate font-mono text-[11px] text-ink-muted"
+          title={transcript.text}
+        >
           &quot;{transcript.text}&quot;
         </span>
       </div>
@@ -33,7 +36,7 @@ export function OrphanedTranscriptBanner({
         <button
           type="button"
           onClick={onInsert}
-          className="rounded bg-button px-2 py-1 text-xs font-medium text-ink hover:bg-button-hover"
+          className="nk-task-button nk-transcript-insert rounded bg-button px-2 py-1 text-xs font-medium text-ink hover:bg-button-hover"
           data-testid="insert-orphaned-transcript"
         >
           Insert transcript
@@ -41,7 +44,7 @@ export function OrphanedTranscriptBanner({
         <button
           type="button"
           onClick={onDismiss}
-          className="rounded px-1.5 py-1 text-xs text-ink-muted hover:text-ink"
+          className="nk-task-button rounded px-1.5 py-1 text-xs text-ink-muted hover:text-ink"
           aria-label="Dismiss recovered transcript"
           data-testid="dismiss-orphaned-banner"
         >

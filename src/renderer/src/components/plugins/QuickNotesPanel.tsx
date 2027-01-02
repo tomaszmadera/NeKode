@@ -5,6 +5,7 @@ import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
 import { useDictationHotkeySurface } from '../../hooks/useDictationHotkeySurface'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { PluginEditorField } from './PluginEditorField'
 import type { useQuickNotes } from './useQuickNotes'
 
@@ -44,6 +45,21 @@ interface NoteMenuState {
   kind: DeleteKind
   x: number
   y: number
+}
+
+/**
+ * What the running dictation does: the last line of the window, in the list and in a note.
+ * The button already shows `Transcribing…`, so that state is only announced here.
+ */
+function DictationProgress({ dictation }: { dictation: Notes['dictation'] }) {
+  return dictation.state !== 'idle' && dictation.status ? (
+    <p
+      className={dictation.state === 'transcribing' ? 'sr-only' : 'quick-notes-message'}
+      role="status"
+    >
+      {dictation.status}
+    </p>
+  ) : null
 }
 
 export function QuickNotesPanel({
@@ -138,13 +154,13 @@ export function QuickNotesPanel({
           className="plugin-action plugin-action-primary"
           onClick={notes.newNote}
         >
-          <Icon.plus size={14} aria-hidden />
+          <TaskIcon icon={Icon.plus} size={14} />
           New note
         </button>
         <div className="quick-notes-toolbar-group">
           {dictation.state === 'recording' ? (
             <button type="button" className="plugin-action" onClick={dictation.stop}>
-              <Icon.stop size={14} aria-hidden />
+              <TaskIcon icon={Icon.stop} size={14} />
               Stop dictation
             </button>
           ) : dictation.state === 'preparing' ? (
@@ -168,7 +184,7 @@ export function QuickNotesPanel({
               title={dictation.unavailableReason ?? dictation.busyReason ?? 'Record a voice note'}
               onClick={dictation.start}
             >
-              <Icon.dictation size={14} aria-hidden />
+              <TaskIcon icon={Icon.dictation} size={14} />
               Dictate note
             </button>
           )}
@@ -183,7 +199,7 @@ export function QuickNotesPanel({
         <p className="quick-notes-message" role="status">
           {dictation.unavailableReason}
         </p>
-      ) : dictation.status ? (
+      ) : dictation.status && !dictationBusy ? (
         <p className="quick-notes-message" role="status">
           {dictation.status}
         </p>
@@ -241,7 +257,7 @@ export function QuickNotesPanel({
             </button>
             <button
               type="button"
-              className="plugin-action"
+              className="plugin-action nk-note-delete"
               disabled={deleting}
               onClick={() => void confirmListDelete()}
             >
@@ -346,6 +362,7 @@ export function QuickNotesPanel({
           ))}
         </ul>
       )}
+      <DictationProgress dictation={dictation} />
       {menu && (
         <NoteContextMenu
           x={menu.x}
@@ -440,7 +457,7 @@ function NoteContextMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu nk-note-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={position}
       >
         <button
@@ -458,7 +475,7 @@ function NoteContextMenu({
           type="button"
           role="menuitem"
           disabled={!canDelete}
-          className={itemClass}
+          className={`nk-sidebar-menu-danger ${itemClass}`}
           onClick={() => {
             onClose()
             onDelete()
@@ -485,7 +502,6 @@ function NoteEditor({ notes }: { notes: Notes }) {
     <>
       <div className="quick-notes-toolbar">
         <button type="button" className="plugin-action" onClick={notes.back}>
-          <Icon.back size={14} aria-hidden />
           Back to notes
         </button>
         {notes.canDelete && !confirmDelete && (
@@ -506,12 +522,16 @@ function NoteEditor({ notes }: { notes: Notes }) {
       )}
       {notes.dictation.state !== 'idle' && (
         <div className="quick-notes-dictation-bar">
-          {notes.dictation.status && <span role="status">{notes.dictation.status}</span>}
           <div className="quick-notes-toolbar-group">
             {notes.dictation.state === 'recording' && (
               <button type="button" className="plugin-action" onClick={notes.dictation.stop}>
-                <Icon.stop size={14} aria-hidden />
+                <TaskIcon icon={Icon.stop} size={14} />
                 Stop dictation
+              </button>
+            )}
+            {notes.dictation.state === 'transcribing' && (
+              <button type="button" className="plugin-action" disabled>
+                Transcribing…
               </button>
             )}
             {notes.dictation.state !== 'saving' && (
@@ -544,7 +564,7 @@ function NoteEditor({ notes }: { notes: Notes }) {
             </button>
             <button
               type="button"
-              className="plugin-action"
+              className="plugin-action nk-note-delete"
               disabled={!notes.canDelete}
               onClick={() => {
                 setConfirmDelete(false)
@@ -578,6 +598,7 @@ function NoteEditor({ notes }: { notes: Notes }) {
           )}
         </div>
       )}
+      <DictationProgress dictation={notes.dictation} />
     </>
   )
 }

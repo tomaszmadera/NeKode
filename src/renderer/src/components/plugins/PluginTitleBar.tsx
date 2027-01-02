@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import type { DesktopDictationControl } from '../../hooks/useDesktopDictation'
 import type { UseDictationReturn } from '../../hooks/useDictation'
 import { Icon } from '../../lib/icons'
+import { TaskIcon } from '../kanban/TaskIcon'
 import { PluginEditorField } from './PluginEditorField'
 import {
   PluginSummaryMark,
@@ -218,6 +219,7 @@ function PluginTitleBarItem({
           className={`plugin-trigger plugin-dictation-trigger no-drag${dictationError ? ' plugin-dictation-error' : ''}`}
           aria-label={`${plugin.name}: ${dictationLabel}`}
           title={dictationTitle}
+          data-state={dictationState}
           disabled={dictationDisabled}
           aria-disabled={notes.dictation.busyReason !== null || undefined}
           aria-busy={dictationBusy}
@@ -228,11 +230,11 @@ function PluginTitleBarItem({
           }}
         >
           {dictationState === 'recording' ? (
-            <Icon.stop size={14} aria-hidden />
+            <TaskIcon icon={Icon.stop} size={14} />
           ) : dictationBusy ? (
             <Icon.running size={14} className="animate-spin" aria-hidden />
           ) : (
-            <Icon.dictation size={14} aria-hidden />
+            <TaskIcon icon={Icon.dictation} size={14} />
           )}
         </button>
       )}
@@ -247,9 +249,11 @@ function PluginTitleBarItem({
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <PluginSummaryMark plugin={plugin} />
+        {quickNotes ? null : <PluginSummaryMark plugin={plugin} />}
         <span className="plugin-trigger-text">{label}</span>
-        <span aria-hidden="true">⌄</span>
+        <span className="nk-trigger-chevron" aria-hidden="true">
+          ⌄
+        </span>
       </button>
       {quickNotes ? (
         <span id={statusDescriptionId} className="sr-only">

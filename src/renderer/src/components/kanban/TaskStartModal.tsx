@@ -9,9 +9,12 @@ import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
+import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { ProgramMark } from '../layout/ProgramMark'
 import { NoAiProfiles } from './NoAiProfiles'
+import { TaskIcon, useMidnightTasks } from './TaskIcon'
 
 interface TaskStartModalProps {
   app: AppApi
@@ -53,6 +56,7 @@ export function TaskStartModal({
   onLaunched,
   draft = false,
 }: TaskStartModalProps): React.JSX.Element {
+  const midnight = useMidnightTasks()
   const cancelRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const openRef = useRef(true)
@@ -207,28 +211,47 @@ export function TaskStartModal({
           role="dialog"
           aria-modal="true"
           aria-labelledby="kanban-start-title"
-          aria-describedby={
-            openSessionCount > 0 ? 'kanban-start-task kanban-start-running' : 'kanban-start-task'
-          }
+          aria-describedby={cn(
+            'kanban-start-task',
+            draft && 'kanban-start-draft-hint',
+            openSessionCount > 0 && 'kanban-start-running',
+          )}
           aria-busy={busy}
           onKeyDown={handleKeyDown}
-          className="w-[min(28rem,92vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl"
+          className="nk-task-dialog w-[min(28rem,92vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl"
           data-testid={TEST_ID.kanbanStartDialog}
         >
-          <h2 id="kanban-start-title" className="text-[14.7px] font-semibold text-ink">
+          <h2
+            id="kanban-start-title"
+            className="nk-task-dialog-title text-[14.7px] font-semibold text-ink"
+          >
             {draft ? 'Start task without sending' : 'Start task'}
           </h2>
           <p
             id="kanban-start-task"
-            className="mt-2 whitespace-pre-wrap break-words text-[12.6px] text-ink"
+            className="nk-task-dialog-line mt-2 whitespace-pre-wrap break-words text-[12.6px] text-ink"
             data-testid={TEST_ID.kanbanStartTask}
           >
-            {item.ref}: {item.title}
+            <span className="nk-task-id">{item.ref}</span> {item.title}
           </p>
+          {draft ? (
+            <p
+              id="kanban-start-draft-hint"
+              className="nk-task-dialog-line mt-2 text-[12.6px] text-ink-secondary"
+            >
+              The instruction waits in the message field of the new session until you send it.
+            </p>
+          ) : null}
           {openSessionCount > 0 ? (
-            <div className="mt-3 text-[12.6px]" data-testid={TEST_ID.kanbanStartRunning}>
-              <p id="kanban-start-running" className="flex items-start gap-2 text-warning">
-                <Icon.warning size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <div
+              className="nk-task-dialog-block mt-3 text-[12.6px]"
+              data-testid={TEST_ID.kanbanStartRunning}
+            >
+              <p
+                id="kanban-start-running"
+                className="nk-task-warning flex items-start gap-2 text-warning"
+              >
+                <TaskIcon icon={Icon.warning} size={14} className="mt-0.5 shrink-0" />
                 <span>
                   {openSessionCount === 1
                     ? 'This task already has an open session.'
@@ -239,7 +262,7 @@ export function TaskStartModal({
               <button
                 type="button"
                 disabled={busy}
-                className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+                className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
                 data-testid={TEST_ID.kanbanStartOpenSession}
                 onClick={onOpenSession}
               >
@@ -249,10 +272,10 @@ export function TaskStartModal({
           ) : null}
           {phase === 'loading' ? (
             <p
-              className="mt-3 text-[12.6px] text-ink-secondary"
+              className="nk-task-dialog-block mt-3 text-[12.6px] text-ink-secondary"
               data-testid={TEST_ID.kanbanStartLoading}
             >
-              Loading agent profiles…
+              Loading AI profiles…
             </p>
           ) : null}
           {empty ? (
@@ -264,15 +287,15 @@ export function TaskStartModal({
           ) : null}
           {ready && profiles.length > 0 ? (
             <fieldset
-              className="mt-3 min-w-0 border-0 p-0"
+              className="nk-task-dialog-block nk-task-profiles mt-3 min-w-0 border-0 p-0"
               disabled={busy || retryMessage !== null}
             >
-              <legend className="text-[12.6px] font-semibold text-ink">Agent profile</legend>
-              <div className="mt-2 flex flex-col gap-1">
+              <legend className="text-[12.6px] font-semibold text-ink">AI profile</legend>
+              <div className="nk-task-profile-list mt-2 flex flex-col gap-1">
                 {profiles.map((profile) => (
                   <label
                     key={profile.id}
-                    className="flex items-center gap-2 text-[12.6px] text-ink"
+                    className="nk-task-profile flex items-center gap-2 text-[12.6px] text-ink"
                     data-testid={testIdFor.kanbanStartProfile(profile.id)}
                   >
                     <input
@@ -284,9 +307,12 @@ export function TaskStartModal({
                         setSelectedId(profile.id)
                       }}
                     />
+                    <ProgramMark executable={profile.executable} midnight={midnight} />
                     <span className="truncate">{profile.name}</span>
                     {profile.id === defaultId ? (
-                      <span className="ml-auto shrink-0 text-ink-secondary">Default</span>
+                      <span className="nk-task-profile-default ml-auto shrink-0 text-ink-secondary">
+                        Default
+                      </span>
                     ) : null}
                   </label>
                 ))}
@@ -294,25 +320,25 @@ export function TaskStartModal({
             </fieldset>
           ) : null}
           {retryMessage !== null ? (
-            <p className="mt-3 text-[12.6px] text-ink-secondary" role="status">
+            <p className="nk-task-dialog-block mt-3 text-[12.6px] text-ink-secondary" role="status">
               {retryMessage}
             </p>
           ) : null}
           {error !== null ? (
             <p
-              className="mt-3 text-[12.6px] text-error"
+              className="nk-task-dialog-block mt-3 text-[12.6px] text-error"
               role="alert"
               data-testid={TEST_ID.kanbanStartError}
             >
               {error}
             </p>
           ) : null}
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="nk-task-dialog-actions mt-4 flex justify-end gap-2">
             <button
               ref={cancelRef}
               type="button"
               disabled={busy}
-              className="h-control rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              className="nk-task-button h-control rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
               data-testid={TEST_ID.kanbanStartCancel}
               onClick={requestCancel}
             >
@@ -320,7 +346,7 @@ export function TaskStartModal({
             </button>
             <button
               type="button"
-              className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              className="nk-task-button nk-task-button-primary h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
               data-testid={TEST_ID.kanbanStartConfirm}
               disabled={!ready || selectedId === null || busy || retryMessage !== null}
               onClick={handleConfirm}

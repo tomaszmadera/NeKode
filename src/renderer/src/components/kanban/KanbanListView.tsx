@@ -1,4 +1,4 @@
-import type { KanbanStateGroup, WorkItem } from '@shared/ipc-contract'
+import type { KanbanBoard, KanbanStateGroup, WorkItem } from '@shared/ipc-contract'
 import type React from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../lib/icons'
@@ -17,6 +17,7 @@ import {
 } from './KanbanItemActions'
 import {
   blankUrl,
+  defaultCollapsedStateIds,
   type KanbanColumn,
   type KanbanSortBy,
   type KanbanSortState,
@@ -28,6 +29,7 @@ import {
   saveKanbanSort,
   sortWorkItems,
 } from './kanban-board-logic'
+import { TaskIcon } from './TaskIcon'
 
 // The board list: one titled section per state in adapter `order`. A section
 // header is a title control (chevron, status icon, uppercase name, count pill),
@@ -68,7 +70,8 @@ function GroupStatusIcon({ group }: { group: KanbanStateGroup }): React.JSX.Elem
       fill="none"
       stroke="currentColor"
       strokeWidth={2}
-      className={`shrink-0 ${GROUP_ICON_COLOR[group]}`}
+      className={`nk-task-group-icon shrink-0 ${GROUP_ICON_COLOR[group]}`}
+      data-group={group}
     >
       <circle cx={12} cy={12} r={9} strokeDasharray={group === 'backlog' ? '3 3' : undefined} />
       {group === 'started' ? (
@@ -88,7 +91,7 @@ function isClosedGroup(group: KanbanStateGroup): boolean {
 function PriorityCell({ item }: { item: WorkItem }): React.JSX.Element {
   return (
     <div
-      className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-muted @max-[641px]:col-span-full @max-[641px]:empty:hidden"
+      className="nk-task-priority flex items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-muted @max-[641px]:col-span-full @max-[641px]:empty:hidden"
       data-testid={testIdFor.kanbanItemPriority(item.ref)}
     >
       {item.priority !== null ? (
@@ -96,7 +99,8 @@ function PriorityCell({ item }: { item: WorkItem }): React.JSX.Element {
           <span className="sr-only">Priority </span>
           <span
             aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-full"
+            className="nk-task-priority-dot size-1.5 shrink-0 rounded-full"
+            data-priority={item.priority}
             style={{ backgroundColor: PRIORITY_DOT_COLOR[item.priority] }}
             data-testid={testIdFor.kanbanItemPriorityDot(item.ref)}
           />
@@ -158,7 +162,8 @@ function ItemColumns({
   const title = (
     <button
       type="button"
-      className={`${ROW_IDENTITY_CLASS} @max-[901px]:whitespace-normal @max-[901px]:[overflow-wrap:anywhere] ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
+      data-closed={closed || undefined}
+      className={`nk-task-title ${ROW_IDENTITY_CLASS} @max-[901px]:whitespace-normal @max-[901px]:[overflow-wrap:anywhere] ${closed ? 'text-ink-muted line-through' : 'text-ink'}`}
       data-testid={testIdFor.kanbanItemTitle(item.ref)}
       data-open-item={item.ref}
       {...handlers}
@@ -170,17 +175,17 @@ function ItemColumns({
     <>
       <button
         type="button"
-        className={`${ROW_IDENTITY_CLASS} font-mono text-[12px] text-ink-muted`}
+        className={`nk-task-ref ${ROW_IDENTITY_CLASS} font-mono text-[12px] text-ink-muted`}
         data-testid={testIdFor.kanbanItemRef(item.ref)}
         {...handlers}
       >
         {item.ref}
       </button>
-      <div className="flex min-w-0 items-baseline gap-2 @max-[901px]:flex-wrap @max-[641px]:col-span-full">
+      <div className="nk-task-main flex min-w-0 items-baseline gap-2 @max-[901px]:flex-wrap @max-[641px]:col-span-full">
         {title}
         {subtask !== null ? (
           <span
-            className="shrink-0 text-[12px] whitespace-nowrap text-ink-muted"
+            className="nk-task-parent shrink-0 text-[12px] whitespace-nowrap text-ink-muted"
             data-testid={testIdFor.kanbanItemSubtask(item.ref)}
           >
             {subtask}
@@ -188,7 +193,7 @@ function ItemColumns({
         ) : null}
         {hasDraft ? (
           <span
-            className="shrink-0 rounded-sm border border-current px-1.5 text-[11px] leading-4 text-warning"
+            className="nk-task-draft shrink-0 rounded-sm border border-current px-1.5 text-[11px] leading-4 text-warning"
             title="This task has changes that are not saved. Open it to continue."
             data-testid={testIdFor.kanbanItemDraft(item.ref)}
           >
@@ -318,7 +323,7 @@ export function ItemCopyMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={{ left: position.left, top: position.top }}
       >
         <button
@@ -329,6 +334,7 @@ export function ItemCopyMenu({
             void writeClipboard(item.ref, `${item.ref} copied.`)
           }}
         >
+          <TaskIcon icon={Icon.copy} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Copy slug
         </button>
         <button
@@ -346,6 +352,7 @@ export function ItemCopyMenu({
             void writeClipboard(item.url, `Link to ${item.ref} copied.`)
           }}
         >
+          <TaskIcon icon={Icon.external} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Copy link
         </button>
         {copyError !== null ? (
@@ -401,7 +408,7 @@ function WorkItemSurface({
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the ref and the title are real buttons that open the task from the keyboard; the row only widens their pointer target.
     <li
-      className={`group ${LIST_ROW_CLASS} cursor-pointer w-full select-text pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70`}
+      className={`nk-task-row group ${LIST_ROW_CLASS} cursor-pointer w-full select-text pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70`}
       style={{ minHeight: 40 }}
       data-testid={testIdFor.kanbanItem(item.ref)}
       onMouseDown={(event) => {
@@ -491,8 +498,15 @@ export function KanbanListView({
   itemHasDraft,
 }: KanbanListViewProps): React.JSX.Element {
   return (
-    <div className="@container flex min-w-0 flex-col gap-[14px]" data-testid={TEST_ID.kanbanList}>
-      {isFiltering && columns.length === 0 ? <p role="status">No matching tasks.</p> : null}
+    <div
+      className="nk-task-groups @container flex min-w-0 flex-col gap-[14px]"
+      data-testid={TEST_ID.kanbanList}
+    >
+      {isFiltering && columns.length === 0 ? (
+        <p role="status" className="nk-task-quiet">
+          No matching tasks. Clear the search to see all tasks.
+        </p>
+      ) : null}
       {columns.map((column) => {
         const isCollapsed = !isFiltering && collapsedStates.has(column.stateId)
         const listId = `kanban-list-items-${column.stateId}`
@@ -502,12 +516,12 @@ export function KanbanListView({
           <section
             key={column.stateId}
             aria-label={column.name}
-            className="flex flex-col gap-1.5"
+            className="nk-task-group flex flex-col gap-1.5"
             data-testid={testIdFor.kanbanListGroup(column.stateId)}
           >
             <button
               type="button"
-              className="flex h-7 items-center gap-2 self-start rounded-[6px] bg-transparent pr-2 pl-1 text-ink-secondary hover:bg-button-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+              className="nk-task-group-toggle flex h-7 items-center gap-2 self-start rounded-[6px] bg-transparent pr-2 pl-1 text-ink-secondary hover:bg-button-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
               aria-expanded={!isCollapsed}
               aria-controls={showTasks ? listId : undefined}
               disabled={isFiltering}
@@ -517,24 +531,24 @@ export function KanbanListView({
                 onToggleCollapse(column.stateId)
               }}
             >
-              <Icon.chevronRight
+              <TaskIcon
+                icon={Icon.chevronRight}
                 size={12}
                 strokeWidth={2.4}
-                aria-hidden
-                className={`shrink-0 text-ink-muted transition-transform duration-150${isCollapsed ? '' : ' rotate-90'}`}
+                className={`nk-task-group-chevron shrink-0 text-ink-muted transition-transform duration-150${isCollapsed ? '' : ' rotate-90'}`}
               />
               <GroupStatusIcon group={column.group} />
               <span className="text-[12px] font-semibold tracking-[0.06em] uppercase">
                 {column.name}
               </span>
-              <span className="rounded-full bg-ink/[0.07] px-[7px] py-px font-mono text-[11px] text-ink-muted">
+              <span className="nk-task-group-count rounded-full bg-ink/[0.07] px-[7px] py-px font-mono text-[11px] text-ink-muted">
                 {column.items.length}
               </span>
             </button>
             {showTasks ? (
               <ul
                 id={listId}
-                className="overflow-hidden rounded-[10px] border border-edge bg-ink/[0.02]"
+                className="nk-task-list overflow-hidden rounded-[10px] border border-edge bg-ink/[0.02]"
               >
                 {sortedItems.map((item) => (
                   <WorkItemSurface
@@ -564,9 +578,13 @@ export function KanbanListView({
 
 /**
  * Per-project list preferences persisted in localStorage: collapsed groups and
- * the sort. `reload` reads them again for a project.
+ * the sort. `reload` reads them again for a project. Without saved groups the
+ * defaults of the board apply, and a change saves the whole resulting set.
  */
-export function useKanbanListPrefs(projectId: string): {
+export function useKanbanListPrefs(
+  projectId: string,
+  board: KanbanBoard,
+): {
   collapsedStates: ReadonlySet<string>
   sortState: KanbanSortState
   onSortByChange: (sortBy: KanbanSortBy) => void
@@ -574,7 +592,7 @@ export function useKanbanListPrefs(projectId: string): {
   onToggleCollapse: (stateId: string) => void
   reload: (projectId: string) => void
 } {
-  const [collapsedStates, setCollapsedStates] = useState<Set<string>>(() =>
+  const [collapsedStates, setCollapsedStates] = useState<ReadonlySet<string> | null>(() =>
     loadCollapsedStateIds(projectId),
   )
   const [sortState, setSortState] = useState<KanbanSortState>(() => loadKanbanSort(projectId))
@@ -609,7 +627,7 @@ export function useKanbanListPrefs(projectId: string): {
   const onToggleCollapse = useCallback(
     (stateId: string) => {
       setCollapsedStates((previous) => {
-        const next = new Set(previous)
+        const next = new Set(previous ?? defaultCollapsedStateIds(board))
         if (next.has(stateId)) {
           next.delete(stateId)
         } else {
@@ -619,11 +637,11 @@ export function useKanbanListPrefs(projectId: string): {
         return next
       })
     },
-    [projectId],
+    [projectId, board],
   )
 
   return {
-    collapsedStates,
+    collapsedStates: collapsedStates ?? defaultCollapsedStateIds(board),
     sortState,
     onSortByChange,
     onToggleSortDirection,

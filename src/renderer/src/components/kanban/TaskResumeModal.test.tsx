@@ -143,7 +143,7 @@ describe('TaskResumeModal', () => {
     expect(app.resumeSources.binding).toHaveBeenCalledWith('p1')
     expect(app.resumeSources.discover).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId(TEST_ID.kanbanResumeTask).textContent).toBe(
-      'NEKODE-28: Match the handoff',
+      'NEKODE-28 Match the handoff',
     )
     // Hovering never triggers a scan.
     fireEvent.mouseOver(screen.getByRole('dialog'))
@@ -267,7 +267,10 @@ describe('TaskResumeModal', () => {
     expect(context.textContent).toContain('.agents/tasks/nekode-28-notes/task.md')
     expect(within(context).queryByRole('radio')).toBeNull()
     expect(screen.queryByText('Resume source')).toBeNull()
-    expect(screen.getAllByText(`NEKODE-28: ${item.title}`)).toHaveLength(1)
+    // The ref is its own element, so match the whole line by text content.
+    expect(
+      screen.getAllByText((_, element) => element?.textContent === `NEKODE-28 ${item.title}`),
+    ).toHaveLength(1)
     expect(screen.getAllByRole('radio')).toHaveLength(1)
     expect(screen.queryByText('meta')).toBeNull()
     expect(screen.queryByText('loose')).toBeNull()
@@ -337,7 +340,7 @@ describe('TaskResumeModal', () => {
     )
     expect(screen.getByRole('dialog', { name: 'Resume task without sending' })).toBeTruthy()
     expect(screen.getByTestId(TEST_ID.kanbanResumeDraftHint).textContent).toBe(
-      'The resume instruction is pasted into the console without sending.',
+      'The instruction waits in the message field of the new session until you send it.',
     )
     const confirm = screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement
     await waitFor(() => expect(confirm.disabled).toBe(false))
@@ -649,17 +652,18 @@ describe('TaskResumeModal', () => {
     // Initial focus on cancel button
     expect(document.activeElement).toBe(cancelBtn)
 
-    // Tab moves to refresh button (next in DOM order)
-    fireEvent.keyDown(cancelBtn, { key: 'Tab' })
+    // Shift+Tab moves to Refresh, which stands before Cancel
+    fireEvent.keyDown(cancelBtn, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(refreshBtn)
 
-    // Tab from last control in DOM (refreshBtn) wraps to first control in DOM (configBtn)
-    fireEvent.keyDown(refreshBtn, { key: 'Tab' })
+    // Tab from last control in DOM (cancelBtn, Resume is disabled) wraps to the first one (configBtn)
+    cancelBtn.focus()
+    fireEvent.keyDown(cancelBtn, { key: 'Tab' })
     expect(document.activeElement).toBe(configBtn)
 
-    // Shift+Tab from first control in DOM (configBtn) wraps to last control in DOM (refreshBtn)
+    // Shift+Tab from first control in DOM (configBtn) wraps to last control in DOM (cancelBtn)
     fireEvent.keyDown(configBtn, { key: 'Tab', shiftKey: true })
-    expect(document.activeElement).toBe(refreshBtn)
+    expect(document.activeElement).toBe(cancelBtn)
   })
 })
 
@@ -719,20 +723,39 @@ describe('TaskResumeModal task-launch rules', () => {
   it('task-launch.blocked and task-launch.updated: shows the reason and the dated change', async () => {
     const app = appMock()
     vi.mocked(app.resumeSources.discover).mockResolvedValue(
-      discovery({ candidates: [candidate('nekode-28', { status: 'blocked' })] }),
+      discovery({
+        candidates: [candidate('nekode-28', { status: 'blocked', next_action: 'Ask the user' })],
+      }),
     )
     open(app, vi.fn(), blockedTaskSnapshot('nekode-28', 'Await approval'))
     expect((await screen.findByTestId(TEST_ID.kanbanResumeBlocked)).textContent).toBe(
       'Blocked: Await approval',
     )
-    expect(screen.getByTestId(TEST_ID.kanbanResumeContext).textContent).toContain(
-      `Updated ${new Date(100).toLocaleString()}`,
-    )
+    const updated = `Updated ${new Date(100).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+    expect(
+      [...screen.getByTestId(TEST_ID.kanbanResumeContext).children].map((line) => line.textContent),
+    ).toEqual([
+      'Work record',
+      'h/nekode-28.md',
+      'Blocked: Await approval',
+      'Next: Ask the user',
+      updated,
+    ])
     await waitFor(() =>
       expect((screen.getByTestId(TEST_ID.kanbanResumeConfirm) as HTMLButtonElement).disabled).toBe(
         false,
       ),
     )
+  })
+
+  it('leaves out Next when the record has none', async () => {
+    const app = appMock()
+    vi.mocked(app.resumeSources.discover).mockResolvedValue(
+      discovery({ candidates: [candidate('nekode-28')] }),
+    )
+    open(app)
+    const context = await screen.findByTestId(TEST_ID.kanbanResumeContext)
+    expect(context.textContent).not.toContain('Next:')
   })
 
   it('task-launch.blocked: a reason taller than 12rem scrolls in the block and Resume stays enabled', async () => {

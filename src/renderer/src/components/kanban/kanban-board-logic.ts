@@ -7,6 +7,20 @@ import type {
 } from '@shared/ipc-contract'
 import { parseAppErrorPayload } from '@shared/ipc-error'
 
+/** The toolbar above the board: its controls belong to the board for the keyboard. */
+export const BOARD_TOOLBAR = '.nk-action-row'
+
+/** The board, or what the project tab shows in its place: no task list, loading or an error. */
+const BOARD_AREA = '.nk-task-board, .nk-task-home, .nk-task-state'
+
+/** Escape belongs to the board without focus, and in the board or its toolbar outside a field. */
+export function isBoardEscape(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || target.closest('input, select, textarea') !== null) {
+    return false
+  }
+  return target === document.body || target.closest(`${BOARD_AREA}, ${BOARD_TOOLBAR}`) !== null
+}
+
 /** One rendered column: a state with the items that belong to it. */
 export interface KanbanColumn {
   stateId: string
@@ -238,34 +252,50 @@ function kanbanCollapsedStorageKey(projectId: string): string {
   return `${KANBAN_COLLAPSED_STORAGE_KEY_PREFIX}.${projectId}`
 }
 
-export function parseCollapsedStateIds(raw: string | null): Set<string> {
-  if (raw === null) return new Set()
+/** Null when the project has no readable saved groups, so the defaults apply. */
+export function parseCollapsedStateIds(raw: string | null): Set<string> | null {
+  if (raw === null) return null
   try {
     const parsed: unknown = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) {
       return new Set(parsed)
     }
   } catch {
-    // Malformed JSON falls back safely to empty set
+    // Malformed JSON falls back safely to the defaults
   }
-  return new Set()
+  return null
 }
 
-export function loadCollapsedStateIds(projectId: string): Set<string> {
+/**
+ * Groups closed until the user opens or closes one: completed and cancelled
+ * states, and Ideas. The adapter gives Ideas the same `backlog` group as
+ * Backlog, so its name tells them apart, as for Todo in `todoState`.
+ */
+export function defaultCollapsedStateIds(board: KanbanBoardData): Set<string> {
+  return new Set(
+    boardColumns(board)
+      .filter(
+        ({ group, name }) =>
+          group === 'completed' ||
+          group === 'cancelled' ||
+          (group === 'backlog' && name.trim().toLowerCase() === 'ideas'),
+      )
+      .map(({ stateId }) => stateId),
+  )
+}
+
+export function loadCollapsedStateIds(projectId: string): Set<string> | null {
   try {
     return parseCollapsedStateIds(localStorage.getItem(kanbanCollapsedStorageKey(projectId)))
   } catch {
-    return new Set()
+    return null
   }
 }
 
+/** An empty set is saved too: every group is open by choice. */
 export function saveCollapsedStateIds(projectId: string, ids: Set<string>): void {
   try {
-    if (ids.size === 0) {
-      localStorage.removeItem(kanbanCollapsedStorageKey(projectId))
-    } else {
-      localStorage.setItem(kanbanCollapsedStorageKey(projectId), JSON.stringify([...ids]))
-    }
+    localStorage.setItem(kanbanCollapsedStorageKey(projectId), JSON.stringify([...ids]))
   } catch {
     // Ignore storage quota or access errors
   }
@@ -284,7 +314,7 @@ export interface KanbanSortState {
 
 export const DEFAULT_KANBAN_SORT: KanbanSortState = {
   sortBy: 'slug',
-  direction: 'asc',
+  direction: 'desc',
 }
 
 export function parseKanbanSort(raw: string | null): KanbanSortState {
@@ -422,14 +452,16 @@ export function descriptionText(description: string | null): string {
 }
 
 /**
- * Comment timestamp for reading (spec kanban-adapter-interface, comments:
- * "the creation timestamp (formatted for reading)"). Adapters return ISO
- * strings in UTC; show them in local time with the same `toLocaleString()`
- * form as other app dates. A value that does not parse stays unchanged.
+ * Date of a comment or a work record for reading, such as `Dec 5, 2026, 6:47 PM`
+ * (spec kanban-adapter-interface, comments and `task-launch.updated`). The sources
+ * give ISO strings in UTC; they show in local time. A value that does not parse
+ * stays unchanged.
  */
-export function commentTimestamp(createdAt: string): string {
-  const time = Date.parse(createdAt)
-  return Number.isNaN(time) ? createdAt : new Date(time).toLocaleString()
+export function dateTimeText(iso: string): string {
+  const time = Date.parse(iso)
+  return Number.isNaN(time)
+    ? iso
+    : new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 /** A missing or blank `WorkItem.url` disables Copy link. */

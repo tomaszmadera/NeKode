@@ -228,8 +228,16 @@ describe('SessionTaskProgressPanel', () => {
     expect(within(details).getByText('Checklist progress: 3/5')).toBeTruthy()
     expect(within(details).getByText('Record activity')).toBeTruthy()
     expect(within(details).getAllByText('Done')).toHaveLength(3)
-    expect(within(details).getAllByText('Pending')).toHaveLength(2)
-    expect(details.querySelector('time[datetime="2026-10-23T09:14:57Z"]')).toBeTruthy()
+    expect(within(details).getAllByText('Pending')).toHaveLength(1)
+    const time = details.querySelector('time[datetime="2026-10-23T09:14:57Z"]')
+    // Local time for reading, the full UTC time in the tooltip.
+    expect(time?.textContent).toBe(
+      new Date('2026-10-23T09:14:57Z').toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    )
+    expect(time?.getAttribute('title')).toBe('2026-10-23T09:14:57Z')
     expect(within(details).getByText('No timing measurements recorded')).toBeTruthy()
     expect(within(details).getByText('Created')).toBeTruthy()
     expect(within(details).getByText('Updated')).toBeTruthy()
@@ -420,7 +428,7 @@ describe('SessionTaskProgressPanel', () => {
       expect(scrolled).toEqual([])
       fireEvent.click(within(panel).getByRole('button', { name: 'Show details' }))
       // The scroll padding of the panel keeps the row above the faded edge.
-      expect(scrolled).toEqual([['Fixes D1-D6CurrentPending', { block: 'nearest' }]])
+      expect(scrolled).toEqual([['Fixes D1-D6Current', { block: 'nearest' }]])
       fireEvent.click(within(panel).getByRole('button', { name: 'Hide details' }))
       expect(scrolled).toHaveLength(1)
     } finally {

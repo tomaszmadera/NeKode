@@ -32,11 +32,12 @@ const item = kanbanWorkItem
 
 describe('kanban board logic — parseCollapsedStateIds', () => {
   it('parses collapsed state ids safely', () => {
-    expect(parseCollapsedStateIds(null)).toEqual(new Set())
-    expect(parseCollapsedStateIds('')).toEqual(new Set())
-    expect(parseCollapsedStateIds('not-json')).toEqual(new Set())
-    expect(parseCollapsedStateIds('{"not": "array"}')).toEqual(new Set())
-    expect(parseCollapsedStateIds('["s1", 123]')).toEqual(new Set())
+    expect(parseCollapsedStateIds(null)).toBeNull()
+    expect(parseCollapsedStateIds('')).toBeNull()
+    expect(parseCollapsedStateIds('not-json')).toBeNull()
+    expect(parseCollapsedStateIds('{"not": "array"}')).toBeNull()
+    expect(parseCollapsedStateIds('["s1", 123]')).toBeNull()
+    expect(parseCollapsedStateIds('[]')).toEqual(new Set())
     expect(parseCollapsedStateIds('["s1", "s2"]')).toEqual(new Set(['s1', 's2']))
   })
 })

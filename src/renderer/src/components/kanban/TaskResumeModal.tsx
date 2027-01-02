@@ -12,9 +12,13 @@ import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDialogFocusTrap } from '../../hooks/useDialogFocusTrap'
+import { Icon } from '../../lib/icons'
 import { blockedRecordText } from '../../lib/task-progress'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { ProgramMark } from '../layout/ProgramMark'
+import { dateTimeText } from './kanban-board-logic'
 import { NoAiProfiles } from './NoAiProfiles'
+import { TaskIcon, useMidnightTasks } from './TaskIcon'
 
 interface TaskResumeModalProps {
   app: AppApi
@@ -62,6 +66,7 @@ export function TaskResumeModal({
   onConfigureAgents,
   onLaunched,
 }: TaskResumeModalProps): React.JSX.Element {
+  const midnight = useMidnightTasks()
   const cancelRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLElement>(null)
   const openRef = useRef(true)
@@ -266,32 +271,35 @@ export function TaskResumeModal({
           }
           aria-busy={busy}
           onKeyDown={handleKeyDown}
-          className="w-[min(28rem,92vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl"
+          className="nk-task-dialog w-[min(28rem,92vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl"
           data-testid={TEST_ID.kanbanResumeDialog}
         >
-          <h2 id="kanban-resume-title" className="text-[14.7px] font-semibold text-ink">
+          <h2
+            id="kanban-resume-title"
+            className="nk-task-dialog-title text-[14.7px] font-semibold text-ink"
+          >
             {draft ? 'Resume task without sending' : 'Resume task'}
           </h2>
           <p
             id="kanban-resume-task"
-            className="mt-2 whitespace-pre-wrap break-words text-[12.6px] text-ink"
+            className="nk-task-dialog-line mt-2 whitespace-pre-wrap break-words text-[12.6px] text-ink"
             data-testid={TEST_ID.kanbanResumeTask}
           >
-            {item.ref}: {item.title}
+            <span className="nk-task-id">{item.ref}</span> {item.title}
           </p>
           {draft ? (
             <p
               id="kanban-resume-draft-hint"
-              className="mt-2 text-[12.6px] text-ink-secondary"
+              className="nk-task-dialog-line mt-2 text-[12.6px] text-ink-secondary"
               data-testid={TEST_ID.kanbanResumeDraftHint}
             >
-              The resume instruction is pasted into the console without sending.
+              The instruction waits in the message field of the new session until you send it.
             </p>
           ) : null}
 
           {phase === 'loading' ? (
             <p
-              className="mt-3 text-[12.6px] text-ink-secondary"
+              className="nk-task-dialog-block mt-3 text-[12.6px] text-ink-secondary"
               data-testid={TEST_ID.kanbanResumeLoading}
             >
               Reading work records...
@@ -299,13 +307,13 @@ export function TaskResumeModal({
           ) : null}
 
           {phase === 'not-configured' ? (
-            <div className="mt-3 text-[12.6px]">
+            <div className="nk-task-dialog-block mt-3 text-[12.6px]">
               <p className="text-ink-secondary">
                 No work record source is configured for this project.
               </p>
               <button
                 type="button"
-                className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
+                className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
                 data-testid={TEST_ID.kanbanResumeConfigure}
                 onClick={onConfigureHandoffs}
               >
@@ -318,7 +326,7 @@ export function TaskResumeModal({
             <>
               {result.rejections.length > 0 ? (
                 <ul
-                  className="mt-3 list-none space-y-1 text-[12.6px] text-warning"
+                  className="nk-task-dialog-block mt-3 list-none space-y-1 text-[12.6px] text-warning"
                   data-testid={TEST_ID.kanbanResumeWarnings}
                 >
                   {result.rejections.map((rejection) => {
@@ -335,10 +343,10 @@ export function TaskResumeModal({
                 </ul>
               ) : null}
               {copies && (
-                <label className="mt-3 block text-sm">
+                <label className="nk-task-dialog-block mt-3 block text-sm">
                   Worktree
                   <select
-                    className="mt-1 w-full bg-group"
+                    className="nk-task-field mt-1 w-full bg-group"
                     value={ownerToken}
                     disabled={scanning || busy}
                     onChange={(event) => setOwnerToken(event.target.value)}
@@ -354,36 +362,39 @@ export function TaskResumeModal({
               )}
               {options.length === 0 ? (
                 <p
-                  className="mt-3 text-[12.6px] text-ink-secondary"
+                  className="nk-task-dialog-block mt-3 text-[12.6px] text-ink-secondary"
                   data-testid={TEST_ID.kanbanResumeEmpty}
                 >
                   No work record found for this work item.
                 </p>
               ) : chosen !== null ? (
                 <div
-                  className="mt-3 min-w-0 break-words text-[12.6px] text-ink-secondary"
+                  className="nk-task-dialog-block nk-task-record mt-3 min-w-0 break-words text-[12.6px] text-ink-secondary"
                   data-testid={TEST_ID.kanbanResumeContext}
                 >
-                  <p>Work record: {chosen.id}</p>
+                  <h3 className="nk-task-record-title font-semibold text-ink">Work record</h3>
                   {chosen.worktree && (
                     <p>
                       {chosen.worktree.branch} {chosen.worktree.directory}
                     </p>
                   )}
-                  <p className="whitespace-pre-wrap">{chosen.displayPath}</p>
+                  <p className="nk-task-path whitespace-pre-wrap">{chosen.displayPath}</p>
                   {blocked !== null ? (
                     <p
-                      className="max-h-48 overflow-y-auto whitespace-pre-wrap text-warning"
+                      className="nk-task-blocked max-h-48 overflow-y-auto whitespace-pre-wrap text-warning"
                       data-testid={TEST_ID.kanbanResumeBlocked}
                     >
                       {blocked}
                     </p>
                   ) : null}
-                  <p>Updated {new Date(chosen.modifiedAt).toLocaleString()}</p>
+                  {chosen.next_action ? (
+                    <p className="whitespace-pre-wrap">Next: {chosen.next_action}</p>
+                  ) : null}
+                  <p>Updated {dateTimeText(chosen.modifiedAt)}</p>
                 </div>
               ) : copies ? null : (
                 <div
-                  className="mt-3 min-w-0 break-words text-[12.6px] text-warning"
+                  className="nk-task-dialog-block mt-3 min-w-0 break-words text-[12.6px] text-warning"
                   role="alert"
                   data-testid={TEST_ID.kanbanResumeAmbiguous}
                 >
@@ -392,7 +403,7 @@ export function TaskResumeModal({
                     {options.map((option) => (
                       <li key={option.token}>
                         <p>{option.id}</p>
-                        <p className="whitespace-pre-wrap">{option.displayPath}</p>
+                        <p className="nk-task-path whitespace-pre-wrap">{option.displayPath}</p>
                       </li>
                     ))}
                   </ul>
@@ -405,11 +416,13 @@ export function TaskResumeModal({
           ) : null}
 
           {profilePhase === 'loading' ? (
-            <p className="mt-3 text-[12.6px] text-ink-secondary">Loading agent profiles…</p>
+            <p className="nk-task-dialog-block mt-3 text-[12.6px] text-ink-secondary">
+              Loading AI profiles…
+            </p>
           ) : null}
           {profilePhase === 'error' ? (
             <p
-              className="mt-3 text-[12.6px] text-error"
+              className="nk-task-dialog-block mt-3 text-[12.6px] text-error"
               role="alert"
               data-testid={TEST_ID.kanbanResumeProfileError}
             >
@@ -424,13 +437,16 @@ export function TaskResumeModal({
             />
           ) : null}
           {profilePhase === 'ready' && profiles.length > 0 ? (
-            <fieldset className="mt-3 min-w-0 border-0 p-0" disabled={busy}>
-              <legend className="text-[12.6px] font-semibold text-ink">Agent profile</legend>
-              <div className="mt-2 flex flex-col gap-1">
+            <fieldset
+              className="nk-task-dialog-block nk-task-profiles mt-3 min-w-0 border-0 p-0"
+              disabled={busy}
+            >
+              <legend className="text-[12.6px] font-semibold text-ink">AI profile</legend>
+              <div className="nk-task-profile-list mt-2 flex flex-col gap-1">
                 {profiles.map((profile) => (
                   <label
                     key={profile.id}
-                    className="flex items-center gap-2 text-[12.6px] text-ink"
+                    className="nk-task-profile flex items-center gap-2 text-[12.6px] text-ink"
                     data-testid={testIdFor.kanbanResumeProfile(profile.id)}
                   >
                     <input
@@ -442,9 +458,12 @@ export function TaskResumeModal({
                         setSelectedProfileId(profile.id)
                       }}
                     />
+                    <ProgramMark executable={profile.executable} midnight={midnight} />
                     <span className="truncate">{profile.name}</span>
                     {profile.id === defaultProfileId ? (
-                      <span className="ml-auto shrink-0 text-ink-secondary">Default</span>
+                      <span className="nk-task-profile-default ml-auto shrink-0 text-ink-secondary">
+                        Default
+                      </span>
                     ) : null}
                   </label>
                 ))}
@@ -454,7 +473,7 @@ export function TaskResumeModal({
 
           {error !== null ? (
             <p
-              className="mt-3 text-[12.6px] text-error"
+              className="nk-task-dialog-block mt-3 text-[12.6px] text-error"
               role="alert"
               data-testid={TEST_ID.kanbanResumeError}
             >
@@ -462,12 +481,24 @@ export function TaskResumeModal({
             </p>
           ) : null}
 
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="nk-task-dialog-actions mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy || scanning}
+              className="nk-task-button mr-auto inline-flex h-control items-center gap-2 rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              data-testid={TEST_ID.kanbanResumeRefresh}
+              onClick={() => {
+                void runScan()
+              }}
+            >
+              <TaskIcon icon={Icon.retry} size={16} />
+              Refresh
+            </button>
             <button
               ref={cancelRef}
               type="button"
               disabled={busy}
-              className="h-control rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              className="nk-task-button h-control rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
               data-testid={TEST_ID.kanbanResumeCancel}
               onClick={requestCancel}
             >
@@ -475,18 +506,7 @@ export function TaskResumeModal({
             </button>
             <button
               type="button"
-              disabled={busy || scanning}
-              className="h-control rounded-md px-4 text-[12.6px] text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info disabled:opacity-50"
-              data-testid={TEST_ID.kanbanResumeRefresh}
-              onClick={() => {
-                void runScan()
-              }}
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              className="h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
+              className="nk-task-button nk-task-button-primary h-control rounded-md bg-button px-4 text-[12.6px] text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info disabled:opacity-50"
               data-testid={TEST_ID.kanbanResumeConfirm}
               disabled={!canConfirm}
               onClick={() => {

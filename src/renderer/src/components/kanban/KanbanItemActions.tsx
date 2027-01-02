@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
+import { TaskIcon } from './TaskIcon'
 
 // Launch controls shared by the list rows (KanbanListView) and the item review
 // (KanbanItemReview): Start, Resume, the Start menu (NEKODE-99), and the Resume
@@ -23,11 +24,11 @@ export const ACTION_HOVER_CLASS = 'hover:underline underline-offset-2'
 export const COPY_FAILED = 'Could not copy to the clipboard.'
 
 export const MENU_ITEM_CLASS =
-  'w-full px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink disabled:cursor-not-allowed disabled:text-ink-disabled disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:text-ink-disabled aria-disabled:hover:bg-transparent'
+  'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-ink-secondary hover:bg-highlight hover:text-ink disabled:cursor-not-allowed disabled:text-ink-disabled disabled:hover:bg-transparent aria-disabled:cursor-not-allowed aria-disabled:text-ink-disabled aria-disabled:hover:bg-transparent'
 
 /** Select, input, and textarea style shared by the review fields and the New task form. */
 export const KANBAN_FIELD_CLASS =
-  'w-full rounded-md border border-edge bg-app px-3 text-[12.6px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+  'nk-task-field w-full rounded-md border border-edge bg-app px-3 text-[12.6px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
 
 /** Renderer clipboard (typed locally so tests can stub navigator.clipboard). */
 export function navigatorClipboard(): { writeText(text: string): Promise<void> } | null {
@@ -123,15 +124,15 @@ export function ItemLaunchButtons({
   }
   return (
     <div
-      className={`flex shrink-0 gap-1${isRow ? ' cursor-default select-none justify-self-end @max-[641px]:col-start-2 @max-[641px]:row-start-1' : ''}`}
+      className={`nk-task-actions flex shrink-0 gap-1${isRow ? ' cursor-default select-none justify-self-end @max-[641px]:col-start-2 @max-[641px]:row-start-1' : ''}`}
       data-item-actions
     >
       <button
         type="button"
         className={
           isRow
-            ? `${ROW_CONTROL_CLASS} ${ROW_START_REVEAL_CLASS}`
-            : `${REVIEW_START_CLASS} text-ink disabled:pointer-events-none disabled:opacity-50${resumeEnabled ? '' : ` ${ACTION_HOVER_CLASS}`}`
+            ? `nk-task-start ${ROW_CONTROL_CLASS} ${ROW_START_REVEAL_CLASS}`
+            : `nk-task-start ${REVIEW_START_CLASS} text-ink disabled:pointer-events-none disabled:opacity-50${resumeEnabled ? '' : ` ${ACTION_HOVER_CLASS}`}`
         }
         aria-label={isRow ? `Start ${item.ref}` : undefined}
         data-testid={testIdFor.kanbanItemStart(item.ref)}
@@ -159,7 +160,7 @@ export function ItemLaunchButtons({
         <div
           role="group"
           aria-label={`Resume ${item.ref}`}
-          className={isRow ? 'flex shrink-0 items-stretch' : 'flex shrink-0 items-center'}
+          className={`nk-task-resume ${isRow ? 'flex shrink-0 items-stretch' : 'flex shrink-0 items-center'}`}
         >
           <button
             type="button"
@@ -188,7 +189,7 @@ export function ItemLaunchButtons({
                 openResumeMenu(event.currentTarget)
               }}
             >
-              <Icon.chevronDown size={12} aria-hidden />
+              <TaskIcon icon={Icon.chevronDown} size={12} />
             </button>
           ) : null}
         </div>
@@ -256,7 +257,7 @@ export function StartMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={{ left: position.left, top: position.top }}
       >
         <button
@@ -269,6 +270,7 @@ export function StartMenu({
             onStart?.(item)
           }}
         >
+          <TaskIcon icon={Icon.run} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Start
         </button>
         <button
@@ -281,6 +283,7 @@ export function StartMenu({
             onStartDraft(item)
           }}
         >
+          <TaskIcon icon={Icon.edit} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Start without sending
         </button>
       </div>
@@ -344,7 +347,7 @@ export function ResumeMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-48 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-48 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={{ left: position.left, top: position.top }}
       >
         <button
@@ -357,6 +360,7 @@ export function ResumeMenu({
             onResume?.(item)
           }}
         >
+          <TaskIcon icon={Icon.run} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Resume
         </button>
         <button
@@ -369,6 +373,7 @@ export function ResumeMenu({
             onResumeDraft(item)
           }}
         >
+          <TaskIcon icon={Icon.edit} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Resume without sending
         </button>
       </div>

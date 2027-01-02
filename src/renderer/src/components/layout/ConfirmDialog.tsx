@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
    * disabled button loses focus, and Escape would then miss this dialog.
    */
   confirmDisabled?: boolean
+  /** The confirmed action runs: the button keeps its color while it is disabled. */
+  confirmBusy?: boolean
   /** Wider panel with its own scroll, for a preview such as file text. */
   wide?: boolean
   onConfirm: () => void
@@ -37,6 +39,7 @@ export function ConfirmDialog({
   destructive = false,
   children,
   confirmDisabled = false,
+  confirmBusy = false,
   wide = false,
   onConfirm,
   onCancel,
@@ -76,21 +79,24 @@ export function ConfirmDialog({
           aria-labelledby="confirm-dialog-title"
           className={
             wide
-              ? 'max-h-[90vh] w-[min(48rem,92vw)] overflow-y-auto rounded-lg border border-edge bg-panel p-5 shadow-xl'
-              : 'w-[min(24rem,90vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl'
+              ? 'nk-dialog nk-dialog-wide max-h-[90vh] w-[min(48rem,92vw)] overflow-y-auto rounded-lg border border-edge bg-panel p-5 shadow-xl'
+              : 'nk-dialog w-[min(24rem,90vw)] rounded-lg border border-edge bg-panel p-5 shadow-xl'
           }
           data-testid={TEST_ID.confirmDialog}
         >
-          <h2 id="confirm-dialog-title" className="text-base font-semibold text-ink">
+          <h2
+            id="confirm-dialog-title"
+            className="nk-dialog-title text-base font-semibold text-ink"
+          >
             {title}
           </h2>
-          <p className="mt-2 text-sm leading-relaxed text-ink-secondary">{body}</p>
+          <p className="nk-dialog-body mt-2 text-sm leading-relaxed text-ink-secondary">{body}</p>
           {children}
-          <div className="mt-4 flex justify-end gap-2">
+          <div className="nk-dialog-actions mt-4 flex justify-end gap-2">
             <button
               ref={cancelRef}
               type="button"
-              className="h-control rounded-md px-4 text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info"
+              className="nk-task-button h-control rounded-md px-4 text-xs text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline focus-visible:outline-info"
               data-testid={TEST_ID.confirmDialogCancel}
               onClick={onCancel}
             >
@@ -99,10 +105,11 @@ export function ConfirmDialog({
             <button
               type="button"
               aria-disabled={confirmDisabled ? true : undefined}
+              aria-busy={confirmBusy || undefined}
               className={
                 destructive
-                  ? 'h-control rounded-md bg-error/20 px-4 text-xs text-error hover:bg-error/30 focus-visible:outline focus-visible:outline-info aria-disabled:opacity-50'
-                  : 'h-control rounded-md bg-button px-4 text-xs text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info aria-disabled:opacity-50'
+                  ? 'nk-task-button nk-dialog-danger h-control rounded-md bg-error/20 px-4 text-xs text-error hover:bg-error/30 focus-visible:outline focus-visible:outline-info aria-disabled:opacity-50'
+                  : 'nk-task-button nk-task-button-primary h-control rounded-md bg-button px-4 text-xs text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info aria-disabled:opacity-50'
               }
               data-testid={TEST_ID.confirmDialogConfirm}
               onClick={() => {

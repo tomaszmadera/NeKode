@@ -1,0 +1,12 @@
+{
+  "id": "task-view-fixture",
+  "name": "Task view fixture",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Fixed tasks for the visual parity capture. Reads .nekode/board.json of the project.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "capabilities": ["kanban"],
+  "slots": [],
+  "configSchema": [],
+  "kanban": { "configSchema": [], "subtasks": true }
+}

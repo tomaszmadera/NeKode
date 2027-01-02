@@ -5,7 +5,7 @@ export const MidnightSettings = createContext(false)
 
 // Static geometry from nekode/index.html at Designs 3bd8696312e20c4e5e2cc42518395cc6daad9915.
 // The settings-only exception follows NeKode's semantic roles. Retry and Update share RefreshCw.
-const glyphs = new Map<LucideIcon, React.ReactNode>([
+export const glyphs = new Map<LucideIcon, React.ReactNode>([
   [
     Icon.activity,
     <g

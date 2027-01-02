@@ -6,7 +6,7 @@ import type {
   WorkItem,
 } from '@shared/ipc-contract'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { restoreClipboard, stubClipboard } from '../../test/clipboard-stub'
 import { kanbanBoardFixture as fixture, kanbanWorkItem as item } from '../../test/kanban-fixtures'
@@ -165,9 +165,9 @@ describe('cached background refresh', () => {
     expect(within(groups[0] as HTMLElement).getByText('Working')).toBeTruthy()
     const backlog = screen.getByTestId(testIdFor.kanbanListGroup('s1'))
     expect(listedKanbanItemIds(backlog)).toEqual([
-      testIdFor.kanbanItem('NK-1'),
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-9'),
+      testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-1'),
     ])
     expect(root.scrollTop).toBe(180)
     expect(screen.queryByRole('status')).toBeNull()
@@ -620,7 +620,9 @@ describe('live title filtering (NEKODE-117)', () => {
     expect(screen.getAllByTestId(/^kanban-item-NK-/)).toHaveLength(250)
     expect(screen.getByTestId(testIdFor.kanbanItem('NK-0'))).toBeTruthy()
     fireEvent.change(search, { target: { value: 'NK-' } })
-    expect(screen.getByRole('status').textContent).toBe('No matching tasks.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'No matching tasks. Clear the search to see all tasks.',
+    )
     expect(screen.queryByTestId(TEST_ID.kanbanBoardEmpty)).toBeNull()
     fireEvent.change(search, { target: { value: '   ' } })
     expect(screen.getAllByTestId(/^kanban-item-NK-/)).toHaveLength(500)
@@ -662,13 +664,13 @@ describe('live title filtering (NEKODE-117)', () => {
     expect(screen.queryByTestId(testIdFor.kanbanListGroup('s3'))).toBeNull()
     fireEvent.change(screen.getByTestId(TEST_ID.kanbanSortBy), { target: { value: 'priority' } })
     expect(listedKanbanItemIds(group)).toEqual([
-      testIdFor.kanbanItem('NK-10'),
       testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-10'),
     ])
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanSortDirection))
     expect(listedKanbanItemIds(group)).toEqual([
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-2'),
     ])
     fireEvent.keyDown(search, { key: 'Escape' })
     expect(search).toHaveProperty('value', '')
@@ -707,7 +709,9 @@ describe('live title filtering (NEKODE-117)', () => {
     )
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewBack))
     expect(screen.getByRole('textbox', { name: 'Search titles' })).toHaveProperty('value', 'first')
-    expect(screen.getByRole('status').textContent).toBe('No matching tasks.')
+    expect(screen.getByRole('status').textContent).toBe(
+      'No matching tasks. Clear the search to see all tasks.',
+    )
     fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTask))
     fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskStatus), {
       target: { value: 's1' },
@@ -806,11 +810,11 @@ describe('kanban list — collapsible status sections', () => {
     expect(newToggleS1.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByTestId(testIdFor.kanbanItem('NK-1'))).toBeNull()
 
-    // Expanding it clears the collapsed state from storage
+    // Expanding it is saved too, so the defaults do not come back
     fireEvent.click(newToggleS1)
     expect(newToggleS1.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByTestId(testIdFor.kanbanItem('NK-1'))).toBeTruthy()
-    expect(localStorage.getItem(COLLAPSED_KEY_P1)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(COLLAPSED_KEY_P1) ?? '')).toEqual(['s3'])
   })
 
   it('isolates collapsed states between different projects', async () => {
@@ -853,40 +857,40 @@ describe('kanban list — sorting items', () => {
     expect(sortSelect.value).toBe('slug')
     expect(within(sortSelect).getByRole('option', { name: 'Slug' })).toBeTruthy()
     expect(within(sortSelect).getByRole('option', { name: 'Priority' })).toBeTruthy()
-    expect(directionBtn.getAttribute('aria-label')).toBe('Sort ascending')
+    expect(directionBtn.getAttribute('aria-label')).toBe('Sort descending')
 
     const s1Group = screen.getByTestId(testIdFor.kanbanListGroup('s1'))
     let itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-1'),
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-1'),
     ])
 
     fireEvent.click(directionBtn)
-    expect(directionBtn.getAttribute('aria-label')).toBe('Sort descending')
+    expect(directionBtn.getAttribute('aria-label')).toBe('Sort ascending')
     itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-10'),
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-1'),
+      testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-10'),
     ])
 
     fireEvent.change(sortSelect, { target: { value: 'priority' } })
     expect(sortSelect.value).toBe('priority')
     itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-10'),
+      testIdFor.kanbanItem('NK-2'),
       testIdFor.kanbanItem('NK-1'),
     ])
 
     fireEvent.click(directionBtn)
-    expect(directionBtn.getAttribute('aria-label')).toBe('Sort ascending')
+    expect(directionBtn.getAttribute('aria-label')).toBe('Sort descending')
     itemRefs = listedKanbanItemIds(s1Group)
     expect(itemRefs).toEqual([
-      testIdFor.kanbanItem('NK-10'),
       testIdFor.kanbanItem('NK-2'),
+      testIdFor.kanbanItem('NK-10'),
       testIdFor.kanbanItem('NK-1'),
     ])
   })
@@ -913,7 +917,7 @@ describe('kanban list — sorting items', () => {
 
     const saved = localStorage.getItem(SORT_KEY_P1)
     expect(saved).not.toBeNull()
-    expect(JSON.parse(saved as string)).toEqual({ sortBy: 'priority', direction: 'desc' })
+    expect(JSON.parse(saved as string)).toEqual({ sortBy: 'priority', direction: 'asc' })
 
     unmount()
 
@@ -921,7 +925,7 @@ describe('kanban list — sorting items', () => {
     const newSelect = await screen.findByTestId<HTMLSelectElement>(TEST_ID.kanbanSortBy)
     const newDirection = screen.getByTestId(TEST_ID.kanbanSortDirection)
     expect(newSelect.value).toBe('priority')
-    expect(newDirection.getAttribute('aria-label')).toBe('Sort descending')
+    expect(newDirection.getAttribute('aria-label')).toBe('Sort ascending')
   })
 })
 
@@ -2179,6 +2183,11 @@ describe('kanban new task form', () => {
 
 // Review status (kanban item editing amendment, acceptance criteria 5 and 6).
 describe('kanban review status change', () => {
+  // The task moves to Done, which is closed by default.
+  beforeEach(() => {
+    localStorage.setItem(COLLAPSED_KEY_P1, '[]')
+  })
+
   function statusBoard(): KanbanBoardData {
     return {
       states: [
@@ -2731,8 +2740,13 @@ describe('kanban review comments', () => {
     expect(item1.textContent).toContain('Alice')
     expect(item1.textContent).toContain('First comment body')
     // The adapter's ISO UTC timestamp is shown in local time, formatted the
-    // same way as other app dates (toLocaleString), never as the raw string.
-    expect(item1.textContent).toContain(new Date('2026-10-17T12:00:00Z').toLocaleString())
+    // same way as the dates of work records, never as the raw string.
+    expect(item1.textContent).toContain(
+      new Date('2026-10-17T12:00:00Z').toLocaleString(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+    )
     expect(item1.textContent).not.toContain('2026-10-17T12:00:00Z')
 
     const item2 = screen.getByTestId(testIdFor.kanbanReviewComment('comm-2'))

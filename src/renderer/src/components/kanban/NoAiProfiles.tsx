@@ -11,13 +11,13 @@ export function NoAiProfiles({
   onChoose: (() => void) | undefined
 }): React.JSX.Element {
   return (
-    <div className="mt-3 text-[12.6px]">
-      <p className="text-ink-secondary" data-testid={textTestId}>
+    <div className="nk-task-dialog-block mt-3 text-[12.6px]">
+      <p className="nk-task-quiet text-ink-secondary" data-testid={textTestId}>
         This project has no AI profiles.
       </p>
       <button
         type="button"
-        className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
+        className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline focus-visible:outline-info"
         data-testid={buttonTestId}
         onClick={onChoose}
       >

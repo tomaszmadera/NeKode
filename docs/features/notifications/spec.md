@@ -53,7 +53,7 @@ Out of scope:
 12. The popover lists the session history newest first. Each entry shows the kind icon, title, message, local time and a `Dismiss` button. An empty history shows `No notifications`. `Clear all` removes every notification.
     - An entry from before today has `Yesterday` or a short English date before the time, for example `Dec 22`, with the year when it is another year. The time keeps the system format (`notification-center.older`).
     - After `Dismiss`, focus goes to the next `Dismiss`, and after the last entry it stays in the center (`notification-center.dismiss`).
-    - A failed history read shows `Cannot load notifications.` and `Try again`; the cause goes to the renderer console. `Try again` moves focus to the center, shows `Loading notifications…` and reads the history again (`notification-center.error`, `notification-center.retry`).
+    - A failed history read shows `Cannot load notifications.` with an alert icon and `Try again`; the cause goes to the renderer console. `Try again` moves focus to the center, shows `Loading notifications…` and reads the history again (`notification-center.error`, `notification-center.retry`).
 13. Escape, the close control and a click outside close the popover and return focus to the bell. Opening it moves focus into the popover. Tab reaches every control in it.
 
 ### Plugin host API 4

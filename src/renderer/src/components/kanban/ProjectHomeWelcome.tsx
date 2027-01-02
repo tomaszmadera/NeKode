@@ -82,24 +82,26 @@ export function ProjectHomeWelcome({
 }): React.JSX.Element {
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-[12.6px]"
+      className="nk-task-home flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-[12.6px]"
       data-testid={TEST_ID.projectHomeWelcome}
     >
-      <div className="m-auto flex max-w-[65ch] flex-col items-center py-7 text-center">
-        <h2 className="text-[14.7px] font-semibold text-ink">No task list yet</h2>
+      <div className="nk-task-state m-auto flex max-w-[65ch] flex-col items-center py-7 text-center">
+        <h2 className="nk-task-state-title text-[14.7px] font-semibold text-ink">
+          No task list yet
+        </h2>
         <p className="mt-2 text-ink-secondary">
           Keep tasks in a file in this project, or connect a tracker.
         </p>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <div className="nk-task-state-actions mt-3 flex flex-wrap items-center justify-center gap-2">
           <UseLocalTaskListButton
             onUse={onUseLocalTaskList}
             testId={TEST_ID.projectHomeUseLocal}
             errorTestId={TEST_ID.projectHomeUseLocalError}
-            className="nk-primary-button h-control rounded-md bg-accent px-4 font-semibold text-app hover:opacity-90 disabled:opacity-50"
+            className="nk-task-button nk-task-button-primary nk-primary-button h-control rounded-md bg-accent px-4 font-semibold text-app hover:opacity-90 disabled:opacity-50"
           />
           <button
             type="button"
-            className="h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
+            className="nk-task-button nk-task-button-outline h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
             data-testid={TEST_ID.projectHomeConnectTracker}
             onClick={onConnectTracker}
           >
@@ -115,7 +117,7 @@ export function ProjectHomeWelcome({
 export function LoadingTasks({ testId }: { testId: string }): React.JSX.Element {
   return (
     <p
-      className="m-auto flex items-center gap-2 p-3 text-[12.6px] text-ink-secondary"
+      className="nk-task-loading m-auto flex items-center gap-2 p-3 text-[12.6px] text-ink-secondary"
       data-testid={testId}
       role="status"
     >
@@ -139,13 +141,13 @@ export function ProjectHomeError({
   onRetry: () => void
 }): React.JSX.Element {
   return (
-    <section className="m-auto flex max-w-[65ch] flex-col items-center gap-3 p-3 text-center text-[12.6px]">
+    <section className="nk-task-state m-auto flex max-w-[65ch] flex-col items-center gap-3 p-3 text-center text-[12.6px]">
       <p className="text-error" data-testid={TEST_ID.projectHomeError} role="alert">
         {message}
       </p>
       <button
         type="button"
-        className="h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
+        className="nk-task-button nk-task-button-outline h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
         onClick={onRetry}
       >
         Try again

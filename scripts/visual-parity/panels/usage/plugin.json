@@ -1,0 +1,20 @@
+{
+  "id": "panel-usage",
+  "name": "Personal Data Hub",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Fixed quota readings for the visual parity capture.",
+  "invocation": { "command": "node", "args": ["index.cjs"] },
+  "capabilities": ["usage"],
+  "slots": [],
+  "configSchema": [],
+  "usage": {
+    "serviceId": "panel-usage",
+    "summary": "Fixed readings.",
+    "sourceKind": "api",
+    "capabilities": ["window"],
+    "minimumRefreshSeconds": 3600,
+    "refreshOptions": ["subscriptions"],
+    "configSchema": []
+  }
+}

@@ -4,6 +4,8 @@ import { type SshField, validateSshLocation } from '@shared/ssh-target'
 import { wslProjectPath } from '@shared/wsl-path'
 import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../lib/icons'
+import { TaskIcon } from '../kanban/TaskIcon'
 
 interface Props {
   app: AppApi
@@ -12,7 +14,7 @@ interface Props {
 }
 
 const controlClass =
-  'mt-1 h-control w-full rounded-md border border-edge bg-app px-3 text-sm disabled:opacity-50'
+  'nk-task-field mt-1 h-control w-full rounded-md border border-edge bg-app px-3 text-sm disabled:opacity-50'
 
 export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -257,7 +259,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
         event.preventDefault()
         if (!busyRef.current) onClose()
       }}
-      className="m-auto max-h-[90vh] w-[min(28rem,90vw)] flex-col overflow-hidden rounded-lg border border-edge bg-panel text-ink shadow-xl backdrop:bg-black/70 open:flex"
+      className="nk-add-window m-auto max-h-[90vh] w-[min(28rem,90vw)] flex-col overflow-hidden rounded-lg border border-edge bg-panel text-ink shadow-xl backdrop:bg-black/70 open:flex"
     >
       <form
         className="flex min-h-0 flex-col"
@@ -267,7 +269,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
         }}
       >
         {/* Only the content scrolls, so the buttons stay in sight in a low window. */}
-        <div className="min-h-0 overflow-y-auto px-5 pt-5 pb-2">
+        <div className="nk-add-body min-h-0 overflow-y-auto px-5 pt-5 pb-2">
           <h2 id="add-project-title" className="text-base font-semibold">
             Add Project
           </h2>
@@ -307,20 +309,27 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
           {wsl ? (
             <>
               {discovery === 'loading' ? (
-                <p role="status" className="mt-3 text-sm text-ink-secondary">
+                <p
+                  role="status"
+                  className="mt-3 flex items-center gap-2 text-sm text-ink-secondary"
+                >
+                  <Icon.running size={16} aria-hidden className="nk-spinner animate-spin" />
                   Loading distributions...
                 </p>
               ) : null}
               {discoveryError || (discovery === 'ready' && distributions.length === 0) ? (
                 <div className="mt-3">
-                  <p role="alert" className="text-sm text-ink">
-                    {discoveryError ??
-                      'No WSL distributions are installed. Install a distribution, then retry, or choose Local.'}
+                  <p role="alert" className="flex items-start gap-2 text-sm text-ink">
+                    <TaskIcon icon={Icon.fail} size={16} className="mt-0.5 shrink-0" />
+                    <span className="min-w-0">
+                      {discoveryError ??
+                        'No WSL distributions are installed. Install a distribution, then retry, or choose Local.'}
+                    </span>
                   </p>
                   <button
                     type="button"
                     onClick={() => void discover()}
-                    className="mt-2 h-control rounded-md bg-button px-3 text-sm hover:bg-button-hover"
+                    className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-3 text-sm hover:bg-button-hover"
                   >
                     Retry
                   </button>
@@ -415,7 +424,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
                   role="listbox"
                   tabIndex={-1}
                   aria-label="Linux directories"
-                  className="mt-1 max-h-40 overflow-y-auto rounded-md border border-edge bg-app text-sm"
+                  className="nk-add-options mt-1 max-h-40 overflow-y-auto rounded-md border border-edge bg-app text-sm"
                 >
                   {directories.map((directory, index) => (
                     <button
@@ -448,7 +457,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
                 </p>
               ) : null}
               {directoryError ? (
-                <p role="alert" className="mt-2 text-sm text-ink">
+                <p role="alert" className="nk-add-error mt-2 text-sm text-ink">
                   {directoryError}
                 </p>
               ) : null}
@@ -456,7 +465,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
                 Use an absolute Linux path in this distribution.
               </p>
               {pathError ? (
-                <p id="wsl-path-error" role="alert" className="mt-2 text-sm text-ink">
+                <p id="wsl-path-error" role="alert" className="nk-add-error mt-2 text-sm text-ink">
                   {pathError}
                 </p>
               ) : null}
@@ -483,59 +492,73 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
                 className={controlClass}
               />
               {sshFieldErrors.host ? (
-                <p id="ssh-host-error" role="alert" className="mt-2 text-sm text-ink">
+                <p id="ssh-host-error" role="alert" className="nk-add-error mt-2 text-sm text-ink">
                   {sshFieldErrors.host}
                 </p>
               ) : null}
-              <label className="mt-4 block text-sm" htmlFor="ssh-user">
-                User
-              </label>
-              <input
-                ref={sshUserInput}
-                id="ssh-user"
-                placeholder="Optional"
-                value={sshUser}
-                autoComplete="off"
-                disabled={fieldsDisabled}
-                aria-invalid={sshFieldErrors.user !== undefined}
-                aria-describedby={sshFieldErrors.user ? 'ssh-user-error' : 'ssh-help'}
-                onChange={(event) => {
-                  setSshUser(event.target.value)
-                  setSshFieldErrors((previous) => ({ ...previous, user: undefined }))
-                  setError(null)
-                }}
-                className={controlClass}
-              />
-              {sshFieldErrors.user ? (
-                <p id="ssh-user-error" role="alert" className="mt-2 text-sm text-ink">
-                  {sshFieldErrors.user}
-                </p>
-              ) : null}
-              <label className="mt-4 block text-sm" htmlFor="ssh-port">
-                Port
-              </label>
-              <input
-                ref={sshPortInput}
-                id="ssh-port"
-                placeholder="22"
-                inputMode="numeric"
-                value={sshPort}
-                autoComplete="off"
-                disabled={fieldsDisabled}
-                aria-invalid={sshFieldErrors.port !== undefined}
-                aria-describedby={sshFieldErrors.port ? 'ssh-port-error' : 'ssh-help'}
-                onChange={(event) => {
-                  setSshPort(event.target.value)
-                  setSshFieldErrors((previous) => ({ ...previous, port: undefined }))
-                  setError(null)
-                }}
-                className={controlClass}
-              />
-              {sshFieldErrors.port ? (
-                <p id="ssh-port-error" role="alert" className="mt-2 text-sm text-ink">
-                  {sshFieldErrors.port}
-                </p>
-              ) : null}
+              <div className="nk-add-pair">
+                <div>
+                  <label className="mt-4 block text-sm" htmlFor="ssh-user">
+                    User
+                  </label>
+                  <input
+                    ref={sshUserInput}
+                    id="ssh-user"
+                    placeholder="Optional"
+                    value={sshUser}
+                    autoComplete="off"
+                    disabled={fieldsDisabled}
+                    aria-invalid={sshFieldErrors.user !== undefined}
+                    aria-describedby={sshFieldErrors.user ? 'ssh-user-error' : 'ssh-help'}
+                    onChange={(event) => {
+                      setSshUser(event.target.value)
+                      setSshFieldErrors((previous) => ({ ...previous, user: undefined }))
+                      setError(null)
+                    }}
+                    className={controlClass}
+                  />
+                  {sshFieldErrors.user ? (
+                    <p
+                      id="ssh-user-error"
+                      role="alert"
+                      className="nk-add-error mt-2 text-sm text-ink"
+                    >
+                      {sshFieldErrors.user}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <label className="mt-4 block text-sm" htmlFor="ssh-port">
+                    Port
+                  </label>
+                  <input
+                    ref={sshPortInput}
+                    id="ssh-port"
+                    placeholder="22"
+                    inputMode="numeric"
+                    value={sshPort}
+                    autoComplete="off"
+                    disabled={fieldsDisabled}
+                    aria-invalid={sshFieldErrors.port !== undefined}
+                    aria-describedby={sshFieldErrors.port ? 'ssh-port-error' : 'ssh-help'}
+                    onChange={(event) => {
+                      setSshPort(event.target.value)
+                      setSshFieldErrors((previous) => ({ ...previous, port: undefined }))
+                      setError(null)
+                    }}
+                    className={controlClass}
+                  />
+                  {sshFieldErrors.port ? (
+                    <p
+                      id="ssh-port-error"
+                      role="alert"
+                      className="nk-add-error mt-2 text-sm text-ink"
+                    >
+                      {sshFieldErrors.port}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
               <label className="mt-4 block text-sm" htmlFor="ssh-directory">
                 Remote directory
               </label>
@@ -556,7 +579,7 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
                 className={controlClass}
               />
               {sshFieldErrors.path ? (
-                <p id="ssh-path-error" role="alert" className="mt-2 text-sm text-ink">
+                <p id="ssh-path-error" role="alert" className="nk-add-error mt-2 text-sm text-ink">
                   {sshFieldErrors.path}
                 </p>
               ) : null}
@@ -572,15 +595,21 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
             </p>
           )}
           {error ? (
-            <div ref={errorBox} className="mt-3 rounded-md border border-error p-3">
-              <p role="alert" className="text-sm text-ink">
-                {error}
-              </p>
-              {registeredProject ? (
-                <p className="mt-1 text-xs text-ink-secondary">
-                  The project was added. Retry opening it without adding it again.
+            <div
+              ref={errorBox}
+              className="nk-add-problem mt-3 flex items-start gap-2 rounded-md border border-error p-3"
+            >
+              <TaskIcon icon={Icon.fail} size={16} className="mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p role="alert" className="text-sm text-ink">
+                  {error}
                 </p>
-              ) : null}
+                {registeredProject ? (
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    The project was added. Retry opening it without adding it again.
+                  </p>
+                ) : null}
+              </div>
             </div>
           ) : null}
           {busy ? (
@@ -594,18 +623,22 @@ export function AddProject({ app, onAdded, onClose }: Props): React.JSX.Element 
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="h-control rounded-md px-4 text-sm text-ink-secondary hover:bg-highlight hover:text-ink disabled:opacity-50"
+            className="nk-task-button h-control rounded-md px-4 text-sm text-ink-secondary hover:bg-highlight hover:text-ink disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             ref={primaryAction}
             type="submit"
+            aria-busy={busy || undefined}
             disabled={
               busy || (!registeredProject && wsl && (discovery !== 'ready' || !distribution))
             }
-            className="nk-primary-button h-control rounded-md bg-accent px-4 text-sm font-semibold text-app hover:opacity-90 disabled:opacity-50"
+            className="nk-primary-button nk-task-button nk-task-button-primary h-control rounded-md bg-accent px-4 text-sm font-semibold text-app hover:opacity-90 disabled:opacity-50"
           >
+            {busy ? (
+              <Icon.running size={16} aria-hidden className="nk-spinner animate-spin" />
+            ) : null}
             {primaryLabel}
           </button>
         </div>

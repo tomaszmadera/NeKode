@@ -79,7 +79,7 @@ export function PluginEditorField({
             </button>
             <button
               type="button"
-              className="plugin-action"
+              className="plugin-action nk-editor-save"
               disabled={!draft.canSave}
               onClick={() => draft.save(true)}
             >
@@ -89,7 +89,7 @@ export function PluginEditorField({
         ) : (
           <button
             type="button"
-            className="plugin-action"
+            className="plugin-action nk-editor-save"
             disabled={!draft.canSave}
             onClick={() => draft.save()}
           >

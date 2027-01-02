@@ -1318,8 +1318,29 @@ describe('Quick notes dictation', () => {
     expect(screen.queryByText('Dictated note saved.')).toBeNull()
     clickNoteButton('Dictate note')
     await screen.findByRole('button', { name: 'Stop dictation' })
+    // Under the notes, as the last line of the window.
+    const progress = screen.getByText(/^Recording/)
+    expect(progress.getAttribute('role')).toBe('status')
+    const list = screen.getByRole('list', { name: 'Saved notes' })
+    expect(list.compareDocumentPosition(progress)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     clickNoteButton('Stop dictation')
-    await screen.findByRole('button', { name: 'Transcribing…' })
+    // Seen only on the button, in the list and in an open note; announced once.
+    const expectTranscribing = async () => {
+      const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Transcribing…' })
+      expect(button.disabled).toBe(true)
+      const announced = screen
+        .getAllByRole('status')
+        .filter((element) => element.textContent === 'Transcribing…')
+      expect(announced).toHaveLength(1)
+      expect(announced[0].className).toBe('sr-only')
+      expect(screen.getAllByText('Transcribing…')).toHaveLength(2)
+      return announced[0]
+    }
+    // The same live region as before: a new one might not be announced.
+    expect(await expectTranscribing()).toBe(progress)
+    clickNoteButton(/^First dictated note/)
+    await expectTranscribing()
+    clickNoteButton('Back to notes')
     act(() => h.emit({ text: 'Second dictated note' }))
 
     await waitFor(() => expect(field().value).toBe('Second dictated note'))
@@ -1603,6 +1624,7 @@ describe('Quick notes dictation', () => {
     render(<PluginTitleBar notify={notify} api={pluginsApi()} plugins={[quickNotes()]} />)
     const trigger = screen.getByRole('button', { name: 'Open Quick notes' })
     expect(trigger.title).toBe('Plugin status: Running')
+    expect(trigger.querySelector('.plugin-dot, .plugin-warning')).toBeNull()
     const describedBy = trigger.getAttribute('aria-describedby')
     expect(describedBy).toBeTruthy()
     expect(document.getElementById(describedBy as string)?.textContent).toBe(

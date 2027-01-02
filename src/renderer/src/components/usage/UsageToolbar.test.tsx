@@ -413,7 +413,12 @@ describe('Usage panel', () => {
     expect(note.textContent).toBe(
       'Fixture account: Usage source config. Check the account and retry.',
     )
-    expect(screen.getByRole('button', { name: /Error details for Fixture account/ })).toBeDefined()
+    const head = screen.getByRole('group', { name: 'Fixture account' })
+    expect(within(head).getByText('Error')).toBeDefined()
+    // A value kept after the failed read shows its age.
+    const row = screen.getByRole('button', { name: /^Fixture account, Test 7d, .*Error: / })
+    expect(row.className).toContain('usage-old')
+    expect(row.querySelector('.usage-name-age')?.textContent).toMatch(/ old$|^Age unknown$/)
   })
   it('keeps three failures accessible at their own accounts and clears a recovered read', async () => {
     vi.useFakeTimers()
@@ -470,25 +475,22 @@ describe('Usage panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close usage errors' }))
     expect(screen.queryByRole('region', { name: 'Usage errors' })).toBeNull()
     expect(document.activeElement).toBe(consoleToggle)
-    const explanations = [
-      ['CLI account', 'Sign in with the CLI, then retry.'],
-      ['Network account', 'Usage source network. Check the connection.'],
-      ['Hub account', 'Hub account: source upstream: timed out.'],
-    ]
+    fireEvent.click(consoleToggle)
+    expect(
+      [...document.querySelectorAll('.usage-errors-body p')].map((line) => line.textContent),
+    ).toEqual([
+      'CLI account: Sign in with the CLI, then retry.',
+      'Network account: Usage source network. Check the connection.',
+      'Hub account: source upstream timed out.',
+    ])
     const panel = screen.getByRole('dialog', { name: 'Usage' })
-    for (const [label, message] of explanations) {
-      const disclosure = within(panel).getByRole('button', { name: `Error details for ${label}` })
-      const menu = within(panel).getByRole('button', { name: `Refresh options for ${label}` })
-      menu.focus()
-      fireEvent.keyDown(menu, { key: 'Tab' })
-      expect(document.activeElement).toBe(disclosure)
-      expect(disclosure.getAttribute('aria-expanded')).toBe('false')
-      fireEvent.click(disclosure)
-      expect(disclosure.getAttribute('aria-expanded')).toBe('true')
-      expect(within(panel).getByText(message, { exact: false })).toBeDefined()
-    }
-    expect(within(panel).queryByText('No usage data yet')).toBeNull()
-    expect(within(panel).getByText('Showing earlier values.')).toBeDefined()
+    const isMarked = (label: string) =>
+      within(within(panel).getByRole('group', { name: label })).queryByText('Error') !== null
+    for (const label of ['CLI account', 'Network account', 'Hub account'])
+      expect(isMarked(label)).toBe(true)
+    for (const label of ['Codex account', 'Healthy account']) expect(isMarked(label)).toBe(false)
+    // The CLI and Hub accounts have no value at all.
+    expect(within(panel).getAllByText('No usage data yet')).toHaveLength(2)
     expect(
       within(panel).getByRole('button', { name: /Network account, Test 7d, 47%.*Stale/ }),
     ).toBeDefined()
@@ -503,7 +505,6 @@ describe('Usage panel', () => {
       within(panel).getByText('Window not reported', { selector: '.usage-window-status' }),
     ).toBeDefined()
     expect(panel.textContent).not.toContain('raw provider detail')
-    expect(within(panel).getAllByRole('button', { name: /Error details for/ })).toHaveLength(3)
 
     vi.mocked(api.read).mockResolvedValue({
       ...initial,
@@ -513,12 +514,38 @@ describe('Usage panel', () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
     expect(within(panel).getByRole('button', { name: 'Errors (2)' })).toBeDefined()
-    expect(
-      within(panel).queryByRole('button', { name: 'Error details for CLI account' }),
-    ).toBeNull()
+    expect(isMarked('CLI account')).toBe(false)
     expect(within(panel).getByRole('button', { name: /CLI account, Test 7d, 47%/ })).toBeDefined()
   })
-  it('shows short grouped labels and freshness dots while preserving full accessible names', async () => {
+  it.each([
+    ['unavailable', true],
+    ['available', false],
+  ] as const)(
+    'marks a source with errors when its only limit is %s: %s (rule 6)',
+    async (state, marked) => {
+      const api = createAppApiStub().usage,
+        s = snapshot(),
+        sub = s.connections[0].subscription
+      if (!sub) throw new Error('Fixture subscription is missing')
+      if (state === 'unavailable')
+        sub.metrics = [
+          { ...sub.metrics[0], state, usedPercent: null, reason: 'window_not_reported' },
+        ]
+      s.connections[0].refreshResult = {
+        status: 'failed',
+        requestId: 'request-1',
+        sources: [{ sourceId: 'test', status: 'failed', errorCode: 'network', windows: [] }],
+      }
+      vi.mocked(api.read).mockResolvedValue(s)
+      render(<UsageToolbar api={api} onConfigure={() => {}} />)
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+      expect(screen.getByRole('region', { name: 'Usage errors' })).toBeDefined()
+      const head = screen.getByRole('group', { name: 'Fixture account' })
+      expect(within(head).queryByText('Error') !== null).toBe(marked)
+    },
+  )
+  it('shows the initials with the freshness dot and the full name of a grouped limit', async () => {
     const api = createAppApiStub().usage,
       s = snapshot(),
       sub = s.connections[0].subscription
@@ -528,9 +555,9 @@ describe('Usage panel', () => {
       {
         ...sub.metrics[0],
         id: 'claude-5h',
-        label: 'Claude 5h',
+        label: '5h',
         subscriptionId: 'claude',
-        observedAt: new Date(now - 60_000).toISOString(),
+        observedAt: new Date(now - 30 * 60_000).toISOString(),
       },
       {
         ...sub.metrics[0],
@@ -552,13 +579,18 @@ describe('Usage panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
     const rows = await screen.findAllByRole('button', { name: /^Fixture account, / })
     expect(rows.map((row) => row.querySelector('.usage-row-label')?.textContent)).toEqual([
-      '5h',
-      'weekly',
-      'other',
+      'Claude 5h',
+      'ChatGPT weekly',
+      'Test other',
     ])
-    expect(rows.every((row) => !row.querySelector('.usage-avatar'))).toBe(true)
-    expect(rows[0].querySelector('.usage-freshness.usage-fresh')).toBeTruthy()
-    expect(rows[1].querySelector('.usage-freshness.usage-stale')).toBeTruthy()
+    expect(rows.map((row) => row.querySelector('.usage-avatar')?.textContent)).toEqual([
+      'CL',
+      'CH',
+      'TE',
+    ])
+    expect(rows[0].querySelector('.usage-avatar.usage-aging')).toBeTruthy()
+    expect(rows[1].querySelector('.usage-avatar.usage-stale')).toBeTruthy()
+    expect(screen.getByText('1 source')).toBeDefined()
     expect(screen.getByRole('button', { name: /Fixture account, ChatGPT weekly/ })).toBe(rows[1])
     expect(document.querySelector('.usage-source-note')).toBeNull()
   })
@@ -686,14 +718,14 @@ describe('Usage panel', () => {
     expect(screen.queryByText('claude: updated.')).toBeNull()
     expect(screen.queryByText('claude-5h: updated.')).toBeNull()
     const retained = screen.getByText(
-      'Test in Fixture account: claude-weekly: failed (network error). Earlier value Stale - 2h 0m old.',
+      'Test in Fixture account: Test Claude weekly failed (network error). Earlier value Stale - 2h 0m old.',
     )
     expect(retained).toBeDefined()
     expect(
-      screen.getByText('Fixture account: source hub-chatgpt: rate limited. Retry in 5m.'),
+      screen.getByText('Fixture account: source hub-chatgpt rate limited. Retry in 5m.'),
     ).toBeDefined()
     const missing = screen.getByText(
-      'Fixture account: chatgpt-weekly: rate limited. Retry in 5m. No earlier value.',
+      'Fixture account: chatgpt-weekly rate limited. Retry in 5m. No earlier value.',
     )
     expect(missing).toBeDefined()
     // The fixed text contains no provider payload and the rows keep their earlier values.
@@ -708,7 +740,7 @@ describe('Usage panel', () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
     expect(
-      screen.getByText(/Test in Fixture account: claude-weekly: failed \(network error\)/),
+      screen.getByText(/Test in Fixture account: Test Claude weekly failed \(network error\)/),
     ).toBeDefined()
     expect(screen.getByRole('status').textContent).toContain(
       'Fixture account refresh partially completed',
@@ -749,7 +781,7 @@ describe('Usage panel', () => {
       'Fixture account refresh partially completed',
     )
     expect(
-      screen.getByText('Fixture account: claude-weekly: failed (network error). No earlier value.'),
+      screen.getByText('Fixture account: claude-weekly failed (network error). No earlier value.'),
     ).toBeDefined()
     // A second click inside the 60-second minimum reads no source and must not claim a partial one.
     await act(async () => {
@@ -762,7 +794,7 @@ describe('Usage panel', () => {
     )
     // The stored per-source detail from the first attempt remains visible.
     expect(
-      screen.getByText('Fixture account: claude-weekly: failed (network error). No earlier value.'),
+      screen.getByText('Fixture account: claude-weekly failed (network error). No earlier value.'),
     ).toBeDefined()
   })
   it('groups an account by declared subscription labels in report order with one menu each (A2-A5, U11)', async () => {
@@ -894,11 +926,9 @@ describe('Usage panel', () => {
     expect(screen.getByRole('status').textContent).toContain(
       'Fixture account refresh failed. Earlier values were kept.',
     )
+    expect(screen.getByText('Fixture account: source claude failed (network error).')).toBeDefined()
     expect(
-      screen.getByText('Fixture account: source claude: failed (network error).'),
-    ).toBeDefined()
-    expect(
-      screen.getByText('Fixture account: claude-weekly: failed (network error). No earlier value.'),
+      screen.getByText('Fixture account: claude-weekly failed (network error). No earlier value.'),
     ).toBeDefined()
     // The existing row remains visible rather than becoming zero.
     expect(screen.getByRole('button', { name: /Fixture account, Test 7d, 47%/ })).toBeDefined()
@@ -943,7 +973,7 @@ describe('Usage panel', () => {
         `Last manual refresh: ${label} refresh failed.${hasPreviousReading ? ' Earlier values were kept.' : ''}`,
       )
       expect(
-        screen.getByText('Fixture account: source opaque-source: failed (network error).'),
+        screen.getByText('Fixture account: source opaque-source failed (network error).'),
       ).toBeDefined()
     },
   )
@@ -1019,7 +1049,7 @@ describe('Usage panel', () => {
     expect(screen.getByRole('status').textContent).toBe(
       'Last manual refresh: ChatGPT in Fixture account refreshed.',
     )
-    expect(screen.getByText('Fixture account: source hub-claude: failed.')).toBeDefined()
+    expect(screen.getByText('Fixture account: source hub-claude failed.')).toBeDefined()
   })
   it('opens the group menu by right-click and keyboard, then restores focus on Escape', async () => {
     const api = createAppApiStub().usage,
@@ -1262,44 +1292,47 @@ describe('Usage panel', () => {
     expect(pinned.querySelector('.usage-avatar')?.textContent).toBe('OP')
     expect(pinned.textContent).toContain('OpenCode Go 5h')
   })
-  it('names the subscription and account of a failed window in the error console (U11)', async () => {
-    const api = createAppApiStub().usage,
-      s = snapshot(),
-      source = s.connections[0]
-    if (!source.subscription) throw new Error('Fixture subscription is missing')
-    source.subscription.subscriptions = [{ id: 'opencode-go', label: 'OpenCode Go' }]
-    source.subscription.metrics = [
-      {
-        ...source.subscription.metrics[0],
-        id: 'opencode-go-5h',
-        label: 'OpenCode Go 5h',
-        subscriptionId: 'opencode-go',
-      },
-    ]
-    source.refreshResult = {
-      status: 'failed',
-      requestId: 'request-1',
-      sources: [
+  it.each(['OpenCode Go 5h', '5h'])(
+    'names the subscription, account and limit of a failed window sent as "%s" (U11, E1)',
+    async (sentLabel) => {
+      const api = createAppApiStub().usage,
+        s = snapshot(),
+        source = s.connections[0]
+      if (!source.subscription) throw new Error('Fixture subscription is missing')
+      source.subscription.subscriptions = [{ id: 'opencode-go', label: 'OpenCode Go' }]
+      source.subscription.metrics = [
         {
-          sourceId: 'opencode',
-          status: 'failed',
-          errorCode: 'network',
-          windows: [{ metricId: 'opencode-go-5h', status: 'failed', errorCode: 'network' }],
+          ...source.subscription.metrics[0],
+          id: 'opencode-go-5h',
+          label: sentLabel,
+          subscriptionId: 'opencode-go',
         },
-      ],
-    }
-    vi.mocked(api.read).mockResolvedValue(s)
-    render(<UsageToolbar api={api} onConfigure={() => {}} />)
-    await act(async () => {})
-    fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
-    const body = document.querySelector('.usage-errors-body')
-    expect(body?.textContent).toContain(
-      'OpenCode Go in Fixture account: source opencode: failed (network error).',
-    )
-    expect(body?.textContent).toContain(
-      'OpenCode Go in Fixture account: opencode-go-5h: failed (network error).',
-    )
-  })
+      ]
+      source.refreshResult = {
+        status: 'failed',
+        requestId: 'request-1',
+        sources: [
+          {
+            sourceId: 'opencode',
+            status: 'failed',
+            errorCode: 'network',
+            windows: [{ metricId: 'opencode-go-5h', status: 'failed', errorCode: 'network' }],
+          },
+        ],
+      }
+      vi.mocked(api.read).mockResolvedValue(s)
+      render(<UsageToolbar api={api} onConfigure={() => {}} />)
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Usage quota' }))
+      const body = document.querySelector('.usage-errors-body')
+      expect(body?.textContent).toContain(
+        'OpenCode Go in Fixture account: all limits failed (network error).',
+      )
+      expect(body?.textContent).toContain(
+        'OpenCode Go in Fixture account: OpenCode Go 5h failed (network error).',
+      )
+    },
+  )
   it.each([
     ['available', 'No usage data yet'],
     ['unavailable', 'Unavailable'],

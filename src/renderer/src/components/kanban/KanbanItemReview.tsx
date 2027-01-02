@@ -8,6 +8,7 @@ import type {
 import { parseAppErrorPayload } from '@shared/ipc-error'
 import type React from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import {
@@ -21,7 +22,7 @@ import {
 } from './KanbanItemActions'
 import {
   childItems,
-  commentTimestamp,
+  dateTimeText,
   descriptionText,
   ENTER_TITLE_FIRST,
   extraStatusNames,
@@ -33,6 +34,7 @@ import {
   type ReviewTextDraft,
   statesInAdapterOrder,
 } from './kanban-board-logic'
+import { TaskIcon } from './TaskIcon'
 
 // Item review (spec kanban-adapter-interface Behaviour 14). Two columns: the
 // left is three quarters of the width and holds the ref, full title,
@@ -54,14 +56,14 @@ export const PLAIN_TEXT_NOTE =
   'The description is saved as plain text. Formatting from the tracker, such as headings, lists, and links, is not kept.'
 
 const PRIMARY_BUTTON_CLASS =
-  'h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
+  'nk-task-button nk-task-button-primary h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
 const SECONDARY_BUTTON_CLASS =
-  'h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
+  'nk-task-button h-control rounded-md px-4 text-ink-secondary hover:bg-highlight hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50'
 
 /** Beside the label of a required title; screen readers get it from the field. */
 export function RequiredMark(): React.JSX.Element {
   return (
-    <span aria-hidden="true" className="text-ink-secondary">
+    <span aria-hidden="true" className="nk-task-label-note text-ink-secondary">
       (required)
     </span>
   )
@@ -98,7 +100,7 @@ function ReviewTextForm({
   const canSave = hasTitle && !busy
   return (
     <form
-      className="mt-2 flex flex-col gap-3"
+      className="nk-task-edit mt-2 flex flex-col gap-3"
       aria-label="Edit task"
       data-testid={TEST_ID.kanbanReviewEditForm}
       onSubmit={(event) => {
@@ -120,7 +122,10 @@ function ReviewTextForm({
     >
       <div className="flex flex-col gap-1">
         <div className="flex gap-1">
-          <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewEditTitle}>
+          <label
+            className="nk-task-label text-ink-secondary"
+            htmlFor={TEST_ID.kanbanReviewEditTitle}
+          >
             Title
           </label>
           <RequiredMark />
@@ -139,7 +144,10 @@ function ReviewTextForm({
         />
       </div>
       <div className="flex flex-col gap-1">
-        <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewEditDescription}>
+        <label
+          className="nk-task-label text-ink-secondary"
+          htmlFor={TEST_ID.kanbanReviewEditDescription}
+        >
           Description
         </label>
         <textarea
@@ -152,7 +160,10 @@ function ReviewTextForm({
             onChange({ ...draft, description: event.target.value })
           }}
         />
-        <p className="text-[12px] text-ink-secondary" data-testid={TEST_ID.kanbanReviewEditNote}>
+        <p
+          className="nk-task-quiet text-[12px] text-ink-secondary"
+          data-testid={TEST_ID.kanbanReviewEditNote}
+        >
           {PLAIN_TEXT_NOTE}
         </p>
       </div>
@@ -194,9 +205,9 @@ function ReviewTextForm({
  * 640 px wide they stand between the text and the subtasks, two in a row.
  */
 const REVIEW_GRID_CLASS =
-  'grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 @min-[641px]:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] @min-[641px]:grid-rows-[auto_1fr]'
+  'nk-task-view-grid grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 @min-[641px]:grid-cols-[minmax(0,3fr)_minmax(0,1fr)] @min-[641px]:grid-rows-[auto_1fr]'
 const REVIEW_SIDE_CLASS =
-  'grid min-w-0 grid-cols-2 content-start gap-3 @min-[641px]:col-start-2 @min-[641px]:row-span-2 @min-[641px]:row-start-1 @min-[641px]:grid-cols-1'
+  'nk-task-view-side grid min-w-0 grid-cols-2 content-start gap-3 @min-[641px]:col-start-2 @min-[641px]:row-span-2 @min-[641px]:row-start-1 @min-[641px]:grid-cols-1'
 
 /** Right-click on the review copies the selection captured when the menu opened. */
 export function ReviewTextMenu({
@@ -283,7 +294,7 @@ export function ReviewTextMenu({
     >
       <div
         ref={menuRef}
-        className="absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
+        className="nk-sidebar-context-menu absolute min-w-40 rounded-md border border-edge bg-panel py-1 shadow-lg"
         style={{ left: position.left, top: position.top }}
       >
         <button
@@ -295,6 +306,7 @@ export function ReviewTextMenu({
             void writeClipboard()
           }}
         >
+          <TaskIcon icon={Icon.copy} size={14} className="nk-sidebar-menu-icon shrink-0" />
           Copy
         </button>
         {copyError !== null ? (
@@ -318,7 +330,11 @@ function ReviewComments({
   error: string | null
 }): React.JSX.Element {
   if (loading) {
-    return <p className="mt-1 cursor-text text-[12.6px] text-ink-secondary">Loading comments...</p>
+    return (
+      <p className="nk-task-quiet mt-1 cursor-text text-[12.6px] text-ink-secondary">
+        Loading comments...
+      </p>
+    )
   }
   if (error !== null) {
     return (
@@ -334,7 +350,7 @@ function ReviewComments({
   if (comments === null || comments.length === 0) {
     return (
       <p
-        className="mt-1 cursor-text text-ink-secondary"
+        className="nk-task-quiet mt-1 cursor-text text-ink-secondary"
         data-testid={TEST_ID.kanbanReviewCommentsEmpty}
       >
         No comments.
@@ -342,20 +358,25 @@ function ReviewComments({
     )
   }
   return (
-    <div className="mt-2 flex flex-col gap-2" data-testid={TEST_ID.kanbanReviewCommentsList}>
+    <div
+      className="nk-task-comments mt-2 flex flex-col gap-2"
+      data-testid={TEST_ID.kanbanReviewCommentsList}
+    >
       {comments.map((comment) => (
         <div
           key={comment.id}
-          className="rounded-md border border-edge bg-app/50 p-2.5 text-[12.6px]"
+          className="nk-task-comment rounded-md border border-edge bg-app/50 p-2.5 text-[12.6px]"
           data-testid={testIdFor.kanbanReviewComment(comment.id)}
         >
-          <div className="flex items-center justify-between text-[11px] text-ink-secondary">
-            <span className="font-medium text-ink">{comment.author ?? 'Unknown'}</span>
+          <div className="nk-task-comment-head flex items-center justify-between text-[11px] text-ink-secondary">
+            <span className="nk-task-comment-author font-medium text-ink">
+              {comment.author ?? 'Unknown'}
+            </span>
             {comment.createdAt ? (
-              <span title={comment.createdAt}>{commentTimestamp(comment.createdAt)}</span>
+              <span title={comment.createdAt}>{dateTimeText(comment.createdAt)}</span>
             ) : null}
           </div>
-          <p className="mt-1 whitespace-pre-wrap break-words text-ink select-text">
+          <p className="nk-task-text mt-1 whitespace-pre-wrap break-words text-ink select-text">
             {comment.text}
           </p>
         </div>
@@ -378,7 +399,7 @@ export interface ReviewSubtasks {
 }
 
 const LINK_BUTTON_CLASS =
-  'min-w-0 truncate rounded-sm text-left text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+  'nk-task-link min-w-0 truncate rounded-sm text-left text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
 
 /** Rule 12: `Parent:` with the parent as a button, or `not on this board`. */
 function ReviewParentLine({
@@ -392,7 +413,7 @@ function ReviewParentLine({
   const parent = subtasks.items.find((entry) => entry.id === item.parentId)
   return (
     <p
-      className="mt-1 flex min-w-0 items-baseline gap-1.5 text-ink-secondary"
+      className="nk-task-view-parent mt-1 flex min-w-0 items-baseline gap-1.5 text-ink-secondary"
       data-testid={TEST_ID.kanbanReviewParentLine}
     >
       <span className="shrink-0">Parent:</span>
@@ -426,9 +447,9 @@ function ReviewSubtaskList({
   const children = childItems(subtasks.items, item.id)
   return (
     <section aria-label="Subtasks" data-testid={TEST_ID.kanbanReviewSubtasks}>
-      <h4 className="mb-1 cursor-text font-semibold text-ink">Subtasks</h4>
+      <h4 className="nk-task-heading mb-1 cursor-text font-semibold text-ink">Subtasks</h4>
       {children.length > 0 ? (
-        <ul className="mt-1 flex flex-col gap-1">
+        <ul className="nk-task-subtasks mt-1 flex flex-col gap-1">
           {children.map((child) => (
             <li key={child.id} className="flex min-w-0 items-baseline gap-2">
               <button
@@ -449,7 +470,7 @@ function ReviewSubtaskList({
       ) : null}
       <button
         type="button"
-        className={`${SECONDARY_BUTTON_CLASS} mt-2 border border-edge`}
+        className={`nk-task-button-outline ${SECONDARY_BUTTON_CLASS} mt-2 border border-edge`}
         data-testid={TEST_ID.kanbanReviewNewSubtask}
         onClick={subtasks.onNewSubtask}
       >
@@ -477,8 +498,8 @@ function ReviewParentSelect({
   const outside = value !== null && !options.some((entry) => entry.id === value)
   const outsideItem = outside ? subtasks.items.find((entry) => entry.id === value) : undefined
   return (
-    <div className="col-span-full flex min-w-0 flex-col gap-1">
-      <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewParent}>
+    <div className="nk-task-view-wide col-span-full flex min-w-0 flex-col gap-1">
+      <label className="nk-task-label text-ink-secondary" htmlFor={TEST_ID.kanbanReviewParent}>
         Parent
       </label>
       <select
@@ -590,7 +611,7 @@ export function KanbanItemReview({
     <article
       tabIndex={-1}
       aria-label={`Task ${item.ref}`}
-      className="@container min-w-0 rounded-md select-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      className="nk-task-view @container min-w-0 rounded-md select-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       data-testid={TEST_ID.kanbanReview}
       data-task-details
       onContextMenu={(event) => {
@@ -602,12 +623,12 @@ export function KanbanItemReview({
     >
       <div className={REVIEW_GRID_CLASS}>
         <div className="min-w-0">
-          <div className="flex items-center justify-between gap-3">
-            <p className="cursor-text font-mono text-ink-secondary">{item.ref}</p>
+          <div className="nk-task-view-bar flex items-center justify-between gap-3">
+            <p className="nk-task-view-ref cursor-text font-mono text-ink-secondary">{item.ref}</p>
             {textDraft === null ? (
               <button
                 type="button"
-                className={`${SECONDARY_BUTTON_CLASS} border border-edge`}
+                className={`nk-task-button-outline ${SECONDARY_BUTTON_CLASS} border border-edge`}
                 data-testid={TEST_ID.kanbanReviewEdit}
                 data-edit-task
                 disabled={fieldsDisabled}
@@ -630,15 +651,17 @@ export function KanbanItemReview({
           ) : (
             <>
               <h3
-                className="mt-2 cursor-text whitespace-pre-wrap break-words text-[14.7px] font-semibold text-ink"
+                className="nk-task-view-title mt-2 cursor-text whitespace-pre-wrap break-words text-[14.7px] font-semibold text-ink"
                 data-testid={TEST_ID.kanbanReviewTitle}
               >
                 {item.title}
               </h3>
               {subtasks !== undefined ? <ReviewParentLine item={item} subtasks={subtasks} /> : null}
-              <h4 className="mt-4 cursor-text font-semibold text-ink">Description</h4>
+              <h4 className="nk-task-heading mt-4 cursor-text font-semibold text-ink">
+                Description
+              </h4>
               <p
-                className="mt-1 cursor-text whitespace-pre-wrap break-words text-ink-secondary"
+                className={`${item.description?.trim() ? 'nk-task-text' : 'nk-task-quiet'} mt-1 cursor-text whitespace-pre-wrap break-words text-ink-secondary`}
                 data-testid={TEST_ID.kanbanReviewDescription}
               >
                 {descriptionText(item.description)}
@@ -647,7 +670,7 @@ export function KanbanItemReview({
           )}
         </div>
         <div className={REVIEW_SIDE_CLASS}>
-          <div className="col-span-full">
+          <div className="nk-task-view-wide nk-task-view-launch col-span-full">
             <ItemLaunchButtons
               item={item}
               resumeEnabled={resumeEnabled}
@@ -659,7 +682,10 @@ export function KanbanItemReview({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewStatus}>
+            <label
+              className="nk-task-label text-ink-secondary"
+              htmlFor={TEST_ID.kanbanReviewStatus}
+            >
               Status
             </label>
             <select
@@ -694,7 +720,10 @@ export function KanbanItemReview({
             ) : null}
           </div>
           <div className="flex flex-col gap-1">
-            <label className="text-ink-secondary" htmlFor={TEST_ID.kanbanReviewPriority}>
+            <label
+              className="nk-task-label text-ink-secondary"
+              htmlFor={TEST_ID.kanbanReviewPriority}
+            >
               Priority
             </label>
             <select
@@ -727,10 +756,10 @@ export function KanbanItemReview({
             <ReviewParentSelect item={item} subtasks={subtasks} disabled={fieldsDisabled} />
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-col gap-4 @min-[641px]:col-start-1">
+        <div className="nk-task-view-body flex min-w-0 flex-col gap-4 @min-[641px]:col-start-1">
           {subtasks !== undefined ? <ReviewSubtaskList item={item} subtasks={subtasks} /> : null}
           <section aria-label="Comments">
-            <h4 className="cursor-text font-semibold text-ink">Comments</h4>
+            <h4 className="nk-task-heading cursor-text font-semibold text-ink">Comments</h4>
             <ReviewComments comments={comments} loading={commentsLoading} error={commentsError} />
           </section>
         </div>

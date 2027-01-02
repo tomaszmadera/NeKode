@@ -812,7 +812,7 @@ describe('sort and search in the toolbar (NEKODE-277)', () => {
     const search = screen.getByTestId(TEST_ID.kanbanSearchInput)
     search.focus()
     fireEvent.change(search, { target: { value: 'nothing like it' } })
-    expect(screen.getByText('No matching tasks.')).toBeTruthy()
+    expect(screen.getByText('No matching tasks. Clear the search to see all tasks.')).toBeTruthy()
     expect(shown()).toEqual([true, true, true])
 
     // The old list stays during a load and after a network failure.

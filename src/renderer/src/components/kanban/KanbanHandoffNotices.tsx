@@ -142,11 +142,14 @@ export function HandoffNotices({
 }): React.JSX.Element | null {
   if (phase === 'not-configured') {
     return (
-      <div className="mb-3 text-[12.6px]" data-testid={TEST_ID.kanbanHandoffNotConfigured}>
+      <div
+        className="nk-task-notices mb-3 text-[12.6px]"
+        data-testid={TEST_ID.kanbanHandoffNotConfigured}
+      >
         <p className="text-ink-secondary">No work record source is configured for this project.</p>
         <button
           type="button"
-          className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
+          className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
           data-testid={TEST_ID.kanbanHandoffConfigure}
           onClick={onConfigureHandoffs}
         >
@@ -157,11 +160,11 @@ export function HandoffNotices({
   }
   if (phase === 'error') {
     return (
-      <div className="mb-3 text-[12.6px]" data-testid={TEST_ID.kanbanHandoffError}>
+      <div className="nk-task-notices mb-3 text-[12.6px]" data-testid={TEST_ID.kanbanHandoffError}>
         <p className="text-error">{error ?? 'Failed to discover work records.'}</p>
         <button
           type="button"
-          className="mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
+          className="nk-task-button nk-task-button-outline mt-2 h-control rounded-md bg-button px-4 text-ink hover:bg-button-hover"
           data-testid={TEST_ID.kanbanHandoffRetry}
           onClick={onRetry}
         >
@@ -173,7 +176,7 @@ export function HandoffNotices({
   if (warnings.length > 0) {
     return (
       <ul
-        className="mb-3 list-none space-y-1 text-[12.6px] text-warning"
+        className="nk-task-notices mb-3 list-none space-y-1 text-[12.6px] text-warning"
         data-testid={TEST_ID.kanbanHandoffWarnings}
       >
         {warnings.map((warning) => (
