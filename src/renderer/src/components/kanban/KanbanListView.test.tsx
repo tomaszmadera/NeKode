@@ -317,27 +317,109 @@ describe('ItemCopyMenu', () => {
   })
 })
 
-// Subtasks amendment (NEKODE-212) rule 11: the board passes the row text only
-// for a source with subtasks; rows keep their order.
-describe('KanbanListView subtask text', () => {
-  it('shows the given subtask text beside the title and keeps the row order', () => {
-    renderList({
-      subtaskText: (item: WorkItem) => (item.ref === 'NK-3' ? 'Subtask of NK-1' : null),
+// Designs rules task-board.subtasks, -fold, -context and -search (NEKODE-325).
+describe('KanbanListView subtasks', () => {
+  const states: KanbanBoard['states'] = [
+    { id: 's1', name: 'Todo', group: 'unstarted', order: 1 },
+    { id: 's2', name: 'Done', group: 'completed', order: 2 },
+  ]
+  const task = (ref: string, parent?: string, done = false): WorkItem => ({
+    ...kanbanWorkItem(ref, `Task ${ref}`, done ? 's2' : 's1'),
+    stateName: done ? 'Done' : 'Todo',
+    stateGroup: done ? 'completed' : 'unstarted',
+    ...(parent === undefined ? {} : { parentId: kanbanWorkItem(parent, '', 's1').id }),
+  })
+  const items = [
+    task('NK-1'),
+    task('NK-2', 'NK-1'),
+    task('NK-3', 'NK-2'),
+    task('NK-4', 'NK-1', true),
+    task('NK-5', 'GONE-1'),
+  ]
+  const renderTree = (
+    overrides: Partial<KanbanListViewProps> = {},
+    foldedIds: ReadonlySet<string> = new Set(),
+  ) => {
+    const onToggleFold = vi.fn()
+    const props = renderList({
+      columns: boardColumns({ states, items }),
+      subtasks: { items, foldedIds, onToggleFold },
+      ...overrides,
     })
-    expect(screen.getByTestId(testIdFor.kanbanItemSubtask('NK-3')).textContent).toBe(
-      'Subtask of NK-1',
-    )
-    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-1'))).toBeNull()
-    const backlog = screen.getByTestId(testIdFor.kanbanListGroup('s1'))
-    const refs = within(backlog)
-      .getAllByRole('listitem')
-      .map((row) => row.querySelector('button')?.textContent)
-    expect(refs).toEqual(['NK-3', 'NK-1'])
+    return { ...props, onToggleFold }
+  }
+  const row = (ref: string): HTMLElement => screen.getByTestId(testIdFor.kanbanItem(ref))
+  const family = (ref: string): HTMLElement =>
+    screen.getAllByRole('list', { name: `Subtasks of ${ref}` })[0] as HTMLElement
+  const countOf = (ref: string): string | undefined =>
+    screen.queryByTestId(testIdFor.kanbanItemSubtaskCount(ref))?.textContent ?? undefined
+
+  it('nests subtasks under their parents at every level and counts the direct ones', () => {
+    renderTree()
+    expect(family('NK-1').contains(row('NK-2'))).toBe(true)
+    expect(family('NK-2').contains(row('NK-3'))).toBe(true)
+    expect(family('NK-1').contains(row('NK-1'))).toBe(false)
+    expect(countOf('NK-1')).toBe('2 subtasks, 1 done')
+    expect(countOf('NK-2')).toBe('1 subtask')
+    expect(countOf('NK-3')).toBeUndefined()
+    // A parent outside the board has no row, only the note.
+    expect(screen.getByTestId(testIdFor.kanbanItemSubtask('NK-5')).textContent).toBe('Subtask')
+    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-2'))).toBeNull()
   })
 
-  it('shows no subtask text without the capability', () => {
-    renderList()
-    expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-3'))).toBeNull()
-    expect(screen.queryByText(/^Subtask/)).toBeNull()
+  it('folds from the arrow without opening the task', () => {
+    const props = renderTree()
+    const arrow = screen.getByRole('button', { name: 'Subtasks of NK-1' })
+    expect(arrow.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(arrow)
+    fireEvent.contextMenu(arrow)
+    expect(props.onToggleFold).toHaveBeenCalledWith(items[0]?.id)
+    expect(props.onOpen).not.toHaveBeenCalled()
+    expect(props.onOpenMenu).not.toHaveBeenCalled()
+    cleanup()
+
+    renderTree({}, new Set([items[0]?.id ?? '']))
+    expect(
+      screen.getByRole('button', { name: 'Subtasks of NK-1' }).getAttribute('aria-expanded'),
+    ).toBe('false')
+    expect(screen.queryByTestId(testIdFor.kanbanItem('NK-2'))).toBeNull()
+    expect(countOf('NK-1')).toBe('2 subtasks, 1 done')
+  })
+
+  it('shows a parent from another status as a quiet row that opens it and is not counted', () => {
+    const props = renderTree()
+    const done = screen.getByTestId(testIdFor.kanbanListGroup('s2'))
+    const context = within(done).getByTestId(testIdFor.kanbanContextItem('s2', 'NK-1'))
+    expect(within(context).getByText('Todo')).toBeTruthy()
+    expect(within(context).getAllByRole('button')).toHaveLength(2)
+    expect(context.querySelector('[data-open-item]')).toBeNull()
+    expect(
+      within(screen.getByTestId(testIdFor.kanbanGroupToggle('s2'))).getByText('1'),
+    ).toBeTruthy()
+    fireEvent.click(context)
+    expect(props.onOpen).toHaveBeenCalledWith('NK-1')
+    fireEvent.contextMenu(context)
+    expect(props.onOpenMenu).toHaveBeenCalledTimes(1)
+    // A folded parent does not hide the subtasks under its quiet row.
+    cleanup()
+    renderTree({}, new Set([items[0]?.id ?? '']))
+    expect(row('NK-4')).toBeTruthy()
+  })
+
+  it('unfolds every family and hides the arrows during a search', () => {
+    const found = items.filter(({ ref }) => ref === 'NK-2' || ref === 'NK-3')
+    renderTree(
+      { columns: boardColumns({ states, items: found }).slice(0, 1), isFiltering: true },
+      new Set(items.map(({ id }) => id)),
+    )
+    expect(screen.getByTestId(testIdFor.kanbanContextItem('s1', 'NK-1'))).toBeTruthy()
+    expect(family('NK-2').contains(row('NK-3'))).toBe(true)
+    expect(screen.queryByRole('button', { name: /^Subtasks of/ })).toBeNull()
+  })
+
+  it('keeps a flat list without the capability', () => {
+    renderTree({ subtasks: undefined })
+    expect(screen.queryByRole('list', { name: /^Subtasks of/ })).toBeNull()
+    expect(screen.queryByText(/subtask/i)).toBeNull()
   })
 })

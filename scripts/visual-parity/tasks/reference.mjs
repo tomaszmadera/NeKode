@@ -1,6 +1,6 @@
 // The Designs reference of the task views. The export is read as data: its scripts are
 // removed and blocked, and `drawReference` fills the static page through CDP with the
-// templates of kanban.js, kanban-task.js, task-launch.js, task-progress.js and
+// templates of kanban.js, kanban-subtasks.js, kanban-task.js, task-launch.js, task-progress.js and
 // session-progress.js at Designs bd1a618c288acba6054dcda9de16d7ac140cd66a.
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -16,12 +16,7 @@ export async function writeReferencePage(exportRoot, output) {
     if (!file.startsWith(root + path.sep)) throw new Error(`${reference} is outside the export`)
     return pathToFileURL(file).href
   }
-  // NeKode has no tree of subtasks yet: a subtask keeps the note beside its title.
   let html = index
-    .replace(
-      /<link rel="stylesheet" href="kanban-subtasks\.css">/,
-      '<style>.task__parent { flex: none; font-size: var(--font-size-xs); color: var(--color-text-secondary); white-space: nowrap; }</style>',
-    )
     .replace(/<script\b[\s\S]*?<\/script>/gi, '')
     .replace(
       /<meta charset="utf-8">/i,
@@ -105,13 +100,47 @@ export function drawReference(state) {
       }</div>`
   const row = (
     task,
-  ) => `<li class="task${closed(task.stateId) ? ' is-closed' : ''}" data-ref="${task.ref}">
+    { tag = 'li', lead = '', note = '' } = {},
+  ) => `<${tag} class="task${closed(task.stateId) ? ' is-closed' : ''}" data-ref="${task.ref}">${lead}
       <button type="button" class="task__ref" data-open-task="${task.ref}">${task.ref}</button>
       <span class="task__main"><button type="button" class="task__title" data-open-task="${task.ref}">${esc(task.title)}</button>
-        ${task.parent ? `<span class="task__parent">Subtask of ${task.parent}</span>` : ''}${state.drafts?.includes(task.ref) ? '<span class="task__draft">Draft</span>' : ''}</span>
+        ${note}${state.drafts?.includes(task.ref) ? '<span class="task__draft">Draft</span>' : ''}</span>
       ${task.priority ? `<span class="task__priority"><span class="visually-hidden">Priority </span><span class="task__dot" data-priority="${task.priority}" aria-hidden="true"></span>${priorities.find(([id]) => id === task.priority)[1]}</span>` : ''}
       ${launch(task.ref)}
-    </li>`
+    </${tag}>`
+  const contextRow = (task) => `<div class="task task--context" data-ref="${task.ref}">
+      <button type="button" class="task__ref" data-open-task="${task.ref}">${task.ref}</button>
+      <span class="task__main"><button type="button" class="task__title" data-open-task="${task.ref}">${esc(task.title)}</button>
+        <span class="task__family">${svg(icons[task.stateId], 'board__icon', `data-group="${task.stateId}"`)}${states.find(({ id }) => id === task.stateId).name}</span></span>
+    </div>`
+  /** The rows of one status, as `rows` of kanban-subtasks.js. */
+  const tree = (listed, query) => {
+    const under = new Map()
+    const roots = new Set()
+    for (const task of listed) {
+      const parent = find(task.parent)
+      if (!parent) {
+        roots.add(task)
+        continue
+      }
+      under.set(parent, [...(under.get(parent) ?? []), task])
+      if (!listed.includes(parent)) roots.add(parent)
+    }
+    const draw = (task) => {
+      const own = under.get(task)
+      const all = tasks.filter(({ parent }) => parent === task.ref)
+      const done = all.filter(({ stateId }) => stateId === 'done').length
+      const note = all.length
+        ? `<span class="task__family">${all.length} subtask${all.length === 1 ? '' : 's'}${done ? `, ${done} done` : ''}</span>`
+        : ''
+      if (!own) return row(task, { note })
+      const here = listed.includes(task)
+      const open = !here || Boolean(query) || !state.folded?.includes(task.ref)
+      const lead = `<button type="button" class="task__fold" data-fold="${task.ref}" aria-expanded="${open}"${query ? ' disabled' : ''}>${svg('i-chevron-right')}</button>`
+      return `<li class="family">${here ? row(task, { tag: 'div', note, lead }) : contextRow(task)}${open ? `<ul class="family__list" role="list">${own.sort(descending).map(draw).join('')}</ul>` : ''}</li>`
+    }
+    return [...roots].sort(descending).map(draw).join('')
+  }
   const groups = () => {
     const query = (state.query ?? '').trim().toLowerCase()
     const open = state.open ?? ['backlog', 'todo', 'in-progress']
@@ -125,7 +154,7 @@ export function drawReference(state) {
         return `<section class="board__group"><h2 class="board__heading"><button type="button" class="board__toggle" data-group="${id}" aria-expanded="${expanded}"${query ? ' disabled' : ''}>
           ${svg('i-chevron-right', 'board__chevron')}${svg(icons[id], 'board__icon', `data-group="${id}"`)}
           <span>${name}</span> <span class="board__count">${rows.length}</span></button></h2>
-        ${expanded && rows.length ? `<ul class="board__list" role="list">${rows.map(row).join('')}</ul>` : ''}</section>`
+        ${expanded && rows.length ? `<ul class="board__list" role="list">${tree(rows, query)}</ul>` : ''}</section>`
       })
       .join('')
     return (

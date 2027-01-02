@@ -559,9 +559,9 @@ export function isNewTaskChanged(draft: NewTaskDraft, states: readonly KanbanSta
   )
 }
 
-// Subtasks (kanban-adapter-interface, Subtasks amendment NEKODE-212). The
-// renderer derives children from the loaded items (rule 8); nothing here
-// reads another level than the direct parent and the direct children.
+// Subtasks (kanban-adapter-interface, Subtasks amendment NEKODE-212 and Subtask
+// tree amendment NEKODE-325). The renderer derives children from the loaded
+// items (rule 8).
 
 /** Direct children of an item among the loaded items, in board order. */
 export function childItems(items: readonly WorkItem[], id: string): WorkItem[] {
@@ -598,11 +598,89 @@ export function itemLabel(item: WorkItem): string {
   return `${item.ref} ${item.title}`
 }
 
-/** Row text of rule 11, or null for an item without a parent. */
-export function subtaskText(items: readonly WorkItem[], item: WorkItem): string | null {
-  if (item.parentId === undefined) return null
-  const parent = items.find((entry) => entry.id === item.parentId)
-  return parent === undefined ? 'Subtask' : `Subtask of ${parent.ref}`
+/** Ids of the loaded ancestors of an item. A cycle in the data ends the walk. */
+export function ancestorIds(items: readonly WorkItem[], item: WorkItem): Set<string> {
+  const byId = new Map(items.map((entry) => [entry.id, entry]))
+  const found = new Set<string>()
+  let parent = item.parentId === undefined ? undefined : byId.get(item.parentId)
+  while (parent !== undefined && !found.has(parent.id)) {
+    found.add(parent.id)
+    parent = parent.parentId === undefined ? undefined : byId.get(parent.parentId)
+  }
+  return found
+}
+
+/** One row of a status group with the subtasks that stand under it. */
+export interface TaskTreeNode {
+  item: WorkItem
+  /** The parent is not listed in this group: a quiet row above its subtasks. */
+  isContext: boolean
+  subtasks: TaskTreeNode[]
+}
+
+/**
+ * The tree of one status group (NEKODE-325 rules 1, 4 and 6). `listed` are the
+ * items of the group that match the search, `items` all loaded items. Every
+ * listed item has exactly one node that is not a context one.
+ */
+export function taskTree(
+  listed: readonly WorkItem[],
+  items: readonly WorkItem[],
+  { sortBy, direction }: KanbanSortState,
+): TaskTreeNode[] {
+  const byId = new Map(items.map((entry) => [entry.id, entry]))
+  const listedIds = new Set(listed.map((entry) => entry.id))
+  const families = new Map<string, WorkItem[]>()
+  const top = new Map<string, WorkItem>()
+  for (const item of listed) {
+    const parent = item.parentId === undefined ? undefined : byId.get(item.parentId)
+    if (parent === undefined) {
+      top.set(item.id, item)
+      continue
+    }
+    const family = families.get(parent.id)
+    if (family === undefined) families.set(parent.id, [item])
+    else family.push(item)
+    if (!listedIds.has(parent.id)) top.set(parent.id, parent)
+  }
+
+  const placed = new Set<string>()
+  const place = (item: WorkItem): void => {
+    if (placed.has(item.id)) return
+    placed.add(item.id)
+    for (const child of families.get(item.id) ?? []) place(child)
+  }
+  for (const item of top.values()) place(item)
+  // What is left hangs on a cycle in the data: one task of it becomes a top row.
+  for (const item of listed) {
+    if (placed.has(item.id)) continue
+    const seen = new Set<string>()
+    let member = item
+    while (!seen.has(member.id)) {
+      seen.add(member.id)
+      member = byId.get(member.parentId ?? '') ?? member
+    }
+    top.set(member.id, member)
+    place(member)
+  }
+
+  const nodes = (entries: readonly WorkItem[]): TaskTreeNode[] =>
+    sortWorkItems(entries, sortBy, direction).map((item) => ({
+      item,
+      isContext: !listedIds.has(item.id),
+      // A top row is not repeated in a family, which also ends a cycle.
+      subtasks: nodes((families.get(item.id) ?? []).filter((child) => !top.has(child.id))),
+    }))
+  return nodes([...top.values()])
+}
+
+/** `2 subtasks, 2 done` of a parent, over every status; null without subtasks (rule 2). */
+export function subtaskCountText(items: readonly WorkItem[], item: WorkItem): string | null {
+  const children = childItems(items, item.id)
+  if (children.length === 0) return null
+  const done = children.filter((child) => child.stateGroup === 'completed').length
+  const count = `${children.length} subtask${children.length === 1 ? '' : 's'}`
+  return done === 0 ? count : `${count}, ${done} done`
 }
 
 /** Title and description being edited in the review (NEKODE-196). */

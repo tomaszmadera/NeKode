@@ -162,7 +162,7 @@
     },
     "/task-board": {
       "prototype": "nekode",
-      "revision": "f0ade68c24cb468d9b00564dad0e1cc460158e74",
+      "revision": "bd1a618c288acba6054dcda9de16d7ac140cd66a",
       "sections": [
         "task-board"
       ]

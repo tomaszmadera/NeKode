@@ -1169,7 +1169,7 @@ User decision of 2026-12-10: the bundled Plane plugin supports parent and child 
 
 A user of a source that supports subtasks sees which task is a subtask of which, opens the parent or a child from the review, creates a subtask from its parent, and changes or clears a task's parent. Sources without subtask support, including `local-file`, look and behave as before.
 
-Out of scope: more than one level shown at a time (the review shows the direct parent and direct children only), drag and drop to change the parent, collapsing or nesting rows on the board or the list, Plane modules and epics (NEKODE-213), and the agent-harness CLI and adapter (HARNESS-158).
+Out of scope: more than one level shown at a time (the review shows the direct parent and direct children only), drag and drop to change the parent, Plane modules and epics (NEKODE-213), and the agent-harness CLI and adapter (HARNESS-158).
 
 ### Capability
 
@@ -1194,7 +1194,7 @@ Out of scope: more than one level shown at a time (the review shows the direct p
 
 All controls in this section appear only when the bound source declares `subtasks`.
 
-11. Board card and list row: an item with a parent shows `Subtask of <parent ref>` in secondary text under or beside its title. When the parent is not among the loaded board items, the text reads `Subtask`. Rows and cards keep their order, grouping and filtering.
+11. List row: a subtask stands under its parent, see the [subtask tree amendment](#subtask-tree-amendment-nekode-325). When the parent is not among the loaded board items, the row has no parent above it and shows `Subtask` in secondary text beside its title.
 12. Review, left column: under the title, an item with a parent shows `Parent:` and the parent's ref and title as a button that opens the parent's review. A parent missing from the loaded items shows `Parent: not on this board` without a button. Below the description, a `Subtasks` section lists the direct children by ref, title and status in board order, each a button that opens its review, followed by a `New subtask` button. With no children, the section shows only `New subtask`.
 13. Review, right column: a `Parent` select under Status. Its options are `None` and the loaded items except the item itself and its descendants, labelled `<ref> <title>` in board order. When the current parent is not among those options (it is not on the board, or cyclic data makes it a descendant), the select shows it as one extra disabled option, `Not on this board` or its `<ref> <title>`, so the current value never reads as `None` and cannot be chosen again. Changing it sends `updateItem` with `parentId` (`null` for `None`). It shares the single review write lock with Status, Priority and Edit, and follows the same success, failure and `local-file` revision rules.
 14. New task form: a `Parent` select with the same option labels, default `None`. When the selected parent leaves the loaded items while the form is open, the selection resets to `None`. `New subtask` opens the New task form with the reviewed item preselected as parent. Create sends `parentId` only when a parent is selected.
@@ -1215,7 +1215,7 @@ All controls in this section appear only when the bound source declares `subtask
 
 ### Acceptance criteria
 
-1. On Plane with the bundled plugin, an item with a parent shows `Subtask of <parent ref>` on the board and the list, and its review shows the parent and the parent's review lists it under `Subtasks`.
+1. On Plane with the bundled plugin, an item with a parent stands under that parent in the list, and its review shows the parent and the parent's review lists it under `Subtasks`.
 2. `New subtask` creates an item whose parent is the reviewed item, and the new item appears in the parent's `Subtasks` after the write.
 3. Changing `Parent` in the review to another item or to `None` updates Plane and the board.
 4. The `Parent` select never offers the item itself or its loaded descendants.
@@ -1303,6 +1303,19 @@ Rules named `task-board` come from the designs prototype `nekode`, section `task
 13. Create, Save, a changed field and a copy each show a short confirmation, in the same place as the draft messages. When a message would overlap the notification toasts in the window corner, also ones shown later, it stands above them and stays there until it goes away (`task-board.message-place`). A failed write keeps its error where it is shown today and gives no confirmation.
 14. Ctrl+Enter saves the Edit form under the same conditions as Save.
 15. Without a saved sort the list starts with Slug descending, so the newest task is first. Without saved groups the Completed and Cancelled groups and the state named `Ideas` (in the Backlog group, ignoring case) start closed, and the others open. A saved value wins, also one with no closed group. Opening or closing one group saves the whole resulting set per project. User decision of 2027-01-02 (NEKODE-315).
+
+## Subtask tree amendment (NEKODE-325)
+
+The rules `task-board.subtasks`, `task-board.subtasks-fold`, `task-board.subtasks-context` and `task-board.subtasks-search` come from the designs prototype `nekode`. `designs.json` key `/task-board` names the revision. They apply to a source that declares `subtasks`. Other sources keep a flat list, with the same room before every row.
+
+1. Inside a status group, subtasks stand under their parent, indented and joined to it by lines, at every level. The sort applies separately among the top rows and inside each family, so a parent always stands above its subtasks (`task-board.subtasks`).
+2. A parent shows the number of its direct subtasks in every status, and the number in a Completed group when it is not zero: `1 subtask`, `2 subtasks, 2 done`. Cancelled subtasks count only in the first number. A parent whose subtasks are all in other groups shows the count without an arrow (`task-board.subtasks`).
+3. The arrow beside a parent folds or unfolds its subtasks and does not open the task. Families start unfolded. The state lives in memory until the application closes or the project's task source changes. Returning from the details to the list, and creating a subtask, unfold every ancestor of that task (`task-board.subtasks-fold`).
+4. When a parent is in another status or does not match the search, a quiet row with its ref, title and status name stands above its subtasks, without the arrow, Start, Resume and priority. A click opens the parent, and the row has the copy menu. It stands among the top rows in the place its own ref and priority give it. The group count and the search result do not count it (`task-board.subtasks-context`).
+5. While a search filters the list, every family is unfolded and has no arrow. Clearing the search restores the earlier state (`task-board.subtasks-search`).
+6. Every loaded task has exactly one full row, also when the parent data has a cycle. One task of the cycle then stands as a top row. Focus that returns to a task goes to its full row, never to the quiet row.
+
+Tests own rules 1-6 at the list and board components. The look is compared with the full prototype by `scripts/visual-parity/tasks.mjs`.
 
 ## Plane rate limits during task launch
 

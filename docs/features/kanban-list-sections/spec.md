@@ -4,7 +4,8 @@
 
 This spec changes only the presentation of the loaded board list. Loading,
 filtering, sorting, review, Start, Resume, and host callbacks keep the
-`kanban-adapter-interface` contract. No drag and drop.
+`kanban-adapter-interface` contract, which also owns the tree of subtasks
+(NEKODE-325). No drag and drop.
 
 ## Placement
 

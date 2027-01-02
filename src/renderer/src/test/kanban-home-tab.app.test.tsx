@@ -961,7 +961,7 @@ describe('drafts and a save of the Work items settings (NEKODE-277)', () => {
 })
 
 // Subtasks amendment (NEKODE-212): the shell reads which bound sources declare
-// `subtasks` and only their boards show subtask text.
+// `subtasks` and only their boards show the tree of subtasks.
 describe('subtask capability of the bound source (NEKODE-212)', () => {
   let app: AppApi
 
@@ -980,9 +980,9 @@ describe('subtask capability of the bound source (NEKODE-212)', () => {
   }
 
   it.each([
-    [true, 'Subtask of NK-1'],
-    [false, null],
-  ])('a bound source with subtasks %s shows the row text %s', async (subtasks, text) => {
+    [true, 1],
+    [false, 0],
+  ])('a bound source with subtasks %s shows %i families', async (subtasks, families) => {
     vi.mocked(app.projects.list).mockResolvedValue([projectA])
     vi.mocked(app.kanban.listBoard).mockResolvedValue(subtaskFixture)
     vi.mocked(app.kanban.adaptersList).mockResolvedValue([
@@ -992,13 +992,9 @@ describe('subtask capability of the bound source (NEKODE-212)', () => {
     render(<App app={app} />)
     openProjectHome(await screen.findByTestId(testIdFor.projectSelect('p1')))
     await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
-    if (text === null) {
-      expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-2'))).toBeNull()
-    } else {
-      expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-2'))).textContent).toBe(
-        text,
-      )
-    }
+    await waitFor(() =>
+      expect(screen.queryAllByRole('list', { name: 'Subtasks of NK-1' })).toHaveLength(families),
+    )
   })
 
   it('keeps the boards without subtask UI and shows a notice when the capability read fails', async () => {

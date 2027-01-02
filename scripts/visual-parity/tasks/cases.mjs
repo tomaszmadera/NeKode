@@ -21,6 +21,9 @@ const openTask = (ref) => async (live) => {
   await live.wait(`${id('kanban-review-comments-list')}, ${id('kanban-review-comments-empty')}`)
 }
 const board = (live) => live.wait(id(`kanban-item-resume-${ACTIVE}`))
+/** Only the Todo group is open, so the whole tree of subtasks fits also in the narrow windows. */
+const NOT_TODO = ['ideas', 'backlog', 'in-progress', 'done', 'cancelled']
+const todo = (live) => live.wait(id('kanban-item-resume-HARNESS-271'))
 const menuAt = async (live, menu) => {
   await live.wait(menu)
   const { x, y } = await live.bounds(menu)
@@ -115,6 +118,35 @@ export const CASES = [
     collapsed: [],
     app: board,
     design: { open: ['ideas', 'backlog', 'todo', 'in-progress', 'done', 'cancelled'] },
+  },
+  {
+    name: 'board-tree',
+    sizes: [...ALL, ...BETWEEN],
+    collapsed: NOT_TODO,
+    app: todo,
+    design: { open: ['todo'] },
+  },
+  {
+    name: 'board-folded',
+    collapsed: NOT_TODO,
+    app: async (live) => {
+      await todo(live)
+      await live.click(id('kanban-subtasks-toggle-HARNESS-269'))
+      await live.blur()
+    },
+    design: { open: ['todo'], folded: ['HARNESS-269'] },
+  },
+  {
+    name: 'board-fold-focus',
+    sizes: WIDE,
+    app: board,
+    focus: [id('kanban-subtasks-toggle-HARNESS-269'), '[data-fold="HARNESS-269"]'],
+  },
+  {
+    name: 'board-fold-hover',
+    sizes: WIDE,
+    app: board,
+    hover: [id('kanban-subtasks-toggle-HARNESS-269'), '[data-fold="HARNESS-269"]'],
   },
   {
     name: 'board-search',

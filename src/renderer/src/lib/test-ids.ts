@@ -577,8 +577,15 @@ export const testIdFor = {
   kanbanItemTitle: (ref: string): string => `kanban-item-title-${ref}`,
   /** Priority cell of a row: the dot and label, or empty for None. */
   kanbanItemPriority: (ref: string): string => `kanban-item-priority-${ref}`,
-  /** `Subtask of <ref>` text of a row (NEKODE-212); absent without a parent. */
+  /** `Subtask` text of a row whose parent is not on the board (NEKODE-212). */
   kanbanItemSubtask: (ref: string): string => `kanban-item-subtask-${ref}`,
+  /** Number of subtasks of a parent (NEKODE-325); absent without subtasks. */
+  kanbanItemSubtaskCount: (ref: string): string => `kanban-item-subtask-count-${ref}`,
+  /** Arrow that folds the subtasks of a parent (NEKODE-325). */
+  kanbanSubtasksToggle: (ref: string): string => `kanban-subtasks-toggle-${ref}`,
+  /** Quiet row of a parent that the group of the state does not list (NEKODE-325). */
+  kanbanContextItem: (stateId: string, ref: string): string =>
+    `kanban-context-item-${stateId}-${ref}`,
   /** One child button in the review `Subtasks` section, keyed by the child ref. */
   kanbanReviewSubtask: (ref: string): string => `kanban-review-subtask-${ref}`,
   /** `Draft` mark of a row whose task has an unsaved edit. */

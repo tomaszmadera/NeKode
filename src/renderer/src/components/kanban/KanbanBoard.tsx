@@ -23,6 +23,7 @@ import { KanbanItemReview, ReviewTextMenu, useReviewComments } from './KanbanIte
 import { ItemCopyMenu, KanbanListView, useKanbanListPrefs } from './KanbanListView'
 import { KanbanNotice, useKanbanNotice } from './KanbanNotice'
 import {
+  ancestorIds,
   BOARD_TOOLBAR,
   defaultNewTaskStateRef,
   hasTypedText,
@@ -43,7 +44,6 @@ import {
   type ReviewEdit,
   reconcileBoardResponse,
   reviewTextPatch,
-  subtaskText,
   todoState,
   upsertWorkItem,
   visibleBoardColumns,
@@ -80,8 +80,8 @@ import { TASK_CREATING_REASON } from './useOwnDictationTake'
 // retains each visited project session while hidden; activation and Refresh
 // share a background load. Inline states are in KanbanBoardStatus. No
 // drag-and-drop. Start and Resume (KanbanItemActions) only ask the host.
-// For a source with subtasks (Subtasks amendment NEKODE-212) the rows show
-// the parent, the review shows the parent and children, the review `Parent`
+// For a source with subtasks (Subtasks amendment NEKODE-212) the rows stand in
+// a tree (NEKODE-325), the review shows the parent and children, the review `Parent`
 // select writes `parentId` through the same review lock, and `New subtask`
 // closes the review and opens New task with that item as parent.
 
@@ -162,6 +162,7 @@ const WRITE_CONTROL: Record<ReviewField, string> = {
 }
 
 const EMPTY_EDITS: ReadonlyMap<string, ReviewEdit> = new Map()
+const NONE_FOLDED: ReadonlySet<string> = new Set()
 
 export function KanbanBoard({
   app,
@@ -224,6 +225,8 @@ export function KanbanBoard({
   const [parentError, setParentError] = useState<string | null>(null)
   /** Unsaved title and description by task ref. */
   const [edits, setEdits] = useState(EMPTY_EDITS)
+  /** Ids of the parents whose subtasks the user folded (NEKODE-325 rule 3). */
+  const [foldedIds, setFoldedIds] = useState(NONE_FOLDED)
   /** Closed New task drafts by the id of the parent, '' for New task itself. */
   const keptNewTasks = useRef(new Map<string, KeptNewTask>())
   const { notice, notify, clear: clearNotice } = useKanbanNotice()
@@ -311,6 +314,7 @@ export function KanbanBoard({
     setReviewRef(null)
     setTrail([])
     setEdits(EMPTY_EDITS)
+    setFoldedIds(NONE_FOLDED)
     keptNewTasks.current.clear()
     clearNotice()
     setCopyMenu(null)
@@ -486,6 +490,20 @@ export function KanbanBoard({
     showTaskDraft(kept?.draft ?? newTaskDraft(board.states, subtaskOf))
   }
 
+  function toggleFold(id: string): void {
+    setFoldedIds((previous) => {
+      const next = new Set(previous)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  /** Unfolds the ancestors of a task, so that its row shows. */
+  function unfoldTo(item: WorkItem): void {
+    const ancestors = ancestorIds(boardRef.current.items, item)
+    setFoldedIds((previous) => new Set([...previous].filter((id) => !ancestors.has(id))))
+  }
+
   function showTaskDraft(next: NewTaskDraft): void {
     // The status can have left the board while the draft was kept.
     const known = board.states.some((state) => state.id === next.stateRef)
@@ -599,6 +617,7 @@ export function KanbanBoard({
       setCreateError(null)
       // A search or a collapsed group can hide the new task (rule 12).
       setSearchQuery('')
+      unfoldTo(created)
       if (wasOpen)
         focusNext(
           `[data-open-item="${CSS.escape(created.ref)}"]`,
@@ -830,9 +849,11 @@ export function KanbanBoard({
     let previous = rest.pop()
     while (previous === reviewRef) previous = rest.pop()
     if (previous === undefined) {
-      const stateId = board.items.find((entry) => entry.ref === reviewRef)?.stateId ?? ''
+      const item = board.items.find((entry) => entry.ref === reviewRef)
       closeReview()
-      focusNext(link, `[data-group-toggle="${CSS.escape(stateId)}"]`)
+      if (item !== undefined) unfoldTo(item)
+      // A search disables the group toggles: the board then takes the focus.
+      focusNext(link, `[data-group-toggle="${CSS.escape(item?.stateId ?? '')}"]:enabled`)
     } else {
       showReview(previous, rest)
       focusNext(link, '[data-task-details]')
@@ -1148,7 +1169,9 @@ export function KanbanBoard({
             onOpenStartMenu={startMenuOpener}
             onOpenResumeMenu={resumeMenuOpener}
             resumeMenuRef={resumeMenu?.item.ref ?? null}
-            subtaskText={subtasks ? (entry) => subtaskText(board.items, entry) : undefined}
+            subtasks={
+              subtasks ? { items: board.items, foldedIds, onToggleFold: toggleFold } : undefined
+            }
             itemHasDraft={(entry) => {
               const edit = edits.get(entry.ref)
               return edit !== undefined && isEditChanged(edit)

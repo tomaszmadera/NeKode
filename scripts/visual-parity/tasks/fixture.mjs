@@ -67,6 +67,14 @@ export const TASKS = [
     priority: 'medium',
     parent: 'HARNESS-276',
   }),
+  // A family of two levels in one status; the parents above stand in other statuses.
+  task('HARNESS-272', 'todo', 'Podzielić testy na szybkie i pełne', {
+    priority: 'medium',
+    parent: 'HARNESS-269',
+  }),
+  task('HARNESS-271', 'todo', LONG_TITLE, { priority: 'low', parent: 'HARNESS-268' }),
+  task('HARNESS-269', 'todo', 'Przyspieszyć testy', { priority: 'high' }),
+  task('HARNESS-268', 'todo', 'Uruchamiać testy równolegle', { parent: 'HARNESS-269' }),
   task('HARNESS-270', 'cancelled', 'Przenieść szablony kart do osobnego repozytorium'),
 ]
 

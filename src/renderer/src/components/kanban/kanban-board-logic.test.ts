@@ -22,7 +22,9 @@ import {
   reconcileBoardResponse,
   reviewTextPatch,
   sortWorkItems,
-  subtaskText,
+  subtaskCountText,
+  type TaskTreeNode,
+  taskTree,
   upsertWorkItem,
   workItemsMatch,
   writeFailureMessage,
@@ -446,10 +448,54 @@ describe('kanban board logic - subtasks', () => {
     ])
   })
 
-  it('names the loaded parent ref, falls back to Subtask, and is null without a parent', () => {
-    expect(subtaskText(items, sub('A-2', 'A-1'))).toBe('Subtask of A-1')
-    expect(subtaskText(items, sub('X-1', 'GONE-1'))).toBe('Subtask')
-    expect(subtaskText(items, sub('B-1'))).toBeNull()
+  it('counts direct subtasks in every status, and the completed ones apart', () => {
+    const done = (ref: string): WorkItem => ({ ...sub(ref, 'P-1'), stateGroup: 'completed' })
+    const cancelled: WorkItem = { ...sub('P-4', 'P-1'), stateGroup: 'cancelled' }
+    const family = [sub('P-1'), done('P-2'), done('P-3'), cancelled, sub('P-5', 'P-2')]
+    expect(subtaskCountText(family, sub('P-1'))).toBe('3 subtasks, 2 done')
+    expect(subtaskCountText(family, sub('P-2'))).toBe('1 subtask')
+    expect(subtaskCountText(family, sub('P-5'))).toBeNull()
+  })
+
+  describe('taskTree (NEKODE-325)', () => {
+    const asc = { sortBy: 'slug', direction: 'asc' } as const
+    const desc = { sortBy: 'slug', direction: 'desc' } as const
+    /** `ref` or `(ref)` of a quiet row, with its subtasks in brackets. */
+    const draw = (nodes: TaskTreeNode[]): string =>
+      nodes
+        .map(({ item, isContext, subtasks }) => {
+          const name = isContext ? `(${item.ref})` : item.ref
+          return subtasks.length === 0 ? name : `${name}[${draw(subtasks)}]`
+        })
+        .join(' ')
+
+    it('sorts the top rows and every family apart, at every level', () => {
+      const all = [sub('T-1'), sub('T-2', 'T-5'), sub('T-3', 'T-5'), sub('T-4', 'T-2'), sub('T-5')]
+      expect(draw(taskTree(all, all, desc))).toBe('T-5[T-3 T-2[T-4]] T-1')
+      expect(draw(taskTree(all, all, asc))).toBe('T-1 T-5[T-2[T-4] T-3]')
+    })
+
+    it('puts a parent that is not listed above its subtasks as a top row', () => {
+      const all = [sub('T-1'), sub('T-2', 'T-1'), sub('T-3', 'T-2'), sub('T-4')]
+      const listed = all.filter(({ ref }) => ref !== 'T-2')
+      expect(draw(taskTree(listed, all, asc))).toBe('T-1 (T-2)[T-3] T-4')
+    })
+
+    it('lists a task whose parent is not loaded as a top row', () => {
+      const all = [sub('T-2', 'GONE-1')]
+      expect(draw(taskTree(all, all, asc))).toBe('T-2')
+    })
+
+    it.each([
+      ['its own parent', [sub('T-1', 'T-1')], 'T-1'],
+      [
+        'a cycle with a branch',
+        [sub('T-1', 'T-2'), sub('T-2', 'T-3'), sub('T-3', 'T-2')],
+        'T-2[T-1 T-3]',
+      ],
+    ])('shows every task once with %s in the data', (_name, all, expected) => {
+      expect(draw(taskTree(all, all, asc))).toBe(expected)
+    })
   })
 
   it('treats a cleared parent as a change so the board replaces the stored item', () => {

@@ -28,6 +28,9 @@ import {
   saveCollapsedStateIds,
   saveKanbanSort,
   sortWorkItems,
+  subtaskCountText,
+  type TaskTreeNode,
+  taskTree,
 } from './kanban-board-logic'
 import { TaskIcon } from './TaskIcon'
 
@@ -37,8 +40,9 @@ import { TaskIcon } from './TaskIcon'
 // hairlines. A row shows the ref, the title, the priority dot and label, and
 // the launch actions. The whole row outside the launch actions opens the review
 // and has the menu that copies the ref or `WorkItem.url` (NEKODE-277 rules
-// 1-2). For a source with subtasks (NEKODE-212 rule 11) a subtask's title is
-// followed by `Subtask of <parent ref>`.
+// 1-2). For a source with subtasks (NEKODE-325) the subtasks stand in a nested
+// list under their parent, and a parent that the group does not list is a quiet
+// row above them.
 
 /**
  * Row track: ID, title, priority, and the launch actions. On a list up to 900
@@ -50,6 +54,15 @@ const LIST_ROW_CLASS =
 
 const ROW_IDENTITY_CLASS =
   'min-w-0 cursor-pointer truncate rounded-sm text-left hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+
+const ROW_CLASS = `nk-task-row group ${LIST_ROW_CLASS} cursor-pointer w-full select-text pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04]`
+
+/** The hairline above a list item: the first one of the group has none. */
+function dividerClass(nested: boolean): string {
+  return nested
+    ? 'border-t border-edge/70'
+    : '[&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70'
+}
 
 /** Status-icon colours and marks per adapter group. */
 const GROUP_ICON_COLOR: Record<KanbanStateGroup, string> = {
@@ -136,24 +149,72 @@ function identityHandlers(
 /** Pointer travel (px) from which a press selects text instead of clicking. */
 const SELECTION_TRAVEL = 3
 
-/** The pointer is on the launch actions, which have their own click and menu. */
-function onLaunchActions(event: React.MouseEvent): boolean {
-  return event.target instanceof Element && event.target.closest('[data-item-actions]') !== null
+/** The pointer is on a control with its own click: the launch actions or the arrow. */
+function onRowControl(event: React.MouseEvent): boolean {
+  return (
+    event.target instanceof Element &&
+    event.target.closest('[data-item-actions], [data-subtasks-toggle]') !== null
+  )
+}
+
+type RowPointerHandlers = Required<
+  Pick<React.HTMLAttributes<HTMLElement>, 'onMouseDown' | 'onClick' | 'onContextMenu'>
+>
+
+/** A click opens the task and a right click its menu, anywhere outside the row's controls. */
+function useRowPointer(
+  item: WorkItem,
+  onOpen: (ref: string) => void,
+  onOpenMenu: OpenCopyMenu,
+): RowPointerHandlers {
+  const pressedAt = useRef<number | null>(null)
+  /** This press of the mouse selected text in the row. */
+  const endsSelection = (event: React.MouseEvent<HTMLElement>): boolean => {
+    const from = pressedAt.current
+    if (from === null || Math.abs(event.clientX - from) <= SELECTION_TRAVEL) return false
+    const selection = window.getSelection()
+    return (
+      selection !== null &&
+      !selection.isCollapsed &&
+      event.currentTarget.contains(selection.anchorNode)
+    )
+  }
+  return {
+    onMouseDown: (event) => {
+      pressedAt.current = event.clientX
+    },
+    onClick: (event) => {
+      if (onRowControl(event) || endsSelection(event)) return
+      onOpen(item.ref)
+    },
+    onContextMenu: (event) => {
+      if (onRowControl(event)) return
+      event.preventDefault()
+      const { currentTarget, target } = event
+      const anchor =
+        (target instanceof Element ? target.closest<HTMLElement>('button') : null) ??
+        currentTarget.querySelector<HTMLElement>('.nk-task-title')
+      if (anchor !== null) onOpenMenu(item, event.clientX, event.clientY, anchor, false)
+    },
+  }
 }
 
 /** ID and title. Both are the keyboard targets of the row. */
 function ItemColumns({
   item,
   closed,
-  subtask,
+  isOrphan,
+  subtaskCount,
   hasDraft,
   onOpen,
   onOpenMenu,
 }: {
   item: WorkItem
   closed: boolean
-  /** `Subtask of <ref>` or `Subtask`, or null for no secondary text. */
-  subtask: string | null
+  /** The parent is not on the board. */
+  isOrphan: boolean
+  /** Text of `subtaskCountText`. */
+  subtaskCount: string | null
   hasDraft: boolean
   onOpen: (ref: string) => void
   onOpenMenu: OpenCopyMenu
@@ -183,12 +244,17 @@ function ItemColumns({
       </button>
       <div className="nk-task-main flex min-w-0 items-baseline gap-2 @max-[901px]:flex-wrap @max-[641px]:col-span-full">
         {title}
-        {subtask !== null ? (
+        {subtaskCount !== null ? (
+          <span className="nk-task-family" data-testid={testIdFor.kanbanItemSubtaskCount(item.ref)}>
+            {subtaskCount}
+          </span>
+        ) : null}
+        {isOrphan ? (
           <span
             className="nk-task-parent shrink-0 text-[12px] whitespace-nowrap text-ink-muted"
             data-testid={testIdFor.kanbanItemSubtask(item.ref)}
           >
-            {subtask}
+            Subtask
           </span>
         ) : null}
         {hasDraft ? (
@@ -365,11 +431,20 @@ export function ItemCopyMenu({
   )
 }
 
-/** List row. A click or a right click outside the launch actions is the row's. */
+/** The arrow of a parent: folds its subtasks and does not open the task. */
+interface SubtasksToggle {
+  isOpen: boolean
+  onToggle: () => void
+}
+
+/** List row. A click or a right click outside its controls is the row's. */
 function WorkItemSurface({
+  isFamily,
+  toggle,
   item,
   closed,
-  subtask,
+  isOrphan,
+  subtaskCount,
   hasDraft,
   resumeEnabled,
   resumeMenuOpen,
@@ -380,9 +455,13 @@ function WorkItemSurface({
   onOpenStartMenu,
   onOpenResumeMenu,
 }: {
+  /** Subtasks stand under the row, so the list item does not set its height. */
+  isFamily: boolean
+  toggle: SubtasksToggle | null
   item: WorkItem
   closed: boolean
-  subtask: string | null
+  isOrphan: boolean
+  subtaskCount: string | null
   hasDraft: boolean
   resumeEnabled: boolean
   resumeMenuOpen: boolean
@@ -393,45 +472,31 @@ function WorkItemSurface({
   onOpenStartMenu?: OpenItemMenu
   onOpenResumeMenu?: OpenResumeMenu
 }): React.JSX.Element {
-  const pressedAt = useRef<number | null>(null)
-  /** This press of the mouse selected text in the row. */
-  const endsSelection = (event: React.MouseEvent<HTMLElement>): boolean => {
-    const from = pressedAt.current
-    if (from === null || Math.abs(event.clientX - from) <= SELECTION_TRAVEL) return false
-    const selection = window.getSelection()
-    return (
-      selection !== null &&
-      !selection.isCollapsed &&
-      event.currentTarget.contains(selection.anchorNode)
-    )
-  }
+  const pointer = useRowPointer(item, onOpen, onOpenMenu)
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the ref and the title are real buttons that open the task from the keyboard; the row only widens their pointer target.
-    <li
-      className={`nk-task-row group ${LIST_ROW_CLASS} cursor-pointer w-full select-text pr-2.5 pl-3.5 text-[13px] transition-[background-color] duration-[120ms] hover:bg-ink/[0.04] [&:not(:first-child)]:border-t [&:not(:first-child)]:border-edge/70`}
-      style={{ minHeight: 40 }}
+    <div
+      className={`${ROW_CLASS} ${isFamily ? 'min-h-10' : ''}`}
       data-testid={testIdFor.kanbanItem(item.ref)}
-      onMouseDown={(event) => {
-        pressedAt.current = event.clientX
-      }}
-      onClick={(event) => {
-        if (onLaunchActions(event) || endsSelection(event)) return
-        onOpen(item.ref)
-      }}
-      onContextMenu={(event) => {
-        if (onLaunchActions(event)) return
-        event.preventDefault()
-        const { currentTarget, target } = event
-        const anchor =
-          (target instanceof Element ? target.closest<HTMLElement>('button') : null) ??
-          currentTarget.querySelector<HTMLElement>('[data-open-item]')
-        if (anchor !== null) onOpenMenu(item, event.clientX, event.clientY, anchor, false)
-      }}
+      {...pointer}
     >
+      {toggle !== null ? (
+        <button
+          type="button"
+          className="nk-task-fold"
+          aria-expanded={toggle.isOpen}
+          aria-label={`Subtasks of ${item.ref}`}
+          data-subtasks-toggle
+          data-testid={testIdFor.kanbanSubtasksToggle(item.ref)}
+          onClick={toggle.onToggle}
+        >
+          <TaskIcon icon={Icon.chevronRight} size={14} />
+        </button>
+      ) : null}
       <ItemColumns
         item={item}
         closed={closed}
-        subtask={subtask}
+        isOrphan={isOrphan}
+        subtaskCount={subtaskCount}
         hasDraft={hasDraft}
         onOpen={onOpen}
         onOpenMenu={onOpenMenu}
@@ -447,7 +512,52 @@ function WorkItemSurface({
         resumeMenuOpen={resumeMenuOpen}
         appearance="row"
       />
-    </li>
+    </div>
+  )
+}
+
+/**
+ * Quiet row of a parent that stands in another status or does not match the
+ * search (NEKODE-325 rule 4). It has no `data-open-item`: the focus that comes
+ * back to the task goes to its full row.
+ */
+function ContextRow({
+  stateId,
+  item,
+  onOpen,
+  onOpenMenu,
+}: {
+  stateId: string
+  item: WorkItem
+  onOpen: (ref: string) => void
+  onOpenMenu: OpenCopyMenu
+}): React.JSX.Element {
+  const pointer = useRowPointer(item, onOpen, onOpenMenu)
+  const handlers = identityHandlers(item, onOpen, onOpenMenu)
+  return (
+    <div
+      className={`nk-task-context ${ROW_CLASS}`}
+      style={{ minHeight: 40 }}
+      data-testid={testIdFor.kanbanContextItem(stateId, item.ref)}
+      {...pointer}
+    >
+      <button
+        type="button"
+        className={`nk-task-ref ${ROW_IDENTITY_CLASS} font-mono text-[12px]`}
+        {...handlers}
+      >
+        {item.ref}
+      </button>
+      <div className="nk-task-main flex min-w-0 items-baseline gap-2">
+        <button type="button" className={`nk-task-title ${ROW_IDENTITY_CLASS}`} {...handlers}>
+          {item.title}
+        </button>
+        <span className="nk-task-family">
+          <GroupStatusIcon group={item.stateGroup} />
+          {item.stateName}
+        </span>
+      </div>
+    </div>
   )
 }
 
@@ -471,11 +581,14 @@ export interface KanbanListViewProps {
   onOpenResumeMenu?: OpenResumeMenu
   /** Ref of the item whose Resume menu is open. */
   resumeMenuRef?: string | null
-  /**
-   * Secondary subtask text of a row (NEKODE-212 rule 11). Present only for a
-   * source with subtasks.
-   */
-  subtaskText?: (item: WorkItem) => string | null
+  /** Present only for a source with subtasks, whose tasks stand in a tree (NEKODE-325). */
+  subtasks?: {
+    /** Every loaded item, also those that the search or another group holds. */
+    items: readonly WorkItem[]
+    /** Ids of the parents whose subtasks are folded. */
+    foldedIds: ReadonlySet<string>
+    onToggleFold: (id: string) => void
+  }
   /** The task has an unsaved edit (NEKODE-277 rule 6). */
   itemHasDraft?: (item: WorkItem) => boolean
 }
@@ -494,9 +607,65 @@ export function KanbanListView({
   onOpenStartMenu,
   onOpenResumeMenu,
   resumeMenuRef = null,
-  subtaskText,
+  subtasks,
   itemHasDraft,
 }: KanbanListViewProps): React.JSX.Element {
+  const knownIds = new Set(subtasks?.items.map((item) => item.id))
+
+  function renderNode(column: KanbanColumn, node: TaskTreeNode, nested: boolean): React.ReactNode {
+    const { item, isContext } = node
+    const isFamily = node.subtasks.length > 0
+    const canFold = isFamily && !isContext && !isFiltering
+    const isOpen = !canFold || subtasks?.foldedIds.has(item.id) !== true
+    const row = isContext ? (
+      <ContextRow stateId={column.stateId} item={item} onOpen={onOpen} onOpenMenu={onOpenMenu} />
+    ) : (
+      <WorkItemSurface
+        isFamily={isFamily}
+        toggle={
+          canFold
+            ? {
+                isOpen,
+                onToggle: () => {
+                  subtasks?.onToggleFold(item.id)
+                },
+              }
+            : null
+        }
+        item={item}
+        closed={isClosedGroup(column.group)}
+        isOrphan={
+          subtasks !== undefined && item.parentId !== undefined && !knownIds.has(item.parentId)
+        }
+        subtaskCount={subtasks === undefined ? null : subtaskCountText(subtasks.items, item)}
+        hasDraft={itemHasDraft?.(item) ?? false}
+        resumeEnabled={itemResumable(item)}
+        resumeMenuOpen={resumeMenuRef === item.ref}
+        onOpen={onOpen}
+        onOpenMenu={onOpenMenu}
+        onStart={onStart}
+        onResume={onResume}
+        onOpenStartMenu={onOpenStartMenu}
+        onOpenResumeMenu={onOpenResumeMenu}
+      />
+    )
+    // The same elements with and without subtasks, so a row that gets its first
+    // one keeps the focus.
+    return (
+      <li
+        key={item.ref}
+        className={`${dividerClass(nested)} ${isFamily ? 'nk-task-branch' : 'grid min-h-10 grid-cols-[minmax(0,1fr)]'}`}
+      >
+        {row}
+        {isFamily && isOpen ? (
+          <ul className="nk-task-family-list" aria-label={`Subtasks of ${item.ref}`}>
+            {node.subtasks.map((child) => renderNode(column, child, true))}
+          </ul>
+        ) : null}
+      </li>
+    )
+  }
+
   return (
     <div
       className="nk-task-groups @container flex min-w-0 flex-col gap-[14px]"
@@ -510,8 +679,16 @@ export function KanbanListView({
       {columns.map((column) => {
         const isCollapsed = !isFiltering && collapsedStates.has(column.stateId)
         const listId = `kanban-list-items-${column.stateId}`
-        const sortedItems = sortWorkItems(column.items, sortState.sortBy, sortState.direction)
-        const showTasks = !isCollapsed && sortedItems.length > 0
+        const showTasks = !isCollapsed && column.items.length > 0
+        const nodes = !showTasks
+          ? []
+          : subtasks === undefined
+            ? sortWorkItems(column.items, sortState.sortBy, sortState.direction).map((item) => ({
+                item,
+                isContext: false,
+                subtasks: [],
+              }))
+            : taskTree(column.items, subtasks.items, sortState)
         return (
           <section
             key={column.stateId}
@@ -550,23 +727,7 @@ export function KanbanListView({
                 id={listId}
                 className="nk-task-list overflow-hidden rounded-[10px] border border-edge bg-ink/[0.02]"
               >
-                {sortedItems.map((item) => (
-                  <WorkItemSurface
-                    key={item.ref}
-                    item={item}
-                    closed={isClosedGroup(column.group)}
-                    subtask={subtaskText?.(item) ?? null}
-                    hasDraft={itemHasDraft?.(item) ?? false}
-                    resumeEnabled={itemResumable(item)}
-                    resumeMenuOpen={resumeMenuRef === item.ref}
-                    onOpen={onOpen}
-                    onOpenMenu={onOpenMenu}
-                    onStart={onStart}
-                    onResume={onResume}
-                    onOpenStartMenu={onOpenStartMenu}
-                    onOpenResumeMenu={onOpenResumeMenu}
-                  />
-                ))}
+                {nodes.map((node) => renderNode(column, node, false))}
               </ul>
             ) : null}
           </section>

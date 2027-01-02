@@ -3301,7 +3301,85 @@ describe('kanban board - subtasks (NEKODE-212)', () => {
     items: [parentItem, childItem, orphan],
   })
 
-  it('shows Subtask of <ref> and Subtask on rows, and navigates between parent and child', async () => {
+  it('unfolds the parent after Back and after Create, and keeps the other families folded', async () => {
+    const other = item('NK-5', 'Other parent', 's1')
+    const otherChild: WorkItem = { ...item('NK-6', 'Other child', 's1'), parentId: 'id-NK-5' }
+    const board = { states: fixture.states, items: [parentItem, childItem, other, otherChild] }
+    const app = appWith(vi.fn().mockResolvedValue(board))
+    app.kanban.createItem = vi
+      .fn()
+      .mockResolvedValue({ ...item('NK-7', 'New child', 's1'), parentId: 'id-NK-1' })
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    const isShown = (ref: string): boolean =>
+      screen.queryByTestId(testIdFor.kanbanItem(ref)) !== null
+    const fold = (ref: string): void => {
+      fireEvent.click(screen.getByTestId(testIdFor.kanbanSubtasksToggle(ref)))
+    }
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    fold('NK-1')
+    fold('NK-5')
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([false, false])
+
+    // A search shows the folded subtask; the folded state comes back after it.
+    const search = (value: string): void => {
+      fireEvent.change(screen.getByTestId(TEST_ID.kanbanSearchInput), { target: { value } })
+    }
+    search('child')
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([true, true])
+    search('')
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([false, false])
+
+    // The subtask opens from its parent, so Back first returns to the parent.
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanReviewSubtask('NK-2')))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([false, false])
+
+    search('child')
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-2')))
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    search('')
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([true, false])
+
+    fold('NK-1')
+    fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanReviewNewSubtask))
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanNewTaskTitle), {
+      target: { value: 'New child' },
+    })
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanNewTaskCreate))
+    await waitFor(() => expect(isShown('NK-7')).toBe(true))
+    expect([isShown('NK-2'), isShown('NK-6')]).toEqual([true, false])
+    expect(document.activeElement).toBe(screen.getByTestId(testIdFor.kanbanItemTitle('NK-7')))
+  })
+
+  it('focuses the board after Back from a parent that the search does not list', async () => {
+    const app = appWith(vi.fn().mockResolvedValue(subtaskBoard()))
+    render(<KanbanBoard app={app} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    fireEvent.change(screen.getByTestId(TEST_ID.kanbanSearchInput), { target: { value: 'child' } })
+    const parent = within(screen.getByTestId(testIdFor.kanbanContextItem('s1', 'NK-1')))
+    fireEvent.keyDown(parent.getByRole('button', { name: 'Parent task' }), { key: 'Enter' })
+    expect(screen.getByTestId(TEST_ID.kanbanReviewTitle).textContent).toBe('Parent task')
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByTestId(TEST_ID.kanbanBoard))
+  })
+
+  it('keeps the focus on a task that gets its first subtask from a refresh', async () => {
+    const listBoard = vi
+      .fn()
+      .mockResolvedValueOnce({ states: fixture.states, items: [parentItem] })
+      .mockResolvedValueOnce(subtaskBoard())
+    render(<KanbanBoard app={appWith(listBoard)} projectId="p1" onConfigure={vi.fn()} subtasks />)
+    const title = await screen.findByTestId(testIdFor.kanbanItemTitle('NK-1'))
+    title.focus()
+    fireEvent.click(screen.getByTestId(TEST_ID.kanbanBoardRefresh))
+    await screen.findByTestId(testIdFor.kanbanItem('NK-2'))
+    expect(document.activeElement).toBe(title)
+  })
+
+  it('shows a subtask under its parent and Subtask without one, and navigates between them', async () => {
     render(
       <KanbanBoard
         app={appWith(vi.fn().mockResolvedValue(subtaskBoard()))}
@@ -3310,9 +3388,8 @@ describe('kanban board - subtasks (NEKODE-212)', () => {
         subtasks
       />,
     )
-    expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-2'))).textContent).toBe(
-      'Subtask of NK-1',
-    )
+    const family = await screen.findByRole('list', { name: 'Subtasks of NK-1' })
+    expect(within(family).getByTestId(testIdFor.kanbanItem('NK-2'))).toBeTruthy()
     expect(screen.getByTestId(testIdFor.kanbanItemSubtask('NK-3')).textContent).toBe('Subtask')
     expect(screen.queryByTestId(testIdFor.kanbanItemSubtask('NK-1'))).toBeNull()
     fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
@@ -3393,9 +3470,8 @@ describe('kanban board - subtasks (NEKODE-212)', () => {
       priority: 'medium',
       parentId: 'id-NK-1',
     })
-    expect((await screen.findByTestId(testIdFor.kanbanItemSubtask('NK-4'))).textContent).toBe(
-      'Subtask of NK-1',
-    )
+    const row = await screen.findByTestId(testIdFor.kanbanItem('NK-4'))
+    expect(row.closest('ul')?.getAttribute('aria-label')).toBe('Subtasks of NK-1')
     fireEvent.click(screen.getByTestId(testIdFor.kanbanItemTitle('NK-1')))
     expect(screen.getByTestId(testIdFor.kanbanReviewSubtask('NK-4'))).toBeTruthy()
   })
