@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { getProjectColor, getProjectInitials } from './project-avatar'
+import { getProjectColor, getProjectInitials, projectColorCss } from './project-avatar'
 
 describe('getProjectInitials', () => {
   it('extracts initials according to spec examples', () => {
@@ -38,5 +39,27 @@ describe('getProjectColor', () => {
     // Pinned literals: a changed hash would silently recolor every project.
     expect(getProjectColor({ id: 'proj-alpha' })).toBe('#2DD4BF')
     expect(getProjectColor({ id: 'proj-beta' })).toBe('#5AA9FF')
+  })
+})
+
+describe('projectColorCss', () => {
+  // Midnight tones: --badge-* of Designs 3bd8696312e20c4e5e2cc42518395cc6daad9915.
+  it.each([
+    ['#8B7CF6', '#ab9ef7'],
+    ['#5AA9FF', '#84aae6'],
+    ['#F59E8B', '#f0a07a'],
+    ['#4ADE80', '#5fd29a'],
+    ['#F2C94C', '#e6c35c'],
+    ['#F472B6', '#e88cc4'],
+    ['#2DD4BF', '#5fd0c8'],
+  ])('paints %s as %s in Midnight and unchanged in other themes', (saved, midnight) => {
+    const [, variable, fallback] = /^var\((--[\w-]+), (.+)\)$/.exec(projectColorCss(saved)) ?? []
+    expect(fallback).toBe(saved)
+    const css = readFileSync('src/renderer/src/themes/nekode-midnight.css', 'utf8')
+    expect(css).toContain(`${variable}: ${midnight};`)
+  })
+
+  it('keeps a color outside the palette', () => {
+    expect(projectColorCss('#123456')).toBe('#123456')
   })
 })

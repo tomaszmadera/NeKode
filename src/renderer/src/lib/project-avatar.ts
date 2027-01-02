@@ -13,6 +13,26 @@ export const PROJECT_COLOR_PALETTE = [
 
 export type ProjectColor = (typeof PROJECT_COLOR_PALETTE)[number]
 
+/** Variable of each palette shade. Only Midnight sets them. */
+const PROJECT_COLOR_VARIABLES: Record<ProjectColor, string> = {
+  '#8B7CF6': '--midnight-project-violet',
+  '#5AA9FF': '--midnight-project-blue',
+  '#F59E8B': '--midnight-project-salmon',
+  '#4ADE80': '--midnight-project-green',
+  '#F2C94C': '--midnight-project-yellow',
+  '#F472B6': '--midnight-project-pink',
+  '#2DD4BF': '--midnight-project-teal',
+}
+
+/**
+ * CSS value that paints a project color. Midnight replaces a palette shade
+ * through its variable; the saved value stays the same. Other colors stay as they are.
+ */
+export function projectColorCss(color: string): string {
+  const shade = PROJECT_COLOR_PALETTE.find((entry) => entry === color.toUpperCase())
+  return shade === undefined ? color : `var(${PROJECT_COLOR_VARIABLES[shade]}, ${color})`
+}
+
 /**
  * Extracts initials for the project avatar.
  * Splits by whitespace and hyphens, takes first letter of up to two words, uppercase.

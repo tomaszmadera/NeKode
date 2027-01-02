@@ -87,12 +87,9 @@ records and profiles are in `scripts/visual-parity/tasks/`. The reference is the
 exported page with its scripts removed, filled with the fixture by the templates
 in `tasks/reference.mjs`. The list uses the default sort and groups of the
 application. `progress-error` also has an `-app-content` pair, whose reference
-has the `Try again` button that the application keeps on purpose. NeKode has no
-tree of subtasks yet, so the reference leaves out `kanban-subtasks.css` and
-keeps the note beside the title of a subtask. This also leaves out the 32 px of
-room before every row, the alignment of the rows to their top at 900 px and
-below (or in a panel below 610 px) and the regular weight of subtask titles,
-so the comparison does not show these differences. `diff-summary.json` has the
+has the `Try again` button that the application keeps on purpose. The fixture has
+a family of two levels in one status and subtasks whose parent is in another
+status. `diff-summary.json` has the
 strict count and the count by size of the color difference: 1, 2, 3-8 and above
 8 levels. Text edges are gray on both sides, because color edges depend on the
 layer of the text.
@@ -261,7 +258,7 @@ For Fonts, it keeps the SVG fallback in `fallback-*.png` and compares the
 four source glyphs with NeKode's bundled Symbols Nerd Font Mono on both
 sides. It checks both preview lines for text, size and color.
 
-NEKODE-314 allows seven named exceptions in dialog reviews. Use
+NEKODE-314 allows six named exceptions in dialog reviews. Use
 `general-files` for the extra group and its measured displacement,
 `project-plugins-app-off` for the omitted notice, 41 px vertical shift
 and removal of the desktop scrollbar (10 px more space, 8 px shift),
@@ -269,10 +266,10 @@ and `usage-export-disclosure` for the expandable export heading,
 status and explanation. The export form moves down 16 px at desktop width
 and 32 px at 640 px because the explanation wraps to another line.
 Use `shell-add-hint` only for the shorter instruction about adding a path.
-In the scrolled Shell Appearance and Git branches captures at 1280x800
-and 640x640, use `shell-swatch` only inside each of the seven matching
-swatch bounds. NeKode retains its project palette pending NEKODE-324.
-Check the Auto ring and the yellow Auto project badge separately.
+The seven project colour swatches have no exception: they match the source.
+The fixture saves the palette values of NeKode, so the captures also check
+how Midnight paints them. Check the Auto ring and the yellow Auto project
+badge separately.
 Use `file-tree-shortcuts` for the extra File tree section before Terminal
 and its effect on scrolling. It takes 276 px at both widths.
 Use `instructions-notes` only for the Start note based on actual Kanban

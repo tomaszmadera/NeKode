@@ -6,6 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef } from 'react'
 import { getSessionAppName } from '../../lib/agent-colors'
 import { contextLevel, describeContextTokens, formatContextTokens } from '../../lib/context-meter'
 import { Icon } from '../../lib/icons'
+import { projectColorCss } from '../../lib/project-avatar'
 import {
   DEFAULT_SSH_TILE_TEMPLATE,
   renderSshTileTemplate,
@@ -336,7 +337,7 @@ export function SessionTile({
     .join(', ')
   const hoverText =
     terminalHint === undefined ? accessibleName : `${accessibleName}. ${terminalHint}`
-  const style = { '--project-color': projectColor } as React.CSSProperties
+  const style = { '--project-color': projectColorCss(projectColor) } as React.CSSProperties
 
   const mark = (
     <span className="nk-session-leading" aria-hidden="true">

@@ -10,7 +10,7 @@ import type React from 'react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useMutationGuard } from '../../hooks/useMutationGuard'
 import { cn } from '../../lib/cn'
-import { PROJECT_COLOR_PALETTE } from '../../lib/project-avatar'
+import { PROJECT_COLOR_PALETTE, projectColorCss } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
 import { GitBranchesSettings } from './GitBranchesSettings'
 import { MidnightSettings } from './SettingsIcon'
@@ -464,9 +464,9 @@ export function ShellTab({
                           />
                           <span
                             aria-hidden
-                            className="h-7 w-7 rounded-[7px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+                            className="nk-shell-color-swatch h-7 w-7 rounded-[7px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
                             style={{
-                              backgroundColor: color,
+                              backgroundColor: projectColorCss(color),
                               boxShadow: isSelected ? projectColorRing : undefined,
                             }}
                           />

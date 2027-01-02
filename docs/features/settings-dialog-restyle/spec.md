@@ -119,7 +119,7 @@ No new persistence, IPC, or stored shape. Existing settings keys and payloads st
 - Usage Write off dims the output file and disables Replace. A removed or invalid adapter still shows its current error text.
 - Escape in the Teach agents dialog closes only that dialog, and does not close it while the write is running.
 - A stored Kanban secret is not echoed into the DOM. After a successful reload it shows Stored again and the typed value is gone.
-- Project colour saves on selection, separately from the shell Save button.
+- Project colour saves on selection, separately from the shell Save button. The saved value is the same in every theme. NeKode Midnight paints the seven palette colors in its own shades, in the swatches, project icons and session highlights alike.
 
 ## Errors
 

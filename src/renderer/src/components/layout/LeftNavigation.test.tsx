@@ -418,14 +418,14 @@ describe('LeftNavigation project avatar and initials', () => {
     expect(avatar1).toBeTruthy()
     expect(avatar1.textContent).toBe('N')
     expect(avatar1.getAttribute('aria-hidden')).toBe('true')
-    // jsdom normalizes hex colors to rgb(...)
-    expect(avatar1.style.color).toBe('rgb(139, 124, 246)') // #8B7CF6
+    // A theme can replace the shade; the fallback keeps it everywhere else.
+    expect(avatar1.style.color).toBe('var(--midnight-project-violet, #8B7CF6)')
 
     const avatar2 = screen.getByTestId(testIdFor.projectAvatar('p2'))
     expect(avatar2).toBeTruthy()
     expect(avatar2.textContent).toBe('AH')
     expect(avatar2.getAttribute('aria-hidden')).toBe('true')
-    expect(avatar2.style.color).toBe('rgb(90, 169, 255)') // #5AA9FF
+    expect(avatar2.style.color).toBe('var(--midnight-project-blue, #5AA9FF)')
   })
 
   it('uses custom project color when provided in projectColors', () => {

@@ -140,10 +140,7 @@ try {
           '^general-((640|641|860|861)x640|1280x800)$' { $allowedKinds += 'general-files','general-keypad-ssh' }
           '^project-plugins-(640x640(-scrolled-save)?|1280x800)$' { $allowedKinds += 'project-plugins-app-off' }
           '^settings-usage-(640x640|1280x800)(-scrolled-export)?$' { $allowedKinds += 'usage-export-disclosure' }
-          '^project-shell-(640x640|1280x800)$' { $allowedKinds += 'shell-add-hint' }
-          '^project-shell-(640x640|1280x800)-scrolled-(appearance|branches)$' {
-            $allowedKinds += 'shell-add-hint','shell-swatch'
-          }
+          '^project-shell-(640x640|1280x800)(-scrolled-(appearance|branches))?$' { $allowedKinds += 'shell-add-hint' }
           '^settings-shortcuts-(640x640|1280x800)$' { $allowedKinds += 'file-tree-shortcuts' }
           '^settings-instructions-(640x640|1280x800)$' { $allowedKinds += 'instructions-notes' }
         }
@@ -161,22 +158,6 @@ try {
         if ($area.Width -le 0 -or $area.Height -le 0 -or $area.X -lt $bounds.X -or $area.Y -lt $bounds.Y -or
             $area.Width -gt ($bounds.Right - $area.X) -or $area.Height -gt ($bounds.Bottom - $area.Y)) {
           throw "Exception outside comparison for $name."
-        }
-        if ($exception.kind -ceq 'shell-swatch') {
-          $matched = $false
-          for ($i = 0; $i -lt 7; $i++) {
-            $swatch = $app.content.swatches[$i].bounds
-            if ($swatch.Count -ne 4 -or ($swatch -join ',') -ne ($design.content.swatches[$i].bounds -join ',')) {
-              throw "Mismatched swatch bounds for $name."
-            }
-            $left, $top, $w, $h = $swatch
-            $pixelsBox = [Drawing.Rectangle]::FromLTRB(
-              [Math]::Round($left * $app.dpr), [Math]::Round($top * $app.dpr),
-              [Math]::Round(($left + $w) * $app.dpr), [Math]::Round(($top + $h) * $app.dpr)
-            )
-            if ($pixelsBox.Contains($area)) { $matched = $true }
-          }
-          if (!$matched) { throw "Exception outside a Shell swatch for $name." }
         }
         $areas += $area
       }

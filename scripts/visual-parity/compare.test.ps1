@@ -136,22 +136,6 @@ try {
     $output = & pwsh -NoProfile -File "$PSScriptRoot/compare.ps1" -CaptureDirectory $root -ReviewFile $reviewFile 2>&1
     if ($LASTEXITCODE -ne $expected) { throw "Unexpected $kind result. $output" }
   }
-  $caseName = 'project-shell-640x640-scrolled-appearance'
-  Copy-Item $app "$root/app-$caseName.png"
-  Copy-Item $design "$root/design-$caseName.png"
-  Copy-Item $app "$root/reviewed-$caseName.png"
-  $page.content.swatches = @(@{bounds = @(0,0,1,1)}) * 7
-  @{ cases = @($caseName); regions = @{ $caseName = 'dialog' }; measurements = @{
-    "app-$caseName" = $page; "design-$caseName" = $page
-  }} | ConvertTo-Json -Depth 10 | Set-Content "$root/measurements.json"
-  $review = @{measurements=(Get-FileHash "$root/measurements.json").Hash; cases=@{ $caseName=$entry }}
-  $entry.exceptions[0].kind = 'shell-swatch'
-  foreach ($width in 1, 2) {
-    $entry.exceptions[0].rect[2] = $width
-    $review | ConvertTo-Json -Depth 10 | Set-Content $reviewFile
-    $output = & pwsh -NoProfile -File "$PSScriptRoot/compare.ps1" -CaptureDirectory $root -ReviewFile $reviewFile 2>&1
-    if ($LASTEXITCODE -ne (2 * ($width - 1))) { throw "Unexpected swatch result. $output" }
-  }
   Write-Output 'Visual comparison CLI tests passed.'
 } finally {
   if ((Split-Path -Parent $root) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and

@@ -108,6 +108,14 @@
   --midnight-sidebar-state-idle: #7f86a3;
   --midnight-sidebar-state-failed: #ff9dbb;
   --midnight-sidebar-wsl: #ab9ef7;
+  /* Project palette: the --badge-* tones of the prototype (see projectColorCss). */
+  --midnight-project-violet: #ab9ef7;
+  --midnight-project-blue: #84aae6;
+  --midnight-project-salmon: #f0a07a;
+  --midnight-project-green: #5fd29a;
+  --midnight-project-yellow: #e6c35c;
+  --midnight-project-pink: #e88cc4;
+  --midnight-project-teal: #5fd0c8;
   --midnight-sidebar-ssh: #5fd0c8;
   --midnight-sidebar-selection: #7a5af0;
   --midnight-sidebar-drawer-backdrop: oklch(0.08 0.01 260 / 0.6);
@@ -1359,6 +1367,10 @@
 
 [data-theme="nekode-midnight"] .nk-shell-colors > [role="radiogroup"] {
   gap: 10px;
+}
+
+[data-theme="nekode-midnight"] .nk-shell-color-swatch {
+  border-radius: 8px;
 }
 
 [data-theme="nekode-midnight"] .nk-shell-color-auto {

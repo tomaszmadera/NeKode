@@ -21,7 +21,7 @@ import { errorMessage } from '../../lib/app-error-message'
 import { focusAndHold } from '../../lib/focus-hold'
 import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
-import { getProjectColor, getProjectInitials } from '../../lib/project-avatar'
+import { getProjectColor, getProjectInitials, projectColorCss } from '../../lib/project-avatar'
 import { resolveChatLabel } from '../../lib/session-title'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { useChatStore } from '../../stores/useChatStore'
@@ -935,7 +935,9 @@ export function LeftNavigation({
           key={items[0].project.id}
           className="nk-session-group"
           data-joined={items.length > 1}
-          style={{ '--project-color': items[0].projectColor } as React.CSSProperties}
+          style={
+            { '--project-color': projectColorCss(items[0].projectColor) } as React.CSSProperties
+          }
         >
           <ul className="nk-session-group-list">
             {items.map((item) => (
@@ -1099,7 +1101,7 @@ export function LeftNavigation({
                 data-color={midnight ? projectColor.toLowerCase() : undefined}
                 data-testid={testIdFor.projectAvatar(project.id)}
                 style={{
-                  color: projectColor,
+                  color: projectColorCss(projectColor),
                   backgroundColor: midnight
                     ? `var(--midnight-avatar-background, color-mix(in srgb, ${projectColor} 18%, transparent))`
                     : `color-mix(in srgb, ${projectColor} 18%, transparent)`,

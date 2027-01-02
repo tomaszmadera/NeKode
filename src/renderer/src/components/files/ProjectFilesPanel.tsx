@@ -4,7 +4,7 @@ import type React from 'react'
 import { useEffect, useRef } from 'react'
 import { focusAndHold } from '../../lib/focus-hold'
 import { Icon } from '../../lib/icons'
-import { getProjectColor, getProjectInitials } from '../../lib/project-avatar'
+import { getProjectColor, getProjectInitials, projectColorCss } from '../../lib/project-avatar'
 import { TEST_ID, testIdFor } from '../../lib/test-ids'
 import { NoticeBanner } from '../layout/NoticeBanner'
 import { FileTree } from './FileTree'
@@ -114,7 +114,7 @@ export function ProjectFilesPanel({
           className="nk-file-tree-avatar mr-2 flex h-5 w-5 shrink-0 select-none items-center justify-center rounded font-mono text-[10px] font-bold leading-none"
           data-color={color.toLowerCase()}
           style={{
-            color: color,
+            color: projectColorCss(color),
             backgroundColor: `var(--midnight-avatar-background, ${color}2e)`,
           }}
         >

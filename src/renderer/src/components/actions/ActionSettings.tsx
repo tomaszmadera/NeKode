@@ -20,7 +20,7 @@ import {
   Icon,
   type LucideIcon,
 } from '../../lib/icons'
-import { getProjectInitials } from '../../lib/project-avatar'
+import { getProjectInitials, projectColorCss } from '../../lib/project-avatar'
 import { TEST_ID } from '../../lib/test-ids'
 import { useSettingsStore } from '../../stores/useSettingsStore'
 import { ConfirmDialog } from '../layout/ConfirmDialog'
@@ -667,7 +667,7 @@ export function ActionSettings({
           style={
             projectColor
               ? {
-                  color: projectColor,
+                  color: projectColorCss(projectColor),
                   backgroundColor: `var(--midnight-avatar-background, ${projectColor}2e)`,
                 }
               : undefined
