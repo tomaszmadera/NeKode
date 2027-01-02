@@ -132,4 +132,9 @@ describe('useSpokenTask', () => {
       'Task not added in Demo: no answer. Your words are kept. spoken words',
     )
   })
+
+  it('exposes the dictation level subscription on the toolbar control', async () => {
+    const h = await recording()
+    expect(h.hook.result.current.control.subscribeLevel).toBe(h.control.subscribeLevel)
+  })
 })

@@ -367,6 +367,7 @@ export function useSpokenTask(options: UseSpokenTaskOptions): UseSpokenTaskRetur
       phase,
       seconds: recording ? dictation.durationSeconds : 0,
       off,
+      subscribeLevel: dictation.subscribeLevel,
       toggle,
       cancel() {
         if (job.current?.sent) options.notify(TASK_ALREADY_ADDED)

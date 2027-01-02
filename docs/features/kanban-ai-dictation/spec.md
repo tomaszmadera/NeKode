@@ -49,7 +49,7 @@ Expected results come from the rules above. Permanent tests, by the behavior the
 
 Rules named `task-board` come from the designs prototype `nekode`, section `task-board`. The form rules above change only in `Undo` and `Insert transcript` (rule 9 and Failure and edge behavior); this path adds a task without the form and without a review of the AI text.
 
-1. The microphone beside `New task` starts recording without opening the form. It becomes a stop button with the elapsed time, and `Cancel dictation` appears beside it (`task-board.voice`).
+1. The microphone beside `New task` starts recording without opening the form. While recording it shows the live audio level meter with the elapsed time and stops the recording on click, and `Cancel dictation` appears beside it (`task-board.voice`, NEKODE-327).
 2. Stop shows `Adding…`. The AI writes the title and description, and the task is created in Todo without a priority or parent. A `success` notification `Task added to Todo in <project>` gives its ref and title. Focus, search and an open form do not change (`task-board.voice-add`).
 3. `Cancel dictation`, or Escape on the dictation buttons, prevents the task until the request goes to the tracker. After that Cancel is inactive and gives the reason in its tooltip and on click, because the request cannot be withdrawn (`task-board.voice-cancel`).
 4. Switching to another tab or project ends the recording, and the task goes to the project where it started. Opening task details does not end it; stop stays in the toolbar (`task-board.voice-leave`).

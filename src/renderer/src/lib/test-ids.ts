@@ -378,6 +378,7 @@ export const TEST_ID = {
   kanbanNewTask: 'kanban-new-task',
   /** Toolbar microphone: a task from speech without the form. */
   kanbanSpokenTask: 'kanban-spoken-task',
+  kanbanSpokenTaskLevel: 'kanban-spoken-task-level',
   kanbanSpokenTaskCancel: 'kanban-spoken-task-cancel',
   kanbanSpokenTaskStatus: 'kanban-spoken-task-status',
   /** New task form under the board header. */

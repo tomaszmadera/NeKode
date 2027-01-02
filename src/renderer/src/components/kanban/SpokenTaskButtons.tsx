@@ -1,5 +1,6 @@
 import type React from 'react'
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import type { UseDictationReturn } from '../../hooks/useDictation'
 import { cn } from '../../lib/cn'
 import { Icon } from '../../lib/icons'
 import { TEST_ID } from '../../lib/test-ids'
@@ -16,6 +17,8 @@ export interface SpokenTaskControl {
   seconds: number
   /** Why the microphone is inactive; null when it works. */
   off: string | null
+  /** Live 0..1 microphone level while recording, delivered without a render. */
+  subscribeLevel?: UseDictationReturn['subscribeLevel']
   /** Starts a recording, or stops the running one. */
   toggle: () => void
   cancel: () => void
@@ -41,12 +44,24 @@ export function AddTaskGroup({
   newTask: React.ReactNode
   control: SpokenTaskControl
 }): React.JSX.Element | null {
-  const { phase, seconds, off, toggle, cancel } = control
+  const { phase, seconds, off, subscribeLevel, toggle, cancel } = control
   const voiceRef = useRef<HTMLButtonElement>(null)
+  const levelMeterRef = useRef<HTMLSpanElement | null>(null)
   const focused = useRef(false)
   const idle = phase === 'idle'
+  const recording = phase === 'recording'
   // A running dictation can always be stopped, also without New task.
   const visible = newTask !== null || !idle
+
+  // Live microphone meter updates one CSS variable per worklet message so it
+  // never re-renders the toolbar (NEKODE-327).
+  useEffect(() => {
+    if (!recording || !subscribeLevel) return
+    return subscribeLevel((next) => {
+      const level = Number.isFinite(next) ? Math.min(1, Math.max(0, next)) : 0
+      levelMeterRef.current?.style.setProperty('--dictation-level', level.toFixed(3))
+    })
+  }, [recording, subscribeLevel])
 
   // The end of a dictation removes Cancel, and over the details of a task both
   // buttons: the focus goes to the microphone, else to Back.
@@ -117,7 +132,17 @@ export function AddTaskGroup({
           </>
         ) : phase === 'recording' ? (
           <>
-            <TaskIcon icon={Icon.stop} size={15} />
+            <span
+              ref={levelMeterRef}
+              className="nk-dictation-level"
+              data-testid={TEST_ID.kanbanSpokenTaskLevel}
+              aria-hidden="true"
+            >
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
             <span aria-hidden="true">{time}</span>
           </>
         ) : (
