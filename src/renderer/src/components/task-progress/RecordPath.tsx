@@ -1,7 +1,9 @@
 import type React from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Icon } from '../../lib/icons'
 import { clampMenuPosition } from '../../lib/menu-position'
+import { TaskIcon, useMidnightTasks } from '../kanban/TaskIcon'
 import { inlineCodeClass } from './TaskProgressText'
 
 /** A path an adapter may name as a file of its project. */
@@ -35,8 +37,10 @@ export function RecordPath({
 }): React.JSX.Element {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState<MenuState | null>(null)
+  const midnight = useMidnightTasks()
   if (!isProjectPath(path)) return <code className={inlineCodeClass}>{path}</code>
 
+  const directory = path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
   const copyPath = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(path)
@@ -64,7 +68,15 @@ export function RecordPath({
           setMenu({ x: left, y: bottom, byMenuKey: event.key === 'ContextMenu' })
         }}
       >
-        {path}
+        {midnight ? (
+          <>
+            <TaskIcon icon={Icon.file} size={12} />
+            <span className="nk-path-dir">{directory}</span>
+            <span className="nk-path-name">{path.slice(directory.length)}</span>
+          </>
+        ) : (
+          path
+        )}
       </button>
       {menu !== null ? (
         <RecordPathMenu

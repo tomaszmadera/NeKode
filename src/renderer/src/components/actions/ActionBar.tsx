@@ -816,8 +816,8 @@ export function ActionBar({
   const renderFixedButton = (action: FixedAction): React.JSX.Element | null => {
     const item = fixedByAction.get(action)
     if (item === undefined) return null
-    const FixedIcon = item.icon
     const isDisabled = !chatIsLive || !activeChatId
+    const iconClass = isDisabled ? 'text-ink-disabled' : 'text-ink-secondary'
     return (
       <button
         type="button"
@@ -830,11 +830,12 @@ export function ActionBar({
           runFixed(item.action)
         }}
       >
-        <FixedIcon
-          size={15}
-          aria-hidden
-          className={isDisabled ? 'text-ink-disabled' : 'text-ink-secondary'}
-        />
+        {item.iconOnly ? (
+          // The prototype has the shared Copy and Paste shapes here.
+          <item.icon size={15} aria-hidden className={iconClass} />
+        ) : (
+          <TaskIcon icon={item.icon} size={15} className={iconClass} />
+        )}
         {item.iconOnly ? null : item.label}
       </button>
     )

@@ -221,8 +221,12 @@
 .usage-fresh::after {
   background: var(--color-success);
 }
+/* Half full, so that the color is not the only difference from a fresh reading. */
 .usage-aging::after {
-  background: var(--color-warning);
+  width: 8px;
+  height: 8px;
+  background: linear-gradient(90deg, var(--color-warning) 50%, transparent 50%);
+  border: 1px solid var(--color-warning);
 }
 .usage-stale::after {
   background: transparent;

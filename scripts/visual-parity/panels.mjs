@@ -29,11 +29,12 @@ const { launch, resize, evaluate, retry, driver, shoot, compareReference, reload
 /** A narrower window hides the project list and the side panels. */
 const WIDE = [1280, 800]
 
-/** Written whole and then renamed: the plugin reads the file at any time. */
+/** Written whole and then renamed: the plugin reads the file at any time, and Windows refuses
+ * to replace a file that is being read. */
 async function replaceJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true })
   await writeJson(`${file}.new`, value)
-  await fs.rename(`${file}.new`, file)
+  await retry(() => fs.rename(`${file}.new`, file).then(() => true), `replace ${file}`)
 }
 const setView = (run, name) =>
   replaceJson(path.join(run.data, 'plugins', 'panel-docker', 'view.json'), VIEWS[name])

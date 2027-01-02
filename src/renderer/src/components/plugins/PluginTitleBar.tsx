@@ -232,7 +232,7 @@ function PluginTitleBarItem({
           {dictationState === 'recording' ? (
             <TaskIcon icon={Icon.stop} size={14} />
           ) : dictationBusy ? (
-            <Icon.running size={14} className="animate-spin" aria-hidden />
+            <Icon.running size={14} className="nk-spinner animate-spin" aria-hidden />
           ) : (
             <TaskIcon icon={Icon.dictation} size={14} />
           )}

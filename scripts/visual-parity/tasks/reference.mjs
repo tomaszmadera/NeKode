@@ -1,7 +1,7 @@
 // The Designs reference of the task views. The export is read as data: its scripts are
 // removed and blocked, and `drawReference` fills the static page through CDP with the
 // templates of kanban.js, kanban-task.js, task-launch.js, task-progress.js and
-// session-progress.js at Designs 3bd8696312e20c4e5e2cc42518395cc6daad9915.
+// session-progress.js at Designs bd1a618c288acba6054dcda9de16d7ac140cd66a.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -16,7 +16,12 @@ export async function writeReferencePage(exportRoot, output) {
     if (!file.startsWith(root + path.sep)) throw new Error(`${reference} is outside the export`)
     return pathToFileURL(file).href
   }
+  // NeKode has no tree of subtasks yet: a subtask keeps the note beside its title.
   let html = index
+    .replace(
+      /<link rel="stylesheet" href="kanban-subtasks\.css">/,
+      '<style>.task__parent { flex: none; font-size: var(--font-size-xs); color: var(--color-text-secondary); white-space: nowrap; }</style>',
+    )
     .replace(/<script\b[\s\S]*?<\/script>/gi, '')
     .replace(
       /<meta charset="utf-8">/i,
@@ -81,6 +86,7 @@ export function drawReference(state) {
   byId('board-voice').dataset.phase = ''
   byId('board-voice').setAttribute('aria-disabled', String(!state.voice))
   byId('board-sort-group').hidden = byId('board-search-box').hidden = !listed
+  byId('board-session').hidden = view !== 'none'
   byId('board-refresh').hidden = view === 'none'
   byId('board-refresh').disabled = view === 'loading'
   byId('board-search').value = state.query ?? ''
@@ -326,7 +332,7 @@ export function drawReference(state) {
         : `<div class="records__meta${record.archived ? ' records__meta--archived' : ''}">${mark(record)}${record.archived ? '<span class="record-state">Archived</span>' : ''}</div>`
       const title = `<h3><span class="task-id">${record.ref}</span> · <span>${range(record.title)}</span></h3>`
       if (record.error)
-        return `<div class="progress__head">${title}${meta}</div><p class="records__quiet">${esc(record.error).replace(/`([^`]+)`/g, '<code class="code-inline">$1</code>')} Correct <code class="code-inline">${esc(record.path)}</code> to see its steps.</p>`
+        return `<div class="progress__head">${title}${meta}</div><p class="records__quiet">${esc(record.error).replace(/`([^`]+)`/g, '<code class="code-inline">$1</code>')} Correct <button type="button" class="path">${svg('i-file')}<span class="path__dir">${esc(record.path.slice(0, record.path.lastIndexOf('/') + 1))}</span><span class="path__name">${esc(record.path.slice(record.path.lastIndexOf('/') + 1))}</span></button> to see its steps.</p>`
       const current =
         record.state === 'completed'
           ? ''
@@ -350,7 +356,7 @@ export function drawReference(state) {
       return `<div class="records__columns"><ul class="records__list" role="list">${shown.map((item) => `<li><button type="button" class="records__item" aria-pressed="${item === record}"><span class="task-id">${item.ref}</span>${mark(item)} <span class="records__name">${range(item.title)}</span></button></li>`).join('')}</ul>
       <div class="records__detail">${record ? detail(record) : '<p class="records__quiet records__hint">Choose a task to see its steps.</p>'}</div></div>`
     }
-    progress.innerHTML = `<header class="progress__head"><h2>Task progress</h2>${app ? '<span style="display:flex;align-items:center;gap:4px;margin-left:auto">' : ''}${records.length && !phase ? `<label class="checkbox"><input class="checkbox__input" type="checkbox"${completed ? ' checked' : ''}><span>Show completed</span></label>` : ''}${app ? `<button type="button" class="action-close" style="margin-block:-4px;background:none;color:var(--color-text-secondary)">${svg('i-close')}</button></span>` : ''}</header>${body()}`
+    progress.innerHTML = `<header class="progress__head"><h2>Task progress</h2><div class="records__tools">${records.length && !phase ? `<label class="checkbox"><input class="checkbox__input" type="checkbox"${completed ? ' checked' : ''}><span>Show completed</span></label>` : ''}<button type="button" class="records__close">${svg('i-close')}</button></div></header>${body()}`
     for (const steps of progress.querySelectorAll('.tl'))
       steps.style.setProperty('--steps', steps.dataset.steps)
     const steps = progress.querySelector('.tl')

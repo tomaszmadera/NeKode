@@ -15,7 +15,8 @@ assemblies shipped with PowerShell on Windows.
 1. Export `nekode` from the exact committed Designs revision using the studio's
    `APPLY.md` procedure. The export directory must contain `nekode/` and
    `_system/`. For the Midnight baseline the Designs revision is
-   `3bd8696312e20c4e5e2cc42518395cc6daad9915`.
+   `3bd8696312e20c4e5e2cc42518395cc6daad9915`. `tasks.mjs` and `panels.mjs`
+   follow `bd1a618c288acba6054dcda9de16d7ac140cd66a`.
 2. Record the application commit and any source changes included in the capture.
    The initial application baseline is
    `3aac6e1cebe378ae7b946d3d8a7e41ed73683753`. Build the desired application
@@ -85,14 +86,16 @@ DISPLAY=:97 node scripts/visual-parity/tasks.mjs /path/to/export <run-name>
 records and profiles are in `scripts/visual-parity/tasks/`. The reference is the
 exported page with its scripts removed, filled with the fixture by the templates
 in `tasks/reference.mjs`. The list uses the default sort and groups of the
-application. A Task progress case also has an `-app-content` pair. Its reference
-has what the application keeps on purpose: the Close button and `Try again`
-after a read error. A difference that only the other pair shows is one of these.
-The prototype has no Close in this panel, so the `-app-content` reference draws
-it with the values of the application. Only the strict pair can show an error in
-the style of Close. `diff-summary.json` has the strict count and the count by
-size of the color difference: 1, 2, 3-8 and above 8 levels. Text edges are gray
-on both sides, because color edges depend on the layer of the text.
+application. `progress-error` also has an `-app-content` pair, whose reference
+has the `Try again` button that the application keeps on purpose. NeKode has no
+tree of subtasks yet, so the reference leaves out `kanban-subtasks.css` and
+keeps the note beside the title of a subtask. This also leaves out the 32 px of
+room before every row, the alignment of the rows to their top at 900 px and
+below (or in a panel below 610 px) and the regular weight of subtask titles,
+so the comparison does not show these differences. `diff-summary.json` has the
+strict count and the count by size of the color difference: 1, 2, 3-8 and above
+8 levels. Text edges are gray on both sides, because color edges depend on the
+layer of the text.
 
 ## Panels and small windows
 
@@ -117,8 +120,12 @@ in the controller, so nothing is recorded or sent. `usage-failed*` put a file
 named `down` beside the quota fixture, which then fails every read.
 
 In `tasks.mjs` the `board-right` cases open the right panel. At 1100 and 901 px
-the strict pair differs on purpose: the board stacks its rows, and the
-prototype cuts the titles.
+the board is narrower than 580 px and stacks its rows on both sides. The
+`*-caption` cases of `panels.mjs` give the title bar 138 px of room for the
+Windows caption buttons, which a capture does not have. The `titlebar-whole*`
+cases compare the whole bar, so the start and the gaps of its buttons count.
+There the reference hides its own caption buttons: with their room in the
+`*-caption` case and without it in the others.
 
 Two fixture plugins in `panels/` stand in for Docker and a quota source, so no
 container and no provider is read. Docker, notes, readings, notifications and

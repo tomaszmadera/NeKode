@@ -36,6 +36,8 @@ describe('TaskIcon', () => {
     ['check', Icon.check],
     ['bell', Icon.bell],
     ['run', Icon.run],
+    ['continue', Icon.continue],
+    ['file', Icon.file],
     ['retry', Icon.retry],
   ])('draws %s of the panels in the prototype shape', (_, icon) => {
     settings.theme = 'nekode-midnight'

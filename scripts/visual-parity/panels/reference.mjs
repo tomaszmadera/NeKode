@@ -1,6 +1,6 @@
 // Draws the panels and small windows into the static Designs page with the templates of
 // notifications.js, usage.js, notes.js, plugins.js, add-project.js, teach-agents.js,
-// transcript.js and settings.js (confirm window) at Designs 3bd8696312e20c4e5e2cc42518395cc6daad9915.
+// transcript.js and settings.js (confirm window) at Designs bd1a618c288acba6054dcda9de16d7ac140cd66a.
 
 /** Runs inside the reference page; keep it free of outer references. */
 export function drawPanel(state) {
@@ -83,18 +83,24 @@ export function drawPanel(state) {
     body.innerHTML = open ? viewHtml(view) : ''
   }
 
+  /* The caption buttons, which a capture of the app does not have: their room or nothing */
+  const controls = document.querySelector('.window-controls')
+  if (state.caption === 'none') controls.style.display = 'none'
+  if (state.caption === 'empty') controls.style.visibility = 'hidden'
+
   /* Usage */
   const ageText = (minutes) =>
     minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
   const freshness = ({ ageMinutes: age }) =>
-    `${age <= 5 ? 'Fresh' : age <= 60 ? 'Aging' : 'Stale'} - ${ageText(age)} old`
-  const isStale = ({ ageMinutes }) => ageMinutes > 60
+    `${state.usageFailed ? 'Not updated' : age <= 5 ? 'Fresh' : age <= 60 ? 'Aging' : 'Stale'} - ${ageText(age)} old`
+  // Values kept after a failed read of the source are old, however new they are.
+  const isOld = ({ ageMinutes }) => ageMinutes > 60 || Boolean(state.usageFailed)
   const resetText = ({ resetMinutes: minutes }) =>
     minutes >= 1440
       ? `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`
       : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
   const avatar = (limit, sub) =>
-    `<span class="usage-avatar${isStale(limit) ? ' is-stale' : ''}" aria-hidden="true">${sub.label.slice(0, 2).toUpperCase()}</span>`
+    `<span class="usage-avatar${isOld(limit) ? ' is-stale' : limit.ageMinutes > 5 ? ' is-aging' : ''}" aria-hidden="true">${sub.label.slice(0, 2).toUpperCase()}</span>`
   const dayOf = ({ weekly, resetMinutes }) =>
     weekly ? Math.floor((7 * 1440 - resetMinutes) / 1440) : undefined
   const pace = (limit) => {
@@ -127,13 +133,13 @@ export function drawPanel(state) {
   const chevron = svg('i-chevron-down', 'usage-chip__chevron')
   byId('usage-chip').innerHTML = pin
     ? `${avatar(pin, pinned)}<span class="usage-chip__label">${pin.label}</span>${graphic(pin)}<span class="usage-chip__pct">${pin.percent}%</span><span class="usage-chip__fresh">${freshness(pin)}</span>${chevron}`
-    : `${svg('i-gauge', 'usage-chip__mark')}<span>Usage</span>${chevron}`
+    : `${svg('i-gauge', 'usage-chip__mark')}<span class="usage-chip__word">Usage</span>${chevron}`
   const head = (level, label) =>
     `<div class="usage-head usage-head--${level}"><h${level}>${esc(label)}</h${level}>${level === 3 && state.usageFailed ? '<span class="usage-head__error" aria-hidden="true">Error</span>' : ''}<button type="button" class="usage-more" data-at="more:${esc(label)}">⋯</button></div>`
   const usageRow = (limit, sub) => {
     const lead = pace(limit)
     const behind = lead?.startsWith('↑')
-    return `<button type="button" class="usage-row${isStale(limit) ? ' is-old' : ''}" data-metric="${limit.id}" aria-pressed="${limit.pin === true}"><span class="usage-name">${avatar(limit, sub)}<span class="usage-name__text"><span>${limit.label}</span>${isStale(limit) ? `<span class="usage-name__age">${freshness(limit)}</span>` : ''}</span></span>${graphic(limit)}<strong>${limit.percent}%</strong><span class="usage-hint${behind ? ' is-behind' : ''}">${behind ? lead : resetText(limit)}</span></button>`
+    return `<button type="button" class="usage-row${isOld(limit) ? ' is-old' : ''}" data-metric="${limit.id}" aria-pressed="${limit.pin === true}"><span class="usage-name">${avatar(limit, sub)}<span class="usage-name__text"><span>${limit.label}</span>${limit.ageMinutes > 5 || state.usageFailed ? `<span class="usage-name__age">${freshness(limit)}</span>` : ''}</span></span>${graphic(limit)}<strong>${limit.percent}%</strong><span class="usage-hint${behind ? ' is-behind' : ''}">${behind ? lead : resetText(limit)}</span></button>`
   }
   const usage = byId('usage-panel')
   usage.querySelector('.usage-panel__note').textContent =
@@ -174,6 +180,11 @@ export function drawPanel(state) {
     byId('notes-mic').dataset.state = dictation
     byId('notes-mic').innerHTML = svg('i-stop')
   }
+  if (dictation === 'transcribing') {
+    byId('notes-mic').dataset.state = dictation
+    byId('notes-mic').setAttribute('aria-disabled', 'true')
+    byId('notes-mic').innerHTML = spinner
+  }
   const confirmation = (line) =>
     `<div class="notes__confirm"><p>Delete "${esc(line.length > 60 ? `${line.slice(0, 60).trimEnd()}…` : line)}"? This cannot be undone.</p><div class="notes__group">${button('keep', 'Cancel')}${button('delete', 'Delete note', { cls: 'notes__btn--danger' })}</div></div>`
   const firstLine = (text) => text.split('\n').find((line) => line.trim())
@@ -181,15 +192,20 @@ export function drawPanel(state) {
     ? `<div class="notes__bar">${button('back', 'Back to notes')}${note.fresh || state.confirming ? '' : button('ask-delete', 'Delete')}</div>${
         state.confirming
           ? confirmation(firstLine(note.text))
-          : `<div class="notes__field"><label for="note-text">Note</label><textarea class="textarea" id="note-text" spellcheck="false">${esc(note.text)}</textarea></div><div class="notes__bar"><div class="notes__group">${button('save', 'Save', { cls: 'notes__btn--primary', disabled: !note.text })}</div></div>`
+          : `<div class="notes__field"><label for="note-text">Note</label><textarea class="textarea" id="note-text" spellcheck="false">${esc(note.text)}</textarea></div><div class="notes__bar"><div class="notes__group">${button('save', 'Save', { cls: 'notes__btn--primary', disabled: !note.changed })}</div></div>`
       }`
     : `<div class="notes__bar">${button('new', 'New note', { cls: 'notes__btn--primary', mark: 'i-plus' })}<div class="notes__group">${dictate}</div></div>${
+        dictation === 'unavailable'
+          ? `<p class="notes__message">${esc(state.notesMessage)}</p>`
+          : ''
+      }${
         notes.length
           ? `<ul class="notes__list" role="list">${notes.map(({ id, text, day }) => `<li><button type="button" class="notes__row" data-note="${id}"><span class="notes__preview">${esc(firstLine(text))}</span><time class="notes__date">${day}</time></button></li>`).join('')}</ul>`
           : '<p class="notes__message">No notes yet.</p>'
       }`
   byId('notes-message').textContent =
-    state.notesMessage ?? (dictation === 'recording' ? 'Recording…' : '')
+    (dictation === 'unavailable' ? '' : state.notesMessage) ??
+    (dictation === 'recording' ? 'Recording…' : '')
 
   /* Notifications */
   const kindIcons = { info: 'i-info', success: 'i-check', error: 'i-alert' }

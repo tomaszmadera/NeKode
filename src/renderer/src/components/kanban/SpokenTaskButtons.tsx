@@ -117,7 +117,7 @@ export function AddTaskGroup({
           </>
         ) : phase === 'recording' ? (
           <>
-            <Icon.stop size={15} aria-hidden />
+            <TaskIcon icon={Icon.stop} size={15} />
             <span aria-hidden="true">{time}</span>
           </>
         ) : (

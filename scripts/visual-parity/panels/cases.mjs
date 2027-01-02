@@ -20,6 +20,7 @@ const WIDE = ['1280x800']
 const DOCKER = '.plugin-trigger[aria-label^="Docker"]'
 const NOTES_CHIP = '[aria-label="Open Quick notes"]'
 const USAGE = '.usage-trigger'
+const TITLE_BAR = ['.nk-app-shell > .nk-title-bar', '.titlebar']
 const PANEL = '.plugin-panel'
 const CONFIRM = '[data-testid="confirm-dialog"]'
 const CONFIRM_WINDOW = '#confirm-window'
@@ -71,6 +72,15 @@ const openUsage = async (live) => {
   await live.click(USAGE)
   await live.wait('.usage-row')
   await settled(live)
+}
+
+/** The room of the Windows caption buttons, which a capture does not have. Only the sizes of
+ * these cases use it, so the style may stay until the window closes. */
+const withCaption = (open) => async (live) => {
+  await live.evaluate(() => {
+    document.querySelector('.nk-app-shell > .nk-title-bar').style.paddingInlineEnd = '138px'
+  })
+  await open(live)
 }
 
 const openAdd = async (live, location) => {
@@ -362,9 +372,29 @@ export const CASES = [
   {
     name: 'titlebar-usage',
     region: [USAGE, '#usage-chip'],
-    // Narrower, the prototype has no such button; the same goes for Quick notes.
-    sizes: ['1280x800', '1100x800', '900x800', '700x800'],
-    app: (live) => live.wait('.usage-trigger-period'),
+    sizes: ['1280x800', '1100x800', '900x800', '640x800', '380x800'],
+    app: (live) => live.wait(USAGE),
+  },
+  {
+    name: 'titlebar-usage-caption',
+    region: [USAGE, '#usage-chip'],
+    sizes: ['760x800', '700x800'],
+    app: withCaption((live) => live.wait(USAGE)),
+  },
+  // The whole bar: where its buttons start and the gaps between them.
+  {
+    name: 'titlebar-whole',
+    region: TITLE_BAR,
+    sizes: ['1280x800', '900x800', '640x800', '380x800'],
+    design: { caption: 'none' },
+    app: (live) => live.wait(USAGE),
+  },
+  {
+    name: 'titlebar-whole-caption',
+    region: TITLE_BAR,
+    sizes: ['700x800'],
+    design: { caption: 'empty' },
+    app: withCaption((live) => live.wait(USAGE)),
   },
   {
     name: 'titlebar-usage-hover',
@@ -396,13 +426,13 @@ export const CASES = [
   {
     name: 'titlebar-notes',
     region: [NOTES_CHIP, '#notes-chip'],
-    sizes: ['1280x800', '900x800'],
+    sizes: ['1280x800', '900x800', '640x800', '380x800'],
     app: (live) => live.wait(NOTES_CHIP),
   },
   {
     name: 'titlebar-mic',
     region: ['.plugin-dictation-trigger', '#notes-mic'],
-    sizes: WIDE,
+    sizes: ['1280x800', '380x800'],
     app: (live) => live.wait('.plugin-dictation-trigger'),
   },
   {
@@ -412,6 +442,17 @@ export const CASES = [
     design: { dictation: 'recording' },
     app: async (live) => {
       await dictate(live)
+      await live.click(`${PANEL} [aria-label^="Close"]`)
+      await live.gone(PANEL)
+    },
+  },
+  {
+    name: 'titlebar-mic-transcribing',
+    region: ['.plugin-dictation-trigger', '#notes-mic'],
+    sizes: WIDE,
+    design: { dictation: 'transcribing' },
+    app: async (live) => {
+      await dictate(live, true)
       await live.click(`${PANEL} [aria-label^="Close"]`)
       await live.gone(PANEL)
     },
@@ -780,7 +821,7 @@ export const CASES = [
       await fill(live, { 'wsl-directory': '/' })
       await live.wait('#wsl-directories')
     },
-    keepFocus: true,
+    focus: ['#wsl-directory', '#wsl-path'],
   },
   {
     name: 'add-wsl-loading',
@@ -893,9 +934,16 @@ export const CASES = [
   {
     name: 'usage',
     region: usageRegion,
-    sizes: ['1280x800', '640x800', '700x800'],
+    sizes: ['1280x800', '640x800', '380x800'],
     design: { open: 'usage' },
     app: openUsage,
+  },
+  {
+    name: 'usage-caption',
+    region: usageRegion,
+    sizes: ['700x800'],
+    design: { open: 'usage' },
+    app: withCaption(openUsage),
   },
   {
     name: 'usage-hover',
@@ -919,6 +967,7 @@ export const CASES = [
   {
     name: 'usage-errors',
     region: usageRegion,
+    sizes: ['1280x800', '640x800', '380x800'],
     design: {
       open: 'usage',
       usageErrors: [
@@ -959,6 +1008,22 @@ export const CASES = [
           const id = `kept-${Date.now()}`
           await connect(id)
           await openUsage(live)
+          // The limit that the reference shows on the button; refused until the source is read.
+          await live.evaluate(
+            async (pin) => {
+              const settings = await window.app.usage.getSettings()
+              for (let i = 0; i < 50; i++) {
+                const saved = await window.app.usage.saveSettings({ ...settings, pin }).then(
+                  () => true,
+                  () => false,
+                )
+                if (saved) return
+                await new Promise((done) => setTimeout(done, 100))
+              }
+              throw new Error('The pin was refused.')
+            },
+            { connectionId: id, metricId: 'chatgpt-5h' },
+          )
           await fs.writeFile(file, '')
           await live.evaluate((connectionId) => window.app.usage.refresh({ connectionId }), id)
         } else {

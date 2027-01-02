@@ -27,6 +27,11 @@ function badge(source: UsageConnectionSnapshot, metric: UsageMetric, now: number
           ? ''
           : 'usage-stale'
 }
+/** After a failed read a known age says so, because "Fresh" would contradict the error marks. */
+function freshnessText(source: UsageConnectionSnapshot, metric: UsageMetric, now: number): string {
+  const freshness = usageFreshness(metric, now)
+  return source.error ? freshness.replace(/^(?:Fresh|Aging|Stale) - /, 'Not updated - ') : freshness
+}
 function avatar(metric: UsageMetric): string {
   return metric.subscriptionId.slice(0, 2).toUpperCase()
 }
@@ -256,7 +261,7 @@ function retryMessage(nextAllowedAt: string | undefined, now: number): string {
 function retainedValue(source: UsageConnectionSnapshot, metricId: string, now: number): string {
   const metric = source.subscription?.metrics.find((m) => m.id === metricId)
   if (!metric || metric.state === 'unavailable') return 'No earlier value.'
-  return `Earlier value ${usageFreshness(metric, now)}.`
+  return `Earlier value ${freshnessText(source, metric, now)}.`
 }
 /**
  * U11: a console line names its account and, when known, the subscription; a source id is a source.
@@ -778,7 +783,11 @@ export function UsageToolbar({
             ? `Usage quota: ${tooltip(pinnedSource, pinned, now, graphicDescription(pinned, usageSlices(pinned, now) !== null))}`
             : 'Usage quota'
         }
-        title={pinned && pinnedSource ? metricName(pinnedSource, pinned) : undefined}
+        title={
+          pinned && pinnedSource
+            ? `${metricName(pinnedSource, pinned)}: ${freshnessText(pinnedSource, pinned, now)}`
+            : undefined
+        }
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -791,11 +800,7 @@ export function UsageToolbar({
             <span className="usage-trigger-period">{metricName(pinnedSource, pinned)}</span>
             <UsageGraphic metric={pinned} now={now} />
             <strong>{value(pinned)}</strong>
-            <span className="usage-trigger-age">
-              {pinnedSource.error
-                ? `Error - ${usageFreshness(pinned, now)}`
-                : usageFreshness(pinned, now)}
-            </span>
+            <span className="usage-trigger-age">{freshnessText(pinnedSource, pinned, now)}</span>
           </>
         ) : (
           <span>
@@ -885,9 +890,10 @@ export function UsageToolbar({
                       const selected =
                         snapshot.pin?.connectionId === source.connection.id &&
                         snapshot.pin.metricId === metric.id
-                      const freshness = usageFreshness(metric, now),
+                      const freshness = freshnessText(source, metric, now),
                         slices = usageSlices(metric, now),
-                        stale = freshness.startsWith('Stale')
+                        stale = freshness.startsWith('Stale'),
+                        aging = freshness.startsWith('Aging')
                       const fullName = metricName(source, metric)
                       const description = graphicDescription(metric, slices !== null)
                       const unavailable = metric.state === 'unavailable'
@@ -920,7 +926,7 @@ export function UsageToolbar({
                               <span className="usage-row-label">
                                 {groups ? fullName : metric.label}
                               </span>
-                              {stale || kept ? (
+                              {aging || stale || kept ? (
                                 <span className="usage-name-age">{freshness}</span>
                               ) : null}
                             </span>

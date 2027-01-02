@@ -173,7 +173,6 @@
   align-items: center;
   justify-content: center;
   height: 32px;
-  margin-right: 12px;
   padding: 0 8px;
   gap: 8px;
   color: var(--color-ink);
@@ -983,6 +982,12 @@
   min-height: 36px;
 }
 
+/* The hairline stands in the middle of the gap between two buttons. */
+[data-theme="nekode-midnight"] .nk-action-row .nk-btn-group > div > span[aria-hidden] {
+  background-color: var(--color-divider);
+  translate: -1px;
+}
+
 [data-theme="nekode-midnight"] .nk-new-session-group {
   width: 36px;
   justify-content: center;
@@ -993,6 +998,7 @@
   padding-inline: 10px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 20px;
 }
 
 [data-theme="nekode-midnight"] .nk-file-bar {
@@ -2212,6 +2218,19 @@
   border-bottom: 1px solid var(--color-edge);
 }
 
+/* The session buttons of a project without a task list: off as a whole, dimmed as in the prototype. */
+[data-theme="nekode-midnight"]
+  .nk-content-frame:has(.nk-task-home)
+  .nk-action-row
+  fieldset.nk-btn-group:not(:has(.nk-tb:not(:disabled))) {
+  background-color: var(--color-button);
+  opacity: 1;
+
+  .nk-tb svg {
+    opacity: 0.5;
+  }
+}
+
 [data-theme="nekode-midnight"] .nk-action-row .nk-progress-toggle {
   height: 36px;
 
@@ -3157,6 +3176,8 @@
 }
 
 [data-theme="nekode-midnight"] .nk-task-records-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
   font-size: 13px;
   line-height: 20px;
 }
@@ -3205,7 +3226,7 @@
   }
 
   .nk-progress-head {
-    min-height: 20px;
+    min-height: 28px;
     padding: 0;
     border: 0;
 
@@ -3213,10 +3234,6 @@
       font-size: 14px;
       line-height: 20px;
     }
-  }
-
-  &:has(.nk-progress-completed) .nk-progress-head {
-    min-height: 28px;
   }
 
   .nk-progress-close {
@@ -3229,6 +3246,7 @@
 
   .nk-progress-completed {
     min-height: 28px;
+    margin-inline-end: 8px;
     font-size: 13px;
 
     input {
@@ -3374,9 +3392,27 @@
     line-height: 20px;
   }
 
-  /* A button is a block, so its line gives the height of the box. */
+  /* A path that opens its file: the icon, the quiet folder and the name. */
   button.nk-progress-code {
-    line-height: 14px;
+    color: var(--color-ink);
+    text-decoration: none;
+
+    svg {
+      display: inline-block;
+      margin-right: 4px;
+      color: #8a90a6;
+      vertical-align: baseline;
+      transform: translateY(1px);
+    }
+
+    .nk-path-dir {
+      color: var(--color-ink-secondary);
+    }
+
+    &:hover .nk-path-name {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
   }
 
   .nk-progress-error {
@@ -3766,9 +3802,12 @@
 
     .nk-action-end {
       order: 2;
-      justify-content: flex-start;
-      margin-left: 0;
     }
+  }
+
+  [data-theme="nekode-midnight"] .nk-action-row > .ml-auto {
+    justify-content: flex-start;
+    margin-left: 0;
   }
 
   [data-theme="nekode-midnight"] .nk-task-records-item .nk-task-path {
@@ -3909,7 +3948,7 @@
 [data-theme="nekode-midnight"] :is(.usage-trigger, .plugin-trigger) {
   height: 28px;
   margin-top: 2px;
-  margin-left: 12px;
+  margin-left: 0;
   gap: 6px;
   padding: 0 8px;
   border-radius: var(--radius-md);
@@ -3929,11 +3968,14 @@
   color: var(--midnight-task-danger);
 }
 
-/* Usage gives its room first, so the text of a plugin, as "Docker unavailable", stays readable.
+/* One gap between all items, so a hidden brand or button leaves none of its own.
+   Usage gives its room first, so the text of a plugin, as "Docker unavailable", stays readable.
    The steps below follow the title bar without the caption buttons of Windows, which cover a
    part of it. */
 [data-theme="nekode-midnight"] .nk-app-shell > .nk-title-bar {
+  --midnight-title-gap: 12px;
   container: title-bar / inline-size;
+  gap: var(--midnight-title-gap);
 }
 
 [data-theme="nekode-midnight"] .usage-trigger {
@@ -3975,19 +4017,24 @@
 
 @container title-bar (width < 370px) {
   [data-theme="nekode-midnight"] .nk-left-drawer-toggle {
+    min-width: 36px;
     gap: 0;
     font-size: 0;
   }
 }
 
 @container title-bar (width < 310px) {
+  /* Half of the gap: a container query cannot change the title bar itself. */
+  [data-theme="nekode-midnight"] :is(.nk-left-drawer-toggle, .usage-trigger, .plugin-trigger) {
+    margin-right: -4px;
+  }
+
   [data-theme="nekode-midnight"] .nk-left-drawer-toggle {
-    margin-right: 0;
+    min-width: 0;
     padding-inline: 4px;
   }
 
   [data-theme="nekode-midnight"] :is(.usage-trigger, .plugin-trigger) {
-    margin-left: 4px;
     padding-inline: 3px;
   }
 
@@ -3997,6 +4044,7 @@
 
   [data-theme="nekode-midnight"] .plugin-dictation-trigger {
     width: 22px;
+    margin-right: 0;
   }
 
   [data-theme="nekode-midnight"] .plugin-trigger > .plugin-dot {
@@ -4004,9 +4052,10 @@
   }
 }
 
-/* The buttons of Usage and Quick notes stay here without their labels: the prototype hides them. */
+/* The buttons of Usage and Quick notes stay here without their labels. */
 @media (max-width: 640px) {
   [data-theme="nekode-midnight"] .nk-app-shell > .nk-title-bar {
+    --midnight-title-gap: 8px;
     padding-inline-start: 4px;
   }
 
@@ -4029,7 +4078,7 @@
 }
 
 [data-theme="nekode-midnight"] .plugin-dictation-trigger + .plugin-trigger {
-  margin-left: -1px;
+  margin-left: calc(-1px - var(--midnight-title-gap));
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
@@ -4039,7 +4088,9 @@
   background: var(--color-highlight);
 }
 
-[data-theme="nekode-midnight"] .plugin-dictation-trigger:is(:disabled, [aria-disabled="true"]) {
+/* While dictation is busy the ring keeps the color of an icon. */
+[data-theme="nekode-midnight"]
+.plugin-dictation-trigger:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
   color: var(--color-ink-disabled);
 }
 
@@ -4054,8 +4105,11 @@
 
 [data-theme="nekode-midnight"] .usage-trigger {
   .usage-avatar {
+    display: grid;
+    place-items: center;
     width: 18px;
     height: 18px;
+    color: var(--color-ink);
   }
 
   .usage-graphic {
@@ -4191,13 +4245,14 @@
   border-radius: var(--radius-sm);
 }
 
-[data-theme="nekode-midnight"] .usage-avatar::after {
+[data-theme="nekode-midnight"] .usage-avatar:not(.usage-aging)::after {
   width: 6px;
   height: 6px;
 }
 
 [data-theme="nekode-midnight"] .usage-row {
-  column-gap: 8px;
+  grid-template-columns: minmax(0, 10.75rem) minmax(0, 1fr) minmax(36px, max-content) 60px;
+  gap: 0 8px;
   padding: 4px 12px;
 
   :is(strong, .usage-hint, .usage-window-status) {
@@ -4211,11 +4266,10 @@
   .usage-name-age {
     line-height: 16px;
   }
-}
 
-@media (min-width: 421px) {
-  [data-theme="nekode-midnight"] .usage-row {
-    grid-template-columns: 10.75rem minmax(0, 1fr) minmax(36px, max-content) 60px;
+  /* One line at every width, also where the other themes use two. */
+  .usage-hint {
+    grid-column: auto;
   }
 }
 
@@ -5023,6 +5077,7 @@
   border-color: var(--midnight-window-edge);
   background-color: var(--midnight-surface-sunken);
   overscroll-behavior: contain;
+  scrollbar-color: var(--midnight-settings-field-edge) transparent;
 
   button {
     padding: 6px 8px;
@@ -5063,7 +5118,7 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   width: min(640px, 100vw - 32px);
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - 46px); /* 48px without the border, as in the prototype */
   overflow: hidden;
 
   .nk-dialog-actions {
@@ -5081,8 +5136,17 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 
+  &,
+  > pre {
+    scrollbar-color: var(--midnight-settings-field-edge) transparent;
+  }
+
   > * {
     margin-block: 0;
+  }
+
+  > p {
+    text-wrap: pretty;
   }
 
   > pre {
@@ -5132,21 +5196,6 @@
 
 [data-theme="nekode-midnight"] .nk-teach-warning {
   color: oklch(0.84 0.12 80);
-}
-
-/* These scroll with the full scrollbar of the prototype, where the rest of the
-   app has the thin one. The colors are the dark defaults of the browser, written
-   out because `auto` for both would bring back the 8 px bar of index.css. */
-[data-theme="nekode-midnight"]
-:is(
-  .task-progress-project-panel,
-  .task-progress-project-panel .task-progress-timeline,
-  .plugin-panel:has(> .quick-notes),
-  .nk-add-options,
-  .nk-teach > pre
-) {
-  scrollbar-width: auto;
-  scrollbar-color: #9f9f9f #2c2c2c;
 }
 
 /* Recovered transcript over the message field */

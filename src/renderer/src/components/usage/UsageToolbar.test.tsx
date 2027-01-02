@@ -492,7 +492,9 @@ describe('Usage panel', () => {
     // The CLI and Hub accounts have no value at all.
     expect(within(panel).getAllByText('No usage data yet')).toHaveLength(2)
     expect(
-      within(panel).getByRole('button', { name: /Network account, Test 7d, 47%.*Stale/ }),
+      within(panel).getByRole('button', {
+        name: /Network account, Test 7d, 47%.*Not updated - 2h 0m old/,
+      }),
     ).toBeDefined()
     expect(
       within(panel).getByRole('button', { name: /Codex account, ChatGPT 5h, 47%/ }),
@@ -1413,6 +1415,59 @@ describe('Usage panel', () => {
     const freshRow = screen.getByRole('button', { name: /Claude 5h, 62%, Fresh/ })
     expect(freshRow.querySelector('.usage-name-age')).toBeNull()
   })
+  it.each([
+    [1, null, 'Fresh - 1m old', false, {}],
+    [20, null, 'Aging - 20m old', true, {}],
+    [1, 'failed', 'Not updated - 1m old', true, {}],
+    [120, 'failed', 'Not updated - 2h 0m old', true, {}],
+    [1, 'failed', 'Expired - refresh required', true, { state: 'expired' as const }],
+    [1, 'failed', 'Age unknown', true, { observedAt: null }],
+  ])(
+    'a reading %i minutes old (read error: %s) says %s (usage-window.aging, usage-window.kept, usage-window.chip-tip)',
+    async (minutes, failure, text, inRow, rest) => {
+      const api = createAppApiStub().usage,
+        s = snapshot(),
+        source = s.connections[0]
+      if (!source.subscription) throw new Error('Fixture subscription is missing')
+      const metric = {
+        ...source.subscription.metrics[0],
+        id: 'claude-5h',
+        label: 'Claude 5h',
+        observedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+        ...rest,
+      }
+      source.subscription.metrics = [metric]
+      source.error = failure ? { code: 'network', message: 'Network error.' } : null
+      if (failure)
+        source.refreshResult = {
+          status: 'failed',
+          requestId: 'request-1',
+          measurementId: 'measurement-1',
+          reportId: 'report-1',
+          sources: [
+            {
+              sourceId: 'claude',
+              status: 'succeeded',
+              windows: [{ metricId: metric.id, status: 'failed', errorCode: 'network' }],
+            },
+          ],
+        }
+      s.pin = { connectionId: source.connection.id, metricId: metric.id }
+      vi.mocked(api.read).mockResolvedValue(s)
+      render(<UsageToolbar api={api} onConfigure={() => {}} />)
+      const trigger = await screen.findByRole('button', { name: /^Usage quota: / })
+      expect(trigger.title).toMatch(new RegExp(`Claude 5h: ${text}$`))
+      expect(trigger.querySelector('.usage-trigger-age')?.textContent).toBe(text)
+      fireEvent.click(trigger)
+      const row = screen.getByRole('button', { name: new RegExp(`Claude 5h, .*, ${text}`) })
+      expect(row.querySelector('.usage-name-age')?.textContent).toBe(inRow ? text : undefined)
+      // The line of the failed limit in Usage errors says the same as its row.
+      if (failure)
+        expect(screen.getByText(/ Earlier value /).textContent).toMatch(
+          new RegExp(` Earlier value ${text}\\.$`),
+        )
+    },
+  )
   it('shows No usage sources enabled and Configure usage when no source is enabled (usage-window.empty)', async () => {
     const api = createAppApiStub().usage,
       onConfigure = vi.fn()

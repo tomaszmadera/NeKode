@@ -1,8 +1,8 @@
 // The compared states. `app` drives the live app and may return values for the reference.
 // `hover` and `focus` name the element in the app and in the reference. `region` names the
 // compared box of both pages; the default is the whole project panel. `appContent` adds a
-// second reference with the accepted content of the app (the Close button and Try again of
-// Task progress): a difference that only the first reference shows is a
+// second reference with the accepted content of the app (Try again of Task progress):
+// a difference that only the first reference shows is a
 // content difference, not a style difference.
 const id = (name) => `[data-testid="${name}"]`
 const title = (ref) => id(`kanban-item-title-${ref}`)
@@ -80,10 +80,20 @@ const openProgress =
     }, PROGRESS)
   }
 
+/** With the board of the ready project, whose rows get Resume only after the records are read. */
+const openProgressOnBoard =
+  (...options) =>
+  async (live) => {
+    await board(live)
+    await openProgress(...options)(live)
+  }
+
 const TIMELINE = `${PROGRESS} .task-progress-timeline`
 /** Opens the record with 12 steps and scrolls its timeline; the reference gets the same place. */
 const openLongProgress = (place, narrowed) => async (live) => {
   if (narrowed) await live.resize([1280, 800])
+  // The row of the record gets Resume only after the records are read.
+  await live.wait(id('kanban-item-resume-HARNESS-277'))
   await openProgress('harness-277')(live)
   await live.evaluate(
     (query, to) => {
@@ -425,6 +435,8 @@ export const CASES = [
   },
   {
     name: 'records',
+    // At 480 px the long title wraps.
+    sizes: ['1280x800', '640x800', '480x800'],
     session: true,
     region: RECORDS_REGION,
     app: async (live) => {
@@ -476,23 +488,18 @@ export const CASES = [
   {
     name: 'progress',
     sizes: ALL,
-    appContent: true,
-    app: openProgress(),
+    app: openProgressOnBoard(),
     design: { progress: {} },
   },
   {
     name: 'progress-active',
     sizes: ALL,
-    appContent: true,
-    app: openProgress('harness-276'),
+    app: openProgressOnBoard('harness-276'),
     design: { progress: { chosen: 'harness-276' } },
   },
-  // Only the panel: the scrollbar of the timeline is higher in the prototype and moves the board.
   ...['start', 'current', 'end'].map((place) => ({
     name: `progress-long-${place}`,
     project: 'long',
-    region: PROGRESS_REGION,
-    appContent: true,
     app: openLongProgress(place),
   })),
   {
@@ -500,40 +507,33 @@ export const CASES = [
     name: 'progress-long-resized',
     sizes: ['640x800'],
     project: 'long',
-    region: PROGRESS_REGION,
-    appContent: true,
     app: openLongProgress('end', [640, 800]),
   },
   {
     name: 'progress-blocked',
-    appContent: true,
-    app: openProgress('harness-271'),
+    app: openProgressOnBoard('harness-271'),
     design: { progress: { chosen: 'harness-271' } },
   },
   {
     name: 'progress-invalid',
-    appContent: true,
-    app: openProgress('harness-272'),
+    app: openProgressOnBoard('harness-272'),
     design: { progress: { chosen: 'harness-272' } },
   },
   {
     name: 'progress-archived',
     sizes: WIDE,
-    appContent: true,
-    app: openProgress('harness-275', { completed: true }),
+    app: openProgressOnBoard('harness-275', { completed: true }),
     design: { progress: { chosen: 'harness-275', completed: true } },
   },
   {
     name: 'progress-details',
-    appContent: true,
-    app: openProgress('harness-271', { details: true }),
+    app: openProgressOnBoard('harness-271', { details: true }),
     design: { progress: { chosen: 'harness-271', details: true } },
   },
   {
     name: 'progress-empty',
     sizes: WIDE,
     project: 'empty',
-    appContent: true,
     app: openProgress(),
     design: { view: 'empty', progress: {} },
   },
@@ -557,7 +557,6 @@ export const CASES = [
     name: 'progress-unset',
     sizes: WIDE,
     project: 'none',
-    appContent: true,
     region: PROGRESS_REGION,
     app: openProgress(),
     design: { view: 'none', progress: { phase: 'unset' } },
@@ -577,8 +576,7 @@ export const CASES = [
     },
     design: { view: 'task', task: PLAIN, notice: 'Draft discarded.', undo: true },
   },
-  // The last cases: the panel stays open. Below 1280 px the board is too narrow for one line,
-  // where the prototype cuts the titles to nothing.
+  // The last cases: the panel stays open. Below 1280 px the board is too narrow for one line.
   {
     name: 'board-right',
     sizes: ['1280x800', '1100x800', '901x800'],
